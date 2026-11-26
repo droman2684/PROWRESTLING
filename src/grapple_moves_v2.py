@@ -1,0 +1,950 @@
+"""Data-Driven Front Grapple v2 System (Tier 1 Low + Tier 2 Medium Opponent Damage).
+
+Implements both `grapple_animation_spec.md` (Step 1 Low Opponent Damage) and
+`medium_damage_grapple_spec.md` (Step 2 Medium Opponent Damage) on the authoritative 60 Hz engine:
+
+Locked Controller Mapping (determined by DEFENDER's accumulated damage):
+  - Low Opponent Damage  (0% <= dmg < 33%):
+      A -> BODY SLAM       (54 ticks / 900 ms,  primary impact tick 34)
+      B -> BACKBREAKER     (65 ticks / 1083 ms, knee impact tick 34, soft mat tick 49 [0 extra dmg])
+      X -> DDT             (67 ticks / 1117 ms, staged impact tick 31, grounded recovery 34..66)
+      Y -> IRISH WHIP      (26 ticks / 433 ms,  defender released to independent `rope_run` at tick 18)
+  - Medium Opponent Damage (33% <= dmg < 66%, and >= 66% until High tier is explicitly defined):
+      A -> VERTICAL SUPLEX (66 ticks / 1100 ms, primary impact tick 34, grounded recovery 36..65)
+      B -> PILEDRIVER      (72 ticks / 1200 ms, seated impact tick 36, rollover mat tick 49 [0 dmg])
+      X -> HEADBUTT        (30 ticks / 500 ms,  forehead contact tick 11, standing stagger handoff)
+      Y -> IRISH WHIP      (26 ticks / 433 ms,  IDENTICAL shared move ID & spec as Low tier!)
+
+Note on Spec §1 `C` vs `X` binding:
+  The repository defines 4 logical face buttons (A/B/X/Y; no distinct logical C action, and P1
+  keyboard key `C` already maps to logical `X`). Medium-tier Headbutt is isolated inside
+  `DEFAULT_TIER_GRAPPLE_LOADOUTS["MEDIUM"]["X"]` so it can be re-mapped purely in data.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from move_engine import MoveFrameState
+
+REFERENCE_TICK_RATE = 60
+BUTTON_PRIORITY: tuple[str, ...] = ("A", "B", "X", "Y")
+DAMAGE_TIERS: tuple[str, ...] = ("LIGHT", "MEDIUM", "HEAVY", "CRITICAL")
+
+
+@dataclass
+class DamageTierConfig:
+    """Configurable accumulated-damage tier boundaries (0..100 scale, strictly ascending)."""
+
+    medium_threshold: float = 33.0     # 0 .. <33% = LOW/LIGHT; 33 .. <66% = MEDIUM
+    high_threshold: float = 66.0       # 66 .. <85% = HIGH/HEAVY
+    critical_threshold: float = 85.0   # 85 .. 100% = CRITICAL (universal grapple finishers)
+    high_tier_active: bool = True      # True -> High tier activates Powerbomb / Spinebuster / Swinging Neckbreaker
+    critical_tier_active: bool = True  # True -> Critical tier activates Razor's Edge / Spear / F5
+
+
+ACTIVE_DAMAGE_TIER_CONFIG = DamageTierConfig()
+
+
+def get_damage_tier_config() -> DamageTierConfig:
+    return ACTIVE_DAMAGE_TIER_CONFIG
+
+
+def set_damage_tier_config(
+    *,
+    medium_threshold: float | None = None,
+    high_threshold: float | None = None,
+    critical_threshold: float | None = None,
+    high_tier_active: bool | None = None,
+    critical_tier_active: bool | None = None,
+) -> DamageTierConfig:
+    if medium_threshold is not None:
+        ACTIVE_DAMAGE_TIER_CONFIG.medium_threshold = max(0.0, min(100.0, float(medium_threshold)))
+    if high_threshold is not None:
+        ACTIVE_DAMAGE_TIER_CONFIG.high_threshold = max(
+            ACTIVE_DAMAGE_TIER_CONFIG.medium_threshold,
+            min(100.0, float(high_threshold)),
+        )
+    if critical_threshold is not None:
+        ACTIVE_DAMAGE_TIER_CONFIG.critical_threshold = max(
+            ACTIVE_DAMAGE_TIER_CONFIG.high_threshold,
+            min(100.0, float(critical_threshold)),
+        )
+    if high_tier_active is not None:
+        ACTIVE_DAMAGE_TIER_CONFIG.high_tier_active = bool(high_tier_active)
+    if critical_tier_active is not None:
+        ACTIVE_DAMAGE_TIER_CONFIG.critical_tier_active = bool(critical_tier_active)
+    return ACTIVE_DAMAGE_TIER_CONFIG
+
+
+# Step-1 Low-Damage Move Set (preserved identically!)
+DEFAULT_FRONT_GRAPPLE_LOADOUT: dict[str, str] = {
+    "A": "BODY SLAM",
+    "B": "BACKBREAKER",
+    "X": "DDT",
+    "Y": "IRISH WHIP",
+}
+
+# Step-2 Medium-Damage Move Set (locked spec mapping; Y shares exact identical "IRISH WHIP"!)
+MEDIUM_FRONT_GRAPPLE_LOADOUT: dict[str, str] = {
+    "A": "VERTICAL SUPLEX",
+    "B": "PILEDRIVER",
+    "X": "HEADBUTT",
+    "Y": "IRISH WHIP",
+}
+
+# Step-3 High-Damage Move Set (locked master mapping; Y shares exact identical "IRISH WHIP"!)
+HIGH_FRONT_GRAPPLE_LOADOUT: dict[str, str] = {
+    "A": "POWERBOMB",
+    "B": "SPINEBUSTER",
+    "X": "SWINGING NECKBREAKER",
+    "Y": "IRISH WHIP",
+}
+
+# Step-4 Critical-Damage Universal Grapple Finishers (locked master mapping; Y shares exact identical "IRISH WHIP"!)
+CRITICAL_FRONT_GRAPPLE_LOADOUT: dict[str, str] = {
+    "A": "RAZOR'S EDGE",
+    "B": "SPEAR",
+    "X": "F5",
+    "Y": "IRISH WHIP",
+}
+
+# Configurable data-driven tier table across all 4 damage tiers
+DEFAULT_TIER_GRAPPLE_LOADOUTS: dict[str, dict[str, str]] = {
+    "LIGHT": dict(DEFAULT_FRONT_GRAPPLE_LOADOUT),
+    "LOW": dict(DEFAULT_FRONT_GRAPPLE_LOADOUT),
+    "MEDIUM": dict(MEDIUM_FRONT_GRAPPLE_LOADOUT),
+    "HEAVY": dict(HIGH_FRONT_GRAPPLE_LOADOUT),
+    "HIGH": dict(HIGH_FRONT_GRAPPLE_LOADOUT),
+    "CRITICAL": dict(CRITICAL_FRONT_GRAPPLE_LOADOUT),
+}
+
+# Exposed per-move tuning defaults reusing existing MOVE_DEFS equivalent / balanced progression
+MEDIUM_MOVE_DAMAGE_DEFAULTS: dict[str, float] = {
+    "VERTICAL SUPLEX": 4.0,
+    "PILEDRIVER": 5.4,
+    "HEADBUTT": 3.2,
+    "IRISH WHIP": 0.0,
+}
+
+HIGH_MOVE_DAMAGE_DEFAULTS: dict[str, float] = {
+    "POWERBOMB": 6.6,
+    "SPINEBUSTER": 6.0,
+    "SWINGING NECKBREAKER": 5.6,
+    "IRISH WHIP": 0.0,
+}
+
+CRITICAL_MOVE_DAMAGE_DEFAULTS: dict[str, float] = {
+    "RAZOR'S EDGE": 8.4,
+    "SPEAR": 7.6,
+    "F5": 8.0,
+    "IRISH WHIP": 0.0,
+}
+
+FRONT_GRAPPLE_V2_MOVES: frozenset[str] = frozenset(
+    set(DEFAULT_FRONT_GRAPPLE_LOADOUT.values())
+    | set(MEDIUM_FRONT_GRAPPLE_LOADOUT.values())
+    | set(HIGH_FRONT_GRAPPLE_LOADOUT.values())
+    | set(CRITICAL_FRONT_GRAPPLE_LOADOUT.values())
+)
+
+
+@dataclass(frozen=True)
+class MoveSelectionSnapshot:
+    """Immutable snapshot captured ONCE when a front-grapple command is accepted."""
+
+    move_id: str
+    input_btn: str
+    defender_damage: float
+    damage_tier: str
+    attacker_id: str
+    defender_id: str
+    facing: str
+    anchor_x: float
+    anchor_y: float
+    accept_tick: int = 0
+
+
+def normalize_accumulated_damage(target_damage: float) -> float:
+    """Normalize defender's accumulated damage onto [0.0, 100.0]."""
+    return max(0.0, min(100.0, float(target_damage)))
+
+
+def classify_damage_tier(
+    target_damage: float,
+    *,
+    config: DamageTierConfig | None = None,
+) -> str:
+    """Bucket defender's accumulated damage into LIGHT (<33%), MEDIUM (33..<66%), HEAVY (66..<85%), CRITICAL (>=85%)."""
+    cfg = config if config is not None else ACTIVE_DAMAGE_TIER_CONFIG
+    d = normalize_accumulated_damage(target_damage)
+    if cfg.critical_tier_active and d >= cfg.critical_threshold:
+        return "CRITICAL"
+    if d >= cfg.high_threshold:
+        return "HEAVY"
+    if d >= cfg.medium_threshold:
+        return "MEDIUM"
+    return "LIGHT"
+
+
+def classify_damage_tier_label(
+    target_damage: float,
+    *,
+    config: DamageTierConfig | None = None,
+) -> str:
+    """Human/spec label alias returning 'LOW', 'MEDIUM', 'HIGH', or 'CRITICAL'."""
+    t = classify_damage_tier(target_damage, config=config)
+    if t == "CRITICAL":
+        return "CRITICAL"
+    return "LOW" if t == "LIGHT" else ("HIGH" if t == "HEAVY" else "MEDIUM")
+
+
+def arbitrate_grapple_buttons(buttons: list[str] | tuple[str, ...]) -> str | None:
+    """Deterministic A > B > X > Y arbitration for simultaneous front-grapple inputs."""
+    present = {b for b in buttons if b in BUTTON_PRIORITY}
+    for b in BUTTON_PRIORITY:
+        if b in present:
+            return b
+    return None
+
+
+# RC2: Dedicated Rear Waistlock Grapple Defaults (used whenever grapple_stance == "rear")
+DEFAULT_REAR_GRAPPLE_LOADOUT: dict[str, str] = {
+    "A": "BACK DROP",
+    "B": "ATOMIC DROP",
+    "X": "SUPLEX",
+    "Y": "IRISH WHIP",
+}
+
+REAR_STYLE_GRAPPLE_LOADOUTS: dict[str, dict[str, str]] = {
+    "technical":  {"A": "SUPLEX",    "B": "ATOMIC DROP", "X": "BACKBREAKER",          "Y": "IRISH WHIP"},
+    "dirty_tech": {"A": "BACK DROP", "B": "ATOMIC DROP", "X": "CHOKEHOLD",            "Y": "IRISH WHIP"},
+    "powerhouse": {"A": "BACK DROP", "B": "BACKBREAKER", "X": "POWERBOMB",            "Y": "IRISH WHIP"},
+    "brawler":    {"A": "BACK DROP", "B": "ATOMIC DROP", "X": "SWINGING NECKBREAKER", "Y": "IRISH WHIP"},
+    "highflyer":  {"A": "SUPLEX",    "B": "ATOMIC DROP", "X": "SWINGING NECKBREAKER", "Y": "IRISH WHIP"},
+    "allrounder": {"A": "SUPLEX",    "B": "ATOMIC DROP", "X": "BACKBREAKER",          "Y": "IRISH WHIP"},
+    "striker":    {"A": "SUPLEX",    "B": "ATOMIC DROP", "X": "SWINGING NECKBREAKER", "Y": "IRISH WHIP"},
+}
+
+
+def resolve_rear_grapple_move(
+    btn: str,
+    *,
+    wrestler_id: str | None = None,
+    target_damage: float = 0.0,
+    roster_entry: dict[str, Any] | None = None,
+    config: DamageTierConfig | None = None,
+) -> str:
+    """Resolve logical button (A/B/X/Y) for a Rear Waistlock Grapple based on legend kit & defender damage."""
+    b = btn if btn in DEFAULT_REAR_GRAPPLE_LOADOUT else "A"
+    cfg = config if config is not None else ACTIVE_DAMAGE_TIER_CONFIG
+    tier = classify_damage_tier(target_damage, config=cfg)
+    tier_lbl = classify_damage_tier_label(target_damage, config=cfg)
+    tier_aliases = (tier, tier_lbl)
+
+    if roster_entry is not None:
+        rear_map = roster_entry.get("rear_grapple_loadout")
+        if isinstance(rear_map, dict):
+            for t_key in tier_aliases:
+                t_sub = rear_map.get(t_key)
+                if isinstance(t_sub, dict) and b in t_sub:
+                    return str(t_sub[b])
+            if b in rear_map and isinstance(rear_map[b], str):
+                return str(rear_map[b])
+        style = str(roster_entry.get("ai_style", ""))
+        if style in REAR_STYLE_GRAPPLE_LOADOUTS:
+            return REAR_STYLE_GRAPPLE_LOADOUTS[style][b]
+
+    return DEFAULT_REAR_GRAPPLE_LOADOUT[b]
+
+
+def resolve_front_grapple_move(
+    btn: str,
+    *,
+    wrestler_id: str | None = None,
+    target_damage: float = 0.0,
+    roster_entry: dict[str, Any] | None = None,
+    config: DamageTierConfig | None = None,
+    use_signature_loadout: bool = False,
+) -> str:
+    """Resolve logical front-grapple button (A/B/X/Y) from defender's accumulated damage tier.
+
+    No directional input or extra confirmation is required.
+    """
+    b = btn if btn in DEFAULT_FRONT_GRAPPLE_LOADOUT else "A"
+    cfg = config if config is not None else ACTIVE_DAMAGE_TIER_CONFIG
+    tier = classify_damage_tier(target_damage, config=cfg)
+    tier_lbl = classify_damage_tier_label(target_damage, config=cfg)
+    tier_aliases = (tier, tier_lbl)
+
+    if roster_entry is not None:
+        loadout = roster_entry.get("grapple_loadout")
+        if isinstance(loadout, dict):
+            for t_key in tier_aliases:
+                tier_map = loadout.get(t_key)
+                if isinstance(tier_map, dict) and b in tier_map:
+                    return str(tier_map[b])
+            if b in loadout and isinstance(loadout[b], str):
+                return str(loadout[b])
+        if use_signature_loadout:
+            sig_loadout = roster_entry.get("signature_grapple_loadout")
+            if isinstance(sig_loadout, dict):
+                for t_key in tier_aliases:
+                    tier_map = sig_loadout.get(t_key)
+                    if isinstance(tier_map, dict) and b in tier_map:
+                        return str(tier_map[b])
+
+    # Default locked 4-tier mapping with graceful fallback toggles for lower-tier test compatibility
+    if tier == "CRITICAL" and not cfg.critical_tier_active:
+        eff_tier = "HEAVY" if cfg.high_tier_active else "MEDIUM"
+    elif tier == "HEAVY" and not cfg.high_tier_active:
+        eff_tier = "MEDIUM"
+    else:
+        eff_tier = tier
+    return DEFAULT_TIER_GRAPPLE_LOADOUTS.get(eff_tier, DEFAULT_FRONT_GRAPPLE_LOADOUT)[b]
+
+
+def build_move_selection_snapshot(
+    btn: str,
+    *,
+    attacker_id: str,
+    defender_id: str,
+    defender_damage: float,
+    facing: str,
+    anchor_x: float,
+    anchor_y: float,
+    roster_entry: dict[str, Any] | None = None,
+    accept_tick: int = 0,
+    config: DamageTierConfig | None = None,
+) -> MoveSelectionSnapshot:
+    """Resolve and freeze a front-grapple move selection once on input acceptance."""
+    d_norm = normalize_accumulated_damage(defender_damage)
+    tier_lbl = classify_damage_tier_label(d_norm, config=config)
+    move_id = resolve_front_grapple_move(
+        btn,
+        wrestler_id=attacker_id,
+        target_damage=d_norm,
+        roster_entry=roster_entry,
+        config=config,
+    )
+    return MoveSelectionSnapshot(
+        move_id=move_id,
+        input_btn=btn,
+        defender_damage=d_norm,
+        damage_tier=tier_lbl,
+        attacker_id=attacker_id,
+        defender_id=defender_id,
+        facing=facing,
+        anchor_x=float(anchor_x),
+        anchor_y=float(anchor_y),
+        accept_tick=int(accept_tick),
+    )
+
+
+@dataclass(frozen=True)
+class TickPoseRow:
+    """Inclusive 60 Hz tick pose-pair entry matching grapple specs."""
+
+    t0: int
+    t1: int
+    atk_pose: str
+    vic_pose: str
+    atk_f: float               # Attacker local +F (forward) root offset in 1280x720 world units
+    atk_u: float               # Attacker local +U (elevation above mat)
+    vic_f: float               # Authored fallback defender local +F root offset
+    vic_u: float               # Authored fallback defender local +U elevation
+    atk_in_front: bool = True
+    vic_same_facing: bool = False
+    contact: tuple[str, str] | None = None  # (attacker_anchor_key, defender_anchor_key)
+    contact_bias: tuple[float, float] = (0.0, 0.0)  # Fine (+F, +U) clearance offset
+    defender_owned: bool = True
+    trail: bool = False
+    grip: str = "none"
+    atk_l: float = 0.0         # Optional lateral (+L) ring-plane depth arc for rotational throws
+    vic_l: float = 0.0
+
+
+@dataclass(frozen=True)
+class PairedMoveSpec:
+    """Authoritative tick-based paired animation specification."""
+
+    move_id: str
+    input_btn: str
+    end_tick: int                          # Exclusive end tick at 60 Hz
+    primary_impact_tick: int | None        # Exact tick where damage & primary impact fire ONCE
+    secondary_landing_tick: int | None     # Optional soft mat drop/rollover (zero extra damage)
+    defender_release_tick: int | None      # Optional early defender release (e.g. Irish Whip t=18)
+    attacker_end_state: str
+    defender_end_state: str
+    sfx_ticks: tuple[tuple[int, str], ...]
+    poses: tuple[TickPoseRow, ...]
+
+    def row_at_tick(self, tick: int) -> TickPoseRow:
+        t = max(0, min(self.end_tick - 1, int(tick)))
+        for row in self.poses:
+            if row.t0 <= t <= row.t1:
+                return row
+        return self.poses[-1]
+
+
+# =============================================================================
+#  TIER-1 LOW-DAMAGE 60 Hz TICK TABLES (1:1 WITH grapple_animation_spec.md — UNCHANGED!)
+# =============================================================================
+
+BODY_SLAM_SPEC = PairedMoveSpec(
+    move_id="BODY SLAM",
+    input_btn="A",
+    end_tick=54,
+    primary_impact_tick=34,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (14, "lift"), (34, "slam"), (37, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",    "grapple_lock",       -30.0, 0.0,  30.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "scoop_crouch",    "grapple_headlock_vic",-22.0, 0.0,  22.0,  0.0, True,  False, ("upper_hand", "upper_back"), (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(6,  8,  "scoop_crouch",    "vic_cradled",        -16.0, 0.0,  14.0, 14.0, False, False, ("upper_hand", "mid_back"),   (0.0, -4.0), True, False, "waist"),
+        TickPoseRow(9,  11, "fg_scoop_lift",   "vic_cradled",        -12.0, 0.0,  10.0, 34.0, False, False, ("chest_cradle", "mid_back"), (2.0, -6.0), True, False, "cradle"),
+        TickPoseRow(12, 14, "fg_scoop_lift",   "vic_cradled",        -10.0, 0.0,   6.0, 56.0, False, False, ("chest_cradle", "mid_back"), (2.0,  0.0), True, False, "cradle"),
+        TickPoseRow(15, 17, "fg_cradle_hold",  "vic_overhead_flat",   -8.0, 0.0,   4.0, 74.0, False, False, ("chest_cradle", "mid_back"), (4.0,  4.0), True, False, "cradle"),
+        TickPoseRow(18, 21, "fg_cradle_hold",  "vic_overhead_flat",   -8.0, 0.0,   6.0, 82.0, False, False, ("chest_cradle", "mid_back"), (4.0,  8.0), True, False, "cradle"),
+        TickPoseRow(22, 24, "fg_slam_release", "fg_vic_bs_descend",   -4.0, 0.0,  30.0, 62.0, False, False, None,                         (0.0,  0.0), True, True,  "cradle"),
+        TickPoseRow(25, 27, "fg_slam_release", "fg_vic_bs_descend",    0.0, 0.0,  44.0, 40.0, False, False, None,                         (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(28, 30, "fg_slam_release", "fg_vic_bs_descend",    2.0, 0.0,  54.0, 22.0, True,  False, None,                         (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(31, 33, "slam_drive",      "fg_vic_bs_descend",    0.0, 0.0,  58.0,  8.0, True,  False, None,                         (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(34, 36, "slam_drive",      "vic_mat_bounce",      -4.0, 0.0,  62.0,  0.0, True,  False, None,                         (0.0,  0.0), True, False, "none"),
+        TickPoseRow(37, 39, "fg_scoop_lift",   "vic_mat_bounce",     -12.0, 0.0,  72.0, 14.0, True,  False, None,                         (0.0,  0.0), True, False, "none"),
+        TickPoseRow(40, 44, "grapple_lock",    "down",               -20.0, 0.0,  78.0,  0.0, True,  False, None,                         (0.0,  0.0), True, False, "none"),
+        TickPoseRow(45, 53, "idle",            "down",               -24.0, 0.0,  78.0,  0.0, True,  False, None,                         (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+BACKBREAKER_SPEC = PairedMoveSpec(
+    move_id="BACKBREAKER",
+    input_btn="B",
+    end_tick=65,
+    primary_impact_tick=34,
+    secondary_landing_tick=49,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (14, "lift"), (34, "slam_heavy"), (49, "mat")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",      "grapple_lock",        -30.0, 0.0,  30.0,  0.0, True,  False, None,                        (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "scoop_crouch",      "grapple_headlock_vic",-20.0, 0.0,  20.0,  0.0, True,  False, ("upper_hand", "upper_back"),(0.0,  0.0), True, False, "waist"),
+        TickPoseRow(6,  8,  "scoop_crouch",      "vic_cradled",         -16.0, 0.0,  14.0, 14.0, False, False, ("upper_hand", "mid_back"),  (0.0, -4.0), True, False, "waist"),
+        TickPoseRow(9,  11, "fg_scoop_lift",     "vic_cradled",         -12.0, 0.0,  10.0, 36.0, False, False, ("chest_cradle", "mid_back"),(2.0, -4.0), True, False, "cradle"),
+        TickPoseRow(12, 14, "fg_scoop_lift",     "vic_cradled",         -10.0, 0.0,   6.0, 56.0, False, False, ("chest_cradle", "mid_back"),(2.0,  0.0), True, False, "cradle"),
+        TickPoseRow(15, 18, "fg_cradle_hold",    "vic_overhead_flat",    -8.0, 0.0,   6.0, 78.0, False, False, ("chest_cradle", "mid_back"),(4.0,  6.0), True, False, "cradle"),
+        TickPoseRow(19, 21, "fg_bb_lunge",       "vic_overhead_flat",    -6.0, 0.0,   8.0, 68.0, False, False, ("chest_cradle", "mid_back"),(6.0,  4.0), True, False, "cradle"),
+        TickPoseRow(22, 24, "fg_bb_lunge",       "vic_overhead_flat",    -6.0, 0.0,  10.0, 58.0, False, False, ("chest_cradle", "mid_back"),(8.0, -2.0), True, False, "cradle"),
+        TickPoseRow(25, 27, "fg_bb_knee_ready",  "vic_overhead_flat",    -6.0, 0.0,  18.0, 52.0, False, False, ("knee_top", "lower_back"),  (0.0, 20.0), True, False, "cradle"),
+        TickPoseRow(28, 30, "fg_bb_knee_ready",  "fg_vic_bb_arch",       -6.0, 0.0,  18.0, 42.0, False, False, ("knee_top", "lower_back"),  (0.0, 12.0), True, False, "cradle"),
+        TickPoseRow(31, 33, "fg_bb_knee_ready",  "fg_vic_bb_arch",       -6.0, 0.0,  18.0, 34.0, False, False, ("knee_top", "lower_back"),  (0.0,  5.0), True, True,  "cradle"),
+        TickPoseRow(34, 36, "fg_bb_knee_impact", "fg_vic_bb_arch",       -6.0, 0.0,  18.0, 26.0, False, False, ("knee_top", "lower_back"),  (0.0,  0.0), True, False, "cradle"),
+        TickPoseRow(37, 40, "fg_bb_knee_impact", "fg_vic_bb_arch",       -6.0, 0.0,  18.0, 28.0, False, False, ("knee_top", "lower_back"),  (0.0,  2.0), True, False, "cradle"),
+        TickPoseRow(41, 43, "fg_bb_release",     "fg_vic_bb_rolloff",    -8.0, 0.0,  36.0, 24.0, False, False, ("knee_top", "lower_back"),  (16.0, 0.0), True, False, "none"),
+        TickPoseRow(44, 46, "fg_bb_release",     "fg_vic_bb_rolloff",   -10.0, 0.0,  50.0, 14.0, False, False, None,                        (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(47, 48, "fg_bb_release",     "fg_vic_bs_descend",   -12.0, 0.0,  58.0,  6.0, True,  False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(49, 51, "getup_knee",        "vic_mat_bounce",      -16.0, 0.0,  62.0,  0.0, True,  False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(52, 56, "getup_push",        "down",                -20.0, 0.0,  64.0,  0.0, True,  False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(57, 64, "getup_rise",        "down",                -24.0, 0.0,  64.0,  0.0, True,  False, None,                        (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+DDT_SPEC = PairedMoveSpec(
+    move_id="DDT",
+    input_btn="X",
+    end_tick=67,
+    primary_impact_tick=31,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (18, "whiff"), (31, "slam_heavy"), (46, "mat")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",  "grapple_lock",          -30.0, 0.0,  30.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "facelock",      "vic_facelocked",        -24.0, 0.0,  24.0,  0.0, True, False, ("facelock_arm", "head"),    (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(6,  8,  "facelock",      "vic_facelocked",        -24.0, 0.0,  22.0,  0.0, True, False, ("facelock_arm", "head"),    (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(9,  12, "facelock",      "vic_facelocked",        -24.0, 0.0,  22.0,  0.0, True, False, ("facelock_arm", "head"),    (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(13, 15, "fg_ddt_lean",   "fg_vic_ddt_pitch",      -26.0, 0.0,  20.0,  0.0, True, False, ("facelock_arm", "head"),    (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(16, 18, "fg_ddt_lean",   "fg_vic_ddt_pitch",      -30.0, 0.0,  22.0,  6.0, True, False, ("facelock_arm", "head"),    (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(19, 21, "fg_ddt_fall",   "fg_vic_ddt_pitch",      -36.0,  6.0, 26.0, 14.0, True, False, ("facelock_arm", "head"),    (2.0,  0.0), True, True,  "facelock"),
+        TickPoseRow(22, 24, "fg_ddt_fall",   "fg_vic_ddt_spike",      -42.0,  6.0, 32.0, 18.0, True, False, ("facelock_arm", "head"),    (4.0,  0.0), True, True,  "facelock"),
+        TickPoseRow(25, 27, "fg_ddt_fall",   "fg_vic_ddt_spike",      -46.0,  2.0, 36.0,  8.0, True, False, ("facelock_arm", "head"),    (4.0, -4.0), True, True,  "facelock"),
+        TickPoseRow(28, 30, "fg_ddt_land",   "fg_vic_ddt_spike",      -50.0,  0.0, 36.0,  3.0, True, False, None,                        (0.0,  0.0), True, True,  "facelock"),
+        TickPoseRow(31, 33, "fg_ddt_land",   "fg_vic_ddt_spike",      -52.0,  0.0, 38.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(34, 36, "down",          "fg_vic_ddt_prone_roll", -58.0,  0.0, 48.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(37, 40, "getup_elbow",   "fg_vic_ddt_prone_roll", -60.0,  0.0, 54.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(41, 44, "getup_elbow",   "fg_vic_ddt_prone_roll", -60.0,  0.0, 58.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(45, 48, "getup_knee",    "vic_mat_bounce",        -60.0,  0.0, 60.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(49, 53, "getup_knee",    "down",                  -58.0,  0.0, 60.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(54, 59, "getup_push",    "down",                  -56.0,  0.0, 60.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+        TickPoseRow(60, 66, "getup_rise",    "down",                  -52.0,  0.0, 60.0,  0.0, True, False, None,                        (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+IRISH_WHIP_SPEC = PairedMoveSpec(
+    move_id="IRISH WHIP",
+    input_btn="Y",
+    end_tick=26,
+    primary_impact_tick=None,
+    secondary_landing_tick=None,
+    defender_release_tick=18,
+    attacker_end_state="idle",
+    defender_end_state="rope_run",
+    sfx_ticks=((3, "grab"), (14, "whiff")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",  "grapple_lock",    -30.0, 0.0, 30.0, 0.0, True,  False, None,               (0.0, 0.0), True,  False, "collar"),
+        TickPoseRow(3,  5,  "fg_whip_wrist", "grapple_lock",    -26.0, 0.0, 22.0, 0.0, True,  False, ("wrist", "wrist"), (0.0, 0.0), True,  False, "wrist"),
+        TickPoseRow(6,  8,  "whip_pull",     "fg_vic_whip_turn",-28.0, 0.0, 14.0, 0.0, True,  True,  ("wrist", "wrist"), (2.0, 0.0), True,  False, "wrist"),
+        TickPoseRow(9,  11, "whip_pull",     "fg_vic_whip_turn",-18.0, 0.0, 28.0, 0.0, False, True,  ("wrist", "wrist"), (4.0, 0.0), True,  False, "wrist"),
+        TickPoseRow(12, 14, "whip_hurl",     "fg_vic_whip_turn", -8.0, 0.0, 52.0, 0.0, True,  True,  ("wrist", "wrist"), (8.0, 0.0), True,  True,  "wrist"),
+        TickPoseRow(15, 17, "whip_hurl",     "fg_vic_whip_turn", -4.0, 0.0, 74.0, 0.0, True,  True,  None,               (0.0, 0.0), True,  True,  "none"),
+        TickPoseRow(18, 20, "whip_hurl",     "run",              -6.0, 0.0, 96.0, 0.0, True,  True,  None,               (0.0, 0.0), False, False, "none"),
+        TickPoseRow(21, 23, "grapple_reach", "run",             -12.0, 0.0, 96.0, 0.0, True,  True,  None,               (0.0, 0.0), False, False, "none"),
+        TickPoseRow(24, 25, "idle",          "run",             -16.0, 0.0, 96.0, 0.0, True,  True,  None,               (0.0, 0.0), False, False, "none"),
+    ),
+)
+
+
+# =============================================================================
+#  TIER-2 MEDIUM-DAMAGE 60 Hz TICK TABLES (1:1 WITH medium_damage_grapple_spec.md §§ 4–6)
+# =============================================================================
+
+# A (Medium) — VERTICAL SUPLEX (66 ticks / 1.10s, primary impact tick 34)
+# Classic front-facelock lift -> brief fully inverted apex -> controlled backward slam -> roll/kneel/rise!
+VERTICAL_SUPLEX_SPEC = PairedMoveSpec(
+    move_id="VERTICAL SUPLEX",
+    input_btn="A",
+    end_tick=66,
+    primary_impact_tick=34,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (12, "lift"), (34, "slam_heavy"), (37, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",    "grapple_lock",        -30.0, 0.0,  30.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "facelock",        "vic_facelocked",      -24.0, 0.0,  24.0,  0.0, True,  False, ("facelock_arm", "head"),      (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(6,  8,  "mg_sup_crouch",   "vic_facelocked",      -22.0, 0.0,  20.0,  0.0, True,  False, ("facelock_arm", "head"),      (0.0,  0.0), True, False, "facelock"),
+        TickPoseRow(9,  11, "mg_sup_lift_mid", "mg_vic_sup_toeoff",   -16.0, 0.0,  16.0, 18.0, True,  False, None,                          (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(12, 14, "mg_sup_lift_mid", "mg_vic_sup_diag_up",  -12.0, 0.0,  12.0, 44.0, True,  False, None,                          (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(15, 17, "mg_sup_apex",     "mg_vic_sup_near_inv",  -8.0, 0.0,   4.0, 68.0, True,  False, ("facelock_arm", "upper_back"),(2.0, -14.0), True, False, "shoulder"),
+        TickPoseRow(18, 21, "mg_sup_apex",     "mg_vic_sup_inverted",  -8.0, 0.0,  -4.0, 76.0, True,  False, ("facelock_arm", "upper_back"),(0.0, -12.0), True, False, "shoulder"),
+        TickPoseRow(22, 24, "mg_sup_fall_1",   "mg_vic_sup_desc_1",   -14.0, 0.0, -24.0, 66.0, False, False, None,                          (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(25, 27, "mg_sup_fall_2",   "mg_vic_sup_desc_2",   -24.0, 6.0, -48.0, 48.0, False, False, None,                          (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(28, 30, "mg_sup_fall_3",   "mg_vic_sup_desc_2",   -34.0, 4.0, -68.0, 26.0, False, False, None,                          (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(31, 33, "mg_sup_fall_3",   "mg_vic_sup_desc_3",   -42.0, 0.0, -82.0,  9.0, False, False, None,                          (0.0,  0.0), True, True,  "facelock"),
+        TickPoseRow(34, 35, "mg_sup_impact",   "vic_mat_bounce",      -40.0, 0.0, -94.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(36, 39, "mg_sup_impact",   "vic_mat_bounce",      -36.0, 0.0, -98.0, 12.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(40, 44, "mg_sup_roll",     "down",                -24.0, 0.0,-102.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(45, 49, "getup_knee",      "down",                 -8.0, 0.0,-102.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(50, 55, "getup_push",      "down",                  4.0, 0.0,-102.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(56, 65, "getup_rise",      "down",                 12.0, 0.0,-102.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+# B (Medium) — PILEDRIVER (72 ticks / 1.20s, primary seated impact tick 36, rollover mat settle tick 49 [0 dmg])
+# Classic front-facing seated piledriver, visibly distinct from Vertical Suplex!
+PILEDRIVER_SPEC = PairedMoveSpec(
+    move_id="PILEDRIVER",
+    input_btn="B",
+    end_tick=72,
+    primary_impact_tick=36,
+    secondary_landing_tick=49,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (14, "lift"), (36, "slam_heavy"), (49, "mat")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",      "grapple_lock",       -30.0,  0.0, 30.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "facelock",          "vic_facelocked",     -24.0,  0.0, 22.0,  0.0, True,  False, ("facelock_arm", "head"),      (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(6,  9,  "mg_pd_wide_crouch", "mg_vic_pd_folded",   -20.0,  0.0, 20.0,  0.0, True,  False, ("upper_hand", "waist"),       (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(10, 12, "mg_pd_wide_crouch", "mg_vic_pd_toeoff",   -18.0,  0.0, 16.0, 14.0, True,  False, None,                          (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(13, 15, "mg_pd_lift_mid",    "mg_vic_pd_toeoff",   -16.0,  0.0, 14.0, 28.0, True,  False, None,                          (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(16, 18, "mg_pd_lift_mid",    "mg_vic_pd_diag_inv", -14.0,  0.0, 12.0, 44.0, True,  False, None,                          (0.0,  0.0), True, False, "cradle"),
+        TickPoseRow(19, 22, "mg_pd_apex_hold",   "mg_vic_pd_inverted", -12.0,  0.0, 10.0, 48.0, False, True,  ("chest_cradle", "waist"),     (4.0,  8.0), True, False, "cradle"),
+        TickPoseRow(23, 26, "mg_pd_apex_hold",   "mg_vic_pd_inverted", -12.0,  0.0, 10.0, 50.0, False, True,  ("chest_cradle", "waist"),     (4.0, 10.0), True, False, "cradle"),
+        TickPoseRow(27, 29, "mg_pd_drop_1",      "mg_vic_pd_inverted", -12.0,  4.0, 10.0, 44.0, False, True,  ("chest_cradle", "waist"),     (4.0,  6.0), True, False, "cradle"),
+        TickPoseRow(30, 32, "mg_pd_drop_2",      "mg_vic_pd_drop",     -14.0, 10.0, 10.0, 34.0, False, True,  ("thigh_pocket", "crown"),     (0.0,  8.0), True, True,  "cradle"),
+        TickPoseRow(33, 35, "mg_pd_drop_3",      "mg_vic_pd_drop",     -14.0,  4.0, 10.0, 20.0, False, True,  ("thigh_pocket", "crown"),     (0.0,  4.0), True, True,  "cradle"),
+        TickPoseRow(36, 37, "mg_pd_sit_impact",  "mg_vic_pd_impact",   -16.0,  0.0, 10.0,  8.0, False, True,  ("thigh_pocket", "crown"),     (0.0,  0.0), True, False, "cradle"),
+        TickPoseRow(38, 40, "mg_pd_sit_release", "mg_vic_pd_tip_away", -20.0,  0.0, 24.0,  6.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(41, 44, "mg_pd_sit_release", "mg_vic_pd_roll_out", -26.0,  0.0, 40.0,  4.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(45, 48, "mg_pd_turn_hand",   "mg_vic_pd_back_roll",-34.0,  0.0, 56.0,  0.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(49, 53, "getup_knee",        "down",               -42.0,  0.0, 66.0,  0.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(54, 59, "getup_push",        "down",               -46.0,  0.0, 68.0,  0.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(60, 71, "getup_rise",        "down",               -50.0,  0.0, 68.0,  0.0, True,  True,  None,                          (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+# X / provisional C (Medium) — GRAPPLE HEADBUTT (30 ticks / 0.50s, contact tick 11, standing stagger!)
+HEADBUTT_SPEC = PairedMoveSpec(
+    move_id="HEADBUTT",
+    input_btn="X",
+    end_tick=30,
+    primary_impact_tick=11,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="hit",
+    sfx_ticks=((4, "grab"), (11, "punch_3")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",  "grapple_lock",        -30.0, 0.0, 30.0, 0.0, True, False, None,                             (0.0, 0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "mg_hb_grip",    "mg_vic_hb_held",      -28.0, 0.0, 28.0, 0.0, True, False, ("upper_hand", "shoulder_grip"),  (0.0, 0.0), True, False, "collar"),
+        TickPoseRow(6,  8,  "mg_hb_cock",    "mg_vic_hb_held",      -28.0, 0.0, 28.0, 0.0, True, False, ("upper_hand", "shoulder_grip"),  (2.0, 0.0), True, False, "collar"),
+        TickPoseRow(9,  10, "mg_hb_lunge",   "mg_vic_hb_held",      -26.0, 0.0, 24.0, 0.0, True, False, ("forehead", "forehead"),         (8.0, 0.0), True, False, "collar"),
+        TickPoseRow(11, 12, "mg_hb_contact", "mg_vic_hb_impact",    -26.0, 0.0, 22.0, 0.0, True, False, ("forehead", "forehead"),        (-8.0, 0.0), True, False, "collar"),
+        TickPoseRow(13, 15, "mg_hb_recoil",  "mg_vic_hb_stagger_1", -28.0, 0.0, 42.0, 0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(16, 19, "mg_hb_recoil",  "mg_vic_hb_stagger_1", -28.0, 0.0, 56.0, 0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(20, 23, "grapple_lock",  "mg_vic_hb_stagger_2", -28.0, 0.0, 68.0, 0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(24, 29, "idle",          "mg_vic_hb_stagger_2", -28.0, 0.0, 74.0, 0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# =============================================================================
+#  TIER-3 HIGH-DAMAGE 60 Hz TICK TABLES (1:1 WITH high_damage_grapple_spec.md §§ 4–6)
+# =============================================================================
+
+# A (High) — STANDING RELEASE POWERBOMB (78 ticks / 1.30s, primary impact tick 48, NO sit-out, NO pin!)
+POWERBOMB_SPEC = PairedMoveSpec(
+    move_id="POWERBOMB",
+    input_btn="A",
+    end_tick=78,
+    primary_impact_tick=48,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (14, "lift"), (34, "whiff"), (48, "slam_heavy"), (51, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",        "grapple_lock",          -30.0, 0.0, 30.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "hg_pb_prep",          "vic_facelocked",        -24.0, 0.0, 22.0,  0.0, True,  False, ("upper_hand", "waist"),       (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(6,  8,  "hg_pb_prep",          "mg_vic_pd_folded",      -22.0, 0.0, 20.0,  0.0, True,  False, ("upper_hand", "waist"),       (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(9,  11, "hg_pb_crouch_deep",   "mg_vic_pd_toeoff",      -20.0, 0.0, 18.0, 12.0, True,  False, None,                          (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(12, 14, "hg_pb_lift_rise",     "hg_vic_pb_curl",        -18.0, 0.0, 14.0, 30.0, True,  False, None,                          (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(15, 17, "hg_pb_lift_rise",     "hg_vic_pb_inv_lift",    -14.0, 0.0, 10.0, 56.0, True,  False, None,                          (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(18, 20, "hg_pb_hoist_hi",      "hg_vic_pb_rot_up",      -12.0, 0.0,  4.0, 82.0, False, False, None,                          (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(21, 23, "hg_pb_apex_stand",    "hg_vic_pb_seated_apex", -12.0, 0.0,  0.0, 94.0, False, False, ("shoulder_seat", "seat_hips"),(0.0, -4.0), True, False, "overhead"),
+        TickPoseRow(24, 27, "hg_pb_apex_stand",    "hg_vic_pb_seated_apex", -12.0, 0.0,  0.0, 96.0, False, False, ("shoulder_seat", "seat_hips"),(0.0, -2.0), True, False, "overhead"),
+        TickPoseRow(28, 30, "hg_pb_drive_1",       "hg_vic_pb_tilt_back",   -10.0, 0.0, 18.0, 86.0, False, False, None,                          (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(31, 33, "hg_pb_drive_1",       "hg_vic_pb_desc_1",       -8.0, 0.0, 34.0, 68.0, False, False, None,                          (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(34, 36, "hg_pb_drive_1",       "hg_vic_pb_desc_1",       -6.0, 0.0, 48.0, 50.0, True,  False, None,                          (0.0,  0.0), True, True,  "waist"),
+        TickPoseRow(37, 39, "hg_pb_drive_2",       "hg_vic_pb_desc_2",       -4.0, 0.0, 60.0, 34.0, True,  False, None,                          (0.0,  0.0), True, True,  "waist"),
+        TickPoseRow(40, 42, "hg_pb_drive_2",       "hg_vic_pb_desc_2",       -4.0, 0.0, 68.0, 20.0, True,  False, None,                          (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(43, 45, "hg_pb_drive_2",       "hg_vic_pb_pre_imp",      -4.0, 0.0, 74.0, 10.0, True,  False, None,                          (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(46, 47, "hg_pb_release",       "hg_vic_pb_pre_imp",      -6.0, 0.0, 78.0,  4.0, True,  False, None,                          (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(48, 49, "hg_pb_impact_recoil", "hg_vic_pb_impact",       -8.0, 0.0, 80.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(50, 52, "hg_pb_impact_recoil", "vic_mat_bounce",        -10.0, 0.0, 84.0, 10.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(53, 56, "hg_pb_impact_recoil", "down",                  -16.0, 0.0, 88.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(57, 62, "grapple_lock",        "down",                  -24.0, 0.0, 88.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(63, 69, "idle",                "down",                  -28.0, 0.0, 88.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+        TickPoseRow(70, 77, "idle",                "down",                  -30.0, 0.0, 88.0,  0.0, True,  False, None,                          (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+# B (High) — ROTATING SPINEBUSTER (66 ticks / 1.10s, primary impact tick 39, explosive short lift + pivot!)
+SPINEBUSTER_SPEC = PairedMoveSpec(
+    move_id="SPINEBUSTER",
+    input_btn="B",
+    end_tick=66,
+    primary_impact_tick=39,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (10, "lift"), (22, "whiff"), (39, "slam_heavy"), (42, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",     "grapple_lock",      -30.0, 0.0, 30.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "collar",  0.0,  0.0),
+        TickPoseRow(3,  5,  "hg_sb_squat",      "grapple_lock",      -22.0, 0.0, 22.0,  0.0, True,  False, ("upper_hand", "waist"),   (0.0, 0.0), True, False, "waist",   0.0,  0.0),
+        TickPoseRow(6,  8,  "hg_sb_squat",      "vic_facelocked",    -18.0, 0.0, 18.0,  0.0, True,  False, ("upper_hand", "waist"),   (0.0, 0.0), True, False, "waist",   0.0,  0.0),
+        TickPoseRow(9,  11, "hg_sb_carry",      "hg_vic_sb_air",     -14.0, 0.0, 16.0, 22.0, False, False, None,                      (0.0, 0.0), True, False, "cradle",  2.0, -2.0),
+        TickPoseRow(12, 14, "hg_sb_carry",      "hg_vic_sb_air",     -10.0, 0.0, 18.0, 34.0, False, False, None,                      (0.0, 0.0), True, False, "cradle",  4.0, -4.0),
+        TickPoseRow(15, 17, "hg_sb_pivot_1",    "hg_vic_sb_turn_1",   -6.0, 0.0, 20.0, 34.0, False, False, None,                      (0.0, 0.0), True, False, "cradle",  8.0, -8.0),
+        TickPoseRow(18, 20, "hg_sb_turn_34",    "hg_vic_sb_turn_1",   -2.0, 0.0, 24.0, 36.0, True,  False, None,                      (0.0, 0.0), True, True,  "cradle", 10.0, -6.0),
+        TickPoseRow(21, 23, "hg_sb_turn_34",    "hg_vic_sb_turn_2",    4.0, 0.0, 34.0, 34.0, True,  False, None,                      (0.0, 0.0), True, True,  "cradle",  8.0, -2.0),
+        TickPoseRow(24, 26, "hg_sb_drive_low",  "hg_vic_sb_turn_2",    8.0, 0.0, 46.0, 28.0, True,  False, None,                      (0.0, 0.0), True, True,  "waist",   4.0,  2.0),
+        TickPoseRow(27, 29, "hg_sb_drive_low",  "hg_vic_sb_desc",     10.0, 0.0, 56.0, 22.0, True,  False, None,                      (0.0, 0.0), True, True,  "waist",   2.0,  2.0),
+        TickPoseRow(30, 32, "hg_sb_drive_low",  "hg_vic_sb_desc",     12.0, 0.0, 64.0, 15.0, True,  False, None,                      (0.0, 0.0), True, True,  "waist",   0.0,  0.0),
+        TickPoseRow(33, 35, "hg_sb_drive_low",  "hg_vic_sb_desc",     12.0, 0.0, 72.0,  9.0, True,  False, None,                      (0.0, 0.0), True, True,  "none",    0.0,  0.0),
+        TickPoseRow(36, 38, "hg_sb_impact_low", "hg_vic_sb_pre_imp",  12.0, 0.0, 76.0,  4.0, True,  False, None,                      (0.0, 0.0), True, True,  "none",    0.0,  0.0),
+        TickPoseRow(39, 40, "hg_sb_impact_low", "hg_vic_sb_impact",   10.0, 0.0, 78.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+        TickPoseRow(41, 43, "hg_sb_impact_low", "vic_mat_bounce",      6.0, 0.0, 82.0,  9.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+        TickPoseRow(44, 47, "hg_sb_withdraw",   "down",               -2.0, 0.0, 86.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+        TickPoseRow(48, 52, "hg_sb_withdraw",   "down",              -10.0, 0.0, 86.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+        TickPoseRow(53, 58, "grapple_lock",     "down",              -18.0, 0.0, 86.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+        TickPoseRow(59, 65, "idle",             "down",              -22.0, 0.0, 86.0,  0.0, True,  False, None,                      (0.0, 0.0), True, False, "none",    0.0,  0.0),
+    ),
+)
+
+# X (High) — SWINGING NECKBREAKER (60 ticks / 1.00s, primary impact tick 32, fast low-elevation rotational snap!)
+SWINGING_NECKBREAKER_SPEC = PairedMoveSpec(
+    move_id="SWINGING NECKBREAKER",
+    input_btn="X",
+    end_tick=60,
+    primary_impact_tick=32,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (15, "whiff"), (32, "slam_heavy"), (35, "mat")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",      "grapple_lock",        -30.0, 0.0, 30.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "collar",   0.0,  0.0),
+        TickPoseRow(3,  5,  "hg_nb_hold",        "mg_vic_hb_held",      -24.0, 0.0, 24.0,  0.0, True,  False, ("neck_hold", "head"),      (0.0, 0.0), True, False, "facelock", 0.0,  0.0),
+        TickPoseRow(6,  8,  "hg_nb_pivot",       "hg_vic_nb_turn_1",    -20.0, 0.0, 20.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "facelock",-4.0,  4.0),
+        TickPoseRow(9,  11, "hg_nb_pivot",       "hg_vic_nb_turn_1",    -14.0, 0.0, 14.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "facelock",-8.0,  8.0),
+        TickPoseRow(12, 14, "hg_nb_swing_turn",  "hg_vic_nb_turn_2",    -10.0, 0.0, 10.0,  0.0, False, False, None,                       (0.0, 0.0), True, False, "facelock",-6.0,  8.0),
+        TickPoseRow(15, 17, "hg_nb_swing_turn",  "hg_vic_nb_turn_2",    -16.0, 0.0, 18.0,  4.0, False, False, None,                       (0.0, 0.0), True, False, "facelock",-2.0,  6.0),
+        TickPoseRow(18, 20, "hg_nb_fall_diag",   "hg_vic_nb_turn_2",    -24.0, 4.0, 26.0,  8.0, False, False, None,                       (0.0, 0.0), True, True,  "facelock", 0.0,  4.0),
+        TickPoseRow(21, 23, "hg_nb_fall_diag",   "hg_vic_nb_fall_diag", -32.0, 8.0, 34.0, 14.0, True,  False, None,                       (0.0, 0.0), True, True,  "facelock", 0.0,  2.0),
+        TickPoseRow(24, 26, "hg_nb_fall_diag",   "hg_vic_nb_fall_diag", -40.0, 6.0, 42.0, 12.0, True,  False, None,                       (0.0, 0.0), True, True,  "facelock", 0.0,  0.0),
+        TickPoseRow(27, 29, "hg_nb_fall_diag",   "hg_vic_nb_fall_diag", -46.0, 2.0, 48.0,  7.0, True,  False, None,                       (0.0, 0.0), True, True,  "facelock", 0.0,  0.0),
+        TickPoseRow(30, 31, "hg_nb_land_side",   "hg_vic_nb_pre_imp",   -50.0, 0.0, 52.0,  3.0, True,  False, None,                       (0.0, 0.0), True, True,  "none",     0.0,  0.0),
+        TickPoseRow(32, 33, "hg_nb_land_side",   "hg_vic_nb_impact",    -52.0, 0.0, 56.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(34, 36, "hg_nb_land_side",   "vic_mat_bounce",      -54.0, 0.0, 62.0,  8.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(37, 40, "hg_nb_roll_recover","down",                -56.0, 0.0, 66.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(41, 44, "getup_knee",        "down",                -56.0, 0.0, 66.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(45, 49, "getup_push",        "down",                -52.0, 0.0, 66.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(50, 54, "getup_rise",        "down",                -48.0, 0.0, 66.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(55, 59, "idle",              "down",                -46.0, 0.0, 66.0,  0.0, True,  False, None,                       (0.0, 0.0), True, False, "none",     0.0,  0.0),
+    ),
+)
+
+# =============================================================================
+#  TIER-4 CRITICAL-DAMAGE 60 Hz FINISHER TIMELINES (1:1 WITH critical_damage_finisher_spec.md §§ 4–6)
+# =============================================================================
+
+# A (Critical) — RAZOR'S EDGE (96 ticks / 1.60s, impact tick 67, iconic wide-arm upright crucifix, standing finish!)
+RAZORS_EDGE_SPEC = PairedMoveSpec(
+    move_id="RAZOR'S EDGE",
+    input_btn="A",
+    end_tick=96,
+    primary_impact_tick=67,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (14, "lift"), (28, "crowd_pop_light"), (46, "whiff"), (67, "slam_finisher"), (71, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",        "grapple_lock",             -30.0, 0.0,  30.0,  0.0, True,  False, None,                               (0.0,  0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "cg_re_prep",          "vic_facelocked",           -24.0, 0.0,  22.0,  0.0, True,  False, ("upper_hand", "waist"),            (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(6,  8,  "cg_re_prep",          "cg_vic_re_fold",           -22.0, 0.0,  20.0,  0.0, True,  False, ("upper_hand", "waist"),            (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(9,  11, "cg_re_crouch_deep",   "mg_vic_pd_toeoff",         -20.0, 0.0,  16.0, 12.0, True,  False, None,                               (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(12, 14, "cg_re_lift_rise",     "hg_vic_pb_curl",           -18.0, 0.0,  12.0, 32.0, True,  False, None,                               (0.0,  0.0), True, False, "waist"),
+        TickPoseRow(15, 17, "cg_re_lift_rise",     "cg_vic_re_inv_lift",       -16.0, 0.0,   6.0, 56.0, True,  False, None,                               (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(18, 20, "cg_re_hoist_hi",      "cg_vic_re_rot_up",         -14.0, 0.0,  -4.0, 72.0, False, False, None,                               (0.0,  0.0), True, False, "shoulder"),
+        TickPoseRow(21, 23, "cg_re_hoist_hi",      "cg_vic_re_arms_open",      -12.0, 0.0, -14.0, 62.0, True,  True,  ("crucifix_grip", "crucifix_under"),(-2.0, -4.0), True, False, "overhead"),
+        TickPoseRow(24, 26, "cg_re_crucifix_hold", "cg_vic_re_arms_open",      -12.0, 0.0, -16.0, 66.0, True,  True,  ("crucifix_grip", "crucifix_under"),(-2.0, -2.0), True, False, "overhead"),
+        TickPoseRow(27, 29, "cg_re_crucifix_hold", "cg_vic_re_crucifix_hold",  -12.0, 0.0, -16.0, 70.0, True,  True,  ("crucifix_grip", "crucifix_under"),(-2.0,  0.0), True, False, "overhead"),
+        TickPoseRow(30, 33, "cg_re_crucifix_flex", "cg_vic_re_crucifix_settle",-12.0, 0.0, -16.0, 64.0, True,  True,  ("crucifix_grip", "crucifix_under"),(-2.0, -4.0), True, False, "overhead"),
+        TickPoseRow(34, 37, "cg_re_crucifix_hold", "cg_vic_re_crucifix_hold",  -12.0, 0.0, -16.0, 70.0, True,  True,  ("crucifix_grip", "crucifix_under"),(-2.0,  0.0), True, False, "overhead"),
+        TickPoseRow(38, 40, "cg_re_hoist_hi",      "cg_vic_re_tilt_release",   -10.0, 0.0,   4.0, 72.0, False, False, None,                               (0.0,  0.0), True, False, "overhead"),
+        TickPoseRow(41, 43, "cg_re_release_drive", "cg_vic_re_tilt_release",    -8.0, 0.0,  20.0, 68.0, False, False, None,                               (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(44, 46, "cg_re_release_drive", "cg_vic_re_desc_1",          -6.0, 0.0,  36.0, 58.0, False, False, None,                               (0.0,  0.0), True, True,  "shoulder"),
+        TickPoseRow(47, 49, "cg_re_release_drive", "cg_vic_re_desc_1",          -4.0, 0.0,  50.0, 44.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(50, 52, "cg_re_release_drive", "cg_vic_re_desc_1",          -4.0, 0.0,  62.0, 32.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(53, 55, "cg_re_release_drive", "cg_vic_re_pre_imp",         -4.0, 0.0,  72.0, 22.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(56, 58, "cg_re_impact_recoil", "cg_vic_re_pre_imp",         -6.0, 0.0,  78.0, 14.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(59, 61, "cg_re_impact_recoil", "cg_vic_re_pre_imp",         -6.0, 0.0,  82.0,  8.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(62, 66, "cg_re_impact_recoil", "cg_vic_re_pre_imp",         -8.0, 0.0,  86.0,  3.0, True,  False, None,                               (0.0,  0.0), True, True,  "none"),
+        TickPoseRow(67, 70, "cg_re_impact_recoil", "cg_vic_re_impact",          -8.0, 0.0,  88.0,  0.0, True,  False, None,                               (0.0,  0.0), True, False, "none"),
+        TickPoseRow(71, 74, "cg_re_prep",          "vic_mat_bounce",           -14.0, 0.0,  90.0, 11.0, True,  False, None,                               (0.0,  0.0), True, False, "none"),
+        TickPoseRow(75, 79, "grapple_lock",        "down",                     -20.0, 0.0,  90.0,  0.0, True,  False, None,                               (0.0,  0.0), True, False, "none"),
+        TickPoseRow(80, 87, "grapple_lock",        "down",                     -26.0, 0.0,  90.0,  0.0, True,  False, None,                               (0.0,  0.0), True, False, "none"),
+        TickPoseRow(88, 95, "idle",                "down",                     -30.0, 0.0,  90.0,  0.0, True,  False, None,                               (0.0,  0.0), True, False, "none"),
+    ),
+)
+
+# B (Critical) — SPEAR (60 ticks / 1.00s, visual torso hit tick 12, mat impact tick 32, short-range explosive tackle!)
+SPEAR_SPEC = PairedMoveSpec(
+    move_id="SPEAR",
+    input_btn="B",
+    end_tick=60,
+    primary_impact_tick=32,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((3, "grab"), (9, "whiff"), (12, "shoulder_bump"), (32, "slam_finisher"), (35, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",        "grapple_lock",       -30.0,  0.0, 30.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "collar"),
+        TickPoseRow(3,  5,  "cg_sp_crouch",        "cg_vic_sp_exposed",  -44.0,  0.0, 34.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(6,  8,  "cg_sp_coil",          "cg_vic_sp_exposed",  -50.0,  0.0, 36.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(9,  11, "cg_sp_burst_1",       "cg_vic_sp_react",    -20.0,  0.0, 36.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(12, 14, "cg_sp_contact_drive", "cg_vic_sp_fold_back",  4.0,  4.0, 36.0,  0.0, True, False, ("spear_shoulder", "midsection"), (-6.0, 0.0), True, True,  "waist"),
+        TickPoseRow(15, 17, "cg_sp_contact_drive", "cg_vic_sp_lifted",    20.0,  8.0, 48.0, 14.0, True, False, None,                             (0.0, 0.0), True, True,  "waist"),
+        TickPoseRow(18, 20, "cg_sp_fall_horiz",    "cg_vic_sp_lifted",    32.0, 10.0, 60.0, 22.0, True, False, None,                             (0.0, 0.0), True, True,  "waist"),
+        TickPoseRow(21, 23, "cg_sp_fall_horiz",    "cg_vic_sp_air_back",  44.0, 10.0, 70.0, 24.0, True, False, None,                             (0.0, 0.0), True, True,  "waist"),
+        TickPoseRow(24, 26, "cg_sp_fall_horiz",    "cg_vic_sp_air_back",  52.0,  6.0, 78.0, 16.0, True, False, None,                             (0.0, 0.0), True, True,  "waist"),
+        TickPoseRow(27, 29, "cg_sp_impact_low",    "cg_vic_sp_pre_imp",   56.0,  2.0, 84.0,  8.0, True, False, None,                             (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(30, 31, "cg_sp_impact_low",    "cg_vic_sp_pre_imp",   58.0,  0.0, 86.0,  3.0, True, False, None,                             (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(32, 32, "cg_sp_impact_low",    "cg_vic_sp_impact",    58.0,  0.0, 86.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(33, 35, "cg_sp_impact_low",    "vic_mat_bounce",      54.0,  0.0, 88.0, 10.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(36, 39, "cg_sp_kneel_sep",     "down",                26.0,  0.0, 88.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(40, 43, "getup_knee",          "down",                16.0,  0.0, 88.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(44, 49, "getup_push",          "down",                12.0,  0.0, 88.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(50, 55, "getup_rise",          "down",                10.0,  0.0, 88.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+        TickPoseRow(56, 59, "idle",                "down",                 8.0,  0.0, 88.0,  0.0, True, False, None,                             (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# X (Critical) — F5 (90 ticks / 1.50s, impact tick 62, horizontal fireman's carry -> rotational release -> FACE-DOWN PRONE!)
+F5_SPEC = PairedMoveSpec(
+    move_id="F5",
+    input_btn="X",
+    end_tick=90,
+    primary_impact_tick=62,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down_prone",
+    sfx_ticks=((4, "grab"), (12, "lift"), (24, "crowd_pop_light"), (36, "whiff"), (62, "slam_finisher"), (66, "mat")),
+    poses=(
+        TickPoseRow(0,  2,  "grapple_lock",      "grapple_lock",          -30.0, 0.0, 30.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "collar",   0.0,   0.0),
+        TickPoseRow(3,  5,  "cg_f5_prep_low",    "cg_vic_f5_fold",        -22.0, 0.0, 20.0,   0.0, True,  False, ("upper_hand", "waist"),         (0.0,  0.0), True, False, "waist",    0.0,   0.0),
+        TickPoseRow(6,  8,  "cg_f5_prep_low",    "cg_vic_f5_fold",        -18.0, 0.0, 16.0,   0.0, True,  False, ("upper_hand", "waist"),         (0.0,  0.0), True, False, "waist",    0.0,   0.0),
+        TickPoseRow(9,  11, "cg_f5_lift_mid",    "cg_vic_f5_lift_diag",   -16.0, 0.0, 12.0,  18.0, True,  False, None,                            (0.0,  0.0), True, False, "waist",    0.0,   0.0),
+        TickPoseRow(12, 14, "cg_f5_lift_mid",    "cg_vic_f5_lift_diag",   -14.0, 0.0,  8.0,  46.0, False, False, None,                            (0.0,  0.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(15, 17, "cg_f5_carry_hold",  "cg_vic_f5_lift_diag",   -12.0, 0.0,  2.0,  76.0, False, False, None,                            (0.0,  0.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(18, 20, "cg_f5_carry_hold",  "cg_vic_f5_carry_horiz", -12.0, 0.0, -8.0,  96.0, False, False, ("shoulder_carry", "belly_mid"), (0.0,  2.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(21, 23, "cg_f5_carry_hold",  "cg_vic_f5_carry_horiz", -12.0, 0.0, -8.0, 102.0, False, False, ("shoulder_carry", "belly_mid"), (0.0,  4.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(24, 27, "cg_f5_carry_settle","cg_vic_f5_carry_horiz", -12.0, 0.0, -8.0,  96.0, False, False, ("shoulder_carry", "belly_mid"), (0.0,  0.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(28, 31, "cg_f5_carry_hold",  "cg_vic_f5_carry_horiz", -12.0, 0.0, -8.0, 102.0, False, False, ("shoulder_carry", "belly_mid"), (0.0,  4.0), True, False, "shoulder", 0.0,   0.0),
+        TickPoseRow(32, 34, "cg_f5_pivot_turn",  "cg_vic_f5_spin_1",       -8.0, 0.0,  6.0,  98.0, False, False, None,                            (0.0,  0.0), True, True,  "shoulder", 6.0,  -8.0),
+        TickPoseRow(35, 37, "cg_f5_pivot_turn",  "cg_vic_f5_spin_1",       -4.0, 0.0, 20.0,  92.0, True,  False, None,                            (0.0,  0.0), True, True,  "shoulder",10.0, -12.0),
+        TickPoseRow(38, 40, "cg_f5_spin_release","cg_vic_f5_release_diag", -2.0, 0.0, 34.0,  84.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     8.0,  -8.0),
+        TickPoseRow(41, 43, "cg_f5_spin_release","cg_vic_f5_release_diag", -2.0, 0.0, 48.0,  72.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     4.0,  -4.0),
+        TickPoseRow(44, 46, "cg_f5_spin_release","cg_vic_f5_desc_1",       -4.0, 0.0, 60.0,  58.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     2.0,  -2.0),
+        TickPoseRow(47, 49, "cg_f5_impact_low",  "cg_vic_f5_desc_1",       -4.0, 0.0, 70.0,  44.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     0.0,   0.0),
+        TickPoseRow(50, 52, "cg_f5_impact_low",  "cg_vic_f5_desc_1",       -6.0, 0.0, 78.0,  30.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     0.0,   0.0),
+        TickPoseRow(53, 55, "cg_f5_impact_low",  "cg_vic_f5_pre_imp",      -6.0, 0.0, 84.0,  18.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     0.0,   0.0),
+        TickPoseRow(56, 58, "cg_f5_impact_low",  "cg_vic_f5_pre_imp",      -6.0, 0.0, 88.0,   9.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     0.0,   0.0),
+        TickPoseRow(59, 61, "cg_f5_impact_low",  "cg_vic_f5_pre_imp",      -6.0, 0.0, 90.0,   3.0, True,  False, None,                            (0.0,  0.0), True, True,  "none",     0.0,   0.0),
+        TickPoseRow(62, 62, "cg_f5_impact_low",  "cg_vic_f5_impact",       -6.0, 0.0, 90.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+        TickPoseRow(63, 65, "cg_f5_impact_low",  "cg_vic_f5_impact",       -8.0, 0.0, 92.0,   8.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+        TickPoseRow(66, 70, "cg_f5_lift_mid",    "cg_vic_f5_prone",       -14.0, 0.0, 92.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+        TickPoseRow(71, 76, "grapple_lock",      "cg_vic_f5_prone",       -20.0, 0.0, 92.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+        TickPoseRow(77, 83, "idle",              "cg_vic_f5_prone",       -26.0, 0.0, 92.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+        TickPoseRow(84, 89, "idle",              "cg_vic_f5_prone",       -28.0, 0.0, 92.0,   0.0, True,  False, None,                            (0.0,  0.0), True, False, "none",     0.0,   0.0),
+    ),
+)
+
+PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
+    "BODY SLAM": BODY_SLAM_SPEC,
+    "BACKBREAKER": BACKBREAKER_SPEC,
+    "DDT": DDT_SPEC,
+    "IRISH WHIP": IRISH_WHIP_SPEC,
+    "VERTICAL SUPLEX": VERTICAL_SUPLEX_SPEC,
+    "PILEDRIVER": PILEDRIVER_SPEC,
+    "HEADBUTT": HEADBUTT_SPEC,
+    "POWERBOMB": POWERBOMB_SPEC,
+    "SPINEBUSTER": SPINEBUSTER_SPEC,
+    "SWINGING NECKBREAKER": SWINGING_NECKBREAKER_SPEC,
+    "RAZOR'S EDGE": RAZORS_EDGE_SPEC,
+    "SPEAR": SPEAR_SPEC,
+    "F5": F5_SPEC,
+}
+
+
+def has_tick_move_spec(move_name: str) -> bool:
+    return move_name in PAIRED_MOVE_SPECS
+
+
+def get_tick_move_spec(move_name: str) -> PairedMoveSpec | None:
+    return PAIRED_MOVE_SPECS.get(move_name)
+
+
+def _lookup_anchor_local(
+    anims: dict | None,
+    pose: str,
+    facing: str,
+    anchor_key: str,
+) -> tuple[float, float] | None:
+    """Return anchor position in local world units relative to sprite ground foot origin (+F forward, +U up).
+
+    Native sprite pixels are 640x360 (1 native px == 2.0 world units in 1280x720).
+    """
+    if not anims:
+        return None
+    anc_map = anims.get("_fg_anchors")
+    if not isinstance(anc_map, dict):
+        return None
+    pose_anc = anc_map.get(pose)
+    if not isinstance(pose_anc, dict):
+        return None
+    pt = pose_anc.get(anchor_key)
+    if pt is None:
+        return None
+    return float(pt[0]) * 2.0, float(pt[1]) * 2.0
+
+
+def evaluate_tick_move_frame(
+    move_name: str,
+    tick: int,
+    *,
+    atk_h_scale: float = 1.0,
+    vic_h_scale: float = 1.0,
+    atk_anims: dict | None = None,
+    vic_anims: dict | None = None,
+    atk_facing: str = "R",
+) -> tuple[MoveFrameState, TickPoseRow, tuple[float, float] | None]:
+    """Evaluate exact 60 Hz tick pose pair with real native-pixel contact-anchor alignment!
+
+    Returns `(MoveFrameState, TickPoseRow, grip_local_fu)`.
+    """
+    spec = PAIRED_MOVE_SPECS[move_name]
+    row = spec.row_at_tick(tick)
+    ahs = max(0.88, min(1.16, atk_h_scale))
+    vhs = max(0.88, min(1.16, vic_h_scale))
+
+    atk_dx = row.atk_f * ahs
+    atk_z = max(0.0, row.atk_u * ahs)
+    vic_dx = row.vic_f * ((ahs + vhs) * 0.5)
+    vic_z = max(0.0, row.vic_u * ahs)
+    grip_dx = (atk_dx + vic_dx) * 0.5
+    grip_z = max(vic_z + 18.0, 56.0)
+    grip_fu: tuple[float, float] | None = None
+
+    # Anchor-to-anchor contact solving using real per-wrestler native pixel metadata!
+    if row.contact is not None and row.defender_owned:
+        atk_key, vic_key = row.contact
+        a_loc = _lookup_anchor_local(atk_anims, row.atk_pose, atk_facing, atk_key)
+        v_loc = _lookup_anchor_local(vic_anims, row.vic_pose, atk_facing, vic_key)
+        if a_loc is not None and v_loc is not None:
+            af_world = atk_dx + a_loc[0]
+            au_world = atk_z + a_loc[1]
+            v_sign = 1.0 if row.vic_same_facing else -1.0
+            vic_dx = (af_world + row.contact_bias[0]) - v_sign * v_loc[0]
+            # Grounded standing/setup poses (vic_u <= 0) keep boots firmly planted at Z=0 (ZERO early float!)
+            if row.vic_u <= 0.0:
+                vic_z = 0.0
+            else:
+                vic_z = max(0.0, (au_world + row.contact_bias[1]) - v_loc[1])
+            grip_dx = af_world
+            grip_z = max(0.0, au_world)
+            grip_fu = (grip_dx, grip_z)
+        elif row.vic_u > 0.0:
+            vic_z = max(0.0, vic_z + (ahs - vhs) * 24.0)
+
+    mf = MoveFrameState(
+        atk_pose=row.atk_pose,
+        atk_angle=0,          # Zero standing-sprite rotation — dedicated native art poses!
+        atk_dx=atk_dx,
+        atk_dy=row.atk_l,
+        atk_z=atk_z,
+        vic_pose=row.vic_pose,
+        vic_angle=0,          # Zero standing-sprite rotation — dedicated native art poses!
+        vic_dx=vic_dx,
+        vic_dy=row.vic_l,
+        vic_z=vic_z,
+        vic_same_facing=row.vic_same_facing,
+        atk_in_front=row.atk_in_front,
+        vic_trail=row.trail,
+        grip=row.grip,
+        grip_dx=grip_dx,
+        grip_z=grip_z,
+    )
+    return mf, row, grip_fu

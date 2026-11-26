@@ -1,0 +1,35 @@
+# Python & Virtual Environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+build/
+dist/
+*.spec
+
+# Auto-generated Sprite & Audio Disk Caches (rebuild automatically on launch)
+assets/cache_32bit/
+assets/cache_audio/
+
+# Local Player Saves, Settings & Logs
+career_save.json
+career_save.json.bak
+career_slot_*.json
+career_slot_*.json.bak
+game_settings.json
+match_records.json
+controls.json
+kotr_save.json
+ppv_show_save.json
+custom_legends.json
+crash_report.log
+exports/
+
+# Local Research Captures, Binaries & Commercial ROMs (Never Commit)
+research/
+scratch/
+screenshots/
+*.bin
+*.rom
+wwfwfest.zip

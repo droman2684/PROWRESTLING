@@ -1,0 +1,234 @@
+"""Traditional 32-Bit Arcade 15-Frame Referee entity: circles ring, avoids wrestlers, takes Ref Bumps & slaps mat 1-2-3!"""
+import math
+import pygame
+
+_REF_SHADOW_CACHE: dict[tuple[int, int, bool], pygame.Surface] = {}
+
+
+class Referee:
+    def __init__(self, anims: dict | None = None) -> None:
+        self.anims = anims
+        self.x = 640.0
+        self.y = 285.0
+        self.prev_x = self.x
+        self.prev_y = self.y
+        self.facing = "R"
+        self.state = "idle"
+        self.anim_time = 0.0
+        self.anim_dist = 0.0
+        self.slap_timer = 0.0
+        self.rope_break_timer = 0.0
+        self.bump_timer = 0.0
+        self.bump_vx = 0.0
+        self.dq_warnings: dict[int, int] = {}
+
+    @property
+    def is_bumped(self) -> bool:
+        return self.bump_timer > 0.0
+
+    def is_watching(self, target_x: float, target_y: float) -> bool:
+        """True if the Referee is upright and looking toward (target_x, target_y) — enables dirty tactics behind Ref's back!"""
+        if self.is_bumped or self.state == "bumped":
+            return False
+        dx = target_x - self.x
+        if abs(dx) < 36.0:
+            return True
+        return (dx >= 0.0 and self.facing == "R") or (dx <= 0.0 and self.facing == "L")
+
+    def snapshot_prev(self) -> None:
+        self.prev_x = self.x
+        self.prev_y = self.y
+
+    def reset_match(self) -> None:
+        self.x, self.y, self.state = 640.0, 275.0, "idle"
+        self.prev_x, self.prev_y = self.x, self.y
+        self.bump_timer = 0.0
+        self.bump_vx = 0.0
+        self.slap_timer = 0.0
+        self.rope_break_timer = 0.0
+        self.dq_warnings.clear()
+
+    def trigger_slap(self) -> None:
+        self.state = "slap_down"
+        self.slap_timer = 0.42
+
+    def trigger_rope_break(self) -> None:
+        """Signal an official Rope Break arm wave using the dedicated rope_break sprite."""
+        self.rope_break_timer = 0.95
+        self.slap_timer = 0.0
+        self.state = "rope_break"
+
+    def trigger_bump(self, push_dir: float = 1.0) -> None:
+        """Knock the Referee dazed onto the mat for 3.2 seconds (delays pinfalls & adds classic drama!)."""
+        self.bump_timer = 3.2
+        self.bump_vx = (1.0 if push_dir >= 0 else -1.0) * 240.0
+        self.slap_timer = 0.0
+        self.rope_break_timer = 0.0
+        self.state = "bumped"
+
+    def update(self, dt: float, wrestlers: list, ref_mode: str, anchor_x: float, anchor_y: float, ring) -> None:
+        self.anim_time += dt
+        if self.slap_timer > 0.0:
+            self.slap_timer = max(0.0, self.slap_timer - dt)
+        if self.rope_break_timer > 0.0:
+            self.rope_break_timer = max(0.0, self.rope_break_timer - dt)
+
+        if self.bump_timer > 0.0:
+            self.bump_timer = max(0.0, self.bump_timer - dt)
+            self.x += self.bump_vx * dt
+            self.bump_vx *= 0.84
+            min_x, max_x = ring.bounds_at_y(self.y)
+            self.x = max(min_x + 16.0, min(max_x - 16.0, self.x))
+            self.y = max(ring.min_y + 8.0, min(ring.max_y - 8.0, self.y))
+            self.state = "bumped" if self.bump_timer > 0.55 else "kneel"
+            return
+
+        if ref_mode == "victory":
+            # Walk smoothly toward the victorious superstar to raise their hand!
+            goal_x = anchor_x - 58.0 if anchor_x > 640.0 else anchor_x + 58.0
+            goal_y = max(ring.min_y + 12.0, min(ring.max_y - 12.0, anchor_y - 6.0))
+            dx, dy = goal_x - self.x, goal_y - self.y
+            dist = math.hypot(dx, dy)
+            if dist > 18.0:
+                step = min(dist, 195.0 * dt)
+                self.x += (dx / dist) * step
+                self.y += (dy / dist) * step
+                self.anim_dist += step
+                min_x, max_x = ring.bounds_at_y(self.y)
+                self.x = max(min_x + 12.0, min(max_x - 12.0, self.x))
+                self.y = max(ring.min_y + 6.0, min(ring.max_y - 6.0, self.y))
+                self.facing = "R" if dx >= 0.0 else "L"
+                self.state = "walk"
+            else:
+                self.facing = "R" if anchor_x >= self.x else "L"
+                self.state = "victory"
+            return
+
+        if ref_mode == "pin":
+            goal_x = anchor_x - 92.0 if anchor_x > 640 else anchor_x + 92.0
+            goal_y = max(ring.min_y + 10.0, anchor_y - 34.0)
+            speed = 290.0
+            self.facing = "R" if anchor_x >= self.x else "L"
+        elif ref_mode == "submission":
+            goal_x = anchor_x - 84.0 if anchor_x > 640 else anchor_x + 84.0
+            goal_y = max(ring.min_y + 10.0, anchor_y - 18.0)
+            speed = 240.0
+            self.facing = "R" if anchor_x >= self.x else "L"
+        elif ref_mode == "count_out":
+            goal_y = ring.max_y - 18.0 if anchor_y >= 360.0 else ring.min_y + 20.0
+            min_cx, max_cx = ring.bounds_at_y(goal_y)
+            goal_x = max(min_cx + 48.0, min(max_cx - 48.0, anchor_x))
+            speed = 190.0
+            self.facing = "R" if anchor_x >= self.x else "L"
+        else:
+            in_ring = [w for w in wrestlers if not w.outside_ring and getattr(w, "role", "active") == "active"]
+            if not in_ring:
+                in_ring = wrestlers
+            mid_x = sum(w.x for w in in_ring) / max(1, len(in_ring))
+            mid_y = sum(w.y for w in in_ring) / max(1, len(in_ring))
+            goal_x = 640.0 + (-185.0 if mid_x > 640.0 else 185.0)
+            goal_y = ring.min_y + 22.0 if mid_y > 335.0 else ring.max_y - 36.0
+            speed = 158.0
+            self.facing = "R" if mid_x >= self.x else "L"
+
+        dx = goal_x - self.x
+        dy = goal_y - self.y
+        dist = math.hypot(dx, dy)
+        moving = dist > 10.0
+        if moving:
+            step = min(dist, speed * dt)
+            self.x += (dx / dist) * step
+            self.y += (dy / dist) * step
+            self.anim_dist += step
+
+        min_x, max_x = ring.bounds_at_y(self.y)
+        self.x = max(min_x + 12.0, min(max_x - 12.0, self.x))
+        self.y = max(ring.min_y + 6.0, min(ring.max_y - 6.0, self.y))
+
+        if self.rope_break_timer > 0.0 and ref_mode not in ("pin", "submission"):
+            self.state = "rope_break"
+        elif ref_mode == "pin":
+            if self.slap_timer > 0.14:
+                self.state = "slap_down"
+            elif self.slap_timer > 0.0:
+                self.state = "kneel"
+            elif moving and dist > 45.0:
+                self.state = "run"
+            else:
+                # Smooth windup arc: kneel -> slap_up right before the next mat slap!
+                self.state = "slap_up" if (self.anim_time % 0.88) > 0.36 else "kneel"
+        elif ref_mode == "submission":
+            self.state = "run" if (moving and dist > 45.0) else "sub_check"
+        elif ref_mode == "count_out":
+            self.state = "walk" if (moving and dist > 38.0) else "count_out"
+        else:
+            self.state = "walk" if moving else "idle"
+
+    def draw_32(self, surf: pygame.Surface, mat_oy: float = 0.0, interp_alpha: float = 1.0) -> None:
+        """Draw crisp 32-bit 15-frame Referee directly onto native 640x360 framebuffer."""
+        if not self.anims:
+            return
+        if self.state == "bumped":
+            if "hit" in self.anims:
+                frame, foot_x = self.anims["hit"][self.facing][0]
+            else:
+                base_f, _ = self.anims.get("slap_down", self.anims["kneel"])[self.facing][0]
+                rot_ang = 85 if self.facing == "R" else -85
+                frame = pygame.transform.rotate(base_f, rot_ang)
+                foot_x = frame.get_width() // 2
+        else:
+            frames = self.anims.get(self.state, self.anims["idle"])[self.facing]
+            if len(frames) == 1:
+                frame, foot_x = frames[0]
+            elif self.state == "run":
+                frame, foot_x = frames[int(self.anim_dist / (132.0 / float(len(frames)))) % len(frames)]
+            elif self.state == "walk":
+                frame, foot_x = frames[int(self.anim_dist / (112.0 / float(len(frames)))) % len(frames)]
+            elif self.state == "slap_down":
+                p = min(0.999, max(0.0, 1.0 - (self.slap_timer / 0.42)))
+                frame, foot_x = frames[min(len(frames) - 1, int(p * len(frames)))]
+            else:
+                frame, foot_x = frames[int((self.anim_time / 0.80) * len(frames)) % len(frames)]
+
+        a = max(0.0, min(1.0, float(interp_alpha)))
+        if math.hypot(self.x - self.prev_x, self.y - self.prev_y) > 48.0:
+            vx, vy = self.x, self.y
+        else:
+            vx = self.prev_x + (self.x - self.prev_x) * a
+            vy = self.prev_y + (self.y - self.prev_y) * a
+        rx = int(vx * 0.5)
+        ry = int((vy + mat_oy) * 0.5)
+        # 3/4 Perspective Depth Scaling (0.90x back ropes -> 1.06x front ropes!)
+        t_depth = max(0.0, min(1.0, (vy - 246.0) / 236.0))
+        d_scale = round((0.90 + 0.16 * t_depth) * 25.0) / 25.0
+        if abs(d_scale - 1.0) > 0.015:
+            fw = max(4, int(round(frame.get_width() * d_scale)))
+            fh = max(4, int(round(frame.get_height() * d_scale)))
+            frame = pygame.transform.scale(frame, (fw, fh))
+            foot_x = int(round(foot_x * d_scale))
+
+        # Grounded Dual-Boot Contact Shadow (cached — zero per-frame SRCALPHA allocs!)
+        is_bmp = (self.state == "bumped")
+        sw = max(8, int((56 if is_bmp else 36) * d_scale))
+        sh = max(4, int((11 if is_bmp else 9) * d_scale))
+        sh_key = (sw, sh, is_bmp)
+        shadow = _REF_SHADOW_CACHE.get(sh_key)
+        if shadow is None:
+            shadow = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            pygame.draw.ellipse(shadow, (12, 14, 22, 72), (0, 0, sw, sh))
+            if not is_bmp:
+                pad_w = max(4, sw // 3)
+                pygame.draw.ellipse(shadow, (8, 10, 16, 128), (3, sh // 2 - 2, pad_w, 4))
+                pygame.draw.ellipse(shadow, (8, 10, 16, 128), (sw - pad_w - 3, sh // 2 - 2, pad_w, 4))
+            if len(_REF_SHADOW_CACHE) < 128:
+                _REF_SHADOW_CACHE[sh_key] = shadow
+        surf.blit(shadow, (rx - sw // 2, ry - sh // 2))
+
+        surf.blit(frame, (rx - foot_x, ry - frame.get_height() + 3))
+        if self.is_bumped:
+            # Classic spinning arcade daze stars above bumped Referee!
+            for k in range(3):
+                ang = self.anim_time * 6.5 + k * (math.tau / 3.0)
+                sx = rx + int(math.cos(ang) * 14)
+                sy = ry - frame.get_height() - 2 + int(math.sin(ang) * 4)
+                pygame.draw.circle(surf, (255, 226, 72), (sx, sy), 2)

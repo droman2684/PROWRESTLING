@@ -1,0 +1,305 @@
+"""Data-driven WWF Royal Rumble (Genesis) grapple move & finisher definitions.
+
+Standard wrestling moves are restricted strictly to verified Sega Genesis
+*WWF Royal Rumble* (1993) ROM moves (`WWF Royal Rumble (JUE) [!].bin`):
+  - Neutral:  BODY SLAM (0xB8), SUPLEX (0xB4), BACK DROP (0xC4), IRISH WHIP (0xBC)
+  - Tech/Dir: HIP TOSS (0xC0), HEADBUTT (0xB0), ATOMIC DROP (0xD4), PILEDRIVER (0xD8)
+  - Fouls:    EYE RAKE (0xCC), CHOKEHOLD (0xD0)
+
+All 24 roster finishers are preserved: Royal Rumble finishers mirror the ROM directly,
+while non-RR legends' finishers use Royal Rumble's stepped-cel animation style.
+"""
+
+ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
+    "BODY SLAM",
+    "BACKBREAKER",
+    "DDT",
+    "IRISH WHIP",
+    "VERTICAL SUPLEX",
+    "POWERBOMB",
+    "SPINEBUSTER",
+    "SWINGING NECKBREAKER",
+    "RAZOR'S EDGE",
+    "SPEAR",
+    "F5",
+    "SUPLEX",
+    "BACK DROP",
+    "HIP TOSS",
+    "HEADBUTT",
+    "ATOMIC DROP",
+    "PILEDRIVER",
+    "EYE RAKE",
+    "CHOKEHOLD",
+})
+
+FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
+    "BODY SLAM",
+    "BACKBREAKER",
+    "DDT",
+    "IRISH WHIP",
+})
+
+FRONT_GRAPPLE_MEDIUM_MOVES: frozenset[str] = frozenset({
+    "VERTICAL SUPLEX",
+    "PILEDRIVER",
+    "HEADBUTT",
+    "IRISH WHIP",
+})
+
+FRONT_GRAPPLE_HIGH_MOVES: frozenset[str] = frozenset({
+    "POWERBOMB",
+    "SPINEBUSTER",
+    "SWINGING NECKBREAKER",
+    "IRISH WHIP",
+})
+
+FRONT_GRAPPLE_CRITICAL_MOVES: frozenset[str] = frozenset({
+    "RAZOR'S EDGE",
+    "SPEAR",
+    "F5",
+    "IRISH WHIP",
+})
+
+MOVE_DEFS = {
+    # -------------------------------------------------------------------------
+    #  STEP-1 FRONT GRAPPLE CORE MOVES (60 Hz Tick-Authored Paired Specs!)
+    #  A = BODY SLAM (54t) | B = BACKBREAKER (65t) | X = DDT (67t) | Y = IRISH WHIP (26t)
+    # -------------------------------------------------------------------------
+    # A — Scoop Body Slam (54 ticks / 900 ms, impact tick 34; attacker stays standing, defender supine)
+    "BODY SLAM": {
+        "dur": 54.0 / 60.0, "dmg": 3.4, "impact_t": 34.0 / 54.0, "attacker_falls": False,
+        "end_atk_dx": -24.0, "end_vic_dx": 62.0, "kind": "bodyslam", "tier": "neutral",
+        "rr_action": "0x0B8/0x0BA", "tick_spec": True,
+    },
+    # B — Pendulum / Knee Backbreaker (65 ticks / 1,083 ms, knee impact tick 34, mat landing tick 49)
+    "BACKBREAKER": {
+        "dur": 65.0 / 60.0, "dmg": 4.0, "impact_t": 34.0 / 65.0, "attacker_falls": False,
+        "end_atk_dx": -24.0, "end_vic_dx": 64.0, "kind": "backbreaker", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # X — Classic Front Facelock DDT (67 ticks / 1,117 ms, impact tick 31, grounded attacker recovery 34..66)
+    "DDT": {
+        "dur": 67.0 / 60.0, "dmg": 4.4, "impact_t": 31.0 / 67.0, "attacker_falls": False,
+        "end_atk_dx": -52.0, "end_vic_dx": 56.0, "kind": "ddt", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # -------------------------------------------------------------------------
+    #  STEP-2 MEDIUM-DAMAGE FRONT GRAPPLE MOVES (60 Hz Tick-Authored Paired Specs!)
+    #  A = VERTICAL SUPLEX (66t) | B = PILEDRIVER (72t) | X = HEADBUTT (30t) | Y = IRISH WHIP (26t)
+    # -------------------------------------------------------------------------
+    "VERTICAL SUPLEX": {
+        "dur": 66.0 / 60.0, "dmg": 4.0, "impact_t": 34.0 / 66.0, "attacker_falls": False,
+        "end_atk_dx": 12.0, "end_vic_dx": -102.0, "kind": "vertical_suplex", "tier": "neutral",
+        "rr_action": "0x0B4/0x0B6", "tick_spec": True,
+    },
+    # -------------------------------------------------------------------------
+    #  STEP-3 HIGH-DAMAGE FRONT GRAPPLE MOVES (60 Hz Tick-Authored Paired Specs!)
+    #  A = POWERBOMB (78t) | B = SPINEBUSTER (66t) | X = SWINGING NECKBREAKER (60t) | Y = IRISH WHIP (26t)
+    # -------------------------------------------------------------------------
+    "POWERBOMB": {
+        "dur": 78.0 / 60.0, "dmg": 6.6, "impact_t": 48.0 / 78.0, "attacker_falls": False,
+        "end_atk_dx": -30.0, "end_vic_dx": 88.0, "kind": "standing_powerbomb", "tier": "heavy",
+        "tick_spec": True,
+    },
+    "SPINEBUSTER": {
+        "dur": 66.0 / 60.0, "dmg": 6.0, "impact_t": 39.0 / 66.0, "attacker_falls": False,
+        "end_atk_dx": -22.0, "end_vic_dx": 86.0, "kind": "rotating_spinebuster", "tier": "heavy",
+        "tick_spec": True,
+    },
+    "SWINGING NECKBREAKER": {
+        "dur": 60.0 / 60.0, "dmg": 5.6, "impact_t": 32.0 / 60.0, "attacker_falls": False,
+        "end_atk_dx": -46.0, "end_vic_dx": 66.0, "kind": "swinging_neckbreaker", "tier": "heavy",
+        "tick_spec": True,
+    },
+    # -------------------------------------------------------------------------
+    #  STEP-4 CRITICAL-DAMAGE UNIVERSAL FINISHERS (60 Hz Tick-Authored Paired Specs!)
+    #  A = RAZOR'S EDGE (96t/67) | B = SPEAR (60t/32) | X = F5 (90t/62, prone) | Y = IRISH WHIP (26t)
+    # -------------------------------------------------------------------------
+    "RAZOR'S EDGE": {
+        "dur": 96.0 / 60.0, "dmg": 8.4, "impact_t": 67.0 / 96.0, "attacker_falls": False,
+        "end_atk_dx": -30.0, "end_vic_dx": 90.0, "kind": "razors_edge", "tier": "critical",
+        "tick_spec": True,
+    },
+    "SPEAR": {
+        "dur": 60.0 / 60.0, "dmg": 7.6, "impact_t": 32.0 / 60.0, "attacker_falls": False,
+        "end_atk_dx": 8.0, "end_vic_dx": 88.0, "kind": "spear", "tier": "critical",
+        "tick_spec": True,
+    },
+    "F5": {
+        "dur": 90.0 / 60.0, "dmg": 8.0, "impact_t": 62.0 / 90.0, "attacker_falls": False,
+        "victim_prone": True,
+        "end_atk_dx": -28.0, "end_vic_dx": 92.0, "kind": "f5_facebuster", "tier": "critical",
+        "tick_spec": True,
+    },
+    # -------------------------------------------------------------------------
+    #  LEGACY / STEP-2 ASSIGNABLE WRESTLER & DAMAGE-TIER MOVE LIBRARY
+    # -------------------------------------------------------------------------
+    # Grapple B+C / Y (0x0B4/0x0B6, 7f x 11 = 77f): Vertical hoist + bridging suplex; attacker gets up
+    "SUPLEX": {
+        "dur": 0.88, "dmg": 4.0, "impact_t": 0.74, "attacker_falls": True,
+        "end_atk_dx": 28.0, "end_vic_dx": -74.0, "kind": "suplex", "tier": "neutral",
+        "rr_action": "0x0B4/0x0B6",
+    },
+    # Counter / Grapple (0x0C4/0x0C6, 6f x 10): Standing duck -> inverted over-the-back flip
+    "BACK DROP": {
+        "dur": 0.66, "dmg": 3.6, "impact_t": 0.70, "attacker_falls": False,
+        "end_atk_dx": 26.0, "end_vic_dx": -76.0, "kind": "backdrop", "tier": "neutral",
+        "rr_action": "0x0C4/0x0C6",
+    },
+    # Counter / Grapple (0x0C0/0x0C2, 6f x 10, oy=-87): High-arc flying hip toss
+    "HIP TOSS": {
+        "dur": 0.68, "dmg": 3.5, "impact_t": 0.68, "attacker_falls": False,
+        "end_atk_dx": 24.0, "end_vic_dx": -86.0, "kind": "hiptoss", "tier": "neutral",
+        "rr_action": "0x0C0/0x0C2",
+    },
+    # Medium-Tier X / provisional C (30 ticks / 500 ms, contact tick 11): Non-knockdown snapping headbutt stagger
+    "HEADBUTT": {
+        "dur": 30.0 / 60.0, "dmg": 3.2, "impact_t": 11.0 / 30.0, "attacker_falls": False,
+        "victim_knockdown": False, "victim_end_state": "hit",
+        "end_atk_dx": -28.0, "end_vic_dx": 74.0, "kind": "headbutt", "tier": "neutral",
+        "rr_action": "0x0B0/0x0B2", "tick_spec": True,
+    },
+    # Grapple X / A+C (0x0D4/0x0D6, 7f x 15 = 105f, oy=-61 -> nxt=0x150 Dizzy): High hoist onto knee!
+    "ATOMIC DROP": {
+        "dur": 0.84, "dmg": 4.4, "impact_t": 0.67, "attacker_falls": False,
+        "victim_knockdown": False, "victim_end_state": "dizzy",
+        "end_atk_dx": -18.0, "end_vic_dx": 44.0, "kind": "atomic_drop", "tier": "heavy",
+        "rr_action": "0x0D4/0x0D6",
+    },
+    # Medium-Tier B (72 ticks / 1,200 ms, seated impact tick 36, rollover mat tick 49): Classic front-facing seated piledriver
+    "PILEDRIVER": {
+        "dur": 72.0 / 60.0, "dmg": 5.4, "impact_t": 36.0 / 72.0, "attacker_falls": False,
+        "end_atk_dx": -40.0, "end_vic_dx": 64.0, "kind": "piledriver", "tier": "heavy",
+        "rr_action": "0x0D8/0x0DA", "tick_spec": True,
+    },
+    # Standing/Grapple Foul X (0x0CC/0x0CE, 7f x 11 = 77f): Eye rake across face -> standing recoil
+    "EYE RAKE": {
+        "dur": 0.64, "dmg": 2.8, "impact_t": 0.55, "attacker_falls": False,
+        "victim_knockdown": False, "victim_end_state": "hit", "is_foul": True,
+        "end_atk_dx": -18.0, "end_vic_dx": 48.0, "kind": "eye_rake", "tier": "neutral",
+        "rr_action": "0x0CC/0x0CE",
+    },
+    # Standing/Grapple Foul Z (0x0D0/0x0D2, 6f x 12 = 72f -> nxt=0x150 Dizzy): Two-hand standing choke
+    "CHOKEHOLD": {
+        "dur": 0.76, "dmg": 3.8, "impact_t": 0.76, "attacker_falls": False,
+        "victim_knockdown": False, "victim_end_state": "dizzy", "is_foul": True,
+        "end_atk_dx": -18.0, "end_vic_dx": 46.0, "kind": "chokehold", "tier": "heavy",
+        "rr_action": "0x0D0/0x0D2",
+    },
+
+    # -------------------------------------------------------------------------
+    #  SIGNATURE FINISHERS — DIRECT RR MIRRORS + RR-STYLE ADAPTED FINISHERS
+    # -------------------------------------------------------------------------
+    # Direct Genesis RR Finisher: Hulk Hogan (0x170, 6f x 10, oy=-52)
+    "ATOMIC LEG DROP": {
+        "dur": 0.80, "dmg": 9.5, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 10.0, "end_vic_dx": 38.0, "kind": "leg_drop", "tier": "finisher",
+        "rr_action": "0x170",
+    },
+    # Direct Genesis RR Finisher: Razor Ramon / Scott Hall (0x16E/0x15A, 7f x 26, oy=-59)
+    "OUTSIDER'S EDGE": {
+        "dur": 0.96, "dmg": 10.2, "impact_t": 0.78, "attacker_falls": False,
+        "end_atk_dx": -16.0, "end_vic_dx": 84.0, "kind": "crucifix_bomb", "tier": "finisher",
+        "rr_action": "0x16E/0x15A",
+    },
+    # Direct Genesis RR Finisher: Randy Savage (0x166/0x152, 6f x 19, oy=-68)
+    "MACHO ELBOW DROP": {
+        "dur": 0.88, "dmg": 10.2, "impact_t": 0.72, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "elbow_drop", "tier": "finisher",
+        "rr_action": "0x166/0x152",
+    },
+    # RR-Style Adapted Finishers (stepped 6f/7f cel cadence & RR trajectories)
+    "GORILLA PRESS": {
+        "dur": 0.92, "dmg": 10.2, "impact_t": 0.80, "attacker_falls": False,
+        "end_atk_dx": -24.0, "end_vic_dx": 72.0, "kind": "gorilla_press", "tier": "finisher",
+    },
+    "SCORPION DEATH DROP": {
+        "dur": 0.74, "dmg": 9.5, "impact_t": 0.72, "attacker_falls": True,
+        "end_atk_dx": -32.0, "end_vic_dx": 46.0, "kind": "reverse_ddt", "tier": "finisher",
+    },
+    "JACKKNIFE POWERBOMB": {
+        "dur": 0.90, "dmg": 10.8, "impact_t": 0.80, "attacker_falls": False,
+        "end_atk_dx": -24.0, "end_vic_dx": 74.0, "kind": "powerbomb", "tier": "finisher",
+    },
+    "SWEET CHIN MUSIC": {
+        "dur": 0.72, "dmg": 9.5, "impact_t": 0.56, "attacker_falls": False,
+        "end_atk_dx": -18.0, "end_vic_dx": 96.0, "kind": "superkick", "tier": "finisher",
+    },
+    "STONE COLD STUNNER": {
+        "dur": 0.78, "dmg": 10.5, "impact_t": 0.66, "attacker_falls": True,
+        "end_atk_dx": -28.0, "end_vic_dx": 68.0, "kind": "stunner", "tier": "finisher",
+    },
+    "ROCK BOTTOM": {
+        "dur": 0.74, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 60.0, "kind": "rock_bottom", "tier": "finisher",
+    },
+    "DIAMOND CUTTER": {
+        "dur": 0.68, "dmg": 10.0, "impact_t": 0.70, "attacker_falls": True,
+        "end_atk_dx": -26.0, "end_vic_dx": 56.0, "kind": "cutter", "tier": "finisher",
+    },
+    "SCISSOR KICK": {
+        "dur": 0.68, "dmg": 9.5, "impact_t": 0.66, "attacker_falls": False,
+        "end_atk_dx": -12.0, "end_vic_dx": 68.0, "kind": "scissor_kick", "tier": "finisher",
+    },
+    "EARTHQUAKE SPLASH": {
+        "dur": 0.92, "dmg": 10.8, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+    },
+    "BANZAI DROP": {
+        "dur": 0.92, "dmg": 11.5, "impact_t": 0.72, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 32.0, "kind": "banzai_drop", "tier": "finisher",
+    },
+    "SYCHO POWERBOMB": {
+        "dur": 0.92, "dmg": 10.8, "impact_t": 0.79, "attacker_falls": True,
+        "end_atk_dx": 6.0, "end_vic_dx": 72.0, "kind": "sycho_powerbomb", "tier": "finisher",
+    },
+    "ATTITUDE ADJUSTMENT": {
+        "dur": 0.86, "dmg": 10.2, "impact_t": 0.78, "attacker_falls": False,
+        "end_atk_dx": -22.0, "end_vic_dx": 68.0, "kind": "firemans_carry", "tier": "finisher",
+    },
+    "SNAKE DDT": {
+        "dur": 0.78, "dmg": 10.5, "impact_t": 0.68, "attacker_falls": True,
+        "end_atk_dx": -44.0, "end_vic_dx": 62.0, "kind": "snake_ddt", "tier": "finisher",
+    },
+    "PERFECT-PLEX": {
+        "dur": 0.90, "dmg": 10.2, "impact_t": 0.76, "attacker_falls": True,
+        "end_atk_dx": 28.0, "end_vic_dx": -68.0, "kind": "perfect_plex", "tier": "finisher",
+    },
+    "RUDE AWAKENING": {
+        "dur": 0.78, "dmg": 10.0, "impact_t": 0.72, "attacker_falls": True,
+        "end_atk_dx": -30.0, "end_vic_dx": 50.0, "kind": "rude_awakening", "tier": "finisher",
+    },
+    "ISABEL'S EDGE": {
+        "dur": 0.78, "dmg": 10.2, "impact_t": 0.62, "attacker_falls": False,
+        "end_atk_dx": -14.0, "end_vic_dx": 94.0, "kind": "knockout_uppercut", "tier": "finisher",
+    },
+}
+
+
+def resolve_grapple_move(
+    btn: str,
+    stick_x: float = 0.0,
+    stick_y: float = 0.0,
+    *,
+    wrestler_id: str | None = None,
+    target_damage: float = 0.0,
+    roster_entry: dict | None = None,
+    stance: str = "front",
+    use_signature_loadout: bool = False,
+) -> str:
+    """Resolve standing front-grapple or rear-waistlock button (A/B/X/Y) via 4-tier & per-legend loadouts."""
+    from grapple_moves_v2 import resolve_front_grapple_move, resolve_rear_grapple_move
+    if stance == "rear":
+        return resolve_rear_grapple_move(
+            btn,
+            wrestler_id=wrestler_id,
+            target_damage=target_damage,
+            roster_entry=roster_entry,
+        )
+    return resolve_front_grapple_move(
+        btn,
+        wrestler_id=wrestler_id,
+        target_damage=target_damage,
+        roster_entry=roster_entry,
+        use_signature_loadout=use_signature_loadout,
+    )

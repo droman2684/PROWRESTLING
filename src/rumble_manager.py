@@ -1,0 +1,607 @@
+"""Phase 6: 24-Legend Royal Rumble Manager — Hard 6-Man Active Ring Cap & Over-the-Top-Rope Eliminations!
+
+Features:
+  - All 24 Legends queued with customizable Player Entry Slot (#1, #10, #18, Random) & Interval (20s / 25s / 12s)
+  - Live 10..9..8..3..2..1..BUZZER! countdown & hard 6-man active ring cap (pauses at RING FULL 6/6)
+  - Fast-Forward / Skip-To-My-Entry shortcut when choosing a late slot (#10 / #18 / Random)
+  - Over-the-Top-Rope Elimination Struggle (damage-weighted mash tug-of-war on the top rope!)
+  - Heavy Running Clothesline / Big Boot / Dropkick / Finisher rope-blast eliminations!
+  - Player Early-Elimination Menu (Take Over Next Entrant / Spectate Finish / Restart Rumble)
+  - Full End-of-Rumble Stats Board (Winner, Entry #, Eliminations, Time Survived, Most Eliminations!)
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import pygame
+
+from animator import FloatingCallout
+from ai_brain import get_ai_profile
+from combat_rules import MASH_MIN_TAP_INTERVAL
+from roster import ROSTER, ROSTER_BY_ID
+
+WINDOW_W, WINDOW_H = 1280, 720
+RUMBLE_ENTRY_SLOTS = ("#1 IRONMAN", "#10 MID", "#18 LATE", "RANDOM")
+RUMBLE_INTERVALS = ("20s FAST", "25s CLASSIC", "12s TURBO")
+
+
+def parse_rumble_interval(label: str) -> float:
+    if label.startswith("12"):
+        return 12.0
+    if label.startswith("25"):
+        return 25.0
+    return 20.0
+
+
+class RopeElimination:
+    """Over-the-Top-Rope Elimination Struggle between an attacker and a defender clinging to the ropes!"""
+
+    def __init__(self, attacker, victim, side: str, rng: random.Random | None = None) -> None:
+        self.attacker = attacker
+        self.victim = victim
+        self.side = side  # "left", "right", "top"
+        self.rng: random.Random = rng if rng is not None else random.Random(42)
+        dmg_f = max(0.0, min(1.0, victim.damage / 100.0))
+        self.meter = 0.34 + 0.28 * dmg_f  # 0.0 = victim fights back in, 1.0 = OVER THE TOP ROPE!
+        self.anchor_x = victim.x
+        self.anchor_y = victim.y
+        self.timer = 0.0
+        self.ai_atk_cd = 0.16
+        self.ai_vic_cd = 0.16
+        self.atk_last_tap_t = -1.0
+        self.vic_last_tap_t = -1.0
+        self.done = False
+        self.result = ""  # "eliminated" or "escaped"
+
+        attacker.start_state("grapple")
+        victim.start_state("hit")
+        victim.z = 36.0
+        victim.vx = victim.vy = victim.vz = 0.0
+        attacker.vx = attacker.vy = 0.0
+        attacker.facing = "L" if side == "left" else ("R" if side == "right" else attacker.facing)
+        victim.facing = "R" if attacker.facing == "L" else "L"
+
+    def involves(self, w) -> bool:
+        return (not self.done) and (w is self.attacker or w is self.victim)
+
+    def on_button(self, who, btn: str, sfx) -> None:
+        if self.done or btn not in ("A", "B", "X", "Y"):
+            return
+        if who is self.attacker:
+            if self.atk_last_tap_t >= 0.0 and (self.timer - self.atk_last_tap_t) < MASH_MIN_TAP_INTERVAL:
+                return
+            self.atk_last_tap_t = self.timer
+            dmg_bonus = 0.03 + 0.055 * (self.victim.damage / 100.0)
+            self.meter = min(1.0, self.meter + dmg_bonus)
+            sfx.play("mash", x=self.anchor_x, variant=min(3, int(self.meter * 4.0)))
+        elif who is self.victim:
+            if self.vic_last_tap_t >= 0.0 and (self.timer - self.vic_last_tap_t) < MASH_MIN_TAP_INTERVAL:
+                return
+            self.vic_last_tap_t = self.timer
+            fresh_bonus = max(0.032, 0.085 - 0.050 * (self.victim.damage / 100.0))
+            self.meter = max(0.0, self.meter - fresh_bonus)
+            sfx.play("mash", x=self.anchor_x, variant=min(3, int((1.0 - self.meter) * 4.0)))
+
+    def assist_push(self, delta: float) -> None:
+        if not self.done:
+            self.meter = max(0.0, min(1.0, self.meter + delta))
+
+    def interrupt(self, ring, sfx) -> None:
+        """Cleanly abort an in-progress rope elimination when interfered with or externally resolved."""
+        if self.done:
+            return
+        self.done = True
+        self.result = "interrupted"
+        push = 1.0 if self.side == "left" else (-1.0 if self.side == "right" else 0.0)
+        if self.victim.role == "active":
+            self.victim.z = 0.0
+            self.victim.x += push * 36.0
+            self.victim.y = max(ring.min_y + 24.0, self.victim.y)
+            self.victim.start_state("idle")
+            self.victim.wakeup_guard = 0.45
+        if self.attacker.role == "active":
+            self.attacker.z = 0.0
+            self.attacker.start_state("hit")
+            self.attacker.vx = push * 160.0
+        sfx.play("parry", x=self.anchor_x)
+
+    def update(self, dt: float, ring, sfx, ai_difficulty: str = "NORMAL") -> str:
+        if self.done:
+            return self.result
+        self.timer += dt
+        prof = get_ai_profile(ai_difficulty)
+        # Hold victim dramatically draped over the top rope while attacker hoists them!
+        min_x, max_x = ring.bounds_at_y(self.anchor_y)
+        if self.side == "left":
+            self.victim.x = min_x + 4.0
+            self.attacker.x = min_x + 56.0
+        elif self.side == "right":
+            self.victim.x = max_x - 4.0
+            self.attacker.x = max_x - 56.0
+        else:
+            self.victim.y = ring.min_y + 2.0
+            self.attacker.y = ring.min_y + 28.0
+        wobble = math.sin(self.timer * 24.0) * 4.0
+        self.victim.z = 34.0 + self.meter * 24.0 + wobble
+        self.attacker.y = self.victim.y + 4.0 if self.side != "top" else ring.min_y + 28.0
+
+        # CPU mashing calibrated to active AIDifficultyProfile
+        if self.attacker.control == "CPU":
+            self.ai_atk_cd -= dt
+            if self.ai_atk_cd <= 0.0:
+                self.ai_atk_cd = self.rng.uniform(prof.mash_min_s, prof.mash_max_s)
+                dmg_bonus = 0.035 + 0.055 * (self.victim.damage / 100.0)
+                self.meter = min(1.0, self.meter + dmg_bonus)
+        if self.victim.control == "CPU":
+            self.ai_vic_cd -= dt
+            if self.ai_vic_cd <= 0.0:
+                dmg_slow = 1.0 + 0.55 * (self.victim.damage / 100.0)
+                self.ai_vic_cd = self.rng.uniform(prof.mash_min_s, prof.mash_max_s) * dmg_slow
+                fresh_bonus = max(0.014, 0.082 - 0.068 * (self.victim.damage / 100.0))
+                self.meter = max(0.0, self.meter - fresh_bonus)
+
+        # Natural gravity drift favors attacker strongly once victim is weakened (>50% dmg)
+        drift = ((self.victim.damage - 38.0) / 100.0) * 0.28 * dt
+        self.meter = max(0.0, min(1.0, self.meter + drift))
+
+        if self.meter >= 1.0:
+            self.done = True
+            self.result = "eliminated"
+            self.attacker.start_state("idle")
+            return "eliminated"
+        if self.meter <= 0.0 or self.timer >= 5.5:
+            self.done = True
+            self.result = "escaped"
+            push = 1.0 if self.side == "left" else (-1.0 if self.side == "right" else 0.0)
+            self.victim.z = 0.0
+            self.victim.x += push * 44.0
+            self.victim.y = max(ring.min_y + 24.0, self.victim.y)
+            self.victim.start_state("idle")
+            self.victim.wakeup_guard = 0.55
+            self.attacker.start_state("hit")
+            self.attacker.vx = push * 180.0
+            sfx.play("parry", x=self.anchor_x)
+            return "escaped"
+        return ""
+
+    def draw_ui(self, screen: pygame.Surface, font: pygame.font.Font, camera=None) -> None:
+        if self.done:
+            return
+        sx, sy = camera.world_to_screen(self.anchor_x, self.anchor_y - 165.0) if camera is not None else (self.anchor_x, self.anchor_y - 165.0)
+        cx = max(175, min(WINDOW_W - 175, int(sx)))
+        by = max(104, int(sy))
+        lbl = font.render("OVER THE TOP ROPE!! — MASH A / X!", True, (255, 224, 72))
+        tp = pygame.Rect(cx - lbl.get_width() // 2 - 8, by - 24, lbl.get_width() + 16, 20)
+        pygame.draw.rect(screen, (14, 18, 26), tp, border_radius=4)
+        pygame.draw.rect(screen, (238, 72, 64), tp, 1, border_radius=4)
+        screen.blit(lbl, (tp.x + 8, tp.y + 2))
+
+        bw, bh = 196, 16
+        bx = cx - bw // 2
+        pygame.draw.rect(screen, (14, 16, 22), (bx - 3, by - 3, bw + 6, bh + 6), border_radius=5)
+        pygame.draw.rect(screen, (48, 178, 96), (bx, by, bw, bh), border_radius=3)
+        danger_w = int(bw * self.meter)
+        pygame.draw.rect(screen, (232, 54, 58), (bx, by, danger_w, bh), border_radius=3)
+        pygame.draw.line(screen, (255, 255, 255), (bx + danger_w, by - 2), (bx + danger_w, by + bh + 2), 3)
+
+
+class RumbleManager:
+    """Orchestrates a 24-Legend Royal Rumble with hard 6-man active ring cap, buzzer entrances & stats."""
+
+    def __init__(self, rng: random.Random | None = None) -> None:
+        self.max_active = 6
+        self.rng: random.Random = rng if rng is not None else random.Random(42)
+        self.reset()
+
+    def reset(self) -> None:
+        self.active = False
+        self.queue: list[tuple[int, str]] = []
+        self.stats: dict[str, dict] = {}
+        self.interval = 20.0
+        self.countdown = 20.0
+        self.last_beep_sec = 99
+        self.ring_full_paused = False
+        self.entrants_entered = 0
+        self.eliminations_total = 0
+        self.active_elims: list[RopeElimination] = []
+        self.player_id = "bret"
+        self.player_entry_no = 1
+        self.player_entered = False
+        self.p1_eliminated_menu = False
+        self.menu_cursor = 0
+        self.spectating = False
+        self.banner_entrant = ""
+        self.banner_entrant_wid = ""
+        self.banner_entrant_no = 0
+        self.banner_entrant_timer = 0.0
+        self.elim_banner = ""
+        self.elim_banner_timer = 0.0
+
+    def setup(self, player_id: str, entry_slot_label: str, interval_label: str) -> list[tuple[int, str, str]]:
+        """Build 24-Legend shuffled queue & return the opening 2 entrants [(entry_no, wid, ctrl), ...]."""
+        self.reset()
+        self.active = True
+        self.player_id = player_id
+        self.interval = parse_rumble_interval(interval_label)
+        self.countdown = self.interval
+
+        if entry_slot_label.startswith("#1 "):
+            p_slot = 1
+        elif entry_slot_label.startswith("#10"):
+            p_slot = 10
+        elif entry_slot_label.startswith("#18"):
+            p_slot = 18
+        else:
+            p_slot = self.rng.randint(1, 20)
+        self.player_entry_no = p_slot
+
+        others = [r["id"] for r in ROSTER if r["id"] != player_id]
+        self.rng.shuffle(others)
+        order: list[str] = []
+        idx_o = 0
+        for slot in range(1, len(ROSTER) + 1):
+            if slot == p_slot:
+                order.append(player_id)
+            else:
+                order.append(others[idx_o])
+                idx_o += 1
+
+        self.queue = [(i + 1, wid) for i, wid in enumerate(order)]
+        for eno, wid in self.queue:
+            self.stats[wid] = {
+                "entry_no": eno,
+                "name": ROSTER_BY_ID[wid]["name"],
+                "eliminations": 0,
+                "enter_time": None,
+                "elim_time": None,
+                "eliminated_by": "",
+                "eliminated": False,
+            }
+
+        # Pop opening 2 Legends (#1 and #2)
+        openers: list[tuple[int, str, str]] = []
+        for _ in range(2):
+            eno, wid = self.queue.pop(0)
+            ctrl = "P1" if wid == player_id else "CPU"
+            if ctrl == "P1":
+                self.player_entered = True
+            self.stats[wid]["enter_time"] = 0.0
+            self.entrants_entered += 1
+            openers.append((eno, wid, ctrl))
+        return openers
+
+    def active_fighters(self, wrestlers: list) -> list:
+        return [w for w in wrestlers if w.role == "active"]
+
+    def remaining_total(self, wrestlers: list) -> int:
+        return len(self.queue) + len(self.active_fighters(wrestlers))
+
+    def is_in_elim(self, w) -> bool:
+        return any(el.involves(w) for el in self.active_elims)
+
+    def elim_for(self, w) -> RopeElimination | None:
+        for el in self.active_elims:
+            if el.involves(w):
+                return el
+        return None
+
+    def rope_side_for(self, w, ring) -> str | None:
+        if w.outside_ring or w.role != "active":
+            return None
+        min_x, max_x = ring.bounds_at_y(w.y)
+        if w.x <= min_x + 74.0:
+            return "left"
+        if w.x >= max_x - 74.0:
+            return "right"
+        if w.y <= ring.min_y + 42.0:
+            return "top"
+        return None
+
+    def try_start_rope_elim(self, attacker, victim, ring, sfx, match=None) -> bool:
+        if not self.active or self.is_in_elim(attacker) or self.is_in_elim(victim):
+            return False
+        if match is not None and (match.is_busy(attacker) or match.is_busy(victim)):
+            return False
+        if attacker.role != "active" or victim.role != "active" or victim.outside_ring:
+            return False
+        side = self.rope_side_for(victim, ring)
+        if side is None:
+            return False
+        if abs(victim.x - attacker.x) > 136.0 or abs(victim.y - attacker.y) > 56.0:
+            return False
+        self.active_elims.append(RopeElimination(attacker, victim, side, rng=self.rng))
+        sfx.play("lockup", x=victim.x)
+        sfx.play("crowd_ooh")
+        return True
+
+    def check_knockback_elim(self, victim, attacker, ring, heavy: bool, is_finisher: bool = False) -> str | None:
+        """Check if a heavy running strike / finisher near the ropes blasts victim OVER THE TOP ROPE!"""
+        if not self.active or victim.role != "active" or not heavy:
+            return None
+        side = self.rope_side_for(victim, ring)
+        if side is None:
+            return None
+        thresh = 40.0 if is_finisher else 52.0
+        if victim.damage >= thresh:
+            return side
+        return None
+
+    def execute_elimination(
+        self,
+        victim,
+        attacker,
+        side: str,
+        wrestlers: list,
+        ring,
+        sfx,
+        crowd_fx,
+        callouts: list[FloatingCallout],
+        elapsed: float,
+        match=None,
+    ) -> None:
+        if victim.role == "eliminated":
+            return
+        # Clean up any active RopeElimination or MatchManager interaction involving the eliminated wrestler!
+        for el in list(self.active_elims):
+            if el.involves(victim):
+                el.done = True
+                if el.attacker is not victim and el.attacker.role == "active":
+                    el.attacker.z = 0.0
+                    el.attacker.start_state("idle")
+        self.active_elims = [el for el in self.active_elims if not el.done]
+        if match is not None:
+            it_v = match.interaction_for(victim)
+            if it_v is not None:
+                it_v.done = True
+                for p in it_v.participants():
+                    if p is not victim and p.role == "active":
+                        p.z = 0.0
+                        p.vz = 0.0
+                        p.start_state("idle")
+                match.interactions = [it for it in match.interactions if not it.done]
+        victim.role = "eliminated"
+        victim.outside_ring = True
+        victim.start_state("fall")
+        if side == "left":
+            victim.vx, victim.vy = -340.0, 95.0
+            ring.trigger_rope_bounce("left", 58.0)
+        elif side == "right":
+            victim.vx, victim.vy = 340.0, 95.0
+            ring.trigger_rope_bounce("right", 58.0)
+        else:
+            victim.vx, victim.vy = self.rng.choice((-180.0, 180.0)), -160.0
+            ring.trigger_rope_bounce("top", 58.0)
+        victim.z = 78.0
+        victim.vz = 260.0
+
+        self.eliminations_total += 1
+        vst = self.stats.get(victim.roster_id)
+        if vst is not None:
+            vst["eliminated"] = True
+            vst["elim_time"] = elapsed
+            vst["eliminated_by"] = attacker.name if attacker is not None else "RING OUT"
+        if attacker is not None and attacker.roster_id in self.stats:
+            self.stats[attacker.roster_id]["eliminations"] += 1
+            attacker.add_momentum(14.0)
+
+        rem = self.remaining_total(wrestlers)
+        by_s = f" BY {attacker.name}" if attacker is not None else ""
+        self.elim_banner = f"{victim.name} ELIMINATED{by_s}!  ({rem} LEFT)"
+        self.elim_banner_timer = 2.6
+        callouts.append(FloatingCallout("ELIMINATED!!", victim.x, victim.y - 125.0, (255, 88, 72)))
+        sfx.play("rope", x=victim.x)
+        sfx.play("crowd_ooh")
+        sfx.play_crowd_pop(1.0)
+        crowd_fx.trigger_pop(1.0)
+
+        # If Ring was FULL (6/6), trigger a dramatic 3..2..1..BUZZER! countdown for the next entrant!
+        if self.ring_full_paused and self.queue:
+            self.ring_full_paused = False
+            self.countdown = 3.0
+            self.last_beep_sec = 4
+
+        # Player Early-Elimination Menu if P1 was tossed while match continues!
+        if victim.control == "P1" and rem >= 2 and not self.spectating:
+            victim.control = "CPU"
+            self.p1_eliminated_menu = True
+            self.menu_cursor = 0
+
+    def pop_next_entrant(self, elapsed: float) -> tuple[int, str, str] | None:
+        if not self.queue:
+            return None
+        eno, wid = self.queue.pop(0)
+        ctrl = "P1" if (wid == self.player_id and not self.spectating) else "CPU"
+        if ctrl == "P1":
+            self.player_entered = True
+        self.stats[wid]["enter_time"] = elapsed
+        self.entrants_entered += 1
+        self.banner_entrant = f"ENTRANT #{eno}:  {ROSTER_BY_ID[wid]['name']}!!"
+        self.banner_entrant_wid = wid
+        self.banner_entrant_no = eno
+        self.banner_entrant_timer = 3.2
+        self.countdown = self.interval
+        self.last_beep_sec = 99
+        return eno, wid, ctrl
+
+    def update(
+        self,
+        dt: float,
+        wrestlers: list,
+        ring,
+        sfx,
+        crowd_fx,
+        callouts: list[FloatingCallout],
+        elapsed: float,
+        ai_difficulty: str = "NORMAL",
+        match=None,
+    ) -> tuple[int, str, str] | None:
+        """Advance countdown, Rope Eliminations & check for next Rumble entrant (respecting hard 6-man cap!)."""
+        if not self.active:
+            return None
+        if self.banner_entrant_timer > 0.0:
+            self.banner_entrant_timer = max(0.0, self.banner_entrant_timer - dt)
+        if self.elim_banner_timer > 0.0:
+            self.elim_banner_timer = max(0.0, self.elim_banner_timer - dt)
+
+        # Update ongoing Over-the-Top-Rope struggles!
+        for el in list(self.active_elims):
+            res = el.update(dt, ring, sfx, ai_difficulty=ai_difficulty)
+            if res == "eliminated":
+                self.execute_elimination(el.victim, el.attacker, el.side, wrestlers, ring, sfx, crowd_fx, callouts, elapsed, match=match)
+            elif res == "escaped":
+                callouts.append(FloatingCallout("SKIN THE CAT!!", el.victim.x, el.victim.y - 118.0, (112, 244, 152)))
+        self.active_elims = [el for el in self.active_elims if not el.done]
+
+        # Countdown & Hard 6-Man Ring Cap!
+        if not self.queue:
+            self.ring_full_paused = False
+            return None
+
+        active_n = len(self.active_fighters(wrestlers))
+        if active_n >= self.max_active:
+            self.ring_full_paused = True
+            return None
+
+        self.ring_full_paused = False
+        # Avoid dead-air wait when ring is down to 1 lone survivor while more entrants are queued!
+        if active_n <= 1 and self.countdown > 3.0:
+            self.countdown = 3.0
+            self.last_beep_sec = 4
+        self.countdown -= dt
+        sec = int(math.ceil(self.countdown))
+        if 1 <= sec <= 10 and sec < self.last_beep_sec:
+            self.last_beep_sec = sec
+            sfx.play("rumble_tick_final" if sec <= 3 else "rumble_tick")
+        if self.countdown <= 0.0:
+            sfx.play("buzzer")
+            sfx.play_crowd_pop(0.85)
+            crowd_fx.trigger_pop(0.85)
+            return self.pop_next_entrant(elapsed)
+        return None
+
+    def top_eliminator(self) -> tuple[str, int]:
+        best_n, best_c = "NONE", 0
+        for st in self.stats.values():
+            if st["eliminations"] > best_c:
+                best_n, best_c = st["name"], st["eliminations"]
+        return best_n, best_c
+
+    def draw_overlay_ui(
+        self,
+        screen: pygame.Surface,
+        wrestlers: list,
+        elapsed: float,
+        font: pygame.font.Font,
+        small_font: pygame.font.Font,
+        big_font: pygame.font.Font,
+        winner=None,
+        camera=None,
+        suppress_winner_box: bool = False,
+    ) -> None:
+        if not self.active:
+            return
+
+        for el in self.active_elims:
+            el.draw_ui(screen, font, camera=camera)
+
+        # Top-Center Royal Rumble Status Bar (Remaining / Active / Countdown!)
+        rem = self.remaining_total(wrestlers)
+        act_n = len(self.active_fighters(wrestlers))
+        if self.ring_full_paused and self.queue:
+            cd_str = "RING FULL (6/6) — NEXT ON DECK"
+            cd_col = (255, 178, 68)
+        elif self.queue:
+            sec = max(0, int(math.ceil(self.countdown)))
+            cd_str = f"NEXT ENTRANT #{self.queue[0][0]} IN:  {sec:02d}s"
+            cd_col = (255, 88, 72) if sec <= 5 else (255, 228, 86)
+        else:
+            cd_str = f"ALL {len(ROSTER)} LEGENDS ENTERED!"
+            cd_col = (112, 236, 152)
+
+        info_s = f"ROYAL RUMBLE   |   IN RING: {act_n}/6   |   REMAINING: {rem}/{len(ROSTER)}   |   {cd_str}"
+        itxt = small_font.render(info_s, True, cd_col)
+        ipill = pygame.Rect(WINDOW_W // 2 - itxt.get_width() // 2 - 14, 58, itxt.get_width() + 28, 22)
+        pygame.draw.rect(screen, (12, 16, 26), ipill, border_radius=5)
+        pygame.draw.rect(screen, (232, 62, 152), ipill, 1, border_radius=5)
+        screen.blit(itxt, (ipill.x + 14, ipill.y + 4))
+
+        # Big Dramatic 10..9..8..3..2..1 Countdown Box (cleanly below status bar!)
+        if self.queue and not self.ring_full_paused and 0.0 < self.countdown <= 10.0:
+            sec = max(1, int(math.ceil(self.countdown)))
+            cbox = pygame.Rect(WINDOW_W // 2 - 42, 86, 84, 40)
+            pygame.draw.rect(screen, (22, 12, 16), cbox, border_radius=8)
+            pygame.draw.rect(screen, (255, 82, 68) if sec <= 3 else (255, 224, 68), cbox, 3, border_radius=8)
+            ct = big_font.render(str(sec), True, (255, 242, 124))
+            screen.blit(ct, (cbox.centerx - ct.get_width() // 2, cbox.centery - ct.get_height() // 2))
+
+        # Compact Non-Blocking PPV Entrant Nameplate Lower-Third (does NOT cover live ring action!)
+        if self.banner_entrant_timer > 0.0 and self.banner_entrant:
+            ent_info = ROSTER_BY_ID.get(self.banner_entrant_wid)
+            e_col = ent_info["color"] if ent_info else (255, 214, 64)
+            e_nick = f"{ent_info['nickname']}  •  {ent_info['finisher']}" if ent_info else "ENTERING THE ROYAL RUMBLE!"
+            plate_w, plate_h = 420, 48
+            px = WINDOW_W // 2 - plate_w // 2
+            py = WINDOW_H - 108
+            bg_p = pygame.Surface((plate_w, plate_h), pygame.SRCALPHA)
+            pygame.draw.rect(bg_p, (12, 16, 28, 226), (0, 0, plate_w, plate_h), border_radius=7)
+            screen.blit(bg_p, (px, py))
+            pygame.draw.rect(screen, e_col, (px, py, plate_w, plate_h), 2, border_radius=7)
+            pygame.draw.rect(screen, e_col, (px + 4, py + 4, 6, plate_h - 8), border_radius=3)
+            bt = font.render(self.banner_entrant, True, (255, 238, 108))
+            st_e = small_font.render(e_nick, True, (214, 226, 244))
+            screen.blit(bt, (px + 18, py + 6))
+            screen.blit(st_e, (px + 18, py + 26))
+
+        # Elimination Banner (sits cleanly below status bar / countdown without overlap!)
+        if self.elim_banner_timer > 0.0 and self.elim_banner:
+            ey = 132 if (self.queue and not self.ring_full_paused and 0.0 < self.countdown <= 10.0) else 86
+            et = font.render(self.elim_banner, True, (255, 138, 122))
+            ep = pygame.Rect(WINDOW_W // 2 - et.get_width() // 2 - 14, ey, et.get_width() + 28, 24)
+            pygame.draw.rect(screen, (26, 12, 16), ep, border_radius=5)
+            pygame.draw.rect(screen, (238, 72, 68), ep, 1, border_radius=5)
+            screen.blit(et, (ep.x + 14, ep.y + 4))
+
+        # Skip-to-my-entry hint if player picked a late slot (#10 / #18 / Random)
+        if not self.player_entered and not self.spectating and not self.p1_eliminated_menu:
+            sk = font.render(f"YOUR ENTRY IS #{self.player_entry_no} ({ROSTER_BY_ID[self.player_id]['name']}) — PRESS F / RB TO FAST-FORWARD TO YOUR ENTRY!", True, (255, 232, 96))
+            sp = pygame.Rect(WINDOW_W // 2 - sk.get_width() // 2 - 14, WINDOW_H - 56, sk.get_width() + 28, 24)
+            pygame.draw.rect(screen, (14, 18, 28), sp, border_radius=5)
+            pygame.draw.rect(screen, (255, 214, 64), sp, 1, border_radius=5)
+            screen.blit(sk, (sp.x + 14, sp.y + 4))
+
+        # Player Early-Elimination Arcade Choice Menu!
+        if self.p1_eliminated_menu:
+            box = pygame.Rect(WINDOW_W // 2 - 220, WINDOW_H // 2 - 104, 440, 208)
+            pygame.draw.rect(screen, (14, 18, 28), box, border_radius=10)
+            pygame.draw.rect(screen, (238, 72, 68), box, 3, border_radius=10)
+            hdr = big_font.render("YOU WERE ELIMINATED!!", True, (255, 112, 92))
+            screen.blit(hdr, (box.centerx - hdr.get_width() // 2, box.y + 16))
+            opts = ("TAKE OVER NEXT / ACTIVE LEGEND", "SPECTATE THE FINISH", "RESTART ROYAL RUMBLE")
+            for idx, opt in enumerate(opts):
+                orct = pygame.Rect(box.x + 28, box.y + 64 + idx * 42, box.w - 56, 34)
+                is_sel = (idx == self.menu_cursor)
+                pygame.draw.rect(screen, (46, 56, 84) if is_sel else (24, 28, 40), orct, border_radius=6)
+                pygame.draw.rect(screen, (255, 218, 68) if is_sel else (58, 68, 86), orct, 2 if is_sel else 1, border_radius=6)
+                ot = font.render((">  " if is_sel else "   ") + opt, True, (255, 236, 112) if is_sel else (210, 220, 232))
+                screen.blit(ot, (orct.x + 14, orct.y + 8))
+
+        # End-of-Rumble Winner & Stats Scoreboard (suppressed once unified M4 PPV Results Panel is visible!)
+        if winner is not None and not suppress_winner_box:
+            st = self.stats.get(winner.roster_id, {})
+            top_name, top_elims = self.top_eliminator()
+            surv = int(max(0.0, elapsed - (st.get("enter_time") or 0.0)))
+            box = pygame.Rect(WINDOW_W // 2 - 260, 148, 520, 162)
+            pygame.draw.rect(screen, (14, 18, 28), box, border_radius=10)
+            pygame.draw.rect(screen, (255, 214, 64), box, 3, border_radius=10)
+            t1 = big_font.render(f"ROYAL RUMBLE WINNER: {winner.name}!!", True, (255, 232, 86))
+            screen.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 14))
+            lines = [
+                f"ENTRY NUMBER: #{st.get('entry_no', 1)}   |   ELIMINATIONS: {st.get('eliminations', 0)}   |   SURVIVED: {surv // 60:02d}:{surv % 60:02d}",
+                f"MOST ELIMINATIONS: {top_name} ({top_elims})   |   TOTAL ELIMINATED: {self.eliminations_total} / {max(1, len(ROSTER) - 1)}",
+                "PRESS START / R: NEW ROYAL RUMBLE   |   BACK / ESC: MATCH SETUP",
+            ]
+            for li, line in enumerate(lines):
+                col = (232, 240, 248) if li < 2 else (178, 224, 184)
+                lt = font.render(line, True, col)
+                screen.blit(lt, (box.centerx - lt.get_width() // 2, box.y + 56 + li * 30))

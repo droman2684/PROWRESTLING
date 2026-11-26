@@ -1,0 +1,40 @@
+# Critical-Damage Grapple Finisher System — Repository Audit (Phase 1)
+
+## 1. Audited Baseline Snapshot
+
+- **Workspace:** `D:\FrontPageSportsProWrestling` (Python 3.13.13, `pygame-ce 2.5.8`, 640×360 native 32-bit framebuffer scaled cleanly to 1280×720, fixed 60 Hz simulation step).
+- **Pre-Implementation Verification Baseline:** `19/19` verification gate suites passing (`tests/run_all_gates.py`, exit code `0`), covering all 10 existing standing front-grapple moves across Tiers 1–3 (`Body Slam`, `Backbreaker`, `DDT`, `Irish Whip`, `Vertical Suplex`, `Piledriver`, `Headbutt`, `Powerbomb`, `Spinebuster`, `Swinging Neckbreaker`).
+- **Pre-Critical Cryptographic Graphics Baseline:** Captured across all **330 existing PNG files** in `assets/` (`192` original + `24` Low v2 + `24` Medium v2 + `24` High v2 + `66` arena/UI/preview assets) -> `research/critical_damage_finisher_v2/pre_critical_graphics_sha256.json`.
+- **Core Sprite Cache Version:** `CACHE_VERSION == 26` (`src/sprite_32bit.py:27`) — must remain untouched.
+
+## 2. Architecture Audit Findings
+
+| Subsystem | Inspected Source File(s) | Current Implementation | Implications for Tier 4 (Critical Finishers) |
+|---|---|---|---|
+| **Damage Normalization & Tiers** | `src/grapple_moves_v2.py` (`DamageTierConfig`, `classify_damage_tier`, `resolve_front_grapple_move`) | 3 tiers: Low `[0, 33)`, Medium `[33, 66)`, High `[66, 100]` (`high_tier_active=True`). Defender-only damage normalized to `[0.0, 100.0]` without rounding; frozen into `MoveSelectionSnapshot`. | Extend `DamageTierConfig` with `critical_threshold: float = 85.0` and `critical_tier_active: bool = True`, strictly ascending (`0 <= medium <= high <= critical <= 100`). High becomes `[66, 85)`, Critical becomes `[85, 100]`. |
+| **Controller Input & Arbitration** | `src/sim_core.py`, `src/match_manager.py:740-751`, `src/grapple_moves_v2.py:171-177` | Logical `A/B/X/Y` buttons arbitrated deterministically (`A > B > X > Y`), independent of stick direction. Keyboard and gamepad share identical logical actions. | Zero input remap needed: `A` -> Razor's Edge, `B` -> Spear, `X` -> F5, `Y` -> unchanged Irish Whip at `defender.damage >= 85%`. |
+| **Grapple State Machine & Paired Clock** | `src/match_manager.py:1365-1571`, `src/grapple_moves_v2.py:666-732` | Single authoritative 60 Hz tick clock (`PairedMoveSpec` + `TickPoseRow`). Drives attacker/defender pose keys, `(F, U, L)` offsets, native pixel contact anchors, draw-order `atk_in_front`, trails, single-shot SFX, primary/secondary impact events, and end-state handoff. | Fully ready for Razor's Edge (`96t/67`), Spear (`60t/32`), and F5 (`90t/62`). Add optional `contact_sfx_tick` / early visual-contact support on Spear (`t=12` body collision SFX without firing damage until mat contact `t=32`) and `down_prone` end-state support for F5. |
+| **Grounded States (Supine vs Prone)** | `src/main.py:459-493, 1353-1382, 1674-1679, 1736` | **Gap identified:** `Wrestler` currently only renders supine back-down `"down"` (and `"vic_mat_bounce"` when bouncing). No dedicated face-down prone state exists yet! | Add minimal, non-disruptive `Wrestler.down_prone: bool = False` flag while keeping `state == "down"` so every existing grounded mechanic (stomp, elbow/knee drop, pin, hair pull-up, wakeup mash, roll dodge, hurtboxes, AI) continues functioning cleanly while F5 defenders render dedicated face-down prone artwork (`cg_vic_f5_prone`) and clear `down_prone` naturally upon pin cover, roll dodge, or getup! |
+| **Ring Boundaries & Swept Bounds** | `src/match_manager.py:758-772`, `src/physics_contact.py` | `clamp_interaction_anchor()` clamps both wrestlers inside ring bounds every tick (`atk_dx`, `vic_dx`, `body_rx`). | Essential for Spear's short-range forward burst (`atk_f: -54 -> +64`, `vic_f: +36 -> +86`): existing anchor clamping prevents out-of-ring tunneling near ropes or corners without teleporting. |
+| **Sprite Sheets & Sidecar Caches** | `src/sprite_32bit.py`, `assets/*_firepro.png`, `assets/*_aerial_ground16.png` | 24 playable legends (`src/roster.py`). Low (`fg_v2/`), Medium (`mg_v2/`), and High (`hg_v2/`) each use isolated additive PNGs + sidecar caches with native pixel anchor measurements. | Add 24 strictly additive `assets/<id>_critical_grapple_v2.png` (`6×8` = 48 poses, `1792×1260`) cached in `assets/cache_32bit/cg_v2/` (`CG_V2_CACHE_VERSION = 1`). Reuse untouched `*_firepro.png` & `*_aerial_ground16.png` (`roll_belly`, `elbow_dive`, `dive_apex`, `dive_drop`) strictly read-only to synthesize character-authentic prone, diving-tackle, fireman's carry, and wide-arm crucifix frames! |
+| **Audio & Callouts** | `src/sfx.py`, `assets/audio_wrestlefest/` | 52 SHA-256 verified WrestleFest WAVs including `slam_finisher`, `slam_heavy`, `crowd_pop_big`, `call_power_slam`, `whiff`, `lift`, `grab`, `bounce`, `mat`. | Synchronize critical finishers with `slam_finisher`, `crowd_pop_big`, `call_power_slam`, and `impact_grunt_heavy` (zero new unverified audio assets invented). |
+| **CPU AI Grapple Parity** | `src/match_manager.py:1341-1363` | CPU chooses `ai_btn` from `BUTTON_PRIORITY` and resolves via `resolve_grapple_move(..., target_damage=self.loser.damage)`. | CPU automatically accesses Razor's Edge, Spear, F5, and Irish Whip at critical defender damage through the exact same resolver as humans. |
+| **MASH / CHOOSE HUD Prompts** | `src/match_manager.py:1763-1806` | `choose` phase dynamically queries `resolve_grapple_move()` for `A/B/X/Y`; `mash` prompt checks Low/Medium/High thresholds. | Extend `mash` ready prompt with a fourth Critical tier banner (`CRITICAL! A:RAZOR B:SPEAR X:F5`) using existing font/pill rendering (no UI redesign). |
+
+## 3. Reusable vs Missing Animation Frame Summary (All 24 Wrestlers)
+
+- **Reusable Existing Poses (Matched Anchors & Silhouettes Only):**
+  - `grapple_lock` (opening ticks `0–2` on all 3 finishers)
+  - `vic_facelocked` (brief transition entry where applicable)
+  - `vic_mat_bounce` (back-down bounce recoil on Razor's Edge & Spear)
+  - `getup_knee`, `getup_push`, `getup_rise`, `idle`, `down` (grounded recovery & supine final states)
+- **Missing Dedicated Poses Requiring Additive Artwork (`48` Poses × `24` Wrestlers = `1,152` Frames):**
+  - **Razor's Edge (18 poses: 8 attacker + 10 defender):** loaded lift, inverted rise, **dedicated wide-arm elongated upright crucifix poses** (`cg_vic_re_arms_open`, `cg_vic_re_crucifix_hold`, `cg_vic_re_crucifix_settle`), release tilt, back-down descent, impact compression, and standing recoil.
+  - **Spear (14 poses: 7 attacker + 7 defender):** compact crouch, coiled launch, explosive forward burst, horizontal torso-collision drive, paired diagonal/horizontal fall, low mat impact, kneeling separation, and reactive defender fold-back/airborne poses.
+  - **F5 (16 poses: 7 attacker + 9 defender):** asymmetrical fireman's carry lift, **horizontal across-shoulders carry** (`cg_vic_f5_carry_horiz`), rotational pivot & sweeping release, foreshortened face-down airborne descent, **face-down mat impact** (`cg_vic_f5_impact`), and **dedicated face-down prone grounded state** (`cg_vic_f5_prone`).
+
+## 4. Compatibility Risks & Mitigations
+
+1. **`tests/test_high_damage_grapple_gate.py:170`:** Previously tested `100.0 -> "HIGH"` before Tier 4 existed; update cleanly to test `66.0 / 66.01 / 82.0 / 84.99 -> "HIGH"` under default `critical_tier_active=True` and `100.0 -> "HIGH"` when `critical_tier_active=False`.
+2. **`tests/test_royal_rumble_moves_gate.py:56`:** Asserts all non-`"finisher"` moves in `MOVE_DEFS` appear in `ROYAL_RUMBLE_STANDARD_MOVES` and `MOVE_RR_CADENCE`. Register `"RAZOR'S EDGE"`, `"SPEAR"`, and `"F5"` with `"tier": "critical"` in `ROYAL_RUMBLE_STANDARD_MOVES` and `MOVE_RR_CADENCE` so roster-specific `"finisher"` counts (`18` impact + `5` sub) stay 100% unchanged!
+3. **`tests/test_phase4_animation_gate.py:303`:** Verifies entry blend `<= 22 px` and exit snap `<= 10 px` across every move in `MOVE_DEFS`. All 3 critical timelines start at `grapple_lock (-30, +30)` and hold settled end roots cleanly.
