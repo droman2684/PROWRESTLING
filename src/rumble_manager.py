@@ -97,13 +97,17 @@ class RopeElimination:
         if self.victim.role == "active":
             self.victim.z = 0.0
             self.victim.x += push * 36.0
-            self.victim.y = max(ring.min_y + 24.0, self.victim.y)
+            self.victim.y = max(ring.min_y + (60.0 if self.side == "top" else 24.0), self.victim.y)
             self.victim.start_state("idle")
             self.victim.wakeup_guard = 0.45
         if self.attacker.role == "active":
             self.attacker.z = 0.0
             self.attacker.start_state("hit")
-            self.attacker.vx = push * 160.0
+            if self.side == "top":
+                self.attacker.y = max(ring.min_y + 72.0, self.attacker.y + 36.0)
+                self.attacker.vy = 120.0
+            else:
+                self.attacker.vx = push * 160.0
         sfx.play("parry", x=self.anchor_x)
 
     def update(self, dt: float, ring, sfx, ai_difficulty: str = "NORMAL") -> str:
@@ -156,11 +160,16 @@ class RopeElimination:
             push = 1.0 if self.side == "left" else (-1.0 if self.side == "right" else 0.0)
             self.victim.z = 0.0
             self.victim.x += push * 44.0
-            self.victim.y = max(ring.min_y + 24.0, self.victim.y)
+            self.victim.y = max(ring.min_y + (64.0 if self.side == "top" else 24.0), self.victim.y)
+            self.victim.damage = min(100.0, self.victim.damage + 2.0)
             self.victim.start_state("idle")
             self.victim.wakeup_guard = 0.55
             self.attacker.start_state("hit")
-            self.attacker.vx = push * 180.0
+            if self.side == "top":
+                self.attacker.y = max(ring.min_y + 78.0, self.attacker.y + 44.0)
+                self.attacker.vy = 140.0
+            else:
+                self.attacker.vx = push * 180.0
             sfx.play("parry", x=self.anchor_x)
             return "escaped"
         return ""

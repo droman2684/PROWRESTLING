@@ -234,6 +234,10 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SNAPMARE": "head",
     "RUNNING LARIAT": "head",
     "lariat": "head",
+    "BIG BOOT": "head",
+    "big_boot": "head",
+    "RUNNING BULLDOG": "head",
+    "LOU THESZ PRESS": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -247,6 +251,10 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "KNIFE-EDGE CHOP": "torso",
     "chop": "torso",
     "ARM DRAG": "torso",
+    "FLYING DROPKICK": "torso",
+    "dropkick_v2": "torso",
+    "SHOULDER BLOCK": "torso",
+    "shoulder_block": "torso",
     "BODY SLAM": "torso",
     "BACKBREAKER": "torso",
     "VERTICAL SUPLEX": "torso",
@@ -360,9 +368,53 @@ def limb_finisher_stun_bonus(limb_val: float) -> float:
     return 2.0 * ((lv - 60.0) / 40.0)
 
 
-def can_use_dropkick(weight_class: str) -> bool:
+def can_use_dropkick(weight_class: str, speed_mult: float = 1.0) -> bool:
     """Super-heavyweights (Yokozuna, Earthquake, Nash, Sid) throw crushing Body Blocks instead of Dropkicks."""
-    return str(weight_class or "heavy") != "super_heavy"
+    return str(weight_class or "heavy") in ("cruiser", "heavy") and float(speed_mult) >= 0.90
+
+
+def can_use_big_boot(weight_class: str, ai_style: str = "") -> bool:
+    """Heavyweights, super-heavyweights, and strikers execute the full-extension Standing/Running Big Boot."""
+    return str(weight_class or "heavy") in ("heavy", "super_heavy") or str(ai_style or "") == "striker"
+
+
+def can_use_running_bulldog(weight_class: str) -> bool:
+    """Cruiserweights & heavyweights can execute the leaping Running Bulldog (faceplant prone knockdown)."""
+    return str(weight_class or "heavy") in ("cruiser", "heavy")
+
+
+def can_use_lou_thesz_press(ai_style: str, weight_class: str = "heavy") -> bool:
+    """Brawlers & all-rounders (non-super-heavy) can trigger the Lou Thesz Press & Mounted Punches comeback."""
+    return str(ai_style or "") in ("brawler", "allrounder") and str(weight_class or "heavy") != "super_heavy"
+
+
+def resolve_shoulder_block_clash(
+    atk_weight_class: str,
+    def_weight_class: str,
+    *,
+    atk_power: float = 1.0,
+    def_power: float = 1.0,
+    defender_running: bool = False,
+    defender_blocking: bool = False,
+) -> str:
+    """Resolve Pack 02 Shoulder Block / Running Tackle collision outcome.
+
+    Returns 'attacker_wins', 'defender_armor_wins', or 'double_knockdown'.
+    """
+    mass_rank = {"cruiser": 1, "heavy": 2, "super_heavy": 3}
+    atk_m = mass_rank.get(str(atk_weight_class or "heavy"), 2)
+    def_m = mass_rank.get(str(def_weight_class or "heavy"), 2)
+    if defender_blocking:
+        return "defender_armor_wins"
+    if def_m > atk_m and (defender_running or def_m >= 3):
+        return "defender_armor_wins"
+    if defender_running:
+        if atk_m > def_m:
+            return "attacker_wins"
+        if abs(float(atk_power) - float(def_power)) < 0.08:
+            return "double_knockdown"
+        return "attacker_wins" if float(atk_power) > float(def_power) else "defender_armor_wins"
+    return "attacker_wins"
 
 
 def can_use_snapmare(weight_class: str) -> bool:

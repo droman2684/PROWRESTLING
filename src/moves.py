@@ -27,6 +27,8 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "HIP TOSS",
     "SNAPMARE",
     "ARM DRAG",
+    "RUNNING BULLDOG",
+    "LOU THESZ PRESS",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -38,6 +40,11 @@ PACK01_BASICS_MOVES: frozenset[str] = frozenset({
     "SNAPMARE",
     "ARM DRAG",
     "HIP TOSS",
+})
+
+PACK02_RUNNING_MOVES: frozenset[str] = frozenset({
+    "RUNNING BULLDOG",
+    "LOU THESZ PRESS",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -172,6 +179,20 @@ MOVE_DEFS = {
         "dur": 46.0 / 60.0, "dmg": 3.5, "impact_t": 28.0 / 46.0, "attacker_falls": False,
         "end_atk_dx": 24.0, "end_vic_dx": -86.0, "kind": "hiptoss", "tier": "neutral",
         "rr_action": "0x0C0/0x0C2", "tick_spec": True,
+    },
+    # Pack 02 — Running, Rebound & Counter Attacks (60 Hz Tick-Authored Paired Specs!)
+    # Running Bulldog (52 ticks / 867 ms, faceplant impact tick 30, bounce 34; defender lands PRONE!)
+    "RUNNING BULLDOG": {
+        "dur": 52.0 / 60.0, "dmg": 5.4, "impact_t": 30.0 / 52.0, "attacker_falls": False,
+        "victim_prone": True,
+        "end_atk_dx": 0.0, "end_vic_dx": 54.0, "kind": "running_bulldog", "tier": "neutral",
+        "tick_spec": True, "speed_scale": 0.55, "power_scale": 0.45,
+    },
+    # Lou Thesz Press & Mounted Punches (74 ticks / 1,233 ms, slam tick 12 + 3 mounted punches t=18/28/38 -> 6.3 total!)
+    "LOU THESZ PRESS": {
+        "dur": 74.0 / 60.0, "dmg": 1.8, "impact_t": 12.0 / 74.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 36.0, "kind": "lou_thesz_press", "tier": "neutral",
+        "tick_spec": True, "comeback_callout": True,
     },
     # Medium-Tier X / provisional C (30 ticks / 500 ms, contact tick 11): Non-knockdown snapping headbutt stagger
     "HEADBUTT": {

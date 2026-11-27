@@ -103,6 +103,7 @@ from combat_rules import (
     KICK_STAND_DUR,
     STOMP_DUR,
     MatchTelemetry,
+    can_use_big_boot,
     can_use_dropkick,
     can_use_springboard,
     comeback_momentum_mult,
@@ -117,7 +118,7 @@ from combat_rules import (
     trait_comeback_banner,
     turnbuckle_perch_z,
 )
-from grapple_moves_v2 import PACK01_POSE_FALLBACKS
+from grapple_moves_v2 import PACK_V2_POSE_FALLBACKS
 from hud_renderer import draw_match_hud
 from match_manager import MatchManager
 from match_rating import MatchRatingResult, compute_match_rating
@@ -532,7 +533,7 @@ class Wrestler:
             self.down_prone = False
         if new_state not in ("punch", "kick", "dive"):
             self.attack_momentum = False
-        if new_state != "punch":
+        if new_state not in ("punch", "kick"):
             self.strike_variant = ""
         if new_state not in ("hit", "fall", "corner_stun"):
             self.hit_reaction_variant = ""
@@ -663,9 +664,23 @@ class Wrestler:
         self.attack_momentum = from_ropes
         dir_x = 1.0 if self.facing == "R" else -1.0
         self.vx = dir_x * (435.0 if from_ropes else 142.0)
-        if from_ropes and can_use_dropkick(self.weight_class):
+        if from_ropes and can_use_dropkick(self.weight_class, self.speed_mult):
             self.vz = 215.0
-        self.stamina = max(0.0, self.stamina - 7.0)
+            self.strike_variant = "dropkick_v2"
+            stam_cost = 6.5
+        elif from_ropes and self.weight_class == "super_heavy":
+            self.strike_variant = "shblock"
+            stam_cost = 4.0
+        elif from_ropes and can_use_big_boot(self.weight_class, getattr(self, "ai_style", "")):
+            self.strike_variant = "big_boot_running"
+            stam_cost = 5.5
+        elif not from_ropes and can_use_big_boot(self.weight_class, getattr(self, "ai_style", "")):
+            self.strike_variant = "big_boot"
+            stam_cost = 5.5
+        else:
+            self.strike_variant = ""
+            stam_cost = 7.0
+        self.stamina = max(0.0, self.stamina - stam_cost)
 
     def trigger_dive(self, sfx: SoundBank, from_cage: bool = False, from_ladder: bool = False, from_apron: bool = False, target: "Wrestler | None" = None) -> None:
         """Genesis 0x0083CA Dynamic Target Homing Dive: computes exact flight arc onto target's chest!"""
@@ -919,25 +934,54 @@ class Wrestler:
                 or attacker.strike_flavor.get("sfx_punch") == "chop"
             )
         )
+        is_big_boot = (
+            is_kick
+            and not has_wpn
+            and not attacker.has_ladder
+            and attacker.state == "kick"
+            and atk_sv in ("big_boot", "big_boot_running")
+        )
+        is_dropkick_v2 = (
+            is_kick
+            and not has_wpn
+            and not attacker.has_ladder
+            and attacker.state == "kick"
+            and atk_sv == "dropkick_v2"
+        )
+        is_shblock_kick = (
+            is_kick
+            and not has_wpn
+            and not attacker.has_ladder
+            and attacker.state == "kick"
+            and atk_sv == "shblock"
+        )
         hot_mult = 1.18 if attacker.hot_tag_timer > 0.0 else 1.0
         surge_mult = 1.15 if getattr(attacker, "comeback_surge_timer", 0.0) > 0.0 else 1.0
         aerial_mult = 1.18 if (attacker.state == "dive" and getattr(attacker, "trait", "") == "highflyer_ace") else 1.0
         wpn_d = 8.5 if attacker.weapon_kind == "bell_hammer" else (5.2 if attacker.weapon_kind == "kendo_stick" else (6.5 if has_wpn else 0.0))
-        base_d = (
-            12.5 if attacker.ladder_dive else (
-                11.5 if attacker.cage_dive else (
-                    10.5 if attacker.has_ladder else (
-                        wpn_d if wpn_d > 0.0 else (
-                            5.0 if is_lariat_heavy else (
-                                4.2 if is_lariat else (
-                                    2.2 if (is_chop and not heavy) else (2.5 if heavy else 1.2)
-                                )
-                            )
-                        )
-                    )
-                )
-            )
-        )
+        if attacker.ladder_dive:
+            base_d = 12.5
+        elif attacker.cage_dive:
+            base_d = 11.5
+        elif attacker.has_ladder:
+            base_d = 10.5
+        elif wpn_d > 0.0:
+            base_d = wpn_d
+        elif is_big_boot:
+            base_d = (5.2 if atk_sv == "big_boot_running" else 4.4) * (1.06 if attacker.weight_class == "super_heavy" else 1.0)
+        elif is_dropkick_v2:
+            dk_blend = (0.65 * attacker.speed_mult + 0.35 * attacker.power_mult) / max(0.01, attacker.power_mult)
+            base_d = 4.6 * dk_blend
+        elif is_shblock_kick:
+            base_d = (5.0 * 1.15) if attacker.weight_class == "super_heavy" else 3.4
+        elif is_lariat_heavy:
+            base_d = 5.0
+        elif is_lariat:
+            base_d = 4.2
+        elif is_chop and not heavy:
+            base_d = 2.2
+        else:
+            base_d = 2.5 if heavy else 1.2
         armor_mult = 0.85 if (getattr(self, "trait", "") == "powerhouse_armor" and not heavy and not has_wpn and not attacker.has_ladder) else 1.0
         dmg = base_d * attacker.power_mult * hot_mult * surge_mult * aerial_mult * armor_mult * self.damage_taken_mult
         self.damage = min(100.0, self.damage + dmg)
@@ -946,9 +990,15 @@ class Wrestler:
                 attacker.weapon_kind if attacker.weapon_kind else (
                     "chair" if attacker.has_chair else (
                         "dive" if attacker.state == "dive" else (
-                            "kick" if is_kick else (
-                                "lariat" if is_lariat else (
-                                    "chop" if is_chop else "punch"
+                            "big_boot" if is_big_boot else (
+                                "dropkick_v2" if is_dropkick_v2 else (
+                                    "shoulder_block" if is_shblock_kick else (
+                                        "kick" if is_kick else (
+                                            "lariat" if is_lariat else (
+                                                "chop" if is_chop else "punch"
+                                            )
+                                        )
+                                    )
                                 )
                             )
                         )
@@ -956,16 +1006,32 @@ class Wrestler:
                 )
             )
         )
-        wear_amt = max(4.0, dmg * 2.1) if is_chop else (max(6.5, dmg * 2.1) if is_lariat else dmg * 2.1)
+        wear_amt = (
+            max(7.0, dmg * 2.1) if is_big_boot else (
+                max(6.0, dmg * 2.1) if is_dropkick_v2 else (
+                    max(4.5, dmg * 2.1) if is_shblock_kick else (
+                        max(4.0, dmg * 2.1) if is_chop else (
+                            max(6.5, dmg * 2.1) if is_lariat else dmg * 2.1
+                        )
+                    )
+                )
+            )
+        )
         self.apply_limb_wear(limb_zone_for_move(hit_src, getattr(attacker, "ai_style", "")), wear_amt)
         was_corner_stun = (self.state == "corner_stun")
         mom_gain = (
             11.0 if (attacker.cage_dive or attacker.ladder_dive) else (
                 8.5 if attacker.has_ladder else (
                     6.5 if has_wpn else (
-                        6.0 if is_lariat else (
-                            5.0 if (is_chop and (attacker.roster_id == "flair" or was_corner_stun)) else (
-                                3.0 if (is_chop or heavy) else 1.6
+                        8.0 if is_dropkick_v2 else (
+                            7.0 if is_big_boot else (
+                                5.0 if is_shblock_kick else (
+                                    6.0 if is_lariat else (
+                                        5.0 if (is_chop and (attacker.roster_id == "flair" or was_corner_stun)) else (
+                                            3.0 if (is_chop or heavy) else 1.6
+                                        )
+                                    )
+                                )
                             )
                         )
                     )
@@ -1042,6 +1108,9 @@ class Wrestler:
                 or attacker.ladder_dive
                 or attacker.cage_dive
                 or is_lariat
+                or is_big_boot
+                or is_dropkick_v2
+                or is_shblock_kick
                 or (is_chop and (self.consecutive_chops_taken >= 3 or self.limb_torso >= 65.0))
                 or (heavy and (attacker.attack_momentum or self.damage >= 42.0 or self.dizzy_meter >= 90.0))
                 or self.hits_taken_chain >= MAX_STANDING_HIT_CHAIN
@@ -1111,6 +1180,27 @@ class Wrestler:
                 self.vz = 345.0 if is_lariat_heavy else 305.0
                 sfx.play("punch_3", x=spark_x)
                 sfx.play("impact_grunt_heavy", x=spark_x)
+            elif is_big_boot:
+                self.hit_reaction_variant = "boot_jaw"
+                self.vx = push_dir * (410.0 if atk_sv == "big_boot_running" else 360.0)
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 315.0
+                sfx.play("kick", x=spark_x)
+                sfx.play("impact_grunt_heavy", x=spark_x)
+            elif is_dropkick_v2:
+                self.hit_reaction_variant = "dk_blast"
+                self.vx = push_dir * 400.0
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 310.0
+                sfx.play("kick", x=spark_x)
+                sfx.play("impact_grunt", x=spark_x)
+            elif is_shblock_kick:
+                self.hit_reaction_variant = "shblock_chest"
+                self.vx = push_dir * 385.0
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 290.0
+                sfx.play("shoulder_bump", x=spark_x)
+                sfx.play("lockup", x=spark_x)
             else:
                 self.vx = push_dir * (390.0 if attacker.attack_momentum else 295.0)
                 self.vy = (self.y - attacker.y) * 0.45
@@ -1863,7 +1953,7 @@ class Wrestler:
         fallback_keys = manifest.fallback_keys
         if self.pose_override is not None:
             anim_key = self.pose_override
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
         elif self.state == "punch" and self.strike_variant in ("chop", "chop_corner") and "chop_contact" in self.anims:
             # Pack 01 Knife-Edge Chest Chop native frames (windup -> swing -> contact/corner -> follow -> idle)
             p_ch = min(1.0, self.state_time / max(1e-4, manifest.duration))
@@ -1877,7 +1967,7 @@ class Wrestler:
                 anim_key = "chop_follow"
             else:
                 anim_key = "idle"
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("punch", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("punch", "idle"))
         elif self.state == "punch" and self.attack_momentum and self.strike_variant in ("lariat", "lariat_heavy") and "lariat_extend" in self.anims:
             # Pack 01 Running Clothesline / Lariat native frames (prep -> extend/heavy_drive -> follow -> brake)
             p_la = min(1.0, self.state_time / max(1e-4, manifest.duration))
@@ -1889,14 +1979,67 @@ class Wrestler:
                 anim_key = "lariat_follow"
             else:
                 anim_key = "lariat_brake"
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("clothesline", "punch", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("clothesline", "punch", "idle"))
+        elif self.state == "kick" and self.strike_variant in ("big_boot", "big_boot_running") and "bigboot_extend" in self.anims:
+            # Pack 02 Standing / Running Big Boot native frames (chamber -> extend -> hold -> land)
+            p_bb = min(1.0, self.state_time / max(1e-4, manifest.duration))
+            if p_bb < 0.22:
+                anim_key = "bigboot_chamber_alt" if (self.strike_variant == "big_boot_running" and "bigboot_chamber_alt" in self.anims) else "bigboot_chamber"
+            elif p_bb < 0.56:
+                anim_key = "bigboot_extend"
+            elif p_bb < 0.74:
+                anim_key = "bigboot_hold"
+            else:
+                anim_key = "bigboot_land"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("kick", "idle"))
+        elif self.state == "kick" and self.strike_variant == "dropkick_v2" and "dk_extend_1" in self.anims:
+            # Pack 02 Flying Dropkick v2 native frames (launch -> extend 1/2 -> apex hold -> land back -> roll up)
+            p_dk2 = min(1.0, self.state_time / max(1e-4, manifest.duration))
+            if p_dk2 < 0.16:
+                anim_key = "dk_launch"
+            elif p_dk2 < 0.28:
+                anim_key = "dk_extend_1"
+            elif p_dk2 < 0.44:
+                anim_key = "dk_extend_2"
+            elif p_dk2 < 0.56:
+                anim_key = "dk_apex_hold" if "dk_apex_hold" in self.anims else "dk_extend_2"
+            elif p_dk2 < 0.76:
+                anim_key = "dk_land_back"
+            else:
+                anim_key = "dk_roll_up"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("dropkick", "kick", "idle"))
+        elif self.state == "kick" and self.strike_variant == "shblock" and "shblock_drive" in self.anims:
+            # Pack 02 Shoulder Block / Body Block native frames (tuck -> drive -> brake)
+            p_sb = min(1.0, self.state_time / max(1e-4, manifest.duration))
+            if p_sb < 0.22:
+                anim_key = "shblock_tuck"
+            elif p_sb < 0.62:
+                anim_key = "shblock_drive"
+            else:
+                anim_key = "shblock_brake"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("clothesline", "idle"))
         elif self.state == "corner_stun" and self.hit_reaction_variant == "corner_chop" and "vic_corner_recoil" in self.anims:
             anim_key = "vic_corner_recoil"
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("corner_stun", "hit", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("corner_stun", "hit", "idle"))
         elif self.state == "hit" and self.hit_reaction_variant == "chest_chop" and "vic_chest_recoil" in self.anims:
             p_hr = min(1.0, self.state_time / max(0.18, self.hit_stun_dur))
             anim_key = "vic_chest_recoil" if p_hr < 0.45 else ("vic_chest_clutch" if "vic_chest_clutch" in self.anims else "vic_chest_recoil")
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+        elif self.state == "hit" and self.hit_reaction_variant == "shblock_rebound" and "shblock_rebound_stagger" in self.anims:
+            anim_key = "shblock_rebound_stagger"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+        elif self.state == "hit" and self.hit_reaction_variant == "shblock_chest" and "vic_chest_impact" in self.anims:
+            anim_key = "vic_chest_impact"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("gut_hit", "hit", "idle"))
+        elif self.state == "fall" and self.hit_reaction_variant == "boot_jaw" and "vic_boot_jaw" in self.anims:
+            anim_key = "vic_boot_jaw" if self.vz > 160.0 else ("vic_boot_flyback" if (self.vz > -60.0 and "vic_boot_flyback" in self.anims) else "fall")
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
+        elif self.state == "fall" and self.hit_reaction_variant == "dk_blast" and "vic_chest_blast" in self.anims:
+            anim_key = "vic_chest_blast" if self.vz > 120.0 else ("vic_dk_crumple" if (self.vz > -60.0 and "vic_dk_crumple" in self.anims) else "fall")
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
+        elif self.state == "fall" and self.hit_reaction_variant == "shblock_rebound" and "shblock_rebound_stagger" in self.anims:
+            anim_key = "shblock_rebound_stagger"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
         elif self.state == "fall" and self.hit_reaction_variant in ("lariat_flip", "lariat_spin") and "vic_lariat_whip" in self.anims:
             if self.vz > 140.0:
                 anim_key = "vic_lariat_whip"
@@ -1904,7 +2047,7 @@ class Wrestler:
                 anim_key = "vic_lariat_spin" if (self.hit_reaction_variant == "lariat_spin" and "vic_lariat_spin" in self.anims) else "vic_lariat_flip"
             else:
                 anim_key = "vic_mat_bounce" if "vic_mat_bounce" in self.anims else "fall"
-            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
         elif self.state in ("ladder_climb", "cage_climb"):
             step_z = 13.0 if self.state == "ladder_climb" else 14.0
             anim_key = "climb_l" if int(self.z / step_z) % 2 == 0 else "climb_r"
@@ -3476,6 +3619,10 @@ class MatchSimulation:
                     if not self.match.is_busy(c) and self.rumble.try_start_rope_elim(actor, c, self.ring, sfx, match=self.match):
                         self.callouts.append(FloatingCallout("OVER THE TOP!!", c.x, c.y - 124.0, (255, 112, 72)))
                         return
+            if actor.state in ("rope_run", "rope_rebound"):
+                for c in ordered:
+                    if self.match.try_running_catch_grapple(actor, c, sfx):
+                        return
             for c in ordered:
                 if self.match.try_counter_running(actor, c, sfx):
                     self.callouts.append(FloatingCallout("COUNTER!", actor.x, actor.y - 120.0, (255, 228, 72)))
@@ -4087,8 +4234,11 @@ class MatchSimulation:
                             elif was_corner and not kd:
                                 self.callouts.append(FloatingCallout("CORNER BEATDOWN!", sx, sy - 28.0, (255, 212, 76)))
                             elif is_kick and attacker.attack_momentum:
-                                rk_lbl = "DROPKICK!" if can_use_dropkick(attacker.weight_class) else "BODY BLOCK!!"
+                                rk_lbl = "DROPKICK!" if can_use_dropkick(attacker.weight_class, attacker.speed_mult) else "BODY BLOCK!!"
                                 self.callouts.append(FloatingCallout(rk_lbl, sx, sy - 26.0, (255, 232, 92)))
+                            elif is_kick and attacker.strike_variant in ("big_boot", "big_boot_running"):
+                                bb_lbl = attacker.strike_flavor.get("kick") or "BIG BOOT!!"
+                                self.callouts.append(FloatingCallout(bb_lbl, sx, sy - 28.0, (255, 212, 76)))
                             elif atk_state == "punch" and attacker.attack_momentum and attacker.strike_flavor.get("running_punch"):
                                 self.callouts.append(FloatingCallout(attacker.strike_flavor["running_punch"], sx, sy - 26.0, (255, 224, 92)))
                             elif atk_state == "punch" and attacker.attack_momentum and attacker.strike_variant == "lariat_heavy":

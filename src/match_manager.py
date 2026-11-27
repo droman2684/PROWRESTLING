@@ -37,6 +37,8 @@ from combat_rules import (
     check_heavy_lift_strain,
     can_hip_toss_target,
     can_use_arm_drag,
+    can_use_lou_thesz_press,
+    can_use_running_bulldog,
     can_use_snapmare,
     compute_escape_window,
     finisher_limb_zone,
@@ -71,6 +73,8 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "HIP TOSS": (245.0, 360.0),
     "SNAPMARE": (175.0, 140.0),
     "ARM DRAG": (235.0, 320.0),
+    "RUNNING BULLDOG": (225.0, 240.0),
+    "LOU THESZ PRESS": (160.0, 110.0),
     "BACK DROP": (245.0, 345.0),
     "SUPLEX": (230.0, 290.0),
     "PILEDRIVER": (205.0, 145.0),
@@ -118,6 +122,7 @@ class Interaction:
         self.choose_guard = 0.0
         self.move_name = ""
         self.is_running_counter: bool = False
+        self.fired_multi_impacts: set[int] = set()
         self.anchor_x = 0.0
         self.anchor_y = 0.0
         self.start_p1 = (0.0, 0.0)
@@ -1591,11 +1596,16 @@ class Interaction:
                     self.timer += dt
                     next_tick = int(self.timer * REFERENCE_TICK_RATE + 1e-6)
 
-                    # Fire tick-indexed SFX cues exactly once
+                    # Fire tick-indexed SFX cues exactly once (skip primary, secondary & multi-impact ticks handled below)
+                    multi_t_set = {mt[0] for mt in tick_spec.multi_impact_ticks}
                     for s_idx, (cue_t, cue_sfx) in enumerate(tick_spec.sfx_ticks):
                         if cur_tick >= cue_t and s_idx not in self.fired_sfx_cues:
                             self.fired_sfx_cues.add(s_idx)
-                            if cue_t != tick_spec.primary_impact_tick and cue_t != tick_spec.secondary_landing_tick:
+                            if (
+                                cue_t != tick_spec.primary_impact_tick
+                                and cue_t != tick_spec.secondary_landing_tick
+                                and cue_t not in multi_t_set
+                            ):
                                 sfx.play(cue_sfx, x=self.anchor_x)
 
                     # Early defender release (e.g. Irish Whip tick 18 -> native independent `rope_run`!)
@@ -1664,11 +1674,17 @@ class Interaction:
                         if not self.damage_applied:
                             self.damage_applied = True
                             base_mv_dmg = mdef["dmg"] + (0.6 if (self.move_name == "ARM DRAG" and self.is_running_counter) else 0.0)
-                            eff_dmg = base_mv_dmg * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
+                            spd_w = float(mdef.get("speed_scale", 0.0))
+                            pwr_w = float(mdef.get("power_scale", 1.0)) if spd_w > 0.0 else 1.0
+                            stat_mult = (spd_w * getattr(w, "speed_mult", 1.0) + pwr_w * w.power_mult) if spd_w > 0.0 else w.power_mult
+                            eff_dmg = base_mv_dmg * stat_mult * getattr(v, "damage_taken_mult", 1.0)
                             v.damage = min(100.0, v.damage + eff_dmg)
                             if hasattr(v, "apply_limb_wear"):
-                                z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
-                                crossed = v.apply_limb_wear(z_mv, eff_dmg * 2.4)
+                                z_mv = "torso" if self.move_name == "LOU THESZ PRESS" else limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
+                                lw_delta = 2.0 if self.move_name == "LOU THESZ PRESS" else (
+                                    max(7.5, eff_dmg * 2.4) if self.move_name == "RUNNING BULLDOG" else eff_dmg * 2.4
+                                )
+                                crossed = v.apply_limb_wear(z_mv, lw_delta)
                                 if crossed and getattr(manager, "commentary", None) is not None:
                                     manager.commentary.trigger(
                                         "limb_work", a=w.name, b=v.name, move=z_mv.upper(),
@@ -1690,6 +1706,10 @@ class Interaction:
                                 w.add_momentum(5.5)
                             elif self.move_name == "SNAPMARE":
                                 w.add_momentum(4.0)
+                            elif self.move_name == "RUNNING BULLDOG":
+                                w.add_momentum(9.0)
+                            elif self.move_name == "LOU THESZ PRESS":
+                                w.add_momentum(5.0)
                             else:
                                 w.add_momentum(
                                     6.5 if is_critical_finisher else (
@@ -1749,7 +1769,7 @@ class Interaction:
                         else:
                             heavy_cue = self.move_name in (
                                 "BACKBREAKER", "DDT", "VERTICAL SUPLEX", "PILEDRIVER",
-                                "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER",
+                                "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER", "RUNNING BULLDOG",
                             )
                             sfx.play(
                                 "slam_finisher" if is_critical_finisher else (
@@ -1806,17 +1826,46 @@ class Interaction:
                                 )
                             )
 
-                    # Optional Secondary Mat Landing (Backbreaker t=49 / Piledriver t=49 / Hip Toss v2 bounce t=32: ZERO extra damage!)
+                    # Optional Multi-Impact Strike Ticks (e.g., Lou Thesz Press mounted punches at t=18, 28, 38!)
+                    if tick_spec.multi_impact_ticks:
+                        total_mi = len(tick_spec.multi_impact_ticks)
+                        for m_idx, (imp_t, m_dmg, m_sfx, m_zone) in enumerate(tick_spec.multi_impact_ticks):
+                            if cur_tick >= imp_t and m_idx not in self.fired_multi_impacts:
+                                self.fired_multi_impacts.add(m_idx)
+                                eff_m = float(m_dmg) * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
+                                v.damage = min(100.0, v.damage + eff_m)
+                                v.since_hit_timer = 0.0
+                                v.hit_flash = 0.12
+                                if hasattr(v, "apply_limb_wear"):
+                                    v.apply_limb_wear(m_zone, 2.85)
+                                w.add_momentum(3.0)
+                                sfx.play(m_sfx, x=v.x)
+                                sfx.play("impact_grunt", x=v.x)
+                                is_last_mi = (m_idx == total_mi - 1)
+                                fx_factory(sparks, waves, dusts, v.x, v.y - 34.0, heavy=is_last_mi)
+                                sh_ret_t = max(sh_ret_t, 0.12 if is_last_mi else 0.07)
+                                sh_ret_m = max(sh_ret_m, 7.0 if is_last_mi else 4.0)
+                                if is_last_mi:
+                                    sfx.play_crowd_pop(0.70)
+                                    callouts.append(FloatingCallout("GROUND & POUND!!", v.x, v.y - 116.0, (255, 224, 72)))
+                                    if getattr(manager, "commentary", None) is not None and MOVE_DEFS.get(self.move_name, {}).get("comeback_callout"):
+                                        manager.commentary.trigger(
+                                            "comeback", a=w.name, b=v.name, move=self.move_name,
+                                            priority=78, crowd_fx=crowd_fx,
+                                            a_align=getattr(w, "alignment", "face"),
+                                        )
+
+                    # Optional Secondary Mat Landing (Backbreaker/Piledriver t=49 / Hip Toss t=32 / Bulldog t=34: ZERO extra damage!)
                     if (
                         tick_spec.secondary_landing_tick is not None
                         and cur_tick >= tick_spec.secondary_landing_tick
                         and not self.secondary_impact_fired
                     ):
                         self.secondary_impact_fired = True
-                        if self.move_name == "HIP TOSS":
+                        if self.move_name in ("HIP TOSS", "RUNNING BULLDOG"):
                             sfx.play("bounce", x=v.x, volume=0.78)
                             if not v.outside_ring:
-                                ring.trigger_mat_bounce(60.0)
+                                ring.trigger_mat_bounce(62.0 if self.move_name == "RUNNING BULLDOG" else 60.0)
                         else:
                             sfx.play("mat", x=v.x, volume=0.72)
                             if not v.outside_ring:
@@ -2357,13 +2406,18 @@ class MatchManager:
         run_wc = getattr(runner, "weight_class", "heavy")
         def_spd = getattr(defender, "speed_mult", 1.0)
         def_pwr = getattr(defender, "power_mult", 1.0)
+        def_style = getattr(defender, "ai_style", "")
         can_ad = can_use_arm_drag(def_wc, def_spd)
         can_ht = can_hip_toss_target(def_wc, run_wc, def_pwr)
+        can_tp = can_use_lou_thesz_press(def_style, def_wc)
+        is_comeback = (getattr(defender, "damage", 0.0) >= 55.0 and getattr(defender, "momentum", 0.0) >= 55.0)
         roll = self.rng.random()
-        if can_ad:
-            if roll < 0.48:
+        if can_tp and is_comeback and roll < 0.45:
+            counter_mv = "LOU THESZ PRESS"
+        elif can_ad:
+            if roll < 0.44:
                 counter_mv = "ARM DRAG"
-            elif can_ht and roll < 0.78:
+            elif can_ht and roll < 0.74:
                 counter_mv = "HIP TOSS"
             else:
                 counter_mv = "BACK DROP"
@@ -2373,6 +2427,39 @@ class MatchManager:
         self.interactions.append(it)
         self.flash_banner(f"COUNTER {counter_mv}!", 0.95)
         sfx.play_crowd_pop(0.65)
+        return True
+
+    def try_running_catch_grapple(self, runner, target, sfx) -> bool:
+        """Pack 02 Running X Attack Grapple: triggers Lou Thesz Press (brawler/allrounder) or Running Bulldog!"""
+        if self.is_busy(runner) or self.is_busy(target) or runner.outside_ring != target.outside_ring:
+            return False
+        if getattr(runner, "ring_zone", "ring") != getattr(target, "ring_zone", "ring"):
+            return False
+        if runner.state not in ("rope_run", "rope_rebound") or not target.is_standing():
+            return False
+        if abs(target.x - runner.x) > 136.0 or abs(target.y - runner.y) > 44.0:
+            return False
+        r_wc = getattr(runner, "weight_class", "heavy")
+        r_style = getattr(runner, "ai_style", "")
+        can_tp = can_use_lou_thesz_press(r_style, r_wc)
+        can_bd = can_use_running_bulldog(r_wc)
+        if not can_tp and not can_bd:
+            return False
+        is_comeback = (getattr(runner, "damage", 0.0) >= 55.0 and getattr(runner, "momentum", 0.0) >= 55.0)
+        if can_tp and (is_comeback or not can_bd or self.rng.random() < 0.55):
+            mv = "LOU THESZ PRESS"
+        else:
+            mv = "RUNNING BULLDOG"
+        it = Interaction("grapple", self.paired_anims, self.grapple_mode, rng=self.rng)
+        it.winner = runner
+        it.loser = target
+        it.p1 = runner
+        it.p2 = target
+        runner.facing = "R" if target.x >= runner.x else "L"
+        it.start_throw(mv, sfx, self, allow_reverse=False)
+        self.interactions.append(it)
+        self.flash_banner(f"{mv}!!", 1.05)
+        sfx.play_crowd_pop(0.55)
         return True
 
     def try_midair_catch(self, defender, diver, sfx, callouts: list[FloatingCallout] | None = None) -> bool:

@@ -379,6 +379,7 @@ class PairedMoveSpec:
     defender_end_state: str
     sfx_ticks: tuple[tuple[int, str], ...]
     poses: tuple[TickPoseRow, ...]
+    multi_impact_ticks: tuple[tuple[int, float, str, str], ...] = ()  # Optional extra hit ticks: (tick, base_dmg, sfx_cue, limb_zone)
 
     def row_at_tick(self, tick: int) -> TickPoseRow:
         t = max(0, min(self.end_tick - 1, int(tick)))
@@ -969,6 +970,119 @@ PACK01_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_hiptoss_groan": ("down", "idle"),
 }
 
+# =============================================================================
+#  PACK 02 — RUNNING, REBOUND & COUNTER ATTACKS (60 Hz Synchronized Tick Specs!)
+#  RUNNING BULLDOG (52t/30, down_prone) | LOU THESZ PRESS (74t/12 + punches 18/28/38)
+# =============================================================================
+
+# Running Bulldog (52 ticks / 867 ms, faceplant impact tick 30, bounce 34; defender lands PRONE!)
+RUNNING_BULLDOG_SPEC = PairedMoveSpec(
+    move_id="RUNNING BULLDOG",
+    input_btn="X",
+    end_tick=52,
+    primary_impact_tick=30,
+    secondary_landing_tick=34,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down_prone",
+    sfx_ticks=((3, "grab"), (10, "step_run"), (16, "step_run"), (20, "whiff"), (30, "slam_heavy"), (34, "bounce"), (35, "mat")),
+    poses=(
+        TickPoseRow(0,  4,  "bdog_grab",        "vic_bdog_bend",      0.0,  0.0, -14.0,  0.0, True, True, None,                    (0.0, 0.0), True, False, "collar",   4.0, -4.0),
+        TickPoseRow(5,  8,  "bdog_headlock_clinch", "vic_bdog_bend",  6.0,  0.0,  -8.0,  0.0, True, True, ("headlock_r", "head"),  (0.0, 0.0), True, False, "collar",   4.0, -4.0),
+        TickPoseRow(9,  14, "bdog_run_1",       "vic_bdog_drag",     16.0,  0.0,   2.0,  0.0, True, True, ("headlock_r", "head"),  (0.0, 0.0), True, False, "collar",   4.0, -4.0),
+        TickPoseRow(15, 19, "bdog_run_2",       "vic_bdog_drag",     32.0,  0.0,  18.0,  0.0, True, True, ("headlock_r", "head"),  (0.0, 0.0), True, False, "collar",   4.0, -4.0),
+        TickPoseRow(20, 25, "bdog_leap",        "vic_bdog_air",      46.0, 38.0,  34.0, 30.0, True, True, None,                    (0.0, 0.0), True, True,  "collar",   4.0, -4.0),
+        TickPoseRow(26, 29, "bdog_leap",        "vic_bdog_air",      54.0, 18.0,  44.0, 12.0, True, True, None,                    (0.0, 0.0), True, True,  "collar",   4.0, -4.0),
+        TickPoseRow(30, 34, "bdog_sit_impact",  "vic_bdog_faceplant",58.0,  0.0,  50.0,  0.0, True, True, None,                    (0.0, 0.0), True, False, "none",     4.0, -4.0),
+        TickPoseRow(35, 43, "getup_knee",       "vic_bdog_skid",     44.0,  0.0,  54.0,  0.0, True, True, None,                    (0.0, 0.0), True, False, "none",     2.0, -2.0),
+        TickPoseRow(44, 51, "idle",             "cg_vic_f5_prone",    0.0,  0.0,  54.0,  0.0, True, True, None,                    (0.0, 0.0), True, False, "none",     0.0,  0.0),
+    ),
+)
+
+# Lou Thesz Press & Mounted Punches (74 ticks / 1.23s; slam t=12 + 3 rapid mounted punches t=18, 28, 38!)
+LOU_THESZ_PRESS_SPEC = PairedMoveSpec(
+    move_id="LOU THESZ PRESS",
+    input_btn="X",
+    end_tick=74,
+    primary_impact_tick=12,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((2, "dive_whoosh"), (12, "slam"), (18, "punch_1"), (28, "punch_2"), (38, "punch_3")),
+    multi_impact_ticks=(
+        (18, 1.5, "punch_1", "head"),
+        (28, 1.5, "punch_2", "head"),
+        (38, 1.5, "punch_3", "head"),
+    ),
+    poses=(
+        TickPoseRow(0,  5,  "thesz_leap",          "idle",              14.0, 24.0, 34.0, 0.0, True, False, None,                                 (0.0, 0.0), True, True,  "none",  2.0, -2.0),
+        TickPoseRow(6,  11, "thesz_leap",          "vic_thesz_caught",  28.0, 36.0, 36.0, 4.0, True, False, None,                                 (0.0, 0.0), True, True,  "waist", 2.0, -2.0),
+        TickPoseRow(12, 17, "thesz_mount",         "vic_thesz_pinned",  36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(18, 23, "thesz_punch_l",       "vic_thesz_hit_l",   36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(24, 27, "thesz_mount_posture", "vic_thesz_cover",   36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(28, 33, "thesz_punch_r",       "vic_thesz_hit_r",   36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(34, 37, "thesz_mount_posture", "vic_thesz_cover",   36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(38, 45, "thesz_punch_l",       "vic_thesz_hit_l",   36.0,  6.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "waist", 4.0, -4.0),
+        TickPoseRow(46, 57, "getup_push",          "down",              20.0,  0.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "none",  2.0,  0.0),
+        TickPoseRow(58, 66, "thesz_popup_fist",    "down",               8.0,  0.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "none",  0.0,  0.0),
+        TickPoseRow(67, 73, "idle",                "down",               0.0,  0.0, 36.0, 0.0, True, False, None,                                 (0.0, 0.0), True, False, "none",  0.0,  0.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 02 pose key when `<id>_pack02_running_v2.png` is absent
+PACK02_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "bigboot_chamber": ("kick", "idle"),
+    "bigboot_chamber_alt": ("kick", "idle"),
+    "bigboot_extend": ("kick_ext", "kick", "idle"),
+    "bigboot_hold": ("kick_ext", "kick", "idle"),
+    "bigboot_land": ("idle",),
+    "vic_boot_jaw": ("hit_snap", "hit", "idle"),
+    "vic_boot_flyback": ("fall", "hit_snap", "hit", "idle"),
+    "vic_boot_stumble": ("hit_stagger", "hit", "idle"),
+    "shblock_tuck": ("run", "clothesline", "idle"),
+    "shblock_drive": ("clothesline", "haymaker", "run", "idle"),
+    "shblock_brake": ("rope_brace", "idle"),
+    "shblock_rebound_stagger": ("fall", "hit_snap", "hit", "idle"),
+    "vic_chest_impact": ("gut_hit", "hit_snap", "hit", "idle"),
+    "vic_armor_recoil": ("block", "rope_brace", "idle"),
+    "dk_launch": ("kick", "dive_launch", "idle"),
+    "dk_extend_1": ("dropkick", "kick_ext", "kick", "idle"),
+    "dk_extend_2": ("dropkick", "kick_ext", "kick", "idle"),
+    "dk_apex_hold": ("dropkick", "kick_ext", "kick", "idle"),
+    "dk_land_back": ("down", "fall", "idle"),
+    "dk_roll_up": ("getup_knee", "getup", "idle"),
+    "vic_chest_blast": ("fall", "hit_snap", "hit", "idle"),
+    "vic_dk_crumple": ("fall", "vic_overhead_flat", "hit", "idle"),
+    "bdog_grab": ("facelock", "grapple_lock", "grapple", "idle"),
+    "bdog_headlock_clinch": ("facelock", "grapple_lock", "grapple", "idle"),
+    "bdog_run_1": ("run", "facelock", "idle"),
+    "bdog_run_2": ("run", "facelock", "idle"),
+    "bdog_leap": ("dive_apex", "piledriver_sit", "slam_drive", "idle"),
+    "bdog_sit_impact": ("piledriver_sit", "down", "getup", "idle"),
+    "vic_bdog_bend": ("vic_facelocked", "gut_hit", "hit", "idle"),
+    "vic_bdog_drag": ("vic_facelocked", "run", "hit", "idle"),
+    "vic_bdog_air": ("vic_overhead_flat", "fall", "hit", "idle"),
+    "vic_bdog_faceplant": ("cg_vic_f5_impact", "roll_belly", "down", "idle"),
+    "vic_bdog_skid": ("cg_vic_f5_prone", "roll_belly", "down", "idle"),
+    "thesz_leap": ("dive_launch", "clothesline", "run", "idle"),
+    "thesz_mount": ("pin_cover", "piledriver_sit", "getup_knee", "idle"),
+    "thesz_mount_posture": ("piledriver_sit", "getup_knee", "pin_cover", "idle"),
+    "thesz_punch_l": ("punch", "pin_cover", "idle"),
+    "thesz_punch_r": ("punch_cross", "haymaker", "punch", "idle"),
+    "thesz_popup_fist": ("taunt", "celebrate_arms", "idle"),
+    "vic_thesz_caught": ("hit_snap", "hit", "idle"),
+    "vic_thesz_pinned": ("down", "vic_mat_bounce", "idle"),
+    "vic_thesz_hit_l": ("vic_mat_bounce", "down", "hit", "idle"),
+    "vic_thesz_hit_r": ("down", "vic_mat_bounce", "hit", "idle"),
+    "vic_thesz_cover": ("down", "idle"),
+}
+
+PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    **PACK01_POSE_FALLBACKS,
+    **PACK02_POSE_FALLBACKS,
+}
+
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "BODY SLAM": BODY_SLAM_SPEC,
     "BACKBREAKER": BACKBREAKER_SPEC,
@@ -986,6 +1100,8 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "SNAPMARE": SNAPMARE_SPEC,
     "ARM DRAG": ARM_DRAG_SPEC,
     "HIP TOSS": HIP_TOSS_V2_SPEC,
+    "RUNNING BULLDOG": RUNNING_BULLDOG_SPEC,
+    "LOU THESZ PRESS": LOU_THESZ_PRESS_SPEC,
 }
 
 

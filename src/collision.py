@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import math
 
 from animator import FloatingCallout
+from combat_rules import resolve_shoulder_block_clash
 from collision_shapes import (
     Box3D,
     can_push_collide,
@@ -339,42 +340,112 @@ def resolve_all_collisions(
                 dx_ab = wb.x - wa.x
                 sign = canonical_tie_sign(wa, wb) if abs(dx_ab) <= 1e-5 else (1.0 if dx_ab > 0.0 else -1.0)
                 mid_x, mid_y = (wa.x + wb.x) * 0.5, (wa.y + wb.y) * 0.5
-                for w_col, dir_s in ((wa, -sign), (wb, sign)):
-                    w_col.damage = min(100.0, w_col.damage + 4.0)
-                    w_col.hit_flash = 0.14
-                    w_col.run_bump_cd = 0.65
-                    w_col.start_state("fall")
-                    w_col.vx = dir_s * 265.0
-                    w_col.vy = 0.0
-                    w_col.vz = 235.0
-                fx_factory(sparks, waves, dusts, mid_x, mid_y, heavy=True)
-                callouts.append(FloatingCallout("DOUBLE COLLISION!!", mid_x, mid_y - 122.0, (255, 224, 72)))
-                sfx.play("slam_heavy", x=mid_x)
-                sfx.play("crowd_ooh")
-                crowd_fx.trigger_pop(0.85)
-                shake_t, shake_mag = max(shake_t, 0.18), max(shake_mag, 9.0)
+                clash = resolve_shoulder_block_clash(
+                    getattr(wa, "weight_class", "heavy"),
+                    getattr(wb, "weight_class", "heavy"),
+                    atk_power=getattr(wa, "power_mult", 1.0),
+                    def_power=getattr(wb, "power_mult", 1.0),
+                    defender_running=True,
+                )
+                if clash == "attacker_wins":
+                    wa.run_bump_cd = 0.55
+                    wa.hit_reaction_variant = "armor_recoil"
+                    wa.add_momentum(5.0)
+                    sh_dmg = (5.0 * 1.15 if getattr(wa, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wa, "power_mult", 1.0)
+                    wb.damage = min(100.0, wb.damage + sh_dmg)
+                    if hasattr(wb, "apply_limb_wear"):
+                        wb.apply_limb_wear("torso", 4.5)
+                    wb.hit_flash = 0.14
+                    wb.run_bump_cd = 0.65
+                    wb.start_state("fall")
+                    wb.hit_reaction_variant = "shblock_rebound"
+                    wb.vx = sign * 305.0
+                    wb.vy = 0.0
+                    wb.vz = 250.0
+                    fx_factory(sparks, waves, dusts, mid_x, mid_y, heavy=True)
+                    callouts.append(FloatingCallout("SHOULDER BLOCK!!", mid_x, mid_y - 122.0, (255, 224, 72)))
+                    sfx.play("shoulder_bump", x=mid_x)
+                    sfx.play("lockup", x=mid_x)
+                    crowd_fx.trigger_pop(0.65)
+                    shake_t, shake_mag = max(shake_t, 0.14), max(shake_mag, 7.5)
+                elif clash == "defender_armor_wins":
+                    wb.run_bump_cd = 0.55
+                    wb.hit_reaction_variant = "armor_recoil"
+                    wb.add_momentum(5.0)
+                    sh_dmg = (5.0 * 1.15 if getattr(wb, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wb, "power_mult", 1.0)
+                    wa.damage = min(100.0, wa.damage + sh_dmg)
+                    if hasattr(wa, "apply_limb_wear"):
+                        wa.apply_limb_wear("torso", 4.5)
+                    wa.hit_flash = 0.14
+                    wa.run_bump_cd = 0.65
+                    wa.start_state("fall")
+                    wa.hit_reaction_variant = "shblock_rebound"
+                    wa.vx = -sign * 305.0
+                    wa.vy = 0.0
+                    wa.vz = 250.0
+                    fx_factory(sparks, waves, dusts, mid_x, mid_y, heavy=True)
+                    callouts.append(FloatingCallout("BOUNCED OFF!!", mid_x, mid_y - 122.0, (124, 212, 255)))
+                    sfx.play("shoulder_bump", x=mid_x)
+                    sfx.play("lockup", x=mid_x)
+                    crowd_fx.trigger_pop(0.65)
+                    shake_t, shake_mag = max(shake_t, 0.14), max(shake_mag, 7.5)
+                else:
+                    for w_col, dir_s in ((wa, -sign), (wb, sign)):
+                        w_col.damage = min(100.0, w_col.damage + 4.0)
+                        if hasattr(w_col, "apply_limb_wear"):
+                            w_col.apply_limb_wear("torso", 4.5)
+                        w_col.hit_flash = 0.14
+                        w_col.run_bump_cd = 0.65
+                        w_col.start_state("fall")
+                        w_col.hit_reaction_variant = "shblock_chest"
+                        w_col.vx = dir_s * 265.0
+                        w_col.vy = 0.0
+                        w_col.vz = 235.0
+                    fx_factory(sparks, waves, dusts, mid_x, mid_y, heavy=True)
+                    callouts.append(FloatingCallout("DOUBLE COLLISION!!", mid_x, mid_y - 122.0, (255, 224, 72)))
+                    sfx.play("slam_heavy", x=mid_x)
+                    sfx.play("crowd_ooh")
+                    crowd_fx.trigger_pop(0.85)
+                    shake_t, shake_mag = max(shake_t, 0.18), max(shake_mag, 9.0)
             else:
                 handled_runners.add(id(wa))
                 rdir = 1.0 if wa.vx >= 0.0 else -1.0
                 wa.run_bump_cd = 0.55
                 mid_x, mid_y = (wa.x + wb.x) * 0.5, (wa.y + wb.y) * 0.5
-                if wb.state == "block" or (wb.mass >= wa.mass + 0.30):
+                bump_res = resolve_shoulder_block_clash(
+                    getattr(wa, "weight_class", "heavy"),
+                    getattr(wb, "weight_class", "heavy"),
+                    atk_power=getattr(wa, "power_mult", 1.0),
+                    def_power=getattr(wb, "power_mult", 1.0),
+                    defender_running=False,
+                    defender_blocking=(wb.state == "block"),
+                )
+                if bump_res == "defender_armor_wins" or (wb.mass >= wa.mass + 0.30):
                     wa.start_state("hit")
+                    wa.hit_reaction_variant = "shblock_rebound"
+                    wb.hit_reaction_variant = "armor_recoil"
                     wa.vx = -rdir * 230.0
                     wa.damage = min(100.0, wa.damage + 1.5)
                     sparks.append(spark_cls(mid_x, mid_y - 68.0, heavy=False, guard=True))
                     callouts.append(FloatingCallout("BOUNCED OFF!", mid_x, mid_y - 118.0, (124, 212, 255)))
+                    sfx.play("shoulder_bump", x=mid_x)
                     sfx.play("guard_block", x=mid_x)
                     shake_t, shake_mag = max(shake_t, 0.08), max(shake_mag, 4.5)
                 else:
+                    sh_dmg = (5.0 * 1.15 if getattr(wa, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wa, "power_mult", 1.0)
                     wb.vx += rdir * 210.0 * (wa.mass / max(0.8, wb.mass))
-                    wb.damage = min(100.0, wb.damage + 1.8)
+                    wb.damage = min(100.0, wb.damage + sh_dmg)
+                    if hasattr(wb, "apply_limb_wear"):
+                        wb.apply_limb_wear("torso", 4.5)
+                    wa.add_momentum(5.0)
                     wb.hit_flash = 0.08
                     if wb.state in ("idle", "walk"):
                         wb.start_state("hit")
+                        wb.hit_reaction_variant = "shblock_chest"
                     sparks.append(spark_cls(mid_x, mid_y - 68.0, heavy=False))
-                    callouts.append(FloatingCallout("SHOULDER BUMP!", mid_x, mid_y - 116.0, (255, 228, 112)))
+                    callouts.append(FloatingCallout("SHOULDER BLOCK!", mid_x, mid_y - 116.0, (255, 228, 112)))
                     sfx.play("shoulder_bump", x=mid_x)
+                    sfx.play("lockup", x=mid_x)
                     shake_t, shake_mag = max(shake_t, 0.09), max(shake_mag, 5.0)
 
     # -------------------------------------------------------------------------
