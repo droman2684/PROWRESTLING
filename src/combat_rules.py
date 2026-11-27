@@ -239,6 +239,8 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "RUNNING BULLDOG": "head",
     "LOU THESZ PRESS": "head",
     "SNAP SUPLEX": "head",
+    "GERMAN SUPLEX": "head",
+    "RUSSIAN LEG SWEEP": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -259,6 +261,8 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SCOOP POWERSLAM": "torso",
     "SIDEWALK SLAM": "torso",
     "SAMOAN DROP": "torso",
+    "BELLY-TO-BELLY SUPLEX": "torso",
+    "FULL NELSON SLAM": "torso",
     "BODY SLAM": "torso",
     "BACKBREAKER": "torso",
     "VERTICAL SUPLEX": "torso",
@@ -448,6 +452,46 @@ def can_counter_runner_with_powerslam(ai_style: str, weight_class: str) -> bool:
     return (
         str(ai_style or "") in ("powerhouse", "brawler", "allrounder")
         and str(weight_class or "heavy") in ("heavy", "super_heavy")
+    )
+
+
+TECHNICAL_BRIDGE_MASTERS: frozenset[str] = frozenset({
+    "bret", "owen", "perfect", "flair", "hbk", "sting", "isabel", "dibiase", "rude",
+})
+
+BELLY_TO_BELLY_COUNTER_IDS: frozenset[str] = frozenset({
+    "bret", "owen", "perfect", "warrior", "luger", "sid", "earthquake", "yokozuna", "cena", "booker",
+})
+
+
+def get_german_suplex_variant(roster_id: str, ai_style: str = "") -> str:
+    """Return 'germ_bridge' for technical masters (extra dmg/mom) or 'germ_release' for powerhouses/brawlers."""
+    if str(roster_id or "").lower() in TECHNICAL_BRIDGE_MASTERS or str(ai_style or "") == "technical":
+        return "germ_bridge"
+    return "germ_release"
+
+
+def can_use_german_suplex(atk_weight_class: str, def_weight_class: str) -> bool:
+    """Super-heavyweights use Back Drop / Full Nelson Slam instead; cruisers cannot German super-heavies."""
+    awc = str(atk_weight_class or "heavy")
+    dwc = str(def_weight_class or "heavy")
+    if awc == "super_heavy":
+        return False
+    if awc == "cruiser" and dwc == "super_heavy":
+        return False
+    return True
+
+
+def can_counter_runner_with_belly_to_belly(roster_id: str) -> bool:
+    """Technicians and powerhouses who intercept incoming runners into BELLY-TO-BELLY SUPLEX."""
+    return str(roster_id or "").lower() in BELLY_TO_BELLY_COUNTER_IDS
+
+
+def can_use_full_nelson_slam(weight_class: str, ai_style: str = "") -> bool:
+    """Powerhouses & heavy/super-heavy brawlers execute the dominant standing FULL NELSON SLAM."""
+    return (
+        str(weight_class or "heavy") in ("heavy", "super_heavy")
+        and str(ai_style or "") in ("powerhouse", "brawler")
     )
 
 

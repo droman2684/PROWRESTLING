@@ -35,15 +35,18 @@ from combat_rules import (
     TIMING_SYNC_GRACE,
     TIMING_TIE_TOLERANCE,
     check_heavy_lift_strain,
+    can_counter_runner_with_belly_to_belly,
     can_counter_runner_with_powerslam,
     can_execute_pack03_lift,
     can_hip_toss_target,
     can_use_arm_drag,
+    can_use_german_suplex,
     can_use_lou_thesz_press,
     can_use_running_bulldog,
     can_use_snapmare,
     compute_escape_window,
     finisher_limb_zone,
+    get_german_suplex_variant,
     get_pack03_reversal_window_ticks,
     limb_finisher_stun_bonus,
     limb_submission_pressure,
@@ -82,7 +85,11 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "SIDEWALK SLAM": (235.0, 250.0),
     "SAMOAN DROP": (255.0, 310.0),
     "SNAP SUPLEX": (225.0, 265.0),
+    "GERMAN SUPLEX": (245.0, 310.0),
+    "BELLY-TO-BELLY SUPLEX": (255.0, 355.0),
     "BACK DROP": (245.0, 345.0),
+    "RUSSIAN LEG SWEEP": (200.0, 175.0),
+    "FULL NELSON SLAM": (245.0, 320.0),
     "SUPLEX": (230.0, 290.0),
     "PILEDRIVER": (205.0, 145.0),
     "GORILLA PRESS": (265.0, 390.0),
@@ -1648,6 +1655,16 @@ class Interaction:
                         and can_execute_pack03_lift(getattr(w, "weight_class", "heavy"), getattr(v, "weight_class", "heavy"), self.move_name)[1]
                     ):
                         mf.atk_pose = "pslam_strain_hold"
+                    elif (
+                        self.move_name == "GERMAN SUPLEX"
+                        and get_german_suplex_variant(getattr(w, "roster_id", ""), getattr(w, "ai_style", "")) == "germ_release"
+                    ):
+                        if 28 <= cur_tick <= 42:
+                            mf.atk_pose = "germ_release"
+                        if cur_tick >= 33:
+                            mf.vic_dx -= 16.0
+                    elif self.move_name == "BELLY-TO-BELLY SUPLEX" and self.is_running_counter and cur_tick <= 10:
+                        mf.atk_pose = "b2b_catch_brace"
                     def_owned = row.defender_owned and not self.defender_released
                     blend = min(1.0, (cur_tick + 1) / 3.0) if cur_tick < 3 else 1.0
                     hit_wall = self._apply_move_state(w, v, mf, ring=ring, blend=blend, defender_owned=def_owned)
@@ -1689,10 +1706,18 @@ class Interaction:
                         if not self.damage_applied:
                             self.damage_applied = True
                             base_mv_dmg = mdef["dmg"]
+                            is_german_bridge = (
+                                self.move_name == "GERMAN SUPLEX"
+                                and get_german_suplex_variant(getattr(w, "roster_id", ""), getattr(w, "ai_style", "")) == "germ_bridge"
+                            )
                             if self.move_name == "ARM DRAG" and self.is_running_counter:
                                 base_mv_dmg += 0.6
                             elif self.move_name == "SCOOP POWERSLAM" and self.is_running_counter:
                                 base_mv_dmg += 0.7
+                            elif self.move_name == "BELLY-TO-BELLY SUPLEX" and self.is_running_counter:
+                                base_mv_dmg += 0.6
+                            elif is_german_bridge:
+                                base_mv_dmg += 0.4
                             spd_w = float(mdef.get("speed_scale", 0.0))
                             pwr_w = float(mdef.get("power_scale", 1.0)) if spd_w > 0.0 else 1.0
                             stat_mult = (spd_w * getattr(w, "speed_mult", 1.0) + pwr_w * w.power_mult) if spd_w > 0.0 else w.power_mult
@@ -1700,15 +1725,25 @@ class Interaction:
                                 stat_mult *= 1.08
                             elif self.move_name == "SAMOAN DROP" and getattr(w, "weight_class", "heavy") == "super_heavy":
                                 stat_mult *= 1.10
+                            elif self.move_name == "BELLY-TO-BELLY SUPLEX" and getattr(w, "weight_class", "heavy") == "super_heavy":
+                                stat_mult *= 1.08
+                            elif self.move_name == "FULL NELSON SLAM" and getattr(w, "weight_class", "heavy") in ("heavy", "super_heavy"):
+                                stat_mult *= 1.10
                             eff_dmg = base_mv_dmg * stat_mult * getattr(v, "damage_taken_mult", 1.0)
                             v.damage = min(100.0, v.damage + eff_dmg)
                             if hasattr(v, "apply_limb_wear"):
                                 z_mv = "torso" if self.move_name == "LOU THESZ PRESS" else limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
                                 lw_delta = 2.0 if self.move_name == "LOU THESZ PRESS" else (
-                                    max(7.5, eff_dmg * 2.4) if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP") else (
-                                        max(6.5, eff_dmg * 2.0) if self.move_name in ("SCOOP POWERSLAM", "ATOMIC DROP") else (
-                                            max(6.0, eff_dmg * 2.0) if self.move_name == "SIDEWALK SLAM" else (
-                                                max(4.5, eff_dmg * 1.5) if self.move_name == "SNAP SUPLEX" else eff_dmg * 2.4
+                                    max(8.0, eff_dmg * 2.0) if self.move_name == "GERMAN SUPLEX" else (
+                                        max(7.5, eff_dmg * 2.4) if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "FULL NELSON SLAM") else (
+                                            max(7.0, eff_dmg * 2.0) if self.move_name == "BELLY-TO-BELLY SUPLEX" else (
+                                                max(6.5, eff_dmg * 2.0) if self.move_name in ("SCOOP POWERSLAM", "ATOMIC DROP") else (
+                                                    max(6.0, eff_dmg * 2.0) if self.move_name in ("SIDEWALK SLAM", "BACK DROP") else (
+                                                        max(5.5, eff_dmg * 1.8) if self.move_name == "RUSSIAN LEG SWEEP" else (
+                                                            max(4.5, eff_dmg * 1.5) if self.move_name == "SNAP SUPLEX" else eff_dmg * 2.4
+                                                        )
+                                                    )
+                                                )
                                             )
                                         )
                                     )
@@ -1720,6 +1755,10 @@ class Interaction:
                                     v.apply_limb_wear("torso", 3.5)
                                 elif self.move_name == "ATOMIC DROP":
                                     v.apply_limb_wear("torso", 2.0)
+                                elif self.move_name == "RUSSIAN LEG SWEEP":
+                                    v.apply_limb_wear("legs", 3.0)
+                                elif self.move_name == "FULL NELSON SLAM":
+                                    v.apply_limb_wear("head", 2.0)
                                 if crossed and getattr(manager, "commentary", None) is not None:
                                     manager.commentary.trigger(
                                         "limb_work", a=w.name, b=v.name, move=z_mv.upper(),
@@ -1741,10 +1780,17 @@ class Interaction:
                                 w.add_momentum(5.5)
                             elif self.move_name == "SNAPMARE":
                                 w.add_momentum(4.0)
-                            elif self.move_name in ("RUNNING BULLDOG", "SCOOP POWERSLAM", "ATOMIC DROP"):
+                            elif self.move_name == "GERMAN SUPLEX":
+                                w.add_momentum(13.0 if is_german_bridge else 11.0)
+                                sfx.play_crowd_pop(0.75)
+                            elif self.move_name == "FULL NELSON SLAM":
+                                w.add_momentum(11.0)
+                            elif self.move_name in ("RUNNING BULLDOG", "SCOOP POWERSLAM", "ATOMIC DROP", "BELLY-TO-BELLY SUPLEX"):
                                 w.add_momentum(9.0)
-                            elif self.move_name in ("SIDEWALK SLAM", "SNAP SUPLEX"):
+                            elif self.move_name in ("SIDEWALK SLAM", "SNAP SUPLEX", "RUSSIAN LEG SWEEP"):
                                 w.add_momentum(8.0)
+                            elif self.move_name == "BACK DROP":
+                                w.add_momentum(7.0)
                             elif self.move_name == "SAMOAN DROP":
                                 w.add_momentum(10.0)
                             elif self.move_name == "LOU THESZ PRESS":
@@ -1818,6 +1864,7 @@ class Interaction:
                                 "BACKBREAKER", "DDT", "VERTICAL SUPLEX", "PILEDRIVER",
                                 "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER",
                                 "RUNNING BULLDOG", "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP",
+                                "GERMAN SUPLEX", "BELLY-TO-BELLY SUPLEX", "FULL NELSON SLAM",
                             )
                             sfx.play(
                                 "slam_finisher" if is_critical_finisher else (
@@ -1845,12 +1892,20 @@ class Interaction:
                                 mb = (
                                     142.0 if is_critical_finisher else (
                                         132.0 if self.move_name == "POWERBOMB" else (
-                                            126.0 if self.move_name == "SPINEBUSTER" else (
-                                                122.0 if self.move_name in ("VERTICAL SUPLEX", "PILEDRIVER") else (
-                                                    108.0 if self.move_name == "SWINGING NECKBREAKER" else (
-                                                        105.0 if self.move_name == "HIP TOSS" else (
-                                                            75.0 if self.move_name == "ARM DRAG" else (
-                                                                55.0 if self.move_name == "SNAPMARE" else 115.0
+                                            130.0 if self.move_name == "GERMAN SUPLEX" else (
+                                                128.0 if self.move_name == "FULL NELSON SLAM" else (
+                                                    126.0 if self.move_name == "SPINEBUSTER" else (
+                                                        125.0 if self.move_name == "BELLY-TO-BELLY SUPLEX" else (
+                                                            122.0 if self.move_name in ("VERTICAL SUPLEX", "PILEDRIVER") else (
+                                                                108.0 if self.move_name == "SWINGING NECKBREAKER" else (
+                                                                    105.0 if self.move_name == "HIP TOSS" else (
+                                                                        102.0 if self.move_name == "RUSSIAN LEG SWEEP" else (
+                                                                            75.0 if self.move_name == "ARM DRAG" else (
+                                                                                55.0 if self.move_name == "SNAPMARE" else 115.0
+                                                                            )
+                                                                        )
+                                                                    )
+                                                                )
                                                             )
                                                         )
                                                     )
@@ -1910,10 +1965,19 @@ class Interaction:
                         and not self.secondary_impact_fired
                     ):
                         self.secondary_impact_fired = True
-                        if self.move_name in ("HIP TOSS", "RUNNING BULLDOG", "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP", "SNAP SUPLEX"):
+                        if self.move_name in (
+                            "HIP TOSS", "RUNNING BULLDOG",
+                            "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP", "SNAP SUPLEX",
+                            "GERMAN SUPLEX", "BELLY-TO-BELLY SUPLEX", "BACK DROP",
+                            "RUSSIAN LEG SWEEP", "FULL NELSON SLAM",
+                        ):
                             sfx.play("bounce", x=v.x, volume=0.78)
                             if not v.outside_ring:
-                                ring.trigger_mat_bounce(62.0 if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "SCOOP POWERSLAM") else 60.0)
+                                ring.trigger_mat_bounce(
+                                    64.0 if self.move_name in ("GERMAN SUPLEX", "FULL NELSON SLAM") else (
+                                        62.0 if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX") else 60.0
+                                    )
+                                )
                         else:
                             sfx.play("mat", x=v.x, volume=0.72)
                             if not v.outside_ring:
@@ -2464,12 +2528,17 @@ class MatchManager:
         can_ht = can_hip_toss_target(def_wc, run_wc, def_pwr)
         can_tp = can_use_lou_thesz_press(def_style, def_wc)
         can_ps = can_counter_runner_with_powerslam(def_style, def_wc) and can_execute_pack03_lift(def_wc, run_wc, "SCOOP POWERSLAM")[0]
+        can_b2b = can_counter_runner_with_belly_to_belly(getattr(defender, "roster_id", ""))
         is_comeback = (getattr(defender, "damage", 0.0) >= 55.0 and getattr(defender, "momentum", 0.0) >= 55.0)
         roll = self.rng.random()
         if can_tp and is_comeback and roll < 0.45:
             counter_mv = "LOU THESZ PRESS"
+        elif can_ps and can_b2b and roll < 0.62:
+            counter_mv = "SCOOP POWERSLAM" if roll < 0.34 else "BELLY-TO-BELLY SUPLEX"
         elif can_ps and roll < 0.40:
             counter_mv = "SCOOP POWERSLAM"
+        elif can_b2b and roll < 0.35:
+            counter_mv = "BELLY-TO-BELLY SUPLEX"
         elif can_ad:
             if roll < 0.44:
                 counter_mv = "ARM DRAG"

@@ -1243,10 +1243,174 @@ PACK03_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_atom_stumble_fwd": ("dizzy_sway_l", "hit_stagger", "hit", "idle"),
 }
 
+# =============================================================================
+#  PACK 04 — REAR WAISTLOCK & TECHNICAL SUPLEXES (60 Hz Synchronized Tick Specs!)
+#  GERMAN SUPLEX (62t/28,33) | BELLY-TO-BELLY SUPLEX (56t/32,36) | BACK DROP v2 (52t/32,36)
+#  RUSSIAN LEG SWEEP (48t/24,30) | FULL NELSON SLAM (60t/38,42)
+# =============================================================================
+
+# Move 16: German Suplex (62 ticks / 1,033 ms, impact t=28, bounce t=33; germ_bridge vs germ_release!)
+GERMAN_SUPLEX_SPEC = PairedMoveSpec(
+    move_id="GERMAN SUPLEX",
+    input_btn="A",
+    end_tick=62,
+    primary_impact_tick=28,
+    secondary_landing_tick=33,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((3, "grab"), (10, "lift"), (20, "whiff"), (28, "slam_heavy"), (33, "bounce"), (43, "mat")),
+    poses=(
+        TickPoseRow(0,  8,  "germ_waistlock",   "vic_germ_trapped",   0.0,  0.0,  16.0,  0.0, False, True,  None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(9,  18, "germ_arch_1",      "vic_germ_air_1",    -8.0, 12.0, -14.0, 62.0, False, False, None, (0.0, 0.0), True, True,  "waist", 0.0, 0.0),
+        TickPoseRow(19, 27, "germ_arch_2",      "vic_germ_inv",     -20.0, 18.0, -54.0, 48.0, False, False, None, (0.0, 0.0), True, True,  "waist", 0.0, 0.0),
+        TickPoseRow(28, 32, "germ_bridge",      "vic_germ_spike",   -28.0,  0.0, -84.0,  0.0, False, False, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(33, 42, "germ_bridge_hold", "vic_mat_bounce",   -28.0,  0.0, -90.0,  6.0, False, False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(43, 52, "getup_knee",       "down",             -12.0,  0.0, -92.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(53, 61, "idle",             "down",               0.0,  0.0, -92.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Move 17: Belly-to-Belly Suplex (56 ticks / 933 ms, impact t=32, bounce t=36; NEVER bare "BELLY-TO-BELLY"!)
+BELLY_TO_BELLY_SUPLEX_SPEC = PairedMoveSpec(
+    move_id="BELLY-TO-BELLY SUPLEX",
+    input_btn="B",
+    end_tick=56,
+    primary_impact_tick=32,
+    secondary_landing_tick=36,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (12, "lift"), (24, "whiff"), (32, "slam_heavy"), (36, "bounce"), (44, "mat")),
+    poses=(
+        TickPoseRow(0,  10, "b2b_clasp",   "vic_b2b_hugged",   0.0,  0.0,  16.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(11, 23, "b2b_arch",    "vic_b2b_launch",  -6.0, 10.0, -12.0, 74.0, True,  False, None, (0.0, 0.0), True, True,  "waist", 0.0, 0.0),
+        TickPoseRow(24, 31, "b2b_release", "vic_b2b_flip",   -16.0,  8.0, -62.0, 46.0, False, False, None, (0.0, 0.0), True, True,  "none",  0.0, 0.0),
+        TickPoseRow(32, 35, "b2b_land",    "vic_b2b_impact", -20.0,  0.0, -92.0,  0.0, False, False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(36, 43, "b2b_land",    "vic_mat_bounce", -20.0,  0.0, -96.0,  7.0, False, False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(44, 50, "getup_push",  "down",           -10.0,  0.0, -98.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(51, 55, "idle",        "down",             0.0,  0.0, -98.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Move 18: Back Drop v2 Upgrade (52 ticks / 867 ms, impact t=32, bounce t=36; attacker="idle", defender="down")
+BACK_DROP_V2_SPEC = PairedMoveSpec(
+    move_id="BACK DROP",
+    input_btn="A",
+    end_tick=52,
+    primary_impact_tick=32,
+    secondary_landing_tick=36,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((3, "grab"), (11, "lift"), (22, "whiff"), (32, "slam"), (36, "bounce"), (42, "mat")),
+    poses=(
+        TickPoseRow(0,  9,  "bdrop_duck",   "vic_bdrop_lock",    0.0, 0.0,  16.0,  0.0, False, True,  None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(10, 21, "bdrop_hoist",  "vic_bdrop_high",    6.0, 0.0,   4.0, 68.0, False, False, None, (0.0, 0.0), True, False, "waist", 0.0, 2.0),
+        TickPoseRow(22, 31, "bdrop_fall",   "vic_bdrop_desc",   16.0, 8.0, -46.0, 38.0, False, False, None, (0.0, 0.0), True, True,  "waist", 0.0, 2.0),
+        TickPoseRow(32, 35, "bdrop_impact", "vic_bdrop_impact", 24.0, 0.0, -78.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(36, 41, "bdrop_impact", "vic_mat_bounce",   24.0, 0.0, -80.0,  6.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(42, 47, "getup_knee",   "down",             12.0, 0.0, -82.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(48, 51, "idle",         "down",              0.0, 0.0, -82.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Move 19: Russian Leg Sweep (48 ticks / 800 ms, impact t=24, bounce t=30; head + legs wear!)
+RUSSIAN_LEG_SWEEP_SPEC = PairedMoveSpec(
+    move_id="RUSSIAN LEG SWEEP",
+    input_btn="X",
+    end_tick=48,
+    primary_impact_tick=24,
+    secondary_landing_tick=30,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (13, "whiff"), (24, "slam"), (25, "mat"), (30, "bounce")),
+    poses=(
+        TickPoseRow(0,  11, "rls_hook",     "vic_rls_hooked",   0.0,  0.0,  12.0,  0.0, True, False, None, (0.0, 0.0), True, False, "collar", 4.0, -4.0),
+        TickPoseRow(12, 18, "rls_sweep",    "vic_rls_fall",   -14.0, 12.0,  -8.0, 16.0, True, False, None, (0.0, 0.0), True, True,  "collar", 4.0, -4.0),
+        TickPoseRow(19, 23, "rls_leg_trip", "vic_rls_fall",   -28.0,  6.0, -26.0,  8.0, True, False, None, (0.0, 0.0), True, True,  "collar", 4.0, -4.0),
+        TickPoseRow(24, 29, "rls_land",     "vic_rls_impact", -34.0,  0.0, -34.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",   4.0, -4.0),
+        TickPoseRow(30, 39, "getup_push",   "vic_mat_bounce", -16.0,  0.0, -36.0,  4.0, True, False, None, (0.0, 0.0), True, False, "none",   2.0, -2.0),
+        TickPoseRow(40, 47, "idle",         "down",             0.0,  0.0, -36.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",   0.0,  0.0),
+    ),
+)
+
+# Move 20: Full Nelson Slam (60 ticks / 1,000 ms, impact t=38, bounce t=42; dominant upright finish!)
+FULL_NELSON_SLAM_SPEC = PairedMoveSpec(
+    move_id="FULL NELSON SLAM",
+    input_btn="X",
+    end_tick=60,
+    primary_impact_tick=38,
+    secondary_landing_tick=42,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (16, "lift"), (30, "whiff"), (38, "slam_heavy"), (42, "bounce")),
+    poses=(
+        TickPoseRow(0,  14, "fn_lock",         "vic_fn_trapped",   0.0, 0.0, 16.0,  0.0, False, True,  None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(15, 22, "fn_lift",         "vic_fn_dangling",  2.0, 0.0, 18.0, 36.0, False, True,  None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(23, 28, "fn_shake_strain", "vic_fn_dangling",  4.0, 0.0, 20.0, 38.0, False, True,  None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(29, 37, "fn_whip",         "vic_fn_desc",     12.0, 0.0, 48.0, 22.0, True,  False, None, (0.0, 0.0), True, True,  "waist", 0.0, 0.0),
+        TickPoseRow(38, 41, "fn_release",      "vic_fn_impact",   16.0, 0.0, 74.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(42, 50, "fn_release",      "vic_mat_bounce",  14.0, 0.0, 76.0,  7.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(51, 59, "idle",            "down",             0.0, 0.0, 76.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 04 pose key when `<id>_pack04_rear_v2.png` is absent
+PACK04_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "germ_waistlock": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "germ_arch_1": ("suplex_hold", "mg_sup_lift_mid", "lift", "idle"),
+    "germ_arch_2": ("suplex_bridge", "mg_sup_fall_2", "fall", "idle"),
+    "germ_bridge": ("suplex_bridge", "mg_sup_impact", "down", "idle"),
+    "germ_bridge_hold": ("suplex_bridge", "mg_sup_impact", "down", "idle"),
+    "germ_release": ("mg_sup_impact", "down", "fall", "idle"),
+    "vic_germ_trapped": ("hit_stagger", "grapple_lock", "idle"),
+    "vic_germ_air_1": ("vic_suplex_vert", "mg_vic_sup_diag_up", "fall", "idle"),
+    "vic_germ_inv": ("mg_vic_sup_inverted", "vic_suplex_vert", "fall", "idle"),
+    "vic_germ_spike": ("vic_mat_bounce", "down", "fall", "idle"),
+    "b2b_clasp": ("grapple_lock", "scoop_crouch", "grapple", "idle"),
+    "b2b_catch_brace": ("scoop_crouch", "grapple_lock", "grapple", "idle"),
+    "b2b_arch": ("suplex_hold", "overhead_hold", "lift", "idle"),
+    "b2b_release": ("suplex_bridge", "mg_sup_fall_2", "fall", "idle"),
+    "b2b_land": ("mg_sup_impact", "down", "idle"),
+    "vic_b2b_hugged": ("grapple_lock", "hit_stagger", "idle"),
+    "vic_b2b_launch": ("vic_cradled", "vic_suplex_vert", "fall", "idle"),
+    "vic_b2b_flip": ("vic_overhead_flat", "fall", "hit", "idle"),
+    "vic_b2b_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    "bdrop_duck": ("backdrop_duck", "scoop_crouch", "grapple", "idle"),
+    "bdrop_hip_set": ("backdrop_duck", "scoop_crouch", "grapple", "idle"),
+    "bdrop_hoist": ("backdrop_launch", "lift", "cradle_lift", "idle"),
+    "bdrop_fall": ("slam_drive", "backdrop_launch", "fall", "idle"),
+    "bdrop_impact": ("piledriver_sit", "getup_knee", "down", "idle"),
+    "vic_bdrop_lock": ("grapple_lock", "hit_stagger", "idle"),
+    "vic_bdrop_high": ("vic_overhead_flat", "vic_cradled", "fall", "idle"),
+    "vic_bdrop_desc": ("fg_vic_bs_descend", "vic_overhead_flat", "fall", "idle"),
+    "vic_bdrop_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    "rls_hook": ("facelock", "grapple_lock", "grapple", "idle"),
+    "rls_sweep": ("fg_ddt_fall", "suplex_bridge", "fall", "idle"),
+    "rls_leg_trip": ("fg_ddt_fall", "fall", "down", "idle"),
+    "rls_land": ("fg_ddt_land", "down", "idle"),
+    "vic_rls_hooked": ("vic_facelocked", "hit_stagger", "hit", "idle"),
+    "vic_rls_fall": ("fall", "vic_overhead_flat", "hit", "idle"),
+    "vic_rls_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    "fn_lock": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "fn_lift": ("overhead_hold", "lift", "grapple", "idle"),
+    "fn_shake_strain": ("overhead_hold", "lift", "grapple", "idle"),
+    "fn_whip": ("slam_drive", "whip_hurl", "lift", "idle"),
+    "fn_release": ("taunt", "slam_drive", "idle"),
+    "vic_fn_trapped": ("grapple_headlock_vic", "hit_stagger", "hit", "idle"),
+    "vic_fn_dangling": ("vic_cradled", "hit_stagger", "hit", "idle"),
+    "vic_fn_desc": ("fg_vic_bs_descend", "vic_overhead_flat", "fall", "idle"),
+    "vic_fn_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
     **PACK03_POSE_FALLBACKS,
+    **PACK04_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -1273,6 +1437,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "SAMOAN DROP": SAMOAN_DROP_SPEC,
     "SNAP SUPLEX": SNAP_SUPLEX_SPEC,
     "ATOMIC DROP": ATOMIC_DROP_V2_SPEC,
+    "GERMAN SUPLEX": GERMAN_SUPLEX_SPEC,
+    "BELLY-TO-BELLY SUPLEX": BELLY_TO_BELLY_SUPLEX_SPEC,
+    "BACK DROP": BACK_DROP_V2_SPEC,
+    "RUSSIAN LEG SWEEP": RUSSIAN_LEG_SWEEP_SPEC,
+    "FULL NELSON SLAM": FULL_NELSON_SLAM_SPEC,
 }
 
 

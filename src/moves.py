@@ -33,6 +33,10 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "SIDEWALK SLAM",
     "SAMOAN DROP",
     "SNAP SUPLEX",
+    "GERMAN SUPLEX",
+    "BELLY-TO-BELLY SUPLEX",
+    "RUSSIAN LEG SWEEP",
+    "FULL NELSON SLAM",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -57,6 +61,14 @@ PACK03_GRAPPLE_MOVES: frozenset[str] = frozenset({
     "SAMOAN DROP",
     "SNAP SUPLEX",
     "ATOMIC DROP",
+})
+
+PACK04_REAR_MOVES: frozenset[str] = frozenset({
+    "GERMAN SUPLEX",
+    "BELLY-TO-BELLY SUPLEX",
+    "BACK DROP",
+    "RUSSIAN LEG SWEEP",
+    "FULL NELSON SLAM",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -167,11 +179,36 @@ MOVE_DEFS = {
         "end_atk_dx": 28.0, "end_vic_dx": -74.0, "kind": "suplex", "tier": "neutral",
         "rr_action": "0x0B4/0x0B6",
     },
-    # Counter / Grapple (0x0C4/0x0C6, 6f x 10): Standing duck -> inverted over-the-back flip
+    # Counter / Rear Grapple (0x0C4/0x0C6 -> Pack 04 60 Hz v2 Upgrade: 52 ticks, impact t=32, bounce t=36)
     "BACK DROP": {
-        "dur": 0.66, "dmg": 3.6, "impact_t": 0.70, "attacker_falls": False,
-        "end_atk_dx": 26.0, "end_vic_dx": -76.0, "kind": "backdrop", "tier": "neutral",
-        "rr_action": "0x0C4/0x0C6",
+        "dur": 52.0 / 60.0, "dmg": 3.6, "impact_t": 32.0 / 52.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -82.0, "kind": "backdrop", "tier": "neutral",
+        "rr_action": "0x0C4/0x0C6", "tick_spec": True,
+    },
+    # Pack 04 — Rear Waistlock & Technical Suplexes (60 Hz Tick-Authored Paired Specs!)
+    # German Suplex (62 ticks / 1,033 ms, impact t=28, bounce t=33; germ_bridge vs germ_release branching)
+    "GERMAN SUPLEX": {
+        "dur": 62.0 / 60.0, "dmg": 5.0, "impact_t": 28.0 / 62.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -92.0, "kind": "german_suplex", "tier": "heavy",
+        "tick_spec": True, "power_scale": 0.55, "speed_scale": 0.45,
+    },
+    # Belly-to-Belly Suplex (56 ticks / 933 ms, impact t=32, bounce t=36; NEVER bare "BELLY-TO-BELLY"!)
+    "BELLY-TO-BELLY SUPLEX": {
+        "dur": 56.0 / 60.0, "dmg": 4.7, "impact_t": 32.0 / 56.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -98.0, "kind": "belly_to_belly_suplex", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # Russian Leg Sweep (48 ticks / 800 ms, impact t=24, bounce t=30; head + legs wear technical setup)
+    "RUSSIAN LEG SWEEP": {
+        "dur": 48.0 / 60.0, "dmg": 4.0, "impact_t": 24.0 / 48.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -36.0, "kind": "russian_leg_sweep", "tier": "neutral",
+        "tick_spec": True, "speed_scale": 0.60, "power_scale": 0.40,
+    },
+    # Full Nelson Slam (60 ticks / 1,000 ms, impact t=38, bounce t=42; dominant upright standing finish)
+    "FULL NELSON SLAM": {
+        "dur": 60.0 / 60.0, "dmg": 5.6, "impact_t": 38.0 / 60.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 76.0, "kind": "full_nelson_slam", "tier": "heavy",
+        "tick_spec": True,
     },
     # Pack 01 — Bread-and-Butter Basics (60 Hz Tick-Authored Paired Specs!)
     # Snapmare (42 ticks / 700 ms, impact tick 23; short stun fast ground setup)

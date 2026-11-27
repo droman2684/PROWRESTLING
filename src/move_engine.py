@@ -73,7 +73,7 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "SPEAR": (3, 20),           # 60t / 60Hz exact tick spec (Tier-4 Critical B)
     "F5": (3, 30),              # 90t / 60Hz exact tick spec (Tier-4 Critical X, prone!)
     "SUPLEX": (7, 11),          # 0x0B4/0x0B6: 7f x 11
-    "BACK DROP": (6, 10),       # 0x0C4/0x0C6: 6f x 10
+    "BACK DROP": (3, 17),       # 0x0C4/0x0C6 -> Pack 04 52t / 60Hz exact tick spec
     "HIP TOSS": (3, 16),        # 0x0C0/0x0C2 -> Pack 01 46t / 60Hz exact tick spec
     "SNAPMARE": (3, 14),        # Pack 01 42t / 60Hz exact tick spec
     "ARM DRAG": (3, 15),        # Pack 01 44t / 60Hz exact tick spec
@@ -83,6 +83,10 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "SIDEWALK SLAM": (3, 19),   # Pack 03 56t / 60Hz exact tick spec
     "SAMOAN DROP": (3, 21),     # Pack 03 64t / 60Hz exact tick spec
     "SNAP SUPLEX": (3, 16),     # Pack 03 48t / 60Hz exact tick spec
+    "GERMAN SUPLEX": (3, 21),   # Pack 04 62t / 60Hz bridge/release spec
+    "BELLY-TO-BELLY SUPLEX": (3, 19),  # Pack 04 56t / 60Hz exact tick spec
+    "RUSSIAN LEG SWEEP": (3, 16),      # Pack 04 48t / 60Hz exact tick spec
+    "FULL NELSON SLAM": (3, 20),       # Pack 04 60t / 60Hz exact tick spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
     "ATOMIC DROP": (3, 18),     # 0x0D4/0x0D6 -> Pack 03 54t / 60Hz v2 dizzy spec
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)
