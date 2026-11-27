@@ -21,6 +21,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from combat_rules import (
+    PACK05_MIDMATCH_SUBMISSIONS,
+    can_use_pack05_ground_attack,
+    evaluate_pack05_submission_tick,
+    get_available_midmatch_submission,
+)
+
 
 @dataclass
 class MoveFrameState:
@@ -791,14 +798,114 @@ def evaluate_submission_frame(
     timer: float,
     atk_h_scale: float = 1.0,
     vic_h_scale: float = 1.0,
+    *,
+    rope_cheat: bool = False,
+    near_rope: bool = False,
+    single_leg: bool = False,
 ) -> MoveFrameState:
-    """Genesis *WWF Royal Rumble* stepped-cel submission lock-in & wrench loop!
+    """Genesis *WWF Royal Rumble* stepped-cel submission lock-in & wrench loop + Pack 05 Mid-Match Submissions!
 
     - SHARPSHOOTER (Bret/Owen): Direct RR 0x16C/0x158 (7f/cel flip-over + sit-back torque!)
     - FIGURE-FOUR (Flair): RR 0x17C/0x162 Boston Crab seated leglock 7f/cel torque rhythm!
     - SLEEPER HOLD / MILLION DOLLAR DREAM (Piper/DiBiase): RR 0x16A/0x156 Cranium Crunch 9f/cel wrench!
     - TORTURE RACK (Luger): RR 0x17A shoulder hoist + 7f/cel rhythmic overhead bounce!
+    - Pack 05 Mid-Match Holds (`angle == 0`): BOSTON CRAB (28t lock + 7f/cel), CAMEL CLUTCH (30t lock + 8f/cel),
+      ABDOMINAL STRETCH (26t lock + 9f/cel with Dirty Heel Rope-Cheat variant!).
     """
+    ahs = max(0.88, min(1.16, atk_h_scale))
+    vhs = max(0.88, min(1.16, vic_h_scale))
+    pair_hs = 0.55 * ahs + 0.45 * vhs
+
+    # Pack 05 Move 23: Boston Crab / Single-Leg Crab (28t lock-in -> 4-cel 7t/cel wrench loop, angle == 0!)
+    if move_name == "BOSTON CRAB":
+        tk = int(max(0.0, timer) * 60.0)
+        if tk < 28:
+            if tk < 8:
+                ap, vp, ax, vx, vz, same = "crab_grab", "down", 0.0, 24.0, 0.0, False
+            elif tk < 15:
+                ap, vp, ax, vx, vz, same = "crab_ankle_cinch", "vic_crab_turn", 6.0, 24.0, 6.0, False
+            else:
+                ap, vp, ax, vx, vz, same = "crab_stepover", "vic_crab_prone", 14.0, 26.0, 0.0, True
+            return MoveFrameState(
+                atk_pose=ap, atk_angle=0, atk_dx=ax * ahs, atk_dy=0.0, atk_z=0.0,
+                vic_pose=vp, vic_angle=0, vic_dx=vx * pair_hs, vic_dy=2.0, vic_z=vz,
+                vic_same_facing=same, atk_in_front=True,
+                grip="waist", grip_dx=(ax + vx) * 0.5 * ahs, grip_z=38.0 * ahs,
+            )
+        cel = ((tk - 28) // 7) % 4
+        atk_poses = ("crab_single_leg_var" if single_leg else "crab_sit_1", "crab_sit_2", "crab_sit_1", "crab_sit_2")
+        vic_poses = ("vic_crab_arch_1", "vic_crab_arch_2", "vic_crab_crawl", "vic_crab_rope_reach" if near_rope else "vic_crab_arch_2")
+        ax_l = (16.0, 18.0, 20.0, 22.0)[cel]
+        vx_l = (32.0, 34.0, 38.0, 40.0)[cel]
+        return MoveFrameState(
+            atk_pose=atk_poses[cel], atk_angle=0, atk_dx=ax_l * ahs, atk_dy=0.0, atk_z=0.0,
+            vic_pose=vic_poses[cel], vic_angle=0, vic_dx=vx_l * pair_hs, vic_dy=2.0, vic_z=0.0,
+            vic_same_facing=True, atk_in_front=True,
+            grip="waist", grip_dx=(ax_l + vx_l) * 0.5 * ahs, grip_z=36.0 * ahs,
+        )
+
+    # Pack 05 Move 24: Camel Clutch (30t lock-in -> 4-cel 8t/cel chin-pull wrench loop, angle == 0!)
+    if move_name == "CAMEL CLUTCH":
+        tk = int(max(0.0, timer) * 60.0)
+        if tk < 30:
+            if tk < 9:
+                ap, vp, ax, vx = "clutch_mount", "cg_vic_f5_prone", 8.0, 12.0
+            elif tk < 15:
+                ap, vp, ax, vx = "clutch_thigh_hook", "cg_vic_f5_prone", 10.0, 12.0
+            else:
+                ap, vp, ax, vx = "clutch_lock", "vic_clutch_lift", 10.0, 14.0
+            return MoveFrameState(
+                atk_pose=ap, atk_angle=0, atk_dx=ax * ahs, atk_dy=2.0, atk_z=0.0,
+                vic_pose=vp, vic_angle=0, vic_dx=vx * pair_hs, vic_dy=-2.0, vic_z=0.0,
+                vic_same_facing=True, atk_in_front=True,
+                grip="collar", grip_dx=(ax + vx) * 0.5 * ahs, grip_z=44.0 * ahs,
+            )
+        cel = ((tk - 30) // 8) % 4
+        atk_poses = ("clutch_pull_1", "clutch_pull_2", "clutch_knee_brace", "clutch_pull_2")
+        vic_poses = ("vic_clutch_strain_1", "vic_clutch_strain_2", "vic_clutch_strain_1", "vic_clutch_strain_2")
+        return MoveFrameState(
+            atk_pose=atk_poses[cel], atk_angle=0, atk_dx=10.0 * ahs, atk_dy=2.0, atk_z=0.0,
+            vic_pose=vic_poses[cel], vic_angle=0, vic_dx=14.0 * pair_hs, vic_dy=-2.0, vic_z=0.0,
+            vic_same_facing=True, atk_in_front=True,
+            grip="collar", grip_dx=12.0 * ahs, grip_z=48.0 * ahs,
+        )
+
+    # Pack 05 Move 25: Abdominal Stretch (26t lock-in -> 4-cel 9t/cel standing wrench + Dirty Heel Rope-Cheat!)
+    if move_name == "ABDOMINAL STRETCH":
+        tk = int(max(0.0, timer) * 60.0)
+        if tk < 26:
+            if tk < 7:
+                ap, vp, ax, vx = "ab_enter", "vic_ab_caught", 0.0, 12.0
+            elif tk < 14:
+                ap, vp, ax, vx = "ab_grapevine_set", "vic_ab_caught", 2.0, 12.0
+            else:
+                ap, vp, ax, vx = "ab_lock", "vic_ab_stretch", 4.0, 14.0
+            return MoveFrameState(
+                atk_pose=ap, atk_angle=0, atk_dx=ax * ahs, atk_dy=2.0, atk_z=0.0,
+                vic_pose=vp, vic_angle=0, vic_dx=vx * pair_hs, vic_dy=-2.0, vic_z=0.0,
+                vic_same_facing=True, atk_in_front=True,
+                grip="waist", grip_dx=(ax + vx) * 0.5 * ahs, grip_z=76.0 * ahs,
+            )
+        cel = ((tk - 26) // 9) % 4
+        atk_poses = (
+            "ab_wrench",
+            "ab_rope_cheat" if rope_cheat else "ab_wrench",
+            "ab_ref_glance" if rope_cheat else "ab_wrench",
+            "ab_rope_cheat" if rope_cheat else "ab_wrench",
+        )
+        vic_poses = (
+            "vic_ab_strain_1",
+            "vic_ab_rope_pull" if rope_cheat else "vic_ab_strain_2",
+            "vic_ab_strain_1",
+            "vic_ab_strain_2",
+        )
+        return MoveFrameState(
+            atk_pose=atk_poses[cel], atk_angle=0, atk_dx=4.0 * ahs, atk_dy=2.0, atk_z=0.0,
+            vic_pose=vic_poses[cel], vic_angle=0, vic_dx=14.0 * pair_hs, vic_dy=-2.0, vic_z=0.0,
+            vic_same_facing=True, atk_in_front=True,
+            grip="waist", grip_dx=9.0 * ahs, grip_z=78.0 * ahs,
+        )
+
     if timer < 0.45:
         p = timer / 0.45
         if move_name == "TORTURE RACK":

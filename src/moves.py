@@ -71,6 +71,17 @@ PACK04_REAR_MOVES: frozenset[str] = frozenset({
     "FULL NELSON SLAM",
 })
 
+PACK05_GROUND_MOVES: frozenset[str] = frozenset({
+    "LEG DROP",
+    "FIST DROP",
+})
+
+PACK05_MIDMATCH_SUBMISSIONS: frozenset[str] = frozenset({
+    "BOSTON CRAB",
+    "CAMEL CLUTCH",
+    "ABDOMINAL STRETCH",
+})
+
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
     "BODY SLAM",
     "BACKBREAKER",

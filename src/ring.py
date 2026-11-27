@@ -833,9 +833,10 @@ class WrestlingRing:
         """Usable front ringside floor mat bounds (min_x, max_x, min_y, max_y)."""
         return 44.0, 1236.0, 616.0, 678.0
 
-    def is_near_ropes(self, x: float, y: float) -> bool:
+    def is_near_ropes(self, x: float, y: float, margin: float = 28.0) -> bool:
         min_x, max_x = self.bounds_at_y(y)
-        return (x - min_x < 28.0) or (max_x - x < 28.0) or (y - self.min_y < 20.0) or (self.max_y - y < 20.0)
+        y_m = 20.0 if margin == 28.0 else max(20.0, margin * 0.75)
+        return (x - min_x < margin) or (max_x - x < margin) or (y - self.min_y < y_m) or (self.max_y - y < y_m)
 
     def nearest_corner(self, x: float, y: float) -> tuple[str, float, float] | None:
         corners = (

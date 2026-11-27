@@ -217,6 +217,28 @@ PACK04_ACTIVE_KEYS: tuple[str, ...] = tuple(
 )
 PACK04_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack05_ground_v2.png
+# Pack 05 — Ground Attacks & Classic Submissions: Leg Drop, Fist Drop, Boston Crab, Camel Clutch, Abdominal Stretch!
+PACK05_GROUND_V2_SHEET_KEYS = (
+    ("legdrop_jump", "legdrop_apex", "legdrop_land", "fdrop_windup",
+     "fdrop_leap", "fdrop_impact", "crab_grab", "crab_stepover"),
+    ("crab_sit_1", "crab_sit_2", "vic_crab_turn", "vic_crab_prone",
+     "vic_crab_arch_1", "vic_crab_arch_2", "vic_crab_crawl", "clutch_mount"),
+    ("clutch_lock", "clutch_pull_1", "clutch_pull_2", "vic_clutch_lift",
+     "vic_clutch_strain_1", "vic_clutch_strain_2", "ab_enter", "ab_lock"),
+    ("ab_wrench", "ab_rope_cheat", "vic_ab_caught", "vic_ab_stretch",
+     "vic_ab_strain_1", "vic_ab_strain_2", "legdrop_run_hop", "legdrop_sit_bounce"),
+    ("fdrop_taunt_shake", "fdrop_kneel_follow", "crab_ankle_cinch", "vic_crab_rope_reach",
+     "clutch_thigh_hook", "vic_clutch_escape_surge", "ab_grapevine_set", "vic_ab_hip_counter"),
+    ("crab_single_leg_var", "clutch_knee_brace", "ab_ref_glance", "vic_ab_rope_pull",
+     "p05_pad_r5c4", "p05_pad_r5c5", "p05_pad_r5c6", "p05_pad_r5c7"),
+)
+PACK05_RESERVED_KEYS: frozenset[str] = frozenset({"p05_pad_r5c4", "p05_pad_r5c5", "p05_pad_r5c6", "p05_pad_r5c7"})
+PACK05_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK05_GROUND_V2_SHEET_KEYS for k in row if k not in PACK05_RESERVED_KEYS
+)
+PACK05_V2_CACHE_VERSION = 1
+
 
 def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
     """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
@@ -1801,6 +1823,20 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("fn_lock", "fn_lift", "fn_shake_strain"):
         out["full_nelson"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.28)]
 
+    # Pack 05 Ground Attacks & Classic Submissions anatomical anchors
+    out["throat_leg"] = [fx(cx + bb.w * 0.16), up(bb.bottom - max(4.0, bb.h * 0.22))]
+    out["brow_fist"] = [fx(cx + bb.w * 0.14), up(bb.bottom - max(4.0, bb.h * 0.26))]
+    out["ankle_hook"] = [fx(cx + bb.w * 0.16), up(bb.y + bb.h * 0.54)]
+    out["chin_clasp"] = [fx(cx + bb.w * 0.12), up(bb.y + bb.h * 0.44)]
+    out["side_torque"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.34)]
+    out["rope_cheat"] = [fx(cx - bb.w * 0.22), up(bb.y + bb.h * 0.36)]
+    if pose_name in ("crab_grab", "crab_ankle_cinch", "crab_stepover", "crab_sit_1", "crab_sit_2", "crab_single_leg_var"):
+        out["ankle_hook"] = [fx(_band_x_edge(0.32, 0.68, right=True) - 3.0), up(bb.y + bb.h * 0.56)]
+    elif pose_name in ("clutch_mount", "clutch_thigh_hook", "clutch_lock", "clutch_pull_1", "clutch_pull_2", "clutch_knee_brace"):
+        out["chin_clasp"] = [fx(_band_x_edge(0.24, 0.58, right=True) - 3.0), up(bb.y + bb.h * 0.42)]
+    elif pose_name in ("ab_rope_cheat", "ab_ref_glance"):
+        out["rope_cheat"] = [fx(_band_x_edge(0.18, 0.50, right=False) + 2.0), up(bb.y + bb.h * 0.36)]
+
     return out
 
 
@@ -2638,6 +2674,110 @@ def _attach_pack04_rear_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> 
     return w_dict
 
 
+def _discover_pack05_ground_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 05 Ground Attacks & Classic Submissions 6x8 (1024x768) #FF00FF magenta sheet."""
+    wid = entry["id"]
+    p = os.path.join(assets_dir, f"{wid}_pack05_ground_v2.png")
+    return p if os.path.exists(p) else None
+
+
+def _attach_pack05_ground_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 05 Ground Attacks & Classic Submissions v2 sidecar sheet without touching CACHE_VERSION=26!"""
+    wid = entry["id"]
+    sheet_p = _discover_pack05_ground_v2_sheet(assets_dir, entry)
+    p05_cache_dir = os.path.join(assets_dir, "cache_32bit", "p05_v2")
+    anchors: dict[str, dict[str, list[float]]] = dict(w_dict.get("_fg_anchors") or {})
+
+    if sheet_p is not None:
+        os.makedirs(p05_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK05_V2_CACHE_VERSION,
+            "sheet": os.path.basename(sheet_p),
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p05_cache_dir, f"p05v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p05_anims = _load_single_atlas(p05_cache_dir, meta["data"])
+                    for k, val in p05_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p05_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference poses (`fdrop_windup` R0C3 / `ab_enter` R2C6)
+            ref_h = max(p05_grid[0][3].get_height(), p05_grid[2][6].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p05_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p05_anims: dict[str, dict] = {}
+            p05_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "legdrop_jump", "legdrop_apex", "legdrop_land", "legdrop_sit_bounce",
+                "fdrop_leap", "fdrop_impact",
+                "vic_crab_turn", "vic_crab_prone", "vic_crab_arch_1", "vic_crab_arch_2",
+                "vic_crab_crawl", "vic_crab_rope_reach",
+                "vic_clutch_lift", "vic_clutch_strain_1", "vic_clutch_strain_2",
+                "vic_clutch_escape_surge",
+            }
+            for ridx, row_keys in enumerate(PACK05_GROUND_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK05_RESERVED_KEYS:
+                        continue
+                    cell_surf = p05_grid[ridx][cidx]
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p05_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p05_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p05_anims[pose_name]
+            if p05_anims:
+                anchors.update(p05_anchors)
+                p05_data = _dump_single_atlas(p05_cache_dir, f"atlas_p05v2_{wid}.png", p05_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p05_data, "anchors": p05_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -2659,7 +2799,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_pack01_basics_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack02_running_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack03_grapples_v2_poses(assets_dir, entry, loaded)
-                return _attach_pack04_rear_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_pack04_rear_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack05_ground_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -2675,7 +2816,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_pack01_basics_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack02_running_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack03_grapples_v2_poses(assets_dir, entry, w_dict)
-    return _attach_pack04_rear_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_pack04_rear_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack05_ground_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

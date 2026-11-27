@@ -1406,11 +1406,180 @@ PACK04_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_fn_impact": ("vic_mat_bounce", "down", "fall", "idle"),
 }
 
+# =============================================================================
+#  PACK 05 — GROUND ATTACKS & CLASSIC SUBMISSIONS (60 Hz Synchronized Specs!)
+#  LEG DROP (44t/22) | FIST DROP (46t/25) | BOSTON CRAB | CAMEL CLUTCH | ABDOMINAL STRETCH
+# =============================================================================
+
+# Move 21: Standing / Running Leg Drop (44 ticks / 733 ms, peak z=46, impact t=22; distinct from Hogan's ATOMIC LEG DROP!)
+LEG_DROP_SPEC = PairedMoveSpec(
+    move_id="LEG DROP",
+    input_btn="Y",
+    end_tick=44,
+    primary_impact_tick=22,
+    secondary_landing_tick=27,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((1, "step_run"), (10, "whiff"), (22, "slam"), (27, "bounce"), (34, "mat")),
+    poses=(
+        TickPoseRow(0,  7,  "legdrop_run_hop",    "down",           6.0, 18.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", -4.0, 0.0),
+        TickPoseRow(8,  15, "legdrop_jump",       "down",          16.0, 38.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", -4.0, 0.0),
+        TickPoseRow(16, 21, "legdrop_apex",       "down",          24.0, 46.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", -4.0, 0.0),
+        TickPoseRow(22, 26, "legdrop_land",       "vic_mat_bounce",26.0,  0.0, 26.0, 4.0, False, True, None, (0.0, 0.0), True, False, "none", -4.0, 0.0),
+        TickPoseRow(27, 33, "legdrop_sit_bounce", "down",          22.0,  2.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", -2.0, 0.0),
+        TickPoseRow(34, 40, "getup_push",         "down",          10.0,  0.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(41, 43, "idle",               "down",           0.0,  0.0, 26.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Move 22: Bionic Elbow / Theatrical Fist Drop (46 ticks / 767 ms, peak z=34, impact t=25; showman +10 mom!)
+FIST_DROP_SPEC = PairedMoveSpec(
+    move_id="FIST DROP",
+    input_btn="Y",
+    end_tick=46,
+    primary_impact_tick=25,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "crowd_pop_light"), (15, "whiff"), (25, "punch_3"), (25, "mat")),
+    poses=(
+        TickPoseRow(0,  7,  "fdrop_taunt_shake",  "down",           0.0,  0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", -4.0, 0.0),
+        TickPoseRow(8,  14, "fdrop_windup",       "down",           4.0,  0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", -4.0, 0.0),
+        TickPoseRow(15, 24, "fdrop_leap",         "down",          16.0, 34.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", -4.0, 0.0),
+        TickPoseRow(25, 29, "fdrop_impact",       "vic_mat_bounce",20.0,  0.0, 22.0, 4.0, False, True, None, (0.0, 0.0), True, False, "none", -4.0, 0.0),
+        TickPoseRow(30, 36, "fdrop_kneel_follow", "down",          16.0,  0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", -2.0, 0.0),
+        TickPoseRow(37, 42, "getup_rise",         "down",           6.0,  0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(43, 45, "idle",               "down",           0.0,  0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Move 23: Boston Crab Lock-In & 4-Cel Wrench Reference Spec (lock-in 28t + 4-cel 7t/cel = 56t)
+BOSTON_CRAB_SPEC = PairedMoveSpec(
+    move_id="BOSTON CRAB",
+    input_btn="X",
+    end_tick=56,
+    primary_impact_tick=28,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (28, "impact_grunt"), (49, "impact_grunt")),
+    poses=(
+        TickPoseRow(0,  7,  "crab_grab",        "down",                0.0, 0.0, 24.0, 0.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(8,  14, "crab_ankle_cinch", "vic_crab_turn",       6.0, 0.0, 24.0, 6.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(15, 27, "crab_stepover",    "vic_crab_prone",     14.0, 0.0, 26.0, 0.0, True,  True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(28, 34, "crab_sit_1",       "vic_crab_arch_1",    16.0, 0.0, 32.0, 0.0, True,  True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(35, 41, "crab_sit_2",       "vic_crab_arch_2",    18.0, 0.0, 34.0, 0.0, True,  True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(42, 48, "crab_sit_1",       "vic_crab_crawl",     20.0, 0.0, 38.0, 0.0, True,  True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(49, 55, "crab_sit_2",       "vic_crab_rope_reach",22.0, 0.0, 40.0, 0.0, True,  True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+    ),
+)
+
+# Move 24: Camel Clutch Lock-In & 4-Cel Chin-Pull Reference Spec (lock-in 30t + 4-cel 8t/cel = 62t)
+CAMEL_CLUTCH_SPEC = PairedMoveSpec(
+    move_id="CAMEL CLUTCH",
+    input_btn="X",
+    end_tick=62,
+    primary_impact_tick=30,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((6, "grab"), (16, "crowd_boo"), (30, "impact_grunt"), (54, "impact_grunt")),
+    poses=(
+        TickPoseRow(0,  8,  "clutch_mount",      "cg_vic_f5_prone",     8.0, 0.0, 12.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(9,  14, "clutch_thigh_hook", "cg_vic_f5_prone",    10.0, 0.0, 12.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(15, 29, "clutch_lock",       "vic_clutch_lift",    10.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(30, 37, "clutch_pull_1",     "vic_clutch_strain_1",10.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(38, 45, "clutch_pull_2",     "vic_clutch_strain_2",10.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(46, 53, "clutch_knee_brace", "vic_clutch_strain_1",10.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(54, 61, "clutch_pull_2",     "vic_clutch_strain_2",10.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+    ),
+)
+
+# Move 25: Abdominal Stretch Lock-In & 4-Cel Standing Wrench Reference Spec (lock-in 26t + 4-cel 9t/cel = 62t)
+ABDOMINAL_STRETCH_SPEC = PairedMoveSpec(
+    move_id="ABDOMINAL STRETCH",
+    input_btn="X",
+    end_tick=62,
+    primary_impact_tick=26,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="idle",
+    sfx_ticks=((5, "grab"), (26, "impact_grunt")),
+    poses=(
+        TickPoseRow(0,  6,  "ab_enter",         "vic_ab_caught",   0.0, 0.0, 12.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(7,  13, "ab_grapevine_set", "vic_ab_caught",   2.0, 0.0, 12.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(14, 25, "ab_lock",          "vic_ab_stretch",  4.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(26, 34, "ab_wrench",        "vic_ab_strain_1", 4.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(35, 43, "ab_rope_cheat",    "vic_ab_rope_pull",4.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(44, 52, "ab_ref_glance",    "vic_ab_strain_1", 4.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+        TickPoseRow(53, 61, "ab_wrench",        "vic_ab_strain_2", 4.0, 0.0, 14.0, 0.0, True, True, None, (0.0, 0.0), True, False, "waist", 2.0, -2.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 05 pose key when `<id>_pack05_ground_v2.png` is absent
+PACK05_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    # Move 21: LEG DROP
+    "legdrop_jump": ("dive_launch", "elbow_jump", "kick", "idle"),
+    "legdrop_apex": ("dive_apex", "fall", "down", "idle"),
+    "legdrop_land": ("down", "piledriver_sit", "idle"),
+    "legdrop_run_hop": ("run", "dive_launch", "idle"),
+    "legdrop_sit_bounce": ("getup_push", "getup_knee", "getup", "idle"),
+    # Move 22: FIST DROP
+    "fdrop_windup": ("taunt", "overhead_hold", "lift", "idle"),
+    "fdrop_leap": ("elbow_dive", "dive_apex", "punch", "idle"),
+    "fdrop_impact": ("getup_knee", "piledriver_sit", "slam_drive", "idle"),
+    "fdrop_taunt_shake": ("taunt", "lift", "idle"),
+    "fdrop_kneel_follow": ("getup_knee", "piledriver_sit", "idle"),
+    # Move 23: BOSTON CRAB
+    "crab_grab": ("scoop_crouch", "getup_knee", "grapple", "idle"),
+    "crab_stepover": ("grapple_lock", "grapple", "idle"),
+    "crab_sit_1": ("getup_knee", "piledriver_sit", "grapple", "idle"),
+    "crab_sit_2": ("piledriver_sit", "getup_knee", "grapple", "idle"),
+    "crab_ankle_cinch": ("scoop_crouch", "getup_knee", "grapple", "idle"),
+    "crab_single_leg_var": ("getup_knee", "piledriver_sit", "grapple", "idle"),
+    "vic_crab_turn": ("vic_mat_bounce", "fall", "down", "idle"),
+    "vic_crab_prone": ("cg_vic_f5_prone", "roll_belly", "down", "idle"),
+    "vic_crab_arch_1": ("cg_vic_f5_prone", "vic_mat_bounce", "down", "idle"),
+    "vic_crab_arch_2": ("vic_mat_bounce", "cg_vic_f5_prone", "down", "idle"),
+    "vic_crab_crawl": ("cg_vic_f5_prone", "roll_belly", "down", "idle"),
+    "vic_crab_rope_reach": ("cg_vic_f5_prone", "roll_belly", "down", "idle"),
+    # Move 24: CAMEL CLUTCH
+    "clutch_mount": ("getup_knee", "piledriver_sit", "grapple", "idle"),
+    "clutch_thigh_hook": ("scoop_crouch", "getup_knee", "grapple", "idle"),
+    "clutch_lock": ("getup_knee", "grapple_lock", "grapple", "idle"),
+    "clutch_pull_1": ("getup_knee", "piledriver_sit", "grapple", "idle"),
+    "clutch_pull_2": ("piledriver_sit", "getup_knee", "grapple", "idle"),
+    "clutch_knee_brace": ("getup_knee", "piledriver_sit", "grapple", "idle"),
+    "vic_clutch_lift": ("cg_vic_f5_prone", "vic_mat_bounce", "down", "idle"),
+    "vic_clutch_strain_1": ("cg_vic_f5_prone", "vic_mat_bounce", "down", "idle"),
+    "vic_clutch_strain_2": ("vic_mat_bounce", "cg_vic_f5_prone", "down", "idle"),
+    "vic_clutch_escape_surge": ("getup_push", "getup_knee", "getup", "idle"),
+    # Move 25: ABDOMINAL STRETCH
+    "ab_enter": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "ab_grapevine_set": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "ab_lock": ("grapple_waistlock", "grapple_hold_dom", "grapple", "idle"),
+    "ab_wrench": ("grapple_waistlock", "grapple_drive", "grapple", "idle"),
+    "ab_rope_cheat": ("grapple_waistlock", "grapple_drive", "grapple", "idle"),
+    "ab_ref_glance": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "vic_ab_caught": ("hit_stagger", "grapple_headlock_vic", "hit", "idle"),
+    "vic_ab_stretch": ("hit_stagger", "gut_hit", "hit", "idle"),
+    "vic_ab_strain_1": ("gut_hit", "hit_stagger", "hit", "idle"),
+    "vic_ab_strain_2": ("hit_stagger", "gut_hit", "hit", "idle"),
+    "vic_ab_rope_pull": ("hit_stagger", "gut_hit", "hit", "idle"),
+    "vic_ab_hip_counter": ("hiptoss_hurl", "whip_hurl", "slam_drive", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
     **PACK03_POSE_FALLBACKS,
     **PACK04_POSE_FALLBACKS,
+    **PACK05_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -1442,6 +1611,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "BACK DROP": BACK_DROP_V2_SPEC,
     "RUSSIAN LEG SWEEP": RUSSIAN_LEG_SWEEP_SPEC,
     "FULL NELSON SLAM": FULL_NELSON_SLAM_SPEC,
+    "LEG DROP": LEG_DROP_SPEC,
+    "FIST DROP": FIST_DROP_SPEC,
+    "BOSTON CRAB": BOSTON_CRAB_SPEC,
+    "CAMEL CLUTCH": CAMEL_CLUTCH_SPEC,
+    "ABDOMINAL STRETCH": ABDOMINAL_STRETCH_SPEC,
 }
 
 

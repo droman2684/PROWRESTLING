@@ -231,7 +231,7 @@ def get_hurtbox(actor, pos_xyz: tuple[float, float, float] | None = None) -> Box
         lb = LocalBox(-40.0, 40.0, 18.0, 0.0, 36.0, kind="hurt", label="down_hurt")
     elif st in ("fall", "dive"):
         lb = LocalBox(-32.0, 32.0, 16.0, 0.0, 68.0, kind="hurt", label="air_hurt")
-    elif st in ("punch", "kick", "stomp", "elbow_drop", "knee_drop"):
+    elif st in ("punch", "kick", "stomp", "elbow_drop", "knee_drop", "leg_drop", "fist_drop"):
         # Slightly extended forward vulnerability during active swings (whiff-punishable!)
         lb = LocalBox(-actor.body_rx, actor.body_rx + 5.0, actor.body_ry + 4.0, 0.0, 164.0 * actor.standing_h, kind="hurt", label="atk_hurt")
     else:
@@ -282,6 +282,12 @@ def get_strike_hitbox_spec(actor) -> tuple[LocalBox | None, bool, bool, int]:
         return lb, True, False, 1
     if st == "knee_drop":
         lb = LocalBox(-14.0, 66.0 * sh, 24.0, -6.0, 46.0, kind="hit", label="knee_drop")
+        return lb, False, False, 1
+    if st == "leg_drop":
+        lb = LocalBox(-20.0, 74.0 * sh, 26.0, -10.0, 50.0, kind="hit", label="leg_drop")
+        return lb, True, False, 1
+    if st == "fist_drop":
+        lb = LocalBox(-16.0, 68.0 * sh, 24.0, -6.0, 46.0, kind="hit", label="fist_drop")
         return lb, False, False, 1
     if st == "punch":
         if actor.has_ladder:

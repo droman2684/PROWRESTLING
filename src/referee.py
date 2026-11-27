@@ -35,6 +35,12 @@ class Referee:
             return True
         return (dx >= 0.0 and self.facing == "R") or (dx <= 0.0 and self.facing == "L")
 
+    def is_looking_at(self, target) -> bool:
+        """Convenience wrapper around `is_watching(target.x, target.y)` for Pack 05 rope-cheat checks."""
+        if target is None:
+            return False
+        return self.is_watching(float(getattr(target, "x", 640.0)), float(getattr(target, "y", 360.0)))
+
     def snapshot_prev(self) -> None:
         self.prev_x = self.x
         self.prev_y = self.y

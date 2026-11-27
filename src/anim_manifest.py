@@ -17,10 +17,12 @@ import pygame
 from combat_rules import (
     DOWN_ROLL_DUR,
     ELBOW_DROP_DUR,
+    FIST_DROP_DUR,
     HIT_STUN_LIGHT,
     KICK_RUNNING_DUR,
     KICK_STAND_DUR,
     KNEE_DROP_DUR,
+    LEG_DROP_DUR,
     PUNCH_DUR_BY_STEP,
     PUNCH_RUNNING_DUR,
     STOMP_DUR,
@@ -195,6 +197,20 @@ ACTION_MANIFESTS: dict[str, ActionManifest] = {
         startup_end=0.40, active_lo=0.40, active_hi=0.66, impact_hold_s=0.070, cancel_lo=0.84,
         hitbox_label="knee_drop",
         events=(TimelineEvent(0.06, "sfx", "lift"),),
+    ),
+    "leg_drop": ActionManifest(
+        action_id="leg_drop", anim_key="legdrop_apex", fallback_keys=("dive_drop", "fall", "down", "idle"),
+        duration=LEG_DROP_DUR, whiff_extra=WHIFF_PENALTY_GROUND_DROP, anchor_mode="center",
+        startup_end=22.0 / 44.0, active_lo=21.0 / 44.0, active_hi=28.0 / 44.0, impact_hold_s=0.072, cancel_lo=0.88,
+        hitbox_label="leg_drop",
+        events=(TimelineEvent(1.0 / 44.0, "sfx", "step_run"), TimelineEvent(10.0 / 44.0, "sfx", "whiff")),
+    ),
+    "fist_drop": ActionManifest(
+        action_id="fist_drop", anim_key="fdrop_impact", fallback_keys=("getup_knee", "taunt", "idle"),
+        duration=FIST_DROP_DUR, whiff_extra=WHIFF_PENALTY_GROUND_DROP, anchor_mode="foot",
+        startup_end=25.0 / 46.0, active_lo=24.0 / 46.0, active_hi=31.0 / 46.0, impact_hold_s=0.072, cancel_lo=0.88,
+        hitbox_label="fist_drop",
+        events=(TimelineEvent(4.0 / 46.0, "sfx", "crowd_pop_035"), TimelineEvent(15.0 / 46.0, "sfx", "whiff")),
     ),
     "down_roll": ActionManifest(
         action_id="down_roll", anim_key="down", fallback_keys=("fall", "idle"),

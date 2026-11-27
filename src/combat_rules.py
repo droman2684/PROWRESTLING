@@ -36,6 +36,8 @@ KICK_RUNNING_DUR: float = 0.50    # RR 0x092 Flying Dropkick (leap -> flat land 
 STOMP_DUR: float = 0.32           # RR 0x08C Ground Stomp (6f x 5)
 ELBOW_DROP_DUR: float = 0.72      # RR 0x088 Leaping Elbow Drop (7f x 11, oy=-46)
 KNEE_DROP_DUR: float = 0.56       # RR 0x08E Leaping Knee Drop (7f x 11, oy=-16)
+LEG_DROP_DUR: float = 44.0 / 60.0 # Pack 05 Standing/Running Leg Drop (44 ticks, z=46, impact t=22)
+FIST_DROP_DUR: float = 46.0 / 60.0 # Pack 05 Bionic Elbow / Theatrical Fist Drop (46 ticks, z=34, impact t=25)
 DOWN_ROLL_DUR: float = 0.36       # RR 0x050/0x052 Downed Roll Dodge (6f x 4)
 
 # Punishable whiff recovery penalty added ONLY when an attack misses completely!
@@ -94,6 +96,10 @@ def strike_total_duration(state: str, combo_step: int, attack_momentum: bool, la
         return ELBOW_DROP_DUR if landed else (ELBOW_DROP_DUR + WHIFF_PENALTY_GROUND_DROP)
     if state == "knee_drop":
         return KNEE_DROP_DUR if landed else (KNEE_DROP_DUR + WHIFF_PENALTY_GROUND_DROP)
+    if state == "leg_drop":
+        return LEG_DROP_DUR if landed else (LEG_DROP_DUR + WHIFF_PENALTY_GROUND_DROP)
+    if state == "fist_drop":
+        return FIST_DROP_DUR if landed else (FIST_DROP_DUR + WHIFF_PENALTY_GROUND_DROP)
     return 0.30
 
 
@@ -241,16 +247,23 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SNAP SUPLEX": "head",
     "GERMAN SUPLEX": "head",
     "RUSSIAN LEG SWEEP": "head",
+    "LEG DROP": "head",
+    "leg_drop": "head",
+    "FIST DROP": "head",
+    "fist_drop": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
     # Legs / Lower-body targeting
     "ATOMIC DROP": "legs",
+    "BOSTON CRAB": "legs",
     "SHARPSHOOTER": "legs",
     "FIGURE-FOUR": "legs",
     "knee_drop": "legs",
     "stomp": "legs",
     # Torso / Back targeting
+    "CAMEL CLUTCH": "torso",
+    "ABDOMINAL STRETCH": "torso",
     "KNIFE-EDGE CHOP": "torso",
     "chop": "torso",
     "ARM DRAG": "torso",
@@ -493,6 +506,125 @@ def can_use_full_nelson_slam(weight_class: str, ai_style: str = "") -> bool:
         str(weight_class or "heavy") in ("heavy", "super_heavy")
         and str(ai_style or "") in ("powerhouse", "brawler")
     )
+
+
+PACK05_MIDMATCH_SUBMISSIONS: frozenset[str] = frozenset({
+    "BOSTON CRAB",
+    "CAMEL CLUTCH",
+    "ABDOMINAL STRETCH",
+})
+
+
+def _attr_or_key(obj, key: str, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def can_use_pack05_ground_attack(attacker, move_id: str) -> bool:
+    """Pack 05 ground drop eligibility: LEG DROP is cruiser/heavy only (distinct from Hogan's ATOMIC LEG DROP); FIST DROP is universal."""
+    mid = str(move_id or "").strip().upper()
+    wc = str(attacker if isinstance(attacker, str) else _attr_or_key(attacker, "weight_class", "heavy") or "heavy")
+    if mid in ("LEG DROP", "LEG_DROP"):
+        return wc in ("cruiser", "heavy")
+    if mid in ("FIST DROP", "FIST_DROP"):
+        return True
+    return False
+
+
+def get_available_midmatch_submission(attacker, victim, ring=None) -> str | None:
+    """Select eligible Pack 05 mid-match wear submission based on archetype & target state (never consumes finisher momentum)."""
+    style = str(_attr_or_key(attacker, "ai_style", "") or "")
+    align = str(_attr_or_key(attacker, "alignment", "face") or "face")
+    wc = str(_attr_or_key(attacker, "weight_class", "heavy") or "heavy")
+
+    vic_state = str(_attr_or_key(victim, "state", "") or "")
+    is_down = bool(_attr_or_key(victim, "is_down", False) or vic_state in ("down", "down_roll"))
+    if not is_down:
+        if style in ("technical", "dirty_tech"):
+            return "ABDOMINAL STRETCH"
+        return None
+
+    down_prone = bool(_attr_or_key(victim, "down_prone", False))
+    torso_w = float(_attr_or_key(victim, "limb_torso", _attr_or_key(victim, "torso_wear", 0.0)) or 0.0)
+    legs_w = float(_attr_or_key(victim, "limb_legs", _attr_or_key(victim, "legs_wear", 0.0)) or 0.0)
+
+    if (align == "heel" or style == "powerhouse" or wc == "super_heavy") and (down_prone or torso_w >= legs_w):
+        return "CAMEL CLUTCH"
+    if style in ("technical", "allrounder", "dirty_tech") or wc == "heavy":
+        return "BOSTON CRAB"
+    return None
+
+
+def evaluate_pack05_submission_tick(sub_state, attacker, victim, ring, ref) -> dict:
+    """Evaluate one deterministic 60 Hz Pack 05 mid-match submission rule check.
+
+    Mid-match holds (`is_midmatch_sub=True`) never consume finisher momentum == 100 and never
+    increment `telemetry.finishers_hit`. Dirty heels near ropes apply +35% rope-cheat pressure
+    until caught by the Referee (`ref_whistle` + clean break + heel warning).
+    """
+    assert bool(getattr(sub_state, "is_midmatch_sub", False)) is True
+    move_id = str(getattr(sub_state, "move_id", getattr(sub_state, "move_name", "")) or "").upper()
+    pressure_mult = 1.0
+
+    # Move 24: Camel Clutch prone synergy (+18%)
+    if move_id == "CAMEL CLUTCH" and bool(getattr(sub_state, "started_from_prone", False)):
+        pressure_mult *= 1.18
+
+    # Move 25: Abdominal Stretch Dirty Heel Rope-Cheat mechanic
+    if move_id == "ABDOMINAL STRETCH":
+        ax = float(getattr(attacker, "x", 640.0))
+        ay = float(getattr(attacker, "y", 360.0))
+        near_ropes = False
+        if ring is not None and hasattr(ring, "is_near_ropes"):
+            try:
+                near_ropes = bool(ring.is_near_ropes(ax, ay, margin=42.0))
+            except TypeError:
+                near_ropes = bool(ring.is_near_ropes(ax, ay))
+        if str(getattr(attacker, "alignment", "face") or "face") == "heel" and near_ropes:
+            ref_watching = False
+            if ref is not None:
+                if hasattr(ref, "is_looking_at"):
+                    ref_watching = bool(ref.is_looking_at(attacker))
+                elif hasattr(ref, "is_watching"):
+                    ref_watching = bool(ref.is_watching(ax, ay))
+            if not ref_watching:
+                sub_state.contact_anchor = "rope_cheat"
+                sub_state.current_pose = "ab_rope_cheat"
+                sub_state.rope_cheat_active = True
+                pressure_mult *= 1.35
+            else:
+                sub_state.rope_cheat_active = False
+                return {
+                    "action": "ref_rope_cheat_break",
+                    "sfx": "ref_whistle",
+                    "issue_heel_warning": True,
+                    "attacker_end_pose": "hit_stagger",
+                    "victim_end_pose": "idle",
+                }
+        else:
+            sub_state.rope_cheat_active = False
+
+    # Move 25: Classic Hip-Toss escape counter on Abdominal Stretch
+    if move_id == "ABDOMINAL STRETCH" and bool(getattr(sub_state, "escape_triggered", False)):
+        return {
+            "action": "hip_toss_counter",
+            "sfx": "slam",
+            "attacker_end_pose": "fall",
+            "victim_end_pose": "hiptoss_hurl",
+            "counter_damage_to_attacker": 2.4,
+        }
+
+    failed_wins = int(getattr(sub_state, "failed_escape_windows", getattr(sub_state, "sub_misses", 0)) or 0)
+    vic_dmg = float(getattr(victim, "damage", 0.0) or 0.0)
+    can_tap = (vic_dmg >= 75.0) or (failed_wins >= 3)
+    return {
+        "action": "hold_tick",
+        "pressure_mult": pressure_mult,
+        "allow_tapout": can_tap,
+        "consume_finisher_momentum": False,
+        "record_finisher_telemetry": False,
+    }
 
 
 def can_use_snapmare(weight_class: str) -> bool:

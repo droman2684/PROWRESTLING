@@ -105,9 +105,11 @@ from combat_rules import (
     MatchTelemetry,
     can_use_big_boot,
     can_use_dropkick,
+    can_use_pack05_ground_attack,
     can_use_springboard,
     comeback_momentum_mult,
     compute_down_duration_rule,
+    get_available_midmatch_submission,
     hit_stun_duration_for,
     is_heavy_lariat,
     limb_head_dizzy_mult,
@@ -749,6 +751,34 @@ class Wrestler:
         self.vy = max(-60.0, min(60.0, dy * 1.25))
         self.stamina = max(0.0, self.stamina - 5.0)
 
+    def trigger_leg_drop(self, target: "Wrestler", sfx: SoundBank) -> bool:
+        """Pack 05 Move 21: Standing / Running Leg Drop (44t, peak z=46, distinct from Hogan's Atomic Leg Drop!)."""
+        if target is None or not can_use_pack05_ground_attack(self, "LEG DROP"):
+            return False
+        self.facing = "R" if target.x >= self.x else "L"
+        self.start_state("leg_drop")
+        self.record_attack("leg_drop")
+        dx = target.x - self.x
+        dy = target.y - self.y
+        self.vx = max(-150.0, min(150.0, dx * 1.50))
+        self.vy = max(-70.0, min(70.0, dy * 1.35))
+        self.stamina = max(0.0, self.stamina - 4.2)
+        return True
+
+    def trigger_fist_drop(self, target: "Wrestler", sfx: SoundBank) -> bool:
+        """Pack 05 Move 22: Bionic Elbow / Theatrical Fist Drop (46t, windup + z=34 hop, universal across 25 legends!)."""
+        if target is None:
+            return False
+        self.facing = "R" if target.x >= self.x else "L"
+        self.start_state("fist_drop")
+        self.record_attack("fist_drop")
+        dx = target.x - self.x
+        dy = target.y - self.y
+        self.vx = max(-110.0, min(110.0, dx * 1.25))
+        self.vy = max(-55.0, min(55.0, dy * 1.20))
+        self.stamina = max(0.0, self.stamina - 4.0)
+        return True
+
     def trigger_down_roll(self, roll_dir: float, sfx: SoundBank) -> bool:
         """Sega Genesis WWF Royal Rumble 0x050/0x052 Downed Mat Roll Dodge."""
         if self.state != "down" or self.down_roll_cd > 0.0 or self.z > 2.0:
@@ -1261,9 +1291,46 @@ class Wrestler:
         return self.x, self.y - 24.0
 
     def take_ground_drop(self, attacker: "Wrestler", heavy: bool, sfx: SoundBank) -> tuple[float, float]:
-        """Impact reaction for Genesis WWF Royal Rumble Leaping Elbow Drop (0x088) & Knee Drop (0x08E)."""
+        """Impact reaction for Genesis RR Elbow/Knee Drops + Pack 05 Leg Drop & Bionic Fist Drop."""
         self.hit_flash = 0.14
         self.since_hit_timer = 0.0
+        atk_st = getattr(attacker, "state", "")
+        if atk_st == "leg_drop":
+            stat_m = 0.55 * getattr(attacker, "speed_mult", 1.0) + 0.45 * attacker.power_mult
+            dmg = 3.2 * stat_m * getattr(self, "damage_taken_mult", 1.0)
+            self.damage = min(100.0, self.damage + dmg)
+            self.apply_limb_wear("head", max(5.5, dmg * 1.8))
+            attacker.add_momentum(6.0 * comeback_momentum_mult(attacker.damage, self.damage))
+            self.z = 18.0
+            self.vz = 115.0
+            self.ground_stomps_taken += 1
+            if self.ground_stomps_taken <= MAX_STOMP_EXTENSIONS:
+                self.down_duration = min(4.2, max(self.down_duration, self.compute_down_duration()) + 0.35)
+                self.state_time = max(0.0, self.state_time - 0.35)
+            else:
+                self.start_state("getup")
+                self.wakeup_guard = 0.55
+            sfx.play("slam", x=self.x)
+            sfx.play("impact_grunt", x=self.x)
+            return self.x, self.y - 26.0
+        if atk_st == "fist_drop":
+            dmg = 3.0 * attacker.power_mult * getattr(self, "damage_taken_mult", 1.0)
+            self.damage = min(100.0, self.damage + dmg)
+            self.apply_limb_wear("head", max(5.0, dmg * 1.7))
+            attacker.add_momentum(10.0 * comeback_momentum_mult(attacker.damage, self.damage))
+            self.z = 16.0
+            self.vz = 100.0
+            self.ground_stomps_taken += 1
+            if self.ground_stomps_taken <= MAX_STOMP_EXTENSIONS:
+                self.state_time = max(0.0, self.state_time - 0.30)
+                self.down_duration = self.compute_down_duration()
+            else:
+                self.start_state("getup")
+                self.wakeup_guard = 0.55
+            sfx.play("punch_3", x=self.x)
+            sfx.play("mat", x=self.x)
+            sfx.play_crowd_pop(0.35)
+            return self.x, self.y - 28.0
         dmg = (3.4 if heavy else 2.5) * attacker.power_mult * getattr(self, "damage_taken_mult", 1.0)
         self.damage = min(100.0, self.damage + dmg)
         self.apply_limb_wear("torso" if heavy else "legs", dmg * 2.2)
@@ -1315,6 +1382,8 @@ class Wrestler:
                 if ev.kind == "sfx":
                     if ev.payload == "crowd_pop":
                         sfx.play_crowd_pop(0.55)
+                    elif ev.payload == "crowd_pop_035":
+                        sfx.play_crowd_pop(0.35)
                     else:
                         sfx.play(ev.payload, x=self.x)
         if self.combo_window > 0.0:
@@ -1661,6 +1730,48 @@ class Wrestler:
                 self.z = 0.0
                 self.start_state("idle")
 
+        elif self.state == "leg_drop":
+            # Pack 05 Move 21 Standing/Running Leg Drop (44t, peak z=46 at t=16..21, mat crash t=22 -> bounce 72.0!)
+            ld_dur = strike_total_duration("leg_drop", 0, False, landed=bool(self.attack_has_hit or self.attack_hit_ids))
+            tk_ld = self.state_time * 60.0
+            if tk_ld < 22.0:
+                self.z = 46.0 * math.sin((tk_ld / 22.0) * math.pi)
+                self.vx *= 0.94
+                self.vy *= 0.94
+            else:
+                if self.z > 0.0:
+                    self.z = 0.0
+                    if not self.outside_ring:
+                        ring.trigger_mat_bounce(72.0)
+                self.vx *= 0.62
+                self.vy *= 0.62
+            if self.state_time >= ld_dur:
+                self.z = 0.0
+                self.start_state("idle")
+
+        elif self.state == "fist_drop":
+            # Pack 05 Move 22 Bionic Elbow / Theatrical Fist Drop (46t, windup 0..14 -> leap 15..24 z=34 -> crash t=25!)
+            fd_dur = strike_total_duration("fist_drop", 0, False, landed=bool(self.attack_has_hit or self.attack_hit_ids))
+            tk_fd = self.state_time * 60.0
+            if tk_fd < 15.0:
+                self.z = 0.0
+                self.vx *= 0.55
+                self.vy *= 0.55
+            elif tk_fd < 25.0:
+                self.z = 34.0 * math.sin(((tk_fd - 15.0) / 10.0) * math.pi)
+                self.vx *= 0.92
+                self.vy *= 0.92
+            else:
+                if self.z > 0.0:
+                    self.z = 0.0
+                    if not self.outside_ring:
+                        ring.trigger_mat_bounce(52.0)
+                self.vx *= 0.58
+                self.vy *= 0.58
+            if self.state_time >= fd_dur:
+                self.z = 0.0
+                self.start_state("idle")
+
         elif self.state == "down_roll":
             # RR 0x050/0x052 Downed Mat Roll Dodge along Y depth lane!
             self.vx = 0.0
@@ -1914,7 +2025,7 @@ class Wrestler:
                 return "stomp", False, False, toi, prio
             return "", False, False, 1.0, 0
 
-        if self.state in ("elbow_drop", "knee_drop"):
+        if self.state in ("elbow_drop", "knee_drop", "leg_drop", "fist_drop"):
             if is_breakable:
                 return "breakup", heavy, False, toi, prio
             if other.state == "down":
@@ -2098,6 +2209,42 @@ class Wrestler:
                 anim_key = "knee_drop_land" if "knee_drop_land" in self.anims else "piledriver_sit"
             else:
                 anim_key = "getup"
+        elif self.state == "leg_drop":
+            # Pack 05 Move 21 Standing/Running Leg Drop (44t native Pack 05 frames with graceful fallback!)
+            tk_ld = self.state_time * 60.0
+            if tk_ld < 8.0:
+                anim_key = "legdrop_run_hop"
+            elif tk_ld < 16.0:
+                anim_key = "legdrop_jump"
+            elif tk_ld < 22.0:
+                anim_key = "legdrop_apex"
+            elif tk_ld < 27.0:
+                anim_key = "legdrop_land"
+            elif tk_ld < 34.0:
+                anim_key = "legdrop_sit_bounce"
+            elif tk_ld < 41.0:
+                anim_key = "getup_push"
+            else:
+                anim_key = "idle"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("getup", "idle"))
+        elif self.state == "fist_drop":
+            # Pack 05 Move 22 Bionic Elbow / Theatrical Fist Drop (46t native Pack 05 frames with graceful fallback!)
+            tk_fd = self.state_time * 60.0
+            if tk_fd < 8.0:
+                anim_key = "fdrop_taunt_shake"
+            elif tk_fd < 15.0:
+                anim_key = "fdrop_windup"
+            elif tk_fd < 25.0:
+                anim_key = "fdrop_leap"
+            elif tk_fd < 30.0:
+                anim_key = "fdrop_impact"
+            elif tk_fd < 37.0:
+                anim_key = "fdrop_kneel_follow"
+            elif tk_fd < 43.0:
+                anim_key = "getup_rise"
+            else:
+                anim_key = "idle"
+            fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("getup", "idle"))
         elif self.state == "down_roll":
             # RR 0x050/0x052 Downed Roll Dodge (4-frame smooth horizontal mat roll!)
             cel = int(self.state_time / 0.09) % 4
@@ -3556,7 +3703,12 @@ class MatchSimulation:
                 self.match.try_hair_pullup(actor, d_tgt, sfx)
                 return
             elif btn == "Y":
-                actor.trigger_elbow_drop(d_tgt, sfx)
+                if stick_y < -0.35:
+                    actor.trigger_fist_drop(d_tgt, sfx)
+                elif (abs(stick_x) > 0.35 or stick_y > 0.35) and can_use_pack05_ground_attack(actor, "LEG DROP"):
+                    actor.trigger_leg_drop(d_tgt, sfx)
+                else:
+                    actor.trigger_elbow_drop(d_tgt, sfx)
                 self.telemetry.strikes_started += 1
                 return
             elif btn == "B":
@@ -3569,6 +3721,9 @@ class MatchSimulation:
                 self.telemetry.strikes_started += 1
                 return
             elif btn == "X":
+                if stick_y < -0.35 and actor.momentum < 100.0:
+                    if self.match.try_midmatch_submission(actor, d_tgt, self.ring, sfx, callouts=self.callouts):
+                        return
                 self.match.try_pin(actor, d_tgt, sfx)
                 return
 
@@ -3901,7 +4056,7 @@ class MatchSimulation:
                         self.ring.trigger_mat_bounce(115.0)
                     self.crowd_fx.trigger_pop(0.55 if is_heavy_lariat_land else 0.35)
                     self.shake_timer, self.shake_mag = (0.19, 9.0) if is_heavy_lariat_land else (0.16, 7.5)
-                if prev_st_w in ("punch", "kick", "stomp", "elbow_drop", "knee_drop") and w.state == "idle" and not had_landed_w:
+                if prev_st_w in ("punch", "kick", "stomp", "elbow_drop", "knee_drop", "leg_drop", "fist_drop") and w.state == "idle" and not had_landed_w:
                     self.telemetry.strikes_whiffed += 1
                 elif prev_st_w == "down" and w.state == "getup":
                     self.telemetry.down_durations.append(prev_st_time_w)
@@ -4276,14 +4431,23 @@ class MatchSimulation:
                     elif hit_kind == "ground_drop" and not self.match.is_busy(defender):
                         self.telemetry.strikes_landed += 1
                         attacker.impact_hold_timer = resolve_action_manifest(attacker).impact_hold_s
+                        is_leg_d = (attacker.state == "leg_drop")
+                        is_fist_d = (attacker.state == "fist_drop")
                         is_elbow = (attacker.state == "elbow_drop")
-                        sx, sy = defender.take_ground_drop(attacker, heavy=is_elbow, sfx=sfx)
-                        self.sparks.append(HitSpark(sx, sy, heavy=is_elbow))
-                        self.waves.append(Shockwave(defender.x, defender.y, heavy=is_elbow))
-                        spawn_dust_burst(self.dusts, defender.x, defender.y, heavy=is_elbow, fx_rng=self.rng_hub.fx)
-                        self.callouts.append(
-                            FloatingCallout("ELBOW DROP!" if is_elbow else "KNEE DROP!", sx, sy - 26.0, (255, 224, 86))
+                        sx, sy = defender.take_ground_drop(attacker, heavy=(is_elbow or is_leg_d), sfx=sfx)
+                        self.sparks.append(HitSpark(sx, sy, heavy=(is_elbow or is_leg_d)))
+                        self.waves.append(Shockwave(defender.x, defender.y, heavy=(is_elbow or is_leg_d)))
+                        spawn_dust_burst(self.dusts, defender.x, defender.y, heavy=(is_elbow or is_leg_d), fx_rng=self.rng_hub.fx)
+                        if is_leg_d and not defender.outside_ring:
+                            self.ring.trigger_mat_bounce(72.0)
+                        gd_lbl = (
+                            "LEG DROP!" if is_leg_d else (
+                                "BIONIC FIST DROP!" if is_fist_d else (
+                                    "ELBOW DROP!" if is_elbow else "KNEE DROP!"
+                                )
+                            )
                         )
+                        self.callouts.append(FloatingCallout(gd_lbl, sx, sy - 26.0, (255, 224, 86)))
                         self.apply_impact_feedback("ground_drop", sim_tick=sim_tick, outside_ring=defender.outside_ring, actors=(attacker, defender), multi_man=multi_man)
 
             self.ring.update(dt)

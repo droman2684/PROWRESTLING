@@ -24,6 +24,7 @@ from combat_rules import (
     HIT_STUN_HEAVY,
     HIT_STUN_RECOIL,
     MASH_MIN_TAP_INTERVAL,
+    PACK05_MIDMATCH_SUBMISSIONS,
     PIN_COUNT_1_TIME,
     PIN_COUNT_2_TIME,
     PIN_COUNT_3_TIME,
@@ -45,7 +46,9 @@ from combat_rules import (
     can_use_running_bulldog,
     can_use_snapmare,
     compute_escape_window,
+    evaluate_pack05_submission_tick,
     finisher_limb_zone,
+    get_available_midmatch_submission,
     get_german_suplex_variant,
     get_pack03_reversal_window_ticks,
     limb_finisher_stun_bonus,
@@ -202,6 +205,17 @@ class Interaction:
         self.dirty_pin: bool = False
         self.dirty_pin_label: str = ""
         self.dirty_pin_checked: bool = False
+        # Pack 05: Mid-Match Wear Submissions (Boston Crab / Camel Clutch / Abdominal Stretch)
+        self.is_midmatch_sub: bool = False
+        self.started_from_prone: bool = False
+        self.rope_cheat_active: bool = False
+        self.rope_cheat_boo_fired: bool = False
+        self.sub_damage_accum: float = 0.0
+        self.sub_grunt_timer: float = 0.0
+        self.contact_anchor: str = ""
+        self.current_pose: str = ""
+        self.escape_triggered: bool = False
+        self.sub_break_reason: str = ""
 
         self.reversal_armed = False
         self.whip_reversed = False
@@ -251,6 +265,7 @@ class Interaction:
         *,
         limb_wear: float = 0.0,
         dirty_pin: bool = False,
+        is_midmatch_sub: bool = False,
     ) -> None:
         zone_w, speed = compute_escape_window(
             victim.damage,
@@ -258,6 +273,9 @@ class Interaction:
             limb_wear=limb_wear,
             dirty_pin=dirty_pin,
         )
+        if is_midmatch_sub:
+            zone_w = min(0.50, zone_w * 1.18)
+            speed = max(0.88, speed * 0.92)
         center = self.rng.uniform(0.30, 0.70)
         self.pin_zone_lo = max(0.06, center - zone_w * 0.5)
         self.pin_zone_hi = min(0.94, center + zone_w * 0.5)
@@ -272,7 +290,10 @@ class Interaction:
         self.spirit_triggered = False
         if is_sub:
             self.sub_hits = 0
-            self.sub_hits_needed = 3 if (victim.damage >= 70.0 or victim.finisher_stun_timer > 0.0 or limb_wear >= 65.0) else 2
+            if is_midmatch_sub:
+                self.sub_hits_needed = 3 if victim.damage >= 82.0 else (2 if victim.damage >= 45.0 else 1)
+            else:
+                self.sub_hits_needed = 3 if (victim.damage >= 70.0 or victim.finisher_stun_timer > 0.0 or limb_wear >= 65.0) else 2
             self.sub_misses = 0
 
     def interrupt(self, breaker, sfx, callouts: list[FloatingCallout], manager: "MatchManager") -> None:
@@ -454,6 +475,28 @@ class Interaction:
     def _kickout(self, sfx, manager: "MatchManager", was_sub: bool = False, callouts: list[FloatingCallout] | None = None, perfect: bool = False, spirit: bool = False) -> None:
         assert self.actor is not None and self.victim is not None
         fdir = 1.0 if self.actor.facing == "R" else -1.0
+        # Pack 05 Move 25: Classic Hip-Toss Counter escape out of Abdominal Stretch!
+        if was_sub and self.is_midmatch_sub and self.move_name == "ABDOMINAL STRETCH":
+            self.escape_triggered = True
+            self.sub_break_reason = "hip_toss_counter"
+            self.actor.x = self.anchor_x + fdir * 34.0
+            self.actor.y = self.anchor_y
+            self.victim.x = self.anchor_x - fdir * 12.0
+            self.victim.y = self.anchor_y
+            self.actor.damage = min(100.0, self.actor.damage + 2.4)
+            self.actor.start_state("fall")
+            self.actor.vx = fdir * 260.0
+            self.actor.vz = 220.0
+            self.victim.start_state("idle")
+            self.victim.pose_override = "hiptoss_hurl"
+            self.victim.add_momentum(14.0 if perfect else 9.0)
+            if callouts is not None:
+                callouts.append(FloatingCallout("HIP-TOSS COUNTER!!", self.anchor_x, self.anchor_y - 118.0, (112, 244, 152)))
+            manager.flash_banner("HIP-TOSS COUNTER!!", 0.95)
+            sfx.play("slam", x=self.anchor_x)
+            sfx.play_crowd_pop(0.65)
+            self.done = True
+            return
         # Sprint 3 Explosive 2.9 Shoulder-Pop Kick-Out: smooth spring knock-away instead of harsh instant teleport!
         self.actor.x = self.anchor_x - fdir * 32.0
         self.actor.y = self.anchor_y
@@ -1032,12 +1075,61 @@ class Interaction:
             assert self.actor is not None and self.victim is not None
             self.timer += dt
             self.victim.since_hit_timer = 0.0
-            sub_zone = finisher_limb_zone(self.move_name or "SHARPSHOOTER")
+            sub_mv = self.move_name or "SHARPSHOOTER"
+            sub_zone = limb_zone_for_move(sub_mv, getattr(self.actor, "ai_style", "")) if self.is_midmatch_sub else finisher_limb_zone(sub_mv)
             lw_sub = self.victim.limb_wear_for(sub_zone) if hasattr(self.victim, "limb_wear_for") else 0.0
             drain_mult, _ = limb_submission_pressure(lw_sub)
-            self.victim.damage = min(100.0, self.victim.damage + 2.4 * drain_mult * dt)
-            if hasattr(self.victim, "apply_limb_wear"):
-                self.victim.apply_limb_wear(sub_zone, 5.0 * dt)
+            allow_tapout_now = True
+            if self.is_midmatch_sub:
+                p5_res = evaluate_pack05_submission_tick(self, self.actor, self.victim, ring, ref)
+                if p5_res.get("action") == "ref_rope_cheat_break":
+                    self.sub_break_reason = "ref_rope_cheat_break"
+                    sfx.play("ref_whistle", x=ref.x if ref is not None else self.anchor_x)
+                    sfx.play("crowd_boo")
+                    if ref is not None:
+                        if hasattr(ref, "trigger_rope_break"):
+                            ref.trigger_rope_break()
+                        if hasattr(ref, "dq_warnings"):
+                            w_cnt = ref.dq_warnings.get(id(self.actor), 0) + 1
+                            ref.dq_warnings[id(self.actor)] = w_cnt
+                    self.actor.start_state("hit")
+                    self.actor.hit_stun_dur = HIT_STUN_RECOIL
+                    self.victim.start_state("idle")
+                    manager.flash_banner("CAUGHT HOLDING THE ROPES!! CLEAN BREAK!", 1.15)
+                    callouts.append(FloatingCallout("REF CATCHES ROPE GRAB!!", self.anchor_x, self.anchor_y - 118.0, (255, 196, 72)))
+                    self.done = True
+                    return 0.0, 0.0
+                p5_mult = float(p5_res.get("pressure_mult", 1.0))
+                allow_tapout_now = bool(p5_res.get("allow_tapout", False)) and bool(manager.rules.win_sub)
+                if self.rope_cheat_active and not self.rope_cheat_boo_fired:
+                    self.rope_cheat_boo_fired = True
+                    sfx.play("crowd_boo")
+                    callouts.append(FloatingCallout("HOLDING THE ROPES!!", self.actor.x, self.actor.y - 118.0, (255, 118, 86)))
+                dps, dmg_cap = (
+                    (0.95, 4.8) if sub_mv == "CAMEL CLUTCH" else (
+                        (0.85, 4.5) if sub_mv == "ABDOMINAL STRETCH" else (0.85, 4.2)
+                    )
+                )
+                d_step = min(max(0.0, dmg_cap - self.sub_damage_accum), dps * p5_mult * drain_mult * dt)
+                self.sub_damage_accum += d_step
+                self.victim.damage = min(100.0, self.victim.damage + d_step)
+                if hasattr(self.victim, "apply_limb_wear"):
+                    if sub_mv == "BOSTON CRAB":
+                        self.victim.apply_limb_wear("legs", 4.2 * p5_mult * dt)
+                        self.victim.apply_limb_wear("torso", 1.4 * dt)
+                    elif sub_mv == "CAMEL CLUTCH":
+                        self.victim.apply_limb_wear("torso", 3.6 * p5_mult * dt)
+                        self.victim.apply_limb_wear("head", 2.8 * p5_mult * dt)
+                    elif sub_mv == "ABDOMINAL STRETCH":
+                        self.victim.apply_limb_wear("torso", 3.8 * p5_mult * dt)
+                self.sub_grunt_timer += dt
+                if self.timer >= 0.45 and self.sub_grunt_timer >= 0.55:
+                    self.sub_grunt_timer = 0.0
+                    sfx.play("impact_grunt", x=self.victim.x)
+            else:
+                self.victim.damage = min(100.0, self.victim.damage + 2.4 * drain_mult * dt)
+                if hasattr(self.victim, "apply_limb_wear"):
+                    self.victim.apply_limb_wear(sub_zone, 5.0 * dt)
             if self.pin_lockout > 0.0:
                 self.pin_lockout = max(0.0, self.pin_lockout - dt)
             self.pin_cursor += self.pin_cursor_dir * self.pin_cursor_speed * dt
@@ -1050,19 +1142,23 @@ class Interaction:
                 self.pin_cursor_dir = 1.0
                 self.cpu_kick_attempted_pass = False
 
+            near_rope_vic = (not self.victim.outside_ring) and ring.is_near_ropes(self.victim.x, self.victim.y)
             self._apply_move_state(
                 self.actor,
                 self.victim,
                 evaluate_submission_frame(
-                    self.move_name or "SHARPSHOOTER",
+                    sub_mv,
                     self.timer,
                     atk_h_scale=self.actor.standing_h,
                     vic_h_scale=self.victim.standing_h,
+                    rope_cheat=self.rope_cheat_active,
+                    near_rope=near_rope_vic,
                 ),
                 ring=ring,
             )
 
-            if not self.victim.outside_ring and ring.is_near_ropes(self.victim.x, self.victim.y) and self.timer >= 0.85:
+            # Rope break check (skip auto rope break while heel is actively cheating on Abdominal Stretch!)
+            if near_rope_vic and self.timer >= 0.85 and not (self.is_midmatch_sub and sub_mv == "ABDOMINAL STRETCH" and self.rope_cheat_active):
                 self._kickout(sfx, manager, was_sub=True, callouts=callouts)
                 if manager.telemetry is not None:
                     manager.telemetry.rope_breaks += 1
@@ -1087,7 +1183,11 @@ class Interaction:
                     if self.done:
                         return 0.0, 0.0
 
-            if self.timer >= 5.6 or (self.sub_misses >= 3 and self.timer >= 2.2):
+            if self.is_midmatch_sub and not allow_tapout_now and self.timer >= 4.2:
+                self._kickout(sfx, manager, was_sub=True, callouts=callouts)
+                return 0.0, 0.0
+
+            if allow_tapout_now and (self.timer >= 5.6 or (self.sub_misses >= 3 and self.timer >= 2.2)):
                 sfx.play_bell_finish()
                 if getattr(self.actor, "alignment", "face") == "heel":
                     sfx.play("crowd_boo")
@@ -2627,6 +2727,68 @@ class MatchManager:
         if hasattr(sfx, "play_move_callout"):
             sfx.play_move_callout(attacker.finisher_name, sim_tick=getattr(sfx, "sim_tick", None), actor_id=attacker.slot)
         self.queue_replay(f"SUBMISSION: {attacker.finisher_name}!!")
+
+    def try_midmatch_submission(
+        self,
+        attacker,
+        victim,
+        ring,
+        sfx,
+        force_move: str | None = None,
+        callouts: list[FloatingCallout] | None = None,
+    ) -> bool:
+        """Pack 05 Mid-Match Wear Submission Hold (Boston Crab, Camel Clutch, Abdominal Stretch).
+
+        Strictly `is_midmatch_sub=True`: NEVER consumes finisher momentum == 100 and NEVER
+        increments `telemetry.finishers_hit`!
+        """
+        if self.is_busy(attacker) or self.is_busy(victim) or attacker.outside_ring != victim.outside_ring:
+            return False
+        if getattr(attacker, "ring_zone", "ring") != getattr(victim, "ring_zone", "ring"):
+            return False
+        if not attacker.can_act():
+            return False
+        if abs(victim.x - attacker.x) > 120.0 or abs(victim.y - attacker.y) > 48.0:
+            return False
+        mv = (force_move or get_available_midmatch_submission(attacker, victim, ring) or "").upper()
+        if mv not in PACK05_MIDMATCH_SUBMISSIONS:
+            return False
+
+        it = Interaction("submission", self.paired_anims, self.grapple_mode, rng=self.rng)
+        it.actor = attacker
+        it.victim = victim
+        it.move_name = mv
+        it.is_midmatch_sub = True
+        it.started_from_prone = bool(getattr(victim, "down_prone", False))
+        it.anchor_x = victim.x
+        it.anchor_y = victim.y
+        sub_zone = limb_zone_for_move(mv, getattr(attacker, "ai_style", ""))
+        lw_val = victim.limb_wear_for(sub_zone) if hasattr(victim, "limb_wear_for") else 0.0
+        it.setup_timed_escape(victim, is_sub=True, limb_wear=lw_val, is_midmatch_sub=True)
+
+        attacker.facing = "R" if victim.x >= attacker.x else "L"
+        attacker.start_state("sub_atk")
+        victim.start_state("sub_vic")
+        attacker.x = victim.x - (24.0 if attacker.facing == "R" else -24.0)
+        attacker.y = victim.y + 2.0
+
+        stam_cost, mom_gain = (
+            (6.0, 9.0) if mv == "CAMEL CLUTCH" else (
+                (5.0, 7.0) if mv == "ABDOMINAL STRETCH" else (5.5, 8.0)
+            )
+        )
+        attacker.stamina = max(0.0, float(getattr(attacker, "stamina", 100.0)) - stam_cost)
+        attacker.add_momentum(mom_gain)
+        if self.telemetry is not None:
+            self.telemetry.record_move(mv)
+        sfx.play("grab", x=victim.x)
+        if mv == "CAMEL CLUTCH":
+            sfx.play("crowd_boo")
+        self.flash_banner(f"{mv}!", 1.05)
+        if callouts is not None:
+            callouts.append(FloatingCallout(f"{mv}!", victim.x, victim.y - 114.0, (255, 224, 92)))
+        self.interactions.append(it)
+        return True
 
     def try_finisher(self, attacker, victim, sfx) -> bool:
         if self.is_busy(attacker) or self.is_busy(victim) or attacker.momentum < 100.0 or attacker.outside_ring != victim.outside_ring:
