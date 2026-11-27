@@ -29,6 +29,10 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "ARM DRAG",
     "RUNNING BULLDOG",
     "LOU THESZ PRESS",
+    "SCOOP POWERSLAM",
+    "SIDEWALK SLAM",
+    "SAMOAN DROP",
+    "SNAP SUPLEX",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -45,6 +49,14 @@ PACK01_BASICS_MOVES: frozenset[str] = frozenset({
 PACK02_RUNNING_MOVES: frozenset[str] = frozenset({
     "RUNNING BULLDOG",
     "LOU THESZ PRESS",
+})
+
+PACK03_GRAPPLE_MOVES: frozenset[str] = frozenset({
+    "SCOOP POWERSLAM",
+    "SIDEWALK SLAM",
+    "SAMOAN DROP",
+    "SNAP SUPLEX",
+    "ATOMIC DROP",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -194,6 +206,31 @@ MOVE_DEFS = {
         "end_atk_dx": 0.0, "end_vic_dx": 36.0, "kind": "lou_thesz_press", "tier": "neutral",
         "tick_spec": True, "comeback_callout": True,
     },
+    # Pack 03 — Core Classic Grapples & Slams (60 Hz Tick-Authored Paired Specs!)
+    # Scoop Powerslam (58 ticks / 967 ms, impact tick 34; NEVER bare "POWERSLAM"!)
+    "SCOOP POWERSLAM": {
+        "dur": 58.0 / 60.0, "dmg": 4.8, "impact_t": 34.0 / 58.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 52.0, "kind": "scoop_powerslam", "tier": "heavy",
+        "tick_spec": True,
+    },
+    # Sidewalk Slam (56 ticks / 933 ms, impact tick 34, secondary bounce tick 38)
+    "SIDEWALK SLAM": {
+        "dur": 56.0 / 60.0, "dmg": 4.5, "impact_t": 34.0 / 56.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 36.0, "kind": "sidewalk_slam", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # Samoan Drop (64 ticks / 1,067 ms, impact tick 38, secondary bounce tick 42)
+    "SAMOAN DROP": {
+        "dur": 64.0 / 60.0, "dmg": 5.2, "impact_t": 38.0 / 64.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -34.0, "kind": "samoan_drop", "tier": "heavy",
+        "tick_spec": True,
+    },
+    # Snap Suplex (48 ticks / 800 ms, impact tick 22; shortened 7-tick reversal window!)
+    "SNAP SUPLEX": {
+        "dur": 48.0 / 60.0, "dmg": 4.2, "impact_t": 22.0 / 48.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -46.0, "kind": "snap_suplex", "tier": "neutral",
+        "tick_spec": True, "speed_scale": 0.55, "power_scale": 0.45,
+    },
     # Medium-Tier X / provisional C (30 ticks / 500 ms, contact tick 11): Non-knockdown snapping headbutt stagger
     "HEADBUTT": {
         "dur": 30.0 / 60.0, "dmg": 3.2, "impact_t": 11.0 / 30.0, "attacker_falls": False,
@@ -201,12 +238,12 @@ MOVE_DEFS = {
         "end_atk_dx": -28.0, "end_vic_dx": 74.0, "kind": "headbutt", "tier": "neutral",
         "rr_action": "0x0B0/0x0B2", "tick_spec": True,
     },
-    # Grapple X / A+C (0x0D4/0x0D6, 7f x 15 = 105f, oy=-61 -> nxt=0x150 Dizzy): High hoist onto knee!
+    # Grapple X / Rear B (0x0D4/0x0D6 -> Pack 03 60 Hz v2 Upgrade: 54 ticks, knee spike t=30 -> DIZZY!)
     "ATOMIC DROP": {
-        "dur": 0.84, "dmg": 4.4, "impact_t": 0.67, "attacker_falls": False,
+        "dur": 54.0 / 60.0, "dmg": 4.4, "impact_t": 30.0 / 54.0, "attacker_falls": False,
         "victim_knockdown": False, "victim_end_state": "dizzy",
-        "end_atk_dx": -18.0, "end_vic_dx": 44.0, "kind": "atomic_drop", "tier": "heavy",
-        "rr_action": "0x0D4/0x0D6",
+        "end_atk_dx": 0.0, "end_vic_dx": 48.0, "kind": "atomic_drop", "tier": "heavy",
+        "rr_action": "0x0D4/0x0D6", "tick_spec": True, "speed_scale": 0.40, "power_scale": 0.60,
     },
     # Medium-Tier B (72 ticks / 1,200 ms, seated impact tick 36, rollover mat tick 49): Classic front-facing seated piledriver
     "PILEDRIVER": {

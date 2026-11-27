@@ -238,6 +238,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "big_boot": "head",
     "RUNNING BULLDOG": "head",
     "LOU THESZ PRESS": "head",
+    "SNAP SUPLEX": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -255,6 +256,9 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "dropkick_v2": "torso",
     "SHOULDER BLOCK": "torso",
     "shoulder_block": "torso",
+    "SCOOP POWERSLAM": "torso",
+    "SIDEWALK SLAM": "torso",
+    "SAMOAN DROP": "torso",
     "BODY SLAM": "torso",
     "BACKBREAKER": "torso",
     "VERTICAL SUPLEX": "torso",
@@ -415,6 +419,36 @@ def resolve_shoulder_block_clash(
             return "double_knockdown"
         return "attacker_wins" if float(atk_power) > float(def_power) else "defender_armor_wins"
     return "attacker_wins"
+
+
+def can_execute_pack03_lift(atk_weight_class: str, def_weight_class: str, move_id: str) -> tuple[bool, bool]:
+    """Return (can_execute, uses_strain_pose) for Pack 03 heavy hoist moves (Scoop Powerslam / Samoan Drop).
+
+    Cruisers cannot hoist super_heavyweights; heavyweights lifting super_heavyweights activate `pslam_strain_hold`.
+    """
+    if str(move_id or "").upper() in ("SCOOP POWERSLAM", "SAMOAN DROP"):
+        awc = str(atk_weight_class or "heavy")
+        dwc = str(def_weight_class or "heavy")
+        if awc == "cruiser" and dwc == "super_heavy":
+            return (False, False)
+        if awc == "heavy" and dwc == "super_heavy":
+            return (True, True)
+    return (True, False)
+
+
+def get_pack03_reversal_window_ticks(move_id: str) -> int:
+    """Snap Suplex's explosive whip arc cuts defender reversal window to 7 ticks (0..6) vs standard 14."""
+    if str(move_id or "").upper() == "SNAP SUPLEX":
+        return 7
+    return 14
+
+
+def can_counter_runner_with_powerslam(ai_style: str, weight_class: str) -> bool:
+    """Powerhouses, brawlers & all-rounders (heavy / super_heavy) can catch runners into SCOOP POWERSLAM."""
+    return (
+        str(ai_style or "") in ("powerhouse", "brawler", "allrounder")
+        and str(weight_class or "heavy") in ("heavy", "super_heavy")
+    )
 
 
 def can_use_snapmare(weight_class: str) -> bool:

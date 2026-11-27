@@ -1078,9 +1078,175 @@ PACK02_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_thesz_cover": ("down", "idle"),
 }
 
+# =============================================================================
+#  PACK 03 — CORE CLASSIC GRAPPLES & SLAMS (60 Hz Synchronized Tick Specs!)
+#  SCOOP POWERSLAM (58t/34) | SIDEWALK SLAM (56t/34,38) | SAMOAN DROP (64t/38,42)
+#  SNAP SUPLEX (48t/22) | ATOMIC DROP v2 (54t/30 -> DIZZY!)
+# =============================================================================
+
+# Move 11: Scoop Powerslam (58 ticks / 967 ms, primary impact t=34; NEVER bare "POWERSLAM"!)
+SCOOP_POWERSLAM_SPEC = PairedMoveSpec(
+    move_id="SCOOP POWERSLAM",
+    input_btn="A",
+    end_tick=58,
+    primary_impact_tick=34,
+    secondary_landing_tick=42,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((2, "grab"), (9, "lift"), (25, "whiff"), (34, "slam_heavy"), (35, "mat"), (42, "bounce")),
+    poses=(
+        TickPoseRow(0,  7,  "pslam_catch",          "vic_pslam_tuck",      0.0, 0.0, 20.0, 12.0, True, False, None, (0.0, 0.0), True, False, "waist",    0.0, 2.0),
+        TickPoseRow(8,  15, "pslam_scoop_low",      "vic_pslam_tuck",      4.0, 0.0, 12.0, 34.0, True, False, None, (0.0, 0.0), True, False, "shoulder", 0.0, 4.0),
+        TickPoseRow(16, 23, "pslam_shoulder_carry", "vic_pslam_perched",   6.0, 0.0,  4.0, 48.0, True, False, None, (0.0, 0.0), True, False, "shoulder", 0.0, 4.0),
+        TickPoseRow(24, 33, "pslam_pivot_turn",     "vic_pslam_whip_arc", 16.0, 0.0, 32.0, 36.0, True, False, None, (0.0, 0.0), True, True,  "shoulder", 0.0, 2.0),
+        TickPoseRow(34, 41, "pslam_drive_slam",     "vic_pslam_mat_crush",24.0, 0.0, 48.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+        TickPoseRow(42, 49, "getup_knee",           "vic_mat_bounce",     12.0, 0.0, 50.0,  4.0, True, False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+        TickPoseRow(50, 57, "idle",                 "down",                0.0, 0.0, 52.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+    ),
+)
+
+# Move 12: Sidewalk Slam (56 ticks / 933 ms, impact t=34, bounce t=38)
+SIDEWALK_SLAM_SPEC = PairedMoveSpec(
+    move_id="SIDEWALK SLAM",
+    input_btn="B",
+    end_tick=56,
+    primary_impact_tick=34,
+    secondary_landing_tick=38,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((2, "grab"), (10, "lift"), (26, "whiff"), (34, "slam_heavy"), (38, "bounce"), (42, "mat")),
+    poses=(
+        TickPoseRow(0,  7,  "swslam_waist_hook",  "vic_swslam_tucked",  0.0,  0.0, 14.0,  8.0, True, False, None, (0.0, 0.0), True, False, "waist", -4.0, 6.0),
+        TickPoseRow(8,  16, "swslam_side_hoist",  "vic_swslam_horiz",   4.0,  0.0, 16.0, 36.0, True, False, None, (0.0, 0.0), True, False, "waist", -4.0, 8.0),
+        TickPoseRow(17, 24, "swslam_apex_hold",   "vic_swslam_horiz",   8.0,  0.0, 18.0, 42.0, True, False, None, (0.0, 0.0), True, False, "waist", -4.0, 8.0),
+        TickPoseRow(25, 33, "swslam_pivot_step",  "vic_swslam_horiz",  16.0, 10.0, 26.0, 22.0, True, False, None, (0.0, 0.0), True, True,  "waist", -2.0, 6.0),
+        TickPoseRow(34, 37, "swslam_sitout_drop", "vic_swslam_impact", 20.0,  0.0, 32.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",  -2.0, 6.0),
+        TickPoseRow(38, 44, "swslam_sitout_drop", "vic_mat_bounce",    20.0,  0.0, 34.0,  6.0, True, False, None, (0.0, 0.0), True, False, "none",  -2.0, 6.0),
+        TickPoseRow(45, 50, "getup_knee",         "down",              10.0,  0.0, 36.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",   0.0, 4.0),
+        TickPoseRow(51, 55, "idle",               "down",               0.0,  0.0, 36.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+    ),
+)
+
+# Move 13: Samoan Drop (64 ticks / 1,067 ms, impact t=38, bounce t=42)
+SAMOAN_DROP_SPEC = PairedMoveSpec(
+    move_id="SAMOAN DROP",
+    input_btn="A",
+    end_tick=64,
+    primary_impact_tick=38,
+    secondary_landing_tick=42,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((2, "grab"), (10, "lift"), (20, "step_run"), (28, "whiff"), (38, "slam_heavy"), (42, "bounce"), (46, "mat")),
+    poses=(
+        TickPoseRow(0,  8,  "samoan_fireman_load", "vic_samoan_drape",     0.0,  0.0,  10.0, 26.0, True,  False, None, (0.0, 0.0), True, False, "shoulder", 0.0, 2.0),
+        TickPoseRow(9,  18, "samoan_carry_stand",  "vic_samoan_drape",     2.0,  0.0,   4.0, 46.0, True,  False, None, (0.0, 0.0), True, False, "shoulder", 0.0, 2.0),
+        TickPoseRow(19, 26, "samoan_step_set",     "vic_samoan_drape",    -4.0,  0.0,  -2.0, 46.0, True,  False, None, (0.0, 0.0), True, False, "shoulder", 0.0, 2.0),
+        TickPoseRow(27, 37, "samoan_leap_back",    "vic_samoan_air_arch",-18.0, 28.0, -20.0, 38.0, False, False, None, (0.0, 0.0), True, True,  "shoulder", 0.0, 2.0),
+        TickPoseRow(38, 41, "samoan_bridge_land",  "vic_samoan_flatten", -26.0,  0.0, -28.0,  4.0, False, False, None, (0.0, 0.0), True, False, "none",     0.0, 2.0),
+        TickPoseRow(42, 49, "samoan_bridge_land",  "vic_mat_bounce",     -26.0,  0.0, -32.0,  8.0, False, False, None, (0.0, 0.0), True, False, "none",     0.0, 2.0),
+        TickPoseRow(50, 57, "getup_push",          "down",               -12.0,  0.0, -34.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+        TickPoseRow(58, 63, "idle",                "down",                 0.0,  0.0, -34.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+    ),
+)
+
+# Move 14: Snap Suplex (48 ticks / 800 ms, primary impact t=22; shortened 7-tick reversal window!)
+SNAP_SUPLEX_SPEC = PairedMoveSpec(
+    move_id="SNAP SUPLEX",
+    input_btn="A",
+    end_tick=48,
+    primary_impact_tick=22,
+    secondary_landing_tick=30,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((1, "grab"), (7, "lift"), (10, "whiff"), (22, "slam"), (24, "mat"), (30, "bounce")),
+    poses=(
+        TickPoseRow(0,  6,  "snapsup_front_lock",   "vic_facelocked",         0.0,  0.0,  18.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "facelock", 0.0, 0.0),
+        TickPoseRow(7,  13, "snapsup_whip_lift",    "vic_snapsup_shoot",     -4.0,  6.0,   6.0, 52.0, True,  False, None, (0.0, 0.0), True, True,  "facelock", 0.0, 0.0),
+        TickPoseRow(14, 21, "snapsup_fast_arch",    "vic_snapsup_whip_apex",-14.0, 14.0, -24.0, 34.0, False, False, None, (0.0, 0.0), True, True,  "facelock", 0.0, 0.0),
+        TickPoseRow(22, 29, "snapsup_land_back",    "vic_snapsup_slam",     -18.0,  0.0, -44.0,  0.0, False, False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+        TickPoseRow(30, 38, "snapsup_sit_recovery", "vic_mat_bounce",       -10.0,  0.0, -46.0,  5.0, True,  False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+        TickPoseRow(39, 47, "idle",                 "down",                   0.0,  0.0, -46.0,  0.0, True,  False, None, (0.0, 0.0), True, False, "none",     0.0, 0.0),
+    ),
+)
+
+# Move 15: Atomic Drop v2 Upgrade (54 ticks / 900 ms, knee-spike t=30 -> DIZZY!)
+ATOMIC_DROP_V2_SPEC = PairedMoveSpec(
+    move_id="ATOMIC DROP",
+    input_btn="B",
+    end_tick=54,
+    primary_impact_tick=30,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="dizzy",
+    sfx_ticks=((2, "grab"), (16, "lift"), (30, "kick"), (38, "dizzy")),
+    poses=(
+        TickPoseRow(0,  7,  "atom_rear_waist", "idle",                  0.0, 0.0, 18.0,  0.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(8,  15, "atom_rear_cinch", "idle",                  2.0, 0.0, 16.0,  0.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(16, 23, "atom_hoist_up",   "vic_atom_hoisted",      4.0, 0.0, 18.0, 34.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(24, 29, "atom_knee_cock",  "vic_atom_hoisted",      6.0, 0.0, 20.0, 24.0, False, True, None, (0.0, 0.0), True, False, "waist", 0.0, 0.0),
+        TickPoseRow(30, 36, "atom_knee_spike", "vic_atom_tailbone_hit", 8.0, 0.0, 22.0, 16.0, False, True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(37, 45, "atom_shove_off",  "vic_atom_hop_clutch",   4.0, 0.0, 42.0,  4.0, True,  True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+        TickPoseRow(46, 53, "idle",            "dizzy_sway_l",          0.0, 0.0, 48.0,  0.0, True,  True, None, (0.0, 0.0), True, False, "none",  0.0, 0.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 03 pose key when `<id>_pack03_grapples_v2.png` is absent
+PACK03_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "pslam_catch": ("scoop_crouch", "grapple_lock", "grapple", "idle"),
+    "pslam_scoop_low": ("fg_scoop_lift", "scoop_crouch", "cradle_lift", "idle"),
+    "pslam_shoulder_carry": ("cradle_lift", "overhead_hold", "lift", "idle"),
+    "pslam_strain_hold": ("cradle_lift", "overhead_hold", "lift", "idle"),
+    "pslam_pivot_turn": ("hg_sb_pivot_1", "slam_drive", "cradle_lift", "idle"),
+    "pslam_drive_slam": ("hg_sb_impact_low", "slam_drive", "getup_knee", "idle"),
+    "vic_pslam_tuck": ("vic_cradled", "hit_stagger", "hit", "idle"),
+    "vic_pslam_perched": ("vic_overhead_flat", "vic_cradled", "fall", "idle"),
+    "vic_pslam_whip_arc": ("fg_vic_bs_descend", "vic_overhead_flat", "fall", "idle"),
+    "vic_pslam_mat_crush": ("vic_mat_bounce", "down", "fall", "idle"),
+    "swslam_waist_hook": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "swslam_side_hoist": ("cradle_lift", "fg_scoop_lift", "lift", "idle"),
+    "swslam_apex_hold": ("fg_cradle_hold", "cradle_lift", "lift", "idle"),
+    "swslam_pivot_step": ("slam_drive", "cradle_lift", "idle"),
+    "swslam_sitout_drop": ("piledriver_sit", "slam_drive", "getup_knee", "idle"),
+    "vic_swslam_tucked": ("vic_cradled", "hit", "idle"),
+    "vic_swslam_horiz": ("vic_overhead_flat", "vic_cradled", "fall", "idle"),
+    "vic_swslam_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    "samoan_fireman_load": ("cg_f5_prep_low", "scoop_crouch", "grapple", "idle"),
+    "samoan_carry_stand": ("cg_f5_carry_hold", "overhead_hold", "lift", "idle"),
+    "samoan_step_set": ("cg_f5_carry_settle", "overhead_hold", "lift", "idle"),
+    "samoan_leap_back": ("suplex_bridge", "mg_sup_fall_2", "fall", "idle"),
+    "samoan_bridge_land": ("mg_sup_impact", "suplex_bridge", "down", "idle"),
+    "vic_samoan_drape": ("cg_vic_f5_carry_horiz", "vic_overhead_flat", "vic_cradled", "idle"),
+    "vic_samoan_air_arch": ("vic_overhead_flat", "fall", "hit", "idle"),
+    "vic_samoan_flatten": ("vic_mat_bounce", "down", "fall", "idle"),
+    "snapsup_front_lock": ("facelock", "grapple_lock", "grapple", "idle"),
+    "snapsup_whip_lift": ("suplex_hold", "mg_sup_apex", "lift", "idle"),
+    "snapsup_fast_arch": ("suplex_bridge", "mg_sup_fall_2", "fall", "idle"),
+    "snapsup_land_back": ("mg_sup_impact", "down", "idle"),
+    "snapsup_sit_recovery": ("getup_elbow", "getup_knee", "getup", "idle"),
+    "vic_snapsup_shoot": ("vic_suplex_vert", "mg_vic_sup_inverted", "fall", "idle"),
+    "vic_snapsup_whip_apex": ("mg_vic_sup_desc_1", "vic_overhead_flat", "fall", "idle"),
+    "vic_snapsup_slam": ("vic_mat_bounce", "down", "fall", "idle"),
+    "atom_rear_waist": ("atomic_scoop", "grapple_waistlock", "grapple", "idle"),
+    "atom_rear_cinch": ("atomic_scoop", "grapple_waistlock", "grapple", "idle"),
+    "atom_hoist_up": ("atomic_hoist", "lift", "grapple", "idle"),
+    "atom_knee_cock": ("fg_bb_knee_ready", "atomic_hoist", "lift", "idle"),
+    "atom_knee_spike": ("atomic_knee_spike", "fg_bb_knee_impact", "kick", "idle"),
+    "atom_shove_off": ("whip_hurl", "punch", "idle"),
+    "vic_atom_hoisted": ("vic_cradled", "hit_stagger", "hit", "idle"),
+    "vic_atom_tailbone_hit": ("vic_tailbone_hop", "gut_hit", "hit_snap", "hit", "idle"),
+    "vic_atom_hop_clutch": ("vic_tailbone_hop", "dizzy_sway_l", "hit", "idle"),
+    "vic_atom_stumble_fwd": ("dizzy_sway_l", "hit_stagger", "hit", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
+    **PACK03_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -1102,6 +1268,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "HIP TOSS": HIP_TOSS_V2_SPEC,
     "RUNNING BULLDOG": RUNNING_BULLDOG_SPEC,
     "LOU THESZ PRESS": LOU_THESZ_PRESS_SPEC,
+    "SCOOP POWERSLAM": SCOOP_POWERSLAM_SPEC,
+    "SIDEWALK SLAM": SIDEWALK_SLAM_SPEC,
+    "SAMOAN DROP": SAMOAN_DROP_SPEC,
+    "SNAP SUPLEX": SNAP_SUPLEX_SPEC,
+    "ATOMIC DROP": ATOMIC_DROP_V2_SPEC,
 }
 
 

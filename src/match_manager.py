@@ -35,6 +35,8 @@ from combat_rules import (
     TIMING_SYNC_GRACE,
     TIMING_TIE_TOLERANCE,
     check_heavy_lift_strain,
+    can_counter_runner_with_powerslam,
+    can_execute_pack03_lift,
     can_hip_toss_target,
     can_use_arm_drag,
     can_use_lou_thesz_press,
@@ -42,6 +44,7 @@ from combat_rules import (
     can_use_snapmare,
     compute_escape_window,
     finisher_limb_zone,
+    get_pack03_reversal_window_ticks,
     limb_finisher_stun_bonus,
     limb_submission_pressure,
     limb_zone_for_move,
@@ -75,6 +78,10 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "ARM DRAG": (235.0, 320.0),
     "RUNNING BULLDOG": (225.0, 240.0),
     "LOU THESZ PRESS": (160.0, 110.0),
+    "SCOOP POWERSLAM": (245.0, 290.0),
+    "SIDEWALK SLAM": (235.0, 250.0),
+    "SAMOAN DROP": (255.0, 310.0),
+    "SNAP SUPLEX": (225.0, 265.0),
     "BACK DROP": (245.0, 345.0),
     "SUPLEX": (230.0, 290.0),
     "PILEDRIVER": (205.0, 145.0),
@@ -1570,6 +1577,8 @@ class Interaction:
                 w, v = self.winner, self.loser
                 # Active defender Skill Reversal via Guard (LT/Shift) rising edge in opening window!
                 rev_win_v = trait_skill_reversal_window(getattr(v, "trait", ""))
+                if self.move_name == "SNAP SUPLEX":
+                    rev_win_v = min(rev_win_v, get_pack03_reversal_window_ticks(self.move_name) / float(REFERENCE_TICK_RATE))
                 if controls_map is not None and not self.impact_fired and not self.defender_released and self.timer < rev_win_v:
                     _, _, blk_v = controls_map.get(id(v), (0.0, 0.0, False))
                     prev_v = self.guard_prev_p1 if v is self.p1 else self.guard_prev_p2
@@ -1633,6 +1642,12 @@ class Interaction:
                         vic_anims=v.anims,
                         atk_facing=w.facing,
                     )
+                    if (
+                        self.move_name == "SCOOP POWERSLAM"
+                        and 16 <= cur_tick <= 23
+                        and can_execute_pack03_lift(getattr(w, "weight_class", "heavy"), getattr(v, "weight_class", "heavy"), self.move_name)[1]
+                    ):
+                        mf.atk_pose = "pslam_strain_hold"
                     def_owned = row.defender_owned and not self.defender_released
                     blend = min(1.0, (cur_tick + 1) / 3.0) if cur_tick < 3 else 1.0
                     hit_wall = self._apply_move_state(w, v, mf, ring=ring, blend=blend, defender_owned=def_owned)
@@ -1669,22 +1684,42 @@ class Interaction:
                     ):
                         self.impact_fired = True
                         mdef = MOVE_DEFS[self.move_name]
-                        is_standing_strike = (self.move_name == "HEADBUTT")
+                        is_standing_strike = (self.move_name in ("HEADBUTT", "ATOMIC DROP"))
                         is_critical_finisher = (mdef.get("tier") == "critical")
                         if not self.damage_applied:
                             self.damage_applied = True
-                            base_mv_dmg = mdef["dmg"] + (0.6 if (self.move_name == "ARM DRAG" and self.is_running_counter) else 0.0)
+                            base_mv_dmg = mdef["dmg"]
+                            if self.move_name == "ARM DRAG" and self.is_running_counter:
+                                base_mv_dmg += 0.6
+                            elif self.move_name == "SCOOP POWERSLAM" and self.is_running_counter:
+                                base_mv_dmg += 0.7
                             spd_w = float(mdef.get("speed_scale", 0.0))
                             pwr_w = float(mdef.get("power_scale", 1.0)) if spd_w > 0.0 else 1.0
                             stat_mult = (spd_w * getattr(w, "speed_mult", 1.0) + pwr_w * w.power_mult) if spd_w > 0.0 else w.power_mult
+                            if self.move_name == "SCOOP POWERSLAM" and getattr(w, "weight_class", "heavy") in ("heavy", "super_heavy"):
+                                stat_mult *= 1.08
+                            elif self.move_name == "SAMOAN DROP" and getattr(w, "weight_class", "heavy") == "super_heavy":
+                                stat_mult *= 1.10
                             eff_dmg = base_mv_dmg * stat_mult * getattr(v, "damage_taken_mult", 1.0)
                             v.damage = min(100.0, v.damage + eff_dmg)
                             if hasattr(v, "apply_limb_wear"):
                                 z_mv = "torso" if self.move_name == "LOU THESZ PRESS" else limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
                                 lw_delta = 2.0 if self.move_name == "LOU THESZ PRESS" else (
-                                    max(7.5, eff_dmg * 2.4) if self.move_name == "RUNNING BULLDOG" else eff_dmg * 2.4
+                                    max(7.5, eff_dmg * 2.4) if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP") else (
+                                        max(6.5, eff_dmg * 2.0) if self.move_name in ("SCOOP POWERSLAM", "ATOMIC DROP") else (
+                                            max(6.0, eff_dmg * 2.0) if self.move_name == "SIDEWALK SLAM" else (
+                                                max(4.5, eff_dmg * 1.5) if self.move_name == "SNAP SUPLEX" else eff_dmg * 2.4
+                                            )
+                                        )
+                                    )
                                 )
                                 crossed = v.apply_limb_wear(z_mv, lw_delta)
+                                if self.move_name == "SAMOAN DROP":
+                                    v.apply_limb_wear("head", 1.5)
+                                elif self.move_name == "SNAP SUPLEX":
+                                    v.apply_limb_wear("torso", 3.5)
+                                elif self.move_name == "ATOMIC DROP":
+                                    v.apply_limb_wear("torso", 2.0)
                                 if crossed and getattr(manager, "commentary", None) is not None:
                                     manager.commentary.trigger(
                                         "limb_work", a=w.name, b=v.name, move=z_mv.upper(),
@@ -1706,8 +1741,12 @@ class Interaction:
                                 w.add_momentum(5.5)
                             elif self.move_name == "SNAPMARE":
                                 w.add_momentum(4.0)
-                            elif self.move_name == "RUNNING BULLDOG":
+                            elif self.move_name in ("RUNNING BULLDOG", "SCOOP POWERSLAM", "ATOMIC DROP"):
                                 w.add_momentum(9.0)
+                            elif self.move_name in ("SIDEWALK SLAM", "SNAP SUPLEX"):
+                                w.add_momentum(8.0)
+                            elif self.move_name == "SAMOAN DROP":
+                                w.add_momentum(10.0)
                             elif self.move_name == "LOU THESZ PRESS":
                                 w.add_momentum(5.0)
                             else:
@@ -1760,16 +1799,25 @@ class Interaction:
                             callouts.append(FloatingCallout("STEEL STEPS CRASH!!", imp_x, imp_y - 108.0, (172, 214, 255)))
                             sh_ret_t, sh_ret_m = 0.26, 13.0
                         elif is_standing_strike:
-                            sfx.play("punch_3", x=imp_x)
-                            sfx.play("impact_grunt_heavy", x=v.x)
-                            imp_fx_y = imp_y - 104.0 * w.standing_h
-                            fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=False)
-                            callouts.append(FloatingCallout("HEADBUTT!", imp_x, imp_y - 118.0, (255, 232, 92)))
-                            sh_ret_t, sh_ret_m = 0.11, 6.5
+                            if self.move_name == "ATOMIC DROP":
+                                sfx.play("kick", x=imp_x)
+                                sfx.play("impact_grunt_heavy", x=v.x)
+                                sfx.play_crowd_pop(0.45)
+                                fx_factory(sparks, waves, dusts, imp_x, imp_y - 54.0, heavy=False)
+                                callouts.append(FloatingCallout("ATOMIC DROP!", imp_x, imp_y - 118.0, (255, 232, 92)))
+                                sh_ret_t, sh_ret_m = 0.14, 7.5
+                            else:
+                                sfx.play("punch_3", x=imp_x)
+                                sfx.play("impact_grunt_heavy", x=v.x)
+                                imp_fx_y = imp_y - 104.0 * w.standing_h
+                                fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=False)
+                                callouts.append(FloatingCallout("HEADBUTT!", imp_x, imp_y - 118.0, (255, 232, 92)))
+                                sh_ret_t, sh_ret_m = 0.11, 6.5
                         else:
                             heavy_cue = self.move_name in (
                                 "BACKBREAKER", "DDT", "VERTICAL SUPLEX", "PILEDRIVER",
-                                "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER", "RUNNING BULLDOG",
+                                "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER",
+                                "RUNNING BULLDOG", "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP",
                             )
                             sfx.play(
                                 "slam_finisher" if is_critical_finisher else (
@@ -1855,17 +1903,17 @@ class Interaction:
                                             a_align=getattr(w, "alignment", "face"),
                                         )
 
-                    # Optional Secondary Mat Landing (Backbreaker/Piledriver t=49 / Hip Toss t=32 / Bulldog t=34: ZERO extra damage!)
+                    # Optional Secondary Mat Landing (Backbreaker/Piledriver t=49 / Hip Toss t=32 / Bulldog t=34 / Pack 03 bounce: ZERO extra dmg!)
                     if (
                         tick_spec.secondary_landing_tick is not None
                         and cur_tick >= tick_spec.secondary_landing_tick
                         and not self.secondary_impact_fired
                     ):
                         self.secondary_impact_fired = True
-                        if self.move_name in ("HIP TOSS", "RUNNING BULLDOG"):
+                        if self.move_name in ("HIP TOSS", "RUNNING BULLDOG", "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP", "SNAP SUPLEX"):
                             sfx.play("bounce", x=v.x, volume=0.78)
                             if not v.outside_ring:
-                                ring.trigger_mat_bounce(62.0 if self.move_name == "RUNNING BULLDOG" else 60.0)
+                                ring.trigger_mat_bounce(62.0 if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "SCOOP POWERSLAM") else 60.0)
                         else:
                             sfx.play("mat", x=v.x, volume=0.72)
                             if not v.outside_ring:
@@ -1895,6 +1943,11 @@ class Interaction:
                                     v.down_duration = base_down
                                 v.start_state("down")
                                 v.down_prone = (tick_spec.defender_end_state == "down_prone")
+                            elif tick_spec.defender_end_state == "dizzy":
+                                v.dizzy_meter = 0.0
+                                v.dizzy_timer = 2.25
+                                v.start_state("dizzy")
+                                sfx.play("dizzy", x=v.x)
                             elif tick_spec.defender_end_state == "hit":
                                 # Standing Headbutt normally staggers; apply existing dizzy/KO rules if crossed!
                                 if v.damage >= 100.0:
@@ -2410,10 +2463,13 @@ class MatchManager:
         can_ad = can_use_arm_drag(def_wc, def_spd)
         can_ht = can_hip_toss_target(def_wc, run_wc, def_pwr)
         can_tp = can_use_lou_thesz_press(def_style, def_wc)
+        can_ps = can_counter_runner_with_powerslam(def_style, def_wc) and can_execute_pack03_lift(def_wc, run_wc, "SCOOP POWERSLAM")[0]
         is_comeback = (getattr(defender, "damage", 0.0) >= 55.0 and getattr(defender, "momentum", 0.0) >= 55.0)
         roll = self.rng.random()
         if can_tp and is_comeback and roll < 0.45:
             counter_mv = "LOU THESZ PRESS"
+        elif can_ps and roll < 0.40:
+            counter_mv = "SCOOP POWERSLAM"
         elif can_ad:
             if roll < 0.44:
                 counter_mv = "ARM DRAG"

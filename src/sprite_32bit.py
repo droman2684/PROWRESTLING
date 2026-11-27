@@ -173,6 +173,28 @@ PACK02_ACTIVE_KEYS: tuple[str, ...] = tuple(
 )
 PACK02_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack03_grapples_v2.png
+# Pack 03 — Core Classic Grapples & Slams: Scoop Powerslam, Sidewalk Slam, Samoan Drop, Snap Suplex, Atomic Drop v2!
+PACK03_GRAPPLES_V2_SHEET_KEYS = (
+    ("pslam_catch", "pslam_scoop_low", "pslam_shoulder_carry", "pslam_pivot_turn",
+     "pslam_drive_slam", "vic_pslam_tuck", "vic_pslam_perched", "vic_pslam_whip_arc"),
+    ("vic_pslam_mat_crush", "swslam_waist_hook", "swslam_side_hoist", "swslam_apex_hold",
+     "swslam_sitout_drop", "vic_swslam_tucked", "vic_swslam_horiz", "vic_swslam_impact"),
+    ("samoan_fireman_load", "samoan_carry_stand", "samoan_leap_back", "samoan_bridge_land",
+     "vic_samoan_drape", "vic_samoan_air_arch", "vic_samoan_flatten", "snapsup_front_lock"),
+    ("snapsup_whip_lift", "snapsup_fast_arch", "snapsup_land_back", "vic_snapsup_shoot",
+     "vic_snapsup_whip_apex", "vic_snapsup_slam", "atom_rear_waist", "atom_hoist_up"),
+    ("atom_knee_cock", "atom_knee_spike", "atom_shove_off", "vic_atom_hoisted",
+     "vic_atom_tailbone_hit", "vic_atom_hop_clutch", "pslam_strain_hold", "swslam_pivot_step"),
+    ("samoan_step_set", "snapsup_sit_recovery", "atom_rear_cinch", "vic_atom_stumble_fwd",
+     "p03_pad_r5c4", "p03_pad_r5c5", "p03_pad_r5c6", "p03_pad_r5c7"),
+)
+PACK03_RESERVED_KEYS: frozenset[str] = frozenset({"p03_pad_r5c4", "p03_pad_r5c5", "p03_pad_r5c6", "p03_pad_r5c7"})
+PACK03_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK03_GRAPPLES_V2_SHEET_KEYS for k in row if k not in PACK03_RESERVED_KEYS
+)
+PACK03_V2_CACHE_VERSION = 1
+
 
 def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
     """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
@@ -1734,6 +1756,20 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("vic_thesz_pinned", "vic_thesz_hit_l", "vic_thesz_hit_r", "vic_thesz_cover"):
         out["torso_straddle"] = [fx(cx), up(bb.y + bb.h * 0.42)]
 
+    # Pack 03 Core Classic Grapples & Slams anatomical anchors
+    out["waist_scoop"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.50)]
+    out["shoulder_r"] = [fx(cx + bb.w * 0.06), up(bb.y + bb.h * 0.24)]
+    out["side_waist"] = [fx(cx + bb.w * 0.12), up(bb.y + bb.h * 0.48)]
+    out["fireman_carry"] = [fx(cx), up(bb.y + bb.h * 0.22)]
+    out["front_facelock"] = [fx(_band_x_edge(0.18, 0.46, right=True) - 4.0), up(bb.y + bb.h * 0.34)]
+    out["rear_waistlock"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.48)]
+    if pose_name in ("pslam_shoulder_carry", "pslam_strain_hold", "pslam_pivot_turn"):
+        out["shoulder_r"] = [fx(cx + bb.w * 0.06), up(bb.y + bb.h * 0.22)]
+    elif pose_name in ("samoan_carry_stand", "samoan_step_set"):
+        out["fireman_carry"] = [fx(cx), up(bb.y + bb.h * 0.22)]
+    elif pose_name in ("atom_knee_cock", "atom_knee_spike"):
+        out["knee_top"] = [fx(cx + bb.w * 0.18), up(bb.y + bb.h * 0.56)]
+
     return out
 
 
@@ -2336,6 +2372,123 @@ def _attach_pack02_running_v2_poses(assets_dir: str, entry: dict, w_dict: dict) 
     return w_dict
 
 
+def _discover_pack03_grapples_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 03 Core Classic Grapples & Slams 6x8 (#FF00FF magenta) sidecar sheet."""
+    wid = entry["id"]
+    cand_id = os.path.join(assets_dir, f"{wid}_pack03_grapples_v2.png")
+    if os.path.exists(cand_id):
+        return cand_id
+    sheet_name = entry.get("sheet", "")
+    if sheet_name:
+        stem = os.path.splitext(sheet_name)[0]
+        if stem.endswith("_firepro"):
+            stem = stem[:-8]
+        cand_stem = os.path.join(assets_dir, f"{stem}_pack03_grapples_v2.png")
+        if os.path.exists(cand_stem):
+            return cand_stem
+    return None
+
+
+def _attach_pack03_grapples_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 03 Core Classic Grapples sidecar sheet (6x8, #FF00FF magenta key)
+    into isolated cache `assets/cache_32bit/p03_v2/` without touching CACHE_VERSION=26!
+    """
+    wid = entry["id"]
+    sheet_p = _discover_pack03_grapples_v2_sheet(assets_dir, entry)
+    p03_cache_dir = os.path.join(assets_dir, "cache_32bit", "p03_v2")
+    anchors = w_dict.get("_fg_anchors")
+    if not isinstance(anchors, dict):
+        anchors = {}
+        w_dict["_fg_anchors"] = anchors
+
+    if sheet_p is not None and os.path.exists(sheet_p):
+        os.makedirs(p03_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK03_V2_CACHE_VERSION,
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p03_cache_dir, f"p03v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p03_anims = _load_single_atlas(p03_cache_dir, meta["data"])
+                    for k, val in p03_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p03_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference poses (`pslam_shoulder_carry` R0C2 / `samoan_carry_stand` R2C1)
+            ref_h = max(p03_grid[0][2].get_height(), p03_grid[2][1].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p03_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p03_anims: dict[str, dict] = {}
+            p03_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "vic_pslam_tuck", "vic_pslam_perched", "vic_pslam_whip_arc", "vic_pslam_mat_crush",
+                "vic_swslam_tucked", "vic_swslam_horiz", "vic_swslam_impact",
+                "samoan_leap_back", "samoan_bridge_land", "vic_samoan_drape", "vic_samoan_air_arch", "vic_samoan_flatten",
+                "snapsup_fast_arch", "snapsup_land_back", "vic_snapsup_shoot", "vic_snapsup_whip_apex", "vic_snapsup_slam",
+                "vic_atom_hoisted", "vic_atom_tailbone_hit",
+            }
+            for ridx, row_keys in enumerate(PACK03_GRAPPLES_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK03_RESERVED_KEYS:
+                        continue
+                    cell_surf = p03_grid[ridx][cidx]
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p03_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p03_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p03_anims[pose_name]
+            if p03_anims:
+                anchors.update(p03_anchors)
+                p03_data = _dump_single_atlas(p03_cache_dir, f"atlas_p03v2_{wid}.png", p03_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p03_data, "anchors": p03_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -2355,7 +2508,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_high_grapple_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_critical_grapple_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack01_basics_v2_poses(assets_dir, entry, loaded)
-                return _attach_pack02_running_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_pack02_running_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack03_grapples_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -2369,7 +2523,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_high_grapple_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_critical_grapple_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack01_basics_v2_poses(assets_dir, entry, w_dict)
-    return _attach_pack02_running_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_pack02_running_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack03_grapples_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

@@ -567,38 +567,38 @@ def _mk_rear(low: tuple[str, str, str], hi: tuple[str, str, str]) -> dict[str, d
 
 # Bespoke per-legend signature front-grapple kits (Archetype-differentiated across LOW/MED/HIGH/CRITICAL!)
 _SIGNATURE_LOADOUTS: dict[str, dict[str, dict[str, str]]] = {
-    # Technical Masters: Pack 01 Snapmare/Arm Drag/Hip Toss openers -> suplexes, backbreakers, piledrivers, neckbreakers
-    "bret":       _mk_sig(("HIP TOSS", "BACKBREAKER", "SNAPMARE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "ATOMIC DROP"), ("PILEDRIVER", "VERTICAL SUPLEX", "SWINGING NECKBREAKER"), ("PILEDRIVER", "BACKBREAKER", "SWINGING NECKBREAKER")),
-    "owen":       _mk_sig(("ARM DRAG", "BACKBREAKER", "SNAPMARE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "ATOMIC DROP"), ("PILEDRIVER", "SPINEBUSTER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPEAR", "SWINGING NECKBREAKER")),
-    "perfect":    _mk_sig(("SNAPMARE", "BACKBREAKER", "HIP TOSS"),       ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),        ("VERTICAL SUPLEX", "PILEDRIVER", "SWINGING NECKBREAKER"), ("PILEDRIVER", "VERTICAL SUPLEX", "SPEAR")),
+    # Technical Masters: Pack 01/03 Snapmare/Hip Toss/Snap Suplex -> suplexes, backbreakers, piledrivers, neckbreakers
+    "bret":       _mk_sig(("HIP TOSS", "BACKBREAKER", "SNAPMARE"),       ("SNAP SUPLEX", "PILEDRIVER", "ATOMIC DROP"),      ("PILEDRIVER", "VERTICAL SUPLEX", "SWINGING NECKBREAKER"), ("PILEDRIVER", "BACKBREAKER", "SWINGING NECKBREAKER")),
+    "owen":       _mk_sig(("ARM DRAG", "BACKBREAKER", "SNAPMARE"),       ("SNAP SUPLEX", "PILEDRIVER", "ATOMIC DROP"),      ("PILEDRIVER", "SPINEBUSTER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPEAR", "SWINGING NECKBREAKER")),
+    "perfect":    _mk_sig(("SNAPMARE", "BACKBREAKER", "HIP TOSS"),       ("SNAP SUPLEX", "ATOMIC DROP", "DDT"),             ("VERTICAL SUPLEX", "PILEDRIVER", "SWINGING NECKBREAKER"), ("PILEDRIVER", "VERTICAL SUPLEX", "SPEAR")),
     # Golden-Era Power / Brawlers
-    "hogan":      _mk_sig(("BODY SLAM", "BACK DROP", "HEADBUTT"),        ("BODY SLAM", "ATOMIC DROP", "HEADBUTT"),         ("POWERBOMB", "SPINEBUSTER", "BACK DROP"),                 ("POWERBOMB", "F5", "SPEAR")),
-    "warrior":    _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("VERTICAL SUPLEX", "BACK DROP", "HEADBUTT"),     ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "SPEAR", "POWERBOMB")),
+    "hogan":      _mk_sig(("BODY SLAM", "BACK DROP", "HEADBUTT"),        ("BODY SLAM", "ATOMIC DROP", "HEADBUTT"),          ("POWERBOMB", "SPINEBUSTER", "BACK DROP"),                 ("POWERBOMB", "F5", "SPEAR")),
+    "warrior":    _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "BACK DROP", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "SPEAR", "POWERBOMB")),
     # Dirty Heels: eye rakes, chokeholds, piledrivers, DDTs, neckbreakers (Flair keeps EYE RAKE on LOW X!)
-    "flair":      _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "EYE RAKE"),    ("PILEDRIVER", "BACKBREAKER", "CHOKEHOLD"),                ("PILEDRIVER", "SWINGING NECKBREAKER", "CHOKEHOLD")),
-    "piper":      _mk_sig(("HIP TOSS", "BACKBREAKER", "EYE RAKE"),       ("SUPLEX", "ATOMIC DROP", "EYE RAKE"),            ("PILEDRIVER", "CHOKEHOLD", "SWINGING NECKBREAKER"),       ("PILEDRIVER", "CHOKEHOLD", "DDT")),
-    "dibiase":    _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),   ("PILEDRIVER", "POWERBOMB", "CHOKEHOLD"),                  ("POWERBOMB", "PILEDRIVER", "CHOKEHOLD")),
-    "jake":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("SUPLEX", "PILEDRIVER", "CHOKEHOLD"),            ("DDT", "SPINEBUSTER", "CHOKEHOLD"),                       ("DDT", "PILEDRIVER", "SWINGING NECKBREAKER")),
-    "rude":       _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),   ("PILEDRIVER", "SWINGING NECKBREAKER", "BACKBREAKER"),     ("SWINGING NECKBREAKER", "PILEDRIVER", "DDT")),
-    # nWo / Outsiders: Hall & Nash own Razor's Edge & Powerbomb!
-    "hall":       _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("VERTICAL SUPLEX", "BACK DROP", "HEADBUTT"),     ("POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER"),      ("RAZOR'S EDGE", "POWERBOMB", "SPINEBUSTER")),
-    "nash":       _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),   ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "RAZOR'S EDGE", "F5")),
+    "flair":      _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "EYE RAKE"),     ("PILEDRIVER", "BACKBREAKER", "CHOKEHOLD"),                ("PILEDRIVER", "SWINGING NECKBREAKER", "CHOKEHOLD")),
+    "piper":      _mk_sig(("HIP TOSS", "BACKBREAKER", "EYE RAKE"),       ("SUPLEX", "ATOMIC DROP", "EYE RAKE"),             ("PILEDRIVER", "CHOKEHOLD", "SWINGING NECKBREAKER"),       ("PILEDRIVER", "CHOKEHOLD", "DDT")),
+    "dibiase":    _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),    ("PILEDRIVER", "POWERBOMB", "CHOKEHOLD"),                  ("POWERBOMB", "PILEDRIVER", "CHOKEHOLD")),
+    "jake":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("SUPLEX", "PILEDRIVER", "CHOKEHOLD"),             ("DDT", "SPINEBUSTER", "CHOKEHOLD"),                       ("DDT", "PILEDRIVER", "SWINGING NECKBREAKER")),
+    "rude":       _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),    ("PILEDRIVER", "SWINGING NECKBREAKER", "BACKBREAKER"),     ("SWINGING NECKBREAKER", "PILEDRIVER", "DDT")),
+    # nWo / Outsiders: Hall & Nash own Razor's Edge, Powerbomb & Sidewalk Slam!
+    "hall":       _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("SIDEWALK SLAM", "BACK DROP", "HEADBUTT"),        ("POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER"),      ("RAZOR'S EDGE", "POWERBOMB", "SPINEBUSTER")),
+    "nash":       _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("VERTICAL SUPLEX", "SIDEWALK SLAM", "CHOKEHOLD"), ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "RAZOR'S EDGE", "F5")),
     # Attitude / WCW Brawlers & All-Rounders
-    "sting":      _mk_sig(("ARM DRAG", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),        ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SPINEBUSTER", "SWINGING NECKBREAKER")),
-    "austin":     _mk_sig(("BODY SLAM", "BACK DROP", "HEADBUTT"),        ("VERTICAL SUPLEX", "PILEDRIVER", "HEADBUTT"),    ("SPINEBUSTER", "PILEDRIVER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPEAR", "SPINEBUSTER")),
-    "rock":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("VERTICAL SUPLEX", "SPINEBUSTER", "DDT"),        ("SPINEBUSTER", "DDT", "SWINGING NECKBREAKER"),            ("SPINEBUSTER", "F5", "SPEAR")),
-    "ddp":        _mk_sig(("HIP TOSS", "BACKBREAKER", "DDT"),            ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),        ("SPINEBUSTER", "SWINGING NECKBREAKER", "POWERBOMB"),      ("SWINGING NECKBREAKER", "SPINEBUSTER", "SPEAR")),
-    "cena":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("VERTICAL SUPLEX", "SPINEBUSTER", "HEADBUTT"),   ("POWERBOMB", "SPINEBUSTER", "VERTICAL SUPLEX"),           ("F5", "POWERBOMB", "SPEAR")),
-    # High-Flyers & Striker: agile Arm Drags, Snapmares, Hip Tosses, spears, neckbreakers
-    "hbk":        _mk_sig(("ARM DRAG", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),        ("SWINGING NECKBREAKER", "DDT", "SPINEBUSTER"),            ("SPEAR", "SWINGING NECKBREAKER", "PILEDRIVER")),
-    "booker":     _mk_sig(("ARM DRAG", "BACKBREAKER", "DDT"),            ("VERTICAL SUPLEX", "SPINEBUSTER", "HEADBUTT"),   ("SPINEBUSTER", "SWINGING NECKBREAKER", "POWERBOMB"),      ("SPEAR", "SPINEBUSTER", "SWINGING NECKBREAKER")),
-    "macho":      _mk_sig(("SNAPMARE", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "PILEDRIVER", "ATOMIC DROP"), ("PILEDRIVER", "SWINGING NECKBREAKER", "SPINEBUSTER"),     ("PILEDRIVER", "SPEAR", "SWINGING NECKBREAKER")),
-    "isabel":     _mk_sig(("ARM DRAG", "SNAPMARE", "DDT"),               ("VERTICAL SUPLEX", "HEADBUTT", "DDT"),           ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SWINGING NECKBREAKER", "F5")),
-    # Super-Heavyweight Monsters & Powerhouses: Powerbomb, Spinebuster, F5, Chokehold
-    "earthquake": _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("BODY SLAM", "PILEDRIVER", "HEADBUTT"),          ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "SPINEBUSTER")),
-    "yokozuna":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("BODY SLAM", "CHOKEHOLD", "HEADBUTT"),           ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "CHOKEHOLD")),
-    "luger":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("VERTICAL SUPLEX", "ATOMIC DROP", "HEADBUTT"),   ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "POWERBOMB", "SPEAR")),
-    "sid":        _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("VERTICAL SUPLEX", "PILEDRIVER", "CHOKEHOLD"),   ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "RAZOR'S EDGE", "F5")),
+    "sting":      _mk_sig(("ARM DRAG", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),         ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SPINEBUSTER", "SWINGING NECKBREAKER")),
+    "austin":     _mk_sig(("BODY SLAM", "BACK DROP", "HEADBUTT"),        ("VERTICAL SUPLEX", "PILEDRIVER", "HEADBUTT"),     ("SPINEBUSTER", "PILEDRIVER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPEAR", "SPINEBUSTER")),
+    "rock":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("SAMOAN DROP", "SPINEBUSTER", "DDT"),             ("SPINEBUSTER", "DDT", "SWINGING NECKBREAKER"),            ("SPINEBUSTER", "F5", "SPEAR")),
+    "ddp":        _mk_sig(("HIP TOSS", "BACKBREAKER", "DDT"),            ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),         ("SPINEBUSTER", "SWINGING NECKBREAKER", "POWERBOMB"),      ("SWINGING NECKBREAKER", "SPINEBUSTER", "SPEAR")),
+    "cena":       _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("SCOOP POWERSLAM", "SPINEBUSTER", "HEADBUTT"),    ("POWERBOMB", "SPINEBUSTER", "VERTICAL SUPLEX"),           ("F5", "POWERBOMB", "SPEAR")),
+    # High-Flyers & Striker: agile Arm Drags, Snapmares, Snap Suplex, Sidewalk Slam, spears
+    "hbk":        _mk_sig(("ARM DRAG", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "ATOMIC DROP", "DDT"),         ("SWINGING NECKBREAKER", "DDT", "SPINEBUSTER"),            ("SPEAR", "SWINGING NECKBREAKER", "PILEDRIVER")),
+    "booker":     _mk_sig(("ARM DRAG", "BACKBREAKER", "DDT"),            ("VERTICAL SUPLEX", "SIDEWALK SLAM", "HEADBUTT"),  ("SPINEBUSTER", "SWINGING NECKBREAKER", "POWERBOMB"),      ("SPEAR", "SPINEBUSTER", "SWINGING NECKBREAKER")),
+    "macho":      _mk_sig(("SNAPMARE", "HIP TOSS", "DDT"),               ("SNAP SUPLEX", "SCOOP POWERSLAM", "ATOMIC DROP"), ("PILEDRIVER", "SWINGING NECKBREAKER", "SPINEBUSTER"),     ("PILEDRIVER", "SPEAR", "SWINGING NECKBREAKER")),
+    "isabel":     _mk_sig(("ARM DRAG", "SNAPMARE", "DDT"),               ("SNAP SUPLEX", "HEADBUTT", "DDT"),                ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SWINGING NECKBREAKER", "F5")),
+    # Super-Heavyweight Monsters & Powerhouses: Samoan Drop, Sidewalk Slam, Scoop Powerslam, Powerbomb, F5
+    "earthquake": _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "SIDEWALK SLAM", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "SPINEBUSTER")),
+    "yokozuna":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "CHOKEHOLD", "HEADBUTT"),          ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "CHOKEHOLD")),
+    "luger":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "ATOMIC DROP", "HEADBUTT"),    ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "POWERBOMB", "SPEAR")),
+    "sid":        _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SCOOP POWERSLAM", "SIDEWALK SLAM", "CHOKEHOLD"), ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "RAZOR'S EDGE", "F5")),
 }
 
 # Authentic Rear Waistlock Grapple Loadouts per legend (ALWAYS active on rear waistlock grabs!)

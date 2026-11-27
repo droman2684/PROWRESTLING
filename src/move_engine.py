@@ -79,8 +79,12 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "ARM DRAG": (3, 15),        # Pack 01 44t / 60Hz exact tick spec
     "RUNNING BULLDOG": (3, 17), # Pack 02 52t / 60Hz exact tick spec (down_prone)
     "LOU THESZ PRESS": (3, 25), # Pack 02 74t / 60Hz multi-hit comeback spec
+    "SCOOP POWERSLAM": (3, 19), # Pack 03 58t / 60Hz exact tick spec
+    "SIDEWALK SLAM": (3, 19),   # Pack 03 56t / 60Hz exact tick spec
+    "SAMOAN DROP": (3, 21),     # Pack 03 64t / 60Hz exact tick spec
+    "SNAP SUPLEX": (3, 16),     # Pack 03 48t / 60Hz exact tick spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
-    "ATOMIC DROP": (7, 12),     # 0x0D4/0x0D6: 7f x 12 (scaled from 15c)
+    "ATOMIC DROP": (3, 18),     # 0x0D4/0x0D6 -> Pack 03 54t / 60Hz v2 dizzy spec
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)
     "IRISH WHIP": (3, 9),       # 26t / 60Hz exact tick spec (release t=18)
     "EYE RAKE": (7, 10),        # 0x0CC/0x0CE: 7f x 10
