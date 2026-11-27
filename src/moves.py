@@ -46,6 +46,8 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "HAIR-PULL MAT SLAM",
     "DOUBLE CLOTHESLINE",
     "HART ATTACK",
+    "CHOKESLAM",
+    "TOMBSTONE PILEDRIVER",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -105,6 +107,14 @@ PACK07_HEEL_TAG_MOVES: frozenset[str] = frozenset({
     "HAIR-PULL MAT SLAM",
     "DOUBLE CLOTHESLINE",
     "HART ATTACK",
+})
+
+PACK08_FINISHER_MOVES: frozenset[str] = frozenset({
+    "CHOKESLAM",
+    "TOMBSTONE PILEDRIVER",
+    "STONE COLD STUNNER",
+    "SWEET CHIN MUSIC",
+    "DIAMOND CUTTER",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -388,6 +398,23 @@ MOVE_DEFS = {
         "end_atk_dx": 0.0, "end_vic_dx": -22.0, "kind": "hart_attack", "tier": "heavy",
         "tick_spec": True,
     },
+    # Pack 08 — Flagship Finishers & PPV Spectacles (60 Hz Tick-Authored Paired Specs!)
+    # Chokeslam (76 ticks / 1,267 ms, peak z=112, impact t=46, bounce t=50; giant powerhouse showcase!)
+    "CHOKESLAM": {
+        "dur": 76.0 / 60.0, "dmg": 8.6, "impact_t": 46.0 / 76.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 42.0, "kind": "chokeslam", "tier": "critical",
+        "stamina": 8.5, "limb_wear": {"torso": 11.0, "head": 6.0},
+        "finisher_stun": 7.0, "mat_bounce": 148.0, "replay_label": "MONSTER CHOKESLAM!!",
+        "tick_spec": True,
+    },
+    # Tombstone Piledriver (84 ticks / 1,400 ms, impact t=46, bounce t=52; distinct from 72t seated PILEDRIVER!)
+    "TOMBSTONE PILEDRIVER": {
+        "dur": 84.0 / 60.0, "dmg": 9.2, "impact_t": 46.0 / 84.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 26.0, "kind": "tombstone_piledriver", "tier": "critical",
+        "stamina": 9.0, "limb_wear": {"head": 14.0},
+        "finisher_stun": 8.5, "mat_bounce": 145.0, "replay_label": "TOMBSTONE PILEDRIVER!!",
+        "tick_spec": True,
+    },
     # Standing/Grapple Foul Z (0x0D0/0x0D2, 6f x 12 = 72f -> nxt=0x150 Dizzy): Two-hand standing choke
     "CHOKEHOLD": {
         "dur": 0.76, "dmg": 3.8, "impact_t": 0.76, "attacker_falls": False,
@@ -431,20 +458,30 @@ MOVE_DEFS = {
         "end_atk_dx": -24.0, "end_vic_dx": 74.0, "kind": "powerbomb", "tier": "finisher",
     },
     "SWEET CHIN MUSIC": {
-        "dur": 0.72, "dmg": 9.5, "impact_t": 0.56, "attacker_falls": False,
-        "end_atk_dx": -18.0, "end_vic_dx": 96.0, "kind": "superkick", "tier": "finisher",
+        "dur": 58.0 / 60.0, "dmg": 9.5, "impact_t": 28.0 / 58.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 96.0, "kind": "superkick", "tier": "finisher",
+        "stamina": 8.5, "limb_wear": {"head": 13.5}, "finisher_stun": 8.0,
+        "mat_bounce": 132.0, "replay_label": "FINISHER: SWEET CHIN MUSIC!!",
+        "tick_spec": True,
     },
     "STONE COLD STUNNER": {
-        "dur": 0.78, "dmg": 10.5, "impact_t": 0.66, "attacker_falls": True,
-        "end_atk_dx": -28.0, "end_vic_dx": 68.0, "kind": "stunner", "tier": "finisher",
+        "dur": 64.0 / 60.0, "dmg": 10.5, "primary_dmg": 9.5, "impact_t": 34.0 / 64.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -64.0, "kind": "stunner", "tier": "finisher",
+        "stamina": 9.5, "limb_wear": {"head": 13.0}, "finisher_stun": 8.5,
+        "mat_bounce": 140.0, "replay_label": "FINISHER: STONE COLD STUNNER!!",
+        "tick_spec": True,
     },
     "ROCK BOTTOM": {
         "dur": 0.74, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 60.0, "kind": "rock_bottom", "tier": "finisher",
     },
     "DIAMOND CUTTER": {
-        "dur": 0.68, "dmg": 10.0, "impact_t": 0.70, "attacker_falls": True,
-        "end_atk_dx": -26.0, "end_vic_dx": 56.0, "kind": "cutter", "tier": "finisher",
+        "dur": 54.0 / 60.0, "dmg": 10.0, "impact_t": 32.0 / 54.0, "attacker_falls": False,
+        "victim_prone": True,
+        "end_atk_dx": 0.0, "end_vic_dx": 48.0, "kind": "cutter", "tier": "finisher",
+        "stamina": 9.0, "limb_wear": {"head": 13.0}, "finisher_stun": 8.0,
+        "mat_bounce": 142.0, "replay_label": "FINISHER: DIAMOND CUTTER!!",
+        "tick_spec": True,
     },
     "SCISSOR KICK": {
         "dur": 0.68, "dmg": 9.5, "impact_t": 0.66, "attacker_falls": False,

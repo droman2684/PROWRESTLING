@@ -582,7 +582,7 @@ _SIGNATURE_LOADOUTS: dict[str, dict[str, dict[str, str]]] = {
     "rude":       _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "PILEDRIVER", "RUSSIAN LEG SWEEP"),    ("PILEDRIVER", "SWINGING NECKBREAKER", "BACKBREAKER"),     ("SWINGING NECKBREAKER", "PILEDRIVER", "DDT")),
     # nWo / Outsiders: Hall & Nash own Razor's Edge, Powerbomb & Sidewalk Slam!
     "hall":       _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("SIDEWALK SLAM", "BACK DROP", "HEADBUTT"),                ("POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER"),      ("RAZOR'S EDGE", "POWERBOMB", "SPINEBUSTER")),
-    "nash":       _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("VERTICAL SUPLEX", "SIDEWALK SLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "RAZOR'S EDGE", "F5")),
+    "nash":       _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("VERTICAL SUPLEX", "SIDEWALK SLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "CHOKESLAM", "F5")),
     # Attitude / WCW Brawlers & All-Rounders
     "sting":      _mk_sig(("ARM DRAG", "HIP TOSS", "DDT"),               ("VERTICAL SUPLEX", "ATOMIC DROP", "RUSSIAN LEG SWEEP"),   ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SPINEBUSTER", "SWINGING NECKBREAKER")),
     "austin":     _mk_sig(("BODY SLAM", "BACK DROP", "HEADBUTT"),        ("VERTICAL SUPLEX", "PILEDRIVER", "HEADBUTT"),             ("SPINEBUSTER", "PILEDRIVER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPEAR", "SPINEBUSTER")),
@@ -596,9 +596,9 @@ _SIGNATURE_LOADOUTS: dict[str, dict[str, dict[str, str]]] = {
     "isabel":     _mk_sig(("ARM DRAG", "SNAPMARE", "DDT"),               ("SNAP SUPLEX", "HEADBUTT", "DDT"),                        ("SPINEBUSTER", "SWINGING NECKBREAKER", "DDT"),            ("SPEAR", "SWINGING NECKBREAKER", "F5")),
     # Super-Heavyweight Monsters & Powerhouses: Samoan Drop, Belly-to-Belly, Sidewalk Slam, Scoop Powerslam
     "earthquake": _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "SPINEBUSTER")),
-    "yokozuna":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "CHOKEHOLD")),
+    "yokozuna":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "CHOKESLAM")),
     "luger":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),  ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "POWERBOMB", "SPEAR")),
-    "sid":        _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SCOOP POWERSLAM", "SIDEWALK SLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "RAZOR'S EDGE", "F5")),
+    "sid":        _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SCOOP POWERSLAM", "SIDEWALK SLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "CHOKESLAM", "TOMBSTONE PILEDRIVER")),
 }
 
 # Authentic Rear Waistlock Grapple Loadouts per legend (Pack 04 German Suplex & Full Nelson Slam in HIGH/CRIT; LOW/MED locked slots preserved!)

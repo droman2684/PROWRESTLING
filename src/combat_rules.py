@@ -254,6 +254,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "CORNER 10-PUNCH": "head",
     "HAIR-PULL MAT SLAM": "head",
     "HART ATTACK": "head",
+    "TOMBSTONE PILEDRIVER": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -269,6 +270,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "ABDOMINAL STRETCH": "torso",
     "LOW BLOW": "torso",
     "DOUBLE CLOTHESLINE": "torso",
+    "CHOKESLAM": "torso",
     "STINGER SPLASH": "torso",
     "CORNER AVALANCHE": "torso",
     "SUPERPLEX": "torso",
@@ -809,6 +811,60 @@ def execute_hart_attack_resources(legal_attacker, telemetry) -> None:
     legal_attacker.momentum = max(0.0, float(getattr(legal_attacker, "momentum", 0.0) or 0.0) - 50.0)
     if telemetry is not None:
         telemetry.finishers_hit += 1
+
+
+CHOKESLAM_ELIGIBLE_IDS: frozenset[str] = frozenset({"nash", "sid", "yokozuna", "earthquake", "hall", "luger"})
+TOMBSTONE_ELIGIBLE_IDS: frozenset[str] = frozenset({"sid", "sting", "nash"})
+
+
+def can_use_chokeslam(actor) -> bool:
+    """Super-heavyweights and tall heavy powerhouses (nash, sid, yokozuna, earthquake, hall, luger)."""
+    aid = str(_attr_or_key(actor, "roster_id", _attr_or_key(actor, "id", "")) or "").lower()
+    if aid in CHOKESLAM_ELIGIBLE_IDS:
+        return True
+    return str(_attr_or_key(actor, "weight_class", "") or "").lower() == "super_heavy"
+
+
+def can_use_tombstone(actor) -> bool:
+    """Tall heavy/super-heavy phenom & powerhouse presets (sid, sting, nash, or CAL powerhouse/brawler)."""
+    aid = str(_attr_or_key(actor, "roster_id", _attr_or_key(actor, "id", "")) or "").lower()
+    if aid in TOMBSTONE_ELIGIBLE_IDS:
+        return True
+    is_cal = bool(_attr_or_key(actor, "is_custom", False) or aid.startswith("cal_"))
+    wc = str(_attr_or_key(actor, "weight_class", "") or "").lower()
+    style = str(_attr_or_key(actor, "ai_style", "") or "").lower()
+    return is_cal and wc in ("heavy", "super_heavy") and style in ("powerhouse", "brawler")
+
+
+def can_chain_tombstone_pin(move_name: str, move_tick: int, pin_pressed: bool) -> bool:
+    """Allow pressing X at t >= 58 during Tombstone release to chain into tomb_pin_cross (zero auto-pin!)."""
+    return str(move_name or "").upper() == "TOMBSTONE PILEDRIVER" and int(move_tick) >= 58 and bool(pin_pressed)
+
+
+def is_scm_exhausted(actor) -> bool:
+    """Trigger dramatic scm_exhaust_drop flavor pose on Sweet Chin Music recovery when worn down."""
+    stam = float(_attr_or_key(actor, "stamina", 100.0) or 0.0)
+    dmg = float(_attr_or_key(actor, "damage", 0.0) or 0.0)
+    return stam < 25.0 or dmg >= 75.0
+
+
+def can_trigger_cutter_outta_nowhere(defender, attacker) -> bool:
+    """Allow DDP (or any wrestler with finisher_name == 'DIAMOND CUTTER') at momentum >= 100%
+    to counter an incoming running or diving opponent straight into 'DIAMOND CUTTER'.
+    """
+    fin_name = str(_attr_or_key(defender, "finisher_name", _attr_or_key(defender, "finisher", "")) or "").upper()
+    if fin_name != "DIAMOND CUTTER":
+        return False
+    if float(_attr_or_key(defender, "momentum", 0.0) or 0.0) < 100.0:
+        return False
+    if bool(_attr_or_key(defender, "is_down", False)) or bool(_attr_or_key(defender, "is_stunned", False)):
+        return False
+    if hasattr(defender, "can_act") and not defender.can_act():
+        return False
+    atk_state = str(_attr_or_key(attacker, "state", "") or "").lower()
+    is_running = bool(_attr_or_key(attacker, "is_running", False)) or atk_state in ("rope_run", "rope_rebound", "run")
+    is_diving = bool(_attr_or_key(attacker, "is_diving", False)) or atk_state in ("dive", "top_rope_dive", "flying_crossbody", "frog_splash")
+    return is_running or is_diving
 
 
 # =============================================================================

@@ -283,6 +283,48 @@ PACK07_ACTIVE_KEYS: tuple[str, ...] = tuple(
 )
 PACK07_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack08_finishers_v2.png
+# Pack 08 — Flagship Finishers & PPV Spectacles: Chokeslam, Tombstone Piledriver, Stone Cold Stunner v2, Sweet Chin Music v2, Diamond Cutter v2!
+PACK08_FINISHERS_V2_SHEET_KEYS = (
+    ("cslam_grab", "cslam_glare", "cslam_lift_mid", "cslam_apex",
+     "cslam_drive", "cslam_impact", "cslam_stand", "vic_cslam_choked"),
+    ("vic_cslam_kick", "vic_cslam_air_1", "vic_cslam_apex", "vic_cslam_desc",
+     "vic_cslam_impact", "tomb_scoop", "tomb_invert", "tomb_hold_tall"),
+    ("tomb_jump", "tomb_kneel_impact", "tomb_release", "tomb_pin_cross",
+     "vic_tomb_flip_1", "vic_tomb_flip_2", "vic_tomb_inverted", "vic_tomb_drop"),
+    ("vic_tomb_spike", "vic_tomb_collapse", "stun_kick", "stun_pivot_lock",
+     "stun_drop", "stun_sit_impact", "stun_sit_recoil", "vic_gut_fold"),
+    ("vic_stun_hooked", "vic_stun_snap", "vic_stun_launch", "vic_stun_flip",
+     "scm_stomp_1", "scm_stomp_2", "scm_step_turn", "scm_kick_extend"),
+    ("scm_follow", "scm_exhaust_drop", "vic_scm_chin_snap", "vic_scm_limp_air",
+     "p08_pad_r5c4", "p08_pad_r5c5", "p08_pad_r5c6", "p08_pad_r5c7"),
+)
+PACK08_RESERVED_KEYS: frozenset[str] = frozenset({"p08_pad_r5c4", "p08_pad_r5c5", "p08_pad_r5c6", "p08_pad_r5c7"})
+PACK08_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK08_FINISHERS_V2_SHEET_KEYS for k in row if k not in PACK08_RESERVED_KEYS
+)
+PACK08_V2_CACHE_VERSION = 1
+
+PACK08_ANCHORS: dict[str, tuple[int, int]] = {
+    "cslam_grab": (26, -54),
+    "cslam_glare": (26, -62),
+    "cslam_lift_mid": (22, -88),
+    "cslam_apex": (20, -104),
+    "cslam_drive": (32, -48),
+    "cslam_impact": (36, -16),
+    "tomb_scoop": (16, -42),
+    "tomb_invert": (14, -56),
+    "tomb_hold_tall": (12, -52),
+    "tomb_jump": (12, -54),
+    "tomb_kneel_impact": (12, -24),
+    "tomb_pin_cross": (24, -14),
+    "stun_kick": (32, -34),
+    "stun_pivot_lock": (-10, -48),
+    "stun_drop": (-8, -32),
+    "stun_sit_impact": (-8, -18),
+    "scm_kick_extend": (46, -56),
+}
+
 
 def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
     """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
@@ -1907,6 +1949,25 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("hart_bearhug", "hart_bearhug_lift"):
         out["hart_bearhug"] = [fx(cx + bb.w * 0.16), up(bb.y + bb.h * 0.40)]
 
+    # Pack 08 Flagship Finishers & PPV Spectacles anatomical anchors
+    out["throat_goozle"] = [fx(_band_x_edge(0.14, 0.40, right=True) - 2.0), up(bb.y + bb.h * 0.24)]
+    out["throat_hoist"] = [fx(_band_x_edge(0.02, 0.26, right=True) - 2.0), up(bb.y + bb.h * 0.08)]
+    out["throat_drive"] = [fx(_band_x_edge(0.32, 0.68, right=True) - 2.0), up(bb.y + bb.h * 0.46)]
+    out["inverted_waist"] = [fx(cx + bb.w * 0.10), up(bb.y + bb.h * 0.44)]
+    out["inverted_kneel"] = [fx(cx + bb.w * 0.10), up(bb.bottom - max(6.0, bb.h * 0.24))]
+    out["cross_pin"] = [fx(cx + bb.w * 0.18), up(bb.bottom - max(4.0, bb.h * 0.18))]
+    out["gut_boot"] = [fx(_band_x_edge(0.42, 0.72, right=True) - 1.0), up(bb.y + bb.h * 0.56)]
+    out["jaw_shoulder"] = [fx(cx - bb.w * 0.12), up(bb.y + bb.h * 0.30)]
+    out["chin_superkick"] = [fx(_band_x_edge(0.14, 0.44, right=True) - 1.0), up(bb.y + bb.h * 0.24)]
+    if pose_name in ("cslam_lift_mid", "cslam_apex"):
+        out["throat_hoist"] = [fx(_band_x_edge(0.00, 0.24, right=True) - 2.0), up(bb.y + bb.h * 0.06)]
+    elif pose_name in ("tomb_hold_tall", "tomb_jump", "tomb_kneel_impact"):
+        out["inverted_waist"] = [fx(cx + bb.w * 0.08), up(bb.y + bb.h * 0.46)]
+    elif pose_name in ("stun_pivot_lock", "stun_drop", "stun_sit_impact"):
+        out["jaw_shoulder"] = [fx(cx - bb.w * 0.10), up(bb.y + bb.h * 0.34)]
+    elif pose_name == "scm_kick_extend":
+        out["chin_superkick"] = [fx(_band_x_edge(0.10, 0.40, right=True) - 1.0), up(bb.y + bb.h * 0.22)]
+
     return out
 
 
@@ -3053,6 +3114,109 @@ def _attach_pack07_heel_tag_v2_poses(assets_dir: str, entry: dict, w_dict: dict)
     return w_dict
 
 
+def _discover_pack08_finishers_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 08 Flagship Finishers v2 6x8 #FF00FF magenta sidecar sheet."""
+    wid = entry["id"]
+    p = os.path.join(assets_dir, f"{wid}_pack08_finishers_v2.png")
+    return p if os.path.exists(p) else None
+
+
+def _attach_pack08_finishers_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 08 Flagship Finishers v2 sidecar sheet without touching CACHE_VERSION=26!"""
+    wid = entry["id"]
+    sheet_p = _discover_pack08_finishers_v2_sheet(assets_dir, entry)
+    p08_cache_dir = os.path.join(assets_dir, "cache_32bit", "p08_v2")
+    anchors: dict[str, dict[str, list[float]]] = dict(w_dict.get("_fg_anchors") or {})
+
+    if sheet_p is not None:
+        os.makedirs(p08_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK08_V2_CACHE_VERSION,
+            "sheet": os.path.basename(sheet_p),
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p08_cache_dir, f"p08v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p08_anims = _load_single_atlas(p08_cache_dir, meta["data"])
+                    for k, val in p08_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p08_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference poses (`cslam_grab` R0C0 / `tomb_hold_tall` R1C7)
+            ref_h = max(p08_grid[0][0].get_height(), p08_grid[1][7].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p08_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p08_anims: dict[str, dict] = {}
+            p08_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "vic_cslam_air_1", "vic_cslam_apex", "vic_cslam_desc", "vic_cslam_impact",
+                "vic_tomb_flip_1", "vic_tomb_flip_2", "vic_tomb_inverted", "vic_tomb_drop",
+                "vic_tomb_spike", "vic_tomb_collapse",
+                "stun_drop", "stun_sit_impact", "stun_sit_recoil",
+                "vic_stun_launch", "vic_stun_flip", "vic_scm_limp_air",
+            }
+            for ridx, row_keys in enumerate(PACK08_FINISHERS_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK08_RESERVED_KEYS:
+                        continue
+                    cell_surf = p08_grid[ridx][cidx]
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p08_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p08_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p08_anims[pose_name]
+            if p08_anims:
+                anchors.update(p08_anchors)
+                p08_data = _dump_single_atlas(p08_cache_dir, f"atlas_p08v2_{wid}.png", p08_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p08_data, "anchors": p08_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -3077,7 +3241,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_pack04_rear_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack05_ground_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack06_aerial_v2_poses(assets_dir, entry, loaded)
-                return _attach_pack07_heel_tag_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_pack07_heel_tag_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack08_finishers_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -3096,7 +3261,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_pack04_rear_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack05_ground_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack06_aerial_v2_poses(assets_dir, entry, w_dict)
-    return _attach_pack07_heel_tag_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_pack07_heel_tag_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack08_finishers_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

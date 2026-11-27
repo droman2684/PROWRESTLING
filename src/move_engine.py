@@ -22,17 +22,24 @@ import math
 from dataclasses import dataclass
 
 from combat_rules import (
+    CHOKESLAM_ELIGIBLE_IDS,
     DIRTY_HEEL_IDS,
     FOUL_MOVE_IDS,
     PACK05_MIDMATCH_SUBMISSIONS,
     SUPER_HEAVY_IDS,
+    TOMBSTONE_ELIGIBLE_IDS,
     apply_superplex_self_sell,
+    can_chain_tombstone_pin,
+    can_trigger_cutter_outta_nowhere,
+    can_use_chokeslam,
     can_use_pack05_ground_attack,
     can_use_pack06_move,
+    can_use_tombstone,
     evaluate_pack05_submission_tick,
     execute_hart_attack_resources,
     get_available_midmatch_submission,
     get_corner_splash_branch,
+    is_scm_exhausted,
     resolve_foul_impact,
     resolve_top_rope_dive_variant,
     try_corner_double_team,
@@ -114,6 +121,8 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "HAIR-PULL MAT SLAM": (3, 15),     # Pack 07 44t / 60Hz hair-pull mat slam spec
     "DOUBLE CLOTHESLINE": (3, 15),     # Pack 07 46t / 60Hz 3-actor tag double-team spec
     "HART ATTACK": (3, 25),            # Pack 07 74t / 60Hz 3-actor tag finisher spec
+    "CHOKESLAM": (3, 25),              # Pack 08 76t / 60Hz giant powerhouse chokeslam spec
+    "TOMBSTONE PILEDRIVER": (3, 28),   # Pack 08 84t / 60Hz inverted kneeling tombstone spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
     "ATOMIC DROP": (3, 18),     # 0x0D4/0x0D6 -> Pack 03 54t / 60Hz v2 dizzy spec
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)

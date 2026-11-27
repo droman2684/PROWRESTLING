@@ -1956,6 +1956,190 @@ PACK07_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_hart_whip_flip": ("vic_lariat_flip", "fall", "down", "idle"),
 }
 
+# =============================================================================
+#  PACK 08 — FLAGSHIP FINISHERS & PPV SPECTACLES (MOVES 36-40)
+#  36. CHOKESLAM (76t) | 37. TOMBSTONE PILEDRIVER (84t)
+#  38. STONE COLD STUNNER v2 (64t) | 39. SWEET CHIN MUSIC v2 (58t)
+#  40. DIAMOND CUTTER v2 (54t, down_prone!)
+# =============================================================================
+
+# Move 36: Chokeslam (76 ticks / 1,267 ms, peak vic_u=112, impact t=46, bounce t=50)
+CHOKESLAM_SPEC = PairedMoveSpec(
+    move_id="CHOKESLAM",
+    input_btn="B",
+    end_tick=76,
+    primary_impact_tick=46,
+    secondary_landing_tick=50,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((6, "grab"), (24, "crowd_ooh"), (28, "lift"), (46, "slam_finisher"), (50, "bounce")),
+    poses=(
+        TickPoseRow(0,  14, "cslam_grab",     "vic_cslam_choked",  0.0, 0.0, 26.0,   0.0, True, False, None, (0.0, 0.0), True, False, "collar"),
+        TickPoseRow(15, 22, "cslam_glare",    "vic_cslam_kick",    0.0, 0.0, 26.0,  12.0, True, False, None, (0.0, 0.0), True, False, "collar"),
+        TickPoseRow(23, 31, "cslam_lift_mid", "vic_cslam_air_1",   2.0, 0.0, 22.0,  68.0, True, False, None, (0.0, 0.0), True, False, "overhead"),
+        TickPoseRow(32, 40, "cslam_apex",     "vic_cslam_apex",    4.0, 0.0, 20.0, 112.0, True, False, None, (0.0, 0.0), True, False, "overhead"),
+        TickPoseRow(41, 45, "cslam_drive",    "vic_cslam_desc",   10.0, 0.0, 32.0,  48.0, True, False, None, (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(46, 49, "cslam_impact",   "vic_cslam_impact", 14.0, 0.0, 38.0,   0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(50, 57, "cslam_impact",   "vic_mat_bounce",   14.0, 0.0, 40.0,  10.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(58, 67, "cslam_stand",    "down",              6.0, 0.0, 42.0,   0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(68, 75, "idle",           "down",              0.0, 0.0, 42.0,   0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# Move 37: Tombstone Piledriver (84 ticks / 1,400 ms, impact t=46, bounce t=52; distinct from 72t seated PILEDRIVER!)
+TOMBSTONE_PILEDRIVER_SPEC = PairedMoveSpec(
+    move_id="TOMBSTONE PILEDRIVER",
+    input_btn="X",
+    end_tick=84,
+    primary_impact_tick=46,
+    secondary_landing_tick=52,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((6, "grab"), (18, "lift"), (28, "crowd_ooh"), (46, "slam_finisher"), (52, "bounce")),
+    poses=(
+        TickPoseRow(0,  11, "tomb_scoop",        "vic_tomb_flip_1",   0.0,  0.0, 18.0, 22.0, True, False, None, (0.0, 0.0), True, False, "waist"),
+        TickPoseRow(12, 22, "tomb_invert",       "vic_tomb_flip_2",   0.0,  0.0, 14.0, 44.0, True, False, None, (0.0, 0.0), True, False, "waist"),
+        TickPoseRow(23, 38, "tomb_hold_tall",    "vic_tomb_inverted", 0.0,  0.0, 12.0, 48.0, True, False, None, (0.0, 0.0), True, False, "waist"),
+        TickPoseRow(39, 45, "tomb_jump",         "vic_tomb_drop",     0.0, 12.0, 12.0, 26.0, True, False, None, (0.0, 0.0), True, True,  "waist"),
+        TickPoseRow(46, 51, "tomb_kneel_impact", "vic_tomb_spike",    0.0,  0.0, 12.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(52, 59, "tomb_kneel_impact", "vic_tomb_collapse", 0.0,  0.0, 20.0,  6.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(60, 73, "tomb_release",      "down",              0.0,  0.0, 26.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(74, 83, "idle",              "down",              0.0,  0.0, 26.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# Move 38: Stone Cold Stunner v2 (64 ticks / 1,067 ms, gut-kick t=8 [1.0 dmg], jawbreaker t=34 [9.5 dmg], bounce t=46)
+STONE_COLD_STUNNER_V2_SPEC = PairedMoveSpec(
+    move_id="STONE COLD STUNNER",
+    input_btn="FIN",
+    end_tick=64,
+    primary_impact_tick=34,
+    secondary_landing_tick=46,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((8, "kick"), (18, "grab"), (34, "slam_finisher"), (46, "bounce")),
+    multi_impact_ticks=((8, 1.0, "kick", "torso"),),
+    poses=(
+        TickPoseRow(0,   5, "stun_kick",       "hit_stagger",      0.0,  0.0,  30.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(6,  11, "stun_kick",       "vic_gut_fold",     4.0,  0.0,  32.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(12, 17, "stun_pivot_lock", "vic_stun_hooked", 16.0,  0.0,  22.0,  0.0, True, True,  None, (0.0, 0.0), True, False, "facelock"),
+        TickPoseRow(18, 23, "stun_pivot_lock", "vic_stun_hooked", 16.0,  0.0,  22.0,  0.0, True, True,  None, (0.0, 0.0), True, False, "facelock"),
+        TickPoseRow(24, 33, "stun_drop",       "vic_stun_snap",   18.0, 10.0,  14.0, 12.0, True, True,  None, (0.0, 0.0), True, False, "facelock"),
+        TickPoseRow(34, 39, "stun_sit_impact", "vic_stun_snap",   18.0,  0.0,  14.0, 18.0, True, True,  None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(40, 45, "stun_sit_recoil", "vic_stun_launch", 14.0,  0.0, -22.0, 52.0, True, True,  None, (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(46, 55, "getup_push",      "vic_mat_bounce",   6.0,  0.0, -56.0,  8.0, True, True,  None, (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(56, 63, "idle",            "down",             0.0,  0.0, -64.0,  0.0, True, True,  None, (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# Move 39: Sweet Chin Music v2 (58 ticks / 967 ms, stomps t=4/12, superkick impact t=28, mat collapse t=44)
+SWEET_CHIN_MUSIC_V2_SPEC = PairedMoveSpec(
+    move_id="SWEET CHIN MUSIC",
+    input_btn="FIN",
+    end_tick=58,
+    primary_impact_tick=28,
+    secondary_landing_tick=44,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "stomp_mat"), (12, "stomp_mat"), (24, "whiff"), (28, "superkick"), (44, "mat")),
+    poses=(
+        TickPoseRow(0,   2, "scm_stomp_1",     "dizzy_sway_l",       0.0, 0.0, 46.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(3,   8, "scm_stomp_2",     "dizzy_sway_l",       0.0, 0.0, 46.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(9,  10, "scm_stomp_1",     "dizzy_sway_l",       0.0, 0.0, 46.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(11, 16, "scm_stomp_2",     "dizzy_sway_l",       0.0, 0.0, 46.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(17, 27, "scm_step_turn",   "hit_stagger",        8.0, 0.0, 46.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(28, 33, "scm_kick_extend", "vic_scm_chin_snap", 12.0, 0.0, 52.0,  6.0, True, False, None, (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(34, 43, "scm_follow",      "vic_scm_limp_air",  10.0, 0.0, 82.0, 14.0, True, False, None, (0.0, 0.0), True, True,  "none"),
+        TickPoseRow(44, 47, "scm_follow",      "vic_mat_bounce",     4.0, 0.0, 94.0,  4.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(48, 57, "idle",            "down",               0.0, 0.0, 96.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# Move 40: Diamond Cutter v2 (54 ticks / 900 ms, leap t=4, catch t=13, faceplant t=32, bounce t=38 -> FACE-DOWN PRONE!)
+DIAMOND_CUTTER_V2_SPEC = PairedMoveSpec(
+    move_id="DIAMOND CUTTER",
+    input_btn="FIN",
+    end_tick=54,
+    primary_impact_tick=32,
+    secondary_landing_tick=38,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down_prone",
+    sfx_ticks=((4, "dive_whoosh"), (13, "grab"), (32, "slam_finisher"), (38, "bounce")),
+    poses=(
+        TickPoseRow(0,  12, "cut_leap",        "hit_stagger",       16.0, 42.0, 36.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(13, 18, "cut_catch_air",   "vic_cut_yanked",    24.0, 34.0, 36.0, 22.0, True, True,  None, (0.0, 0.0), True, True,  "facelock"),
+        TickPoseRow(19, 31, "cut_descend",     "vic_cut_descend",   28.0, 14.0, 42.0, 12.0, True, True,  None, (0.0, 0.0), True, True,  "facelock"),
+        TickPoseRow(32, 37, "cut_impact_back", "vic_cut_faceplant", 30.0,  0.0, 46.0,  0.0, True, True,  None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(38, 43, "getup_push",      "cg_vic_f5_impact",  14.0,  0.0, 48.0,  8.0, True, False, None, (0.0, 0.0), True, False, "none"),
+        TickPoseRow(44, 53, "idle",            "cg_vic_f5_prone",    0.0,  0.0, 48.0,  0.0, True, False, None, (0.0, 0.0), True, False, "none"),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 08 pose key (44 active cells + 7 Diamond Cutter keys)
+PACK08_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    # Move 36: CHOKESLAM (13 keys)
+    "cslam_grab": ("grapple_lock", "grapple", "idle"),
+    "cslam_glare": ("grapple_lock", "taunt", "idle"),
+    "cslam_lift_mid": ("fin_01", "overhead_hold", "lift", "idle"),
+    "cslam_apex": ("fin_02", "overhead_hold", "lift", "idle"),
+    "cslam_drive": ("fin_03", "slam_drive", "idle"),
+    "cslam_impact": ("getup_knee", "slam_drive", "idle"),
+    "cslam_stand": ("taunt", "idle"),
+    "vic_cslam_choked": ("hit_stagger", "vic_choked", "hit", "idle"),
+    "vic_cslam_kick": ("fall", "hit", "idle"),
+    "vic_cslam_air_1": ("fall", "vic_cradled", "idle"),
+    "vic_cslam_apex": ("fall", "vic_overhead_flat", "idle"),
+    "vic_cslam_desc": ("fall", "vic_overhead_flat", "idle"),
+    "vic_cslam_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    # Move 37: TOMBSTONE PILEDRIVER (13 keys)
+    "tomb_scoop": ("grapple_waistlock", "scoop_crouch", "grapple", "idle"),
+    "tomb_invert": ("fin_04", "cradle_lift", "lift", "idle"),
+    "tomb_hold_tall": ("fin_05", "suplex_hold", "overhead_hold", "idle"),
+    "tomb_jump": ("fin_05", "suplex_hold", "overhead_hold", "idle"),
+    "tomb_kneel_impact": ("fin_06", "piledriver_sit", "getup_knee", "idle"),
+    "tomb_release": ("getup_knee", "scoop_crouch", "idle"),
+    "tomb_pin_cross": ("pin_cover", "getup_knee", "idle"),
+    "vic_tomb_flip_1": ("fall", "vic_suplex_vert", "idle"),
+    "vic_tomb_flip_2": ("fall", "vic_suplex_vert", "idle"),
+    "vic_tomb_inverted": ("fall", "vic_suplex_vert", "idle"),
+    "vic_tomb_drop": ("fall", "vic_suplex_vert", "idle"),
+    "vic_tomb_spike": ("vic_mat_bounce", "down", "fall", "idle"),
+    "vic_tomb_collapse": ("down", "vic_mat_bounce", "fall", "idle"),
+    # Move 38: STONE COLD STUNNER (10 keys)
+    "stun_kick": ("kick", "fin_00", "idle"),
+    "stun_pivot_lock": ("fin_07", "facelock", "grapple_lock", "idle"),
+    "stun_drop": ("fin_08", "piledriver_sit", "down", "idle"),
+    "stun_sit_impact": ("fin_09", "piledriver_sit", "down", "idle"),
+    "stun_sit_recoil": ("getup_push", "fin_11", "idle"),
+    "vic_gut_fold": ("gut_hit", "hit_stagger", "hit", "idle"),
+    "vic_stun_hooked": ("vic_facelocked", "hit_stagger", "hit", "idle"),
+    "vic_stun_snap": ("fall", "gut_hit", "hit", "idle"),
+    "vic_stun_launch": ("fall", "vic_suplex_vert", "hit", "idle"),
+    "vic_stun_flip": ("vic_mat_bounce", "fall", "down", "idle"),
+    # Move 39: SWEET CHIN MUSIC (8 keys)
+    "scm_stomp_1": ("taunt", "fin_01", "idle"),
+    "scm_stomp_2": ("idle", "fin_02", "taunt"),
+    "scm_step_turn": ("fin_10", "kick", "idle"),
+    "scm_kick_extend": ("fin_11", "kick", "idle"),
+    "scm_follow": ("fin_11", "kick", "idle"),
+    "scm_exhaust_drop": ("getup_knee", "getup_push", "idle"),
+    "vic_scm_chin_snap": ("hit_stagger", "hit", "idle"),
+    "vic_scm_limp_air": ("fall", "vic_cradled", "down", "idle"),
+    # Move 40: DIAMOND CUTTER (7 keys mapped to shipped dive/fin/cg_vic_f5 poses)
+    "cut_leap": ("dive_apex", "dive", "fin_08", "idle"),
+    "cut_catch_air": ("fin_12", "fin_08", "facelock", "idle"),
+    "cut_descend": ("fin_13", "fin_10", "fall", "idle"),
+    "cut_impact_back": ("down", "fin_11", "getup_push", "idle"),
+    "vic_cut_yanked": ("hit_stagger", "vic_facelocked", "hit", "idle"),
+    "vic_cut_descend": ("fall", "vic_suplex_vert", "idle"),
+    "vic_cut_faceplant": ("cg_vic_f5_impact", "vic_mat_bounce", "down", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
@@ -1964,6 +2148,7 @@ PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK05_POSE_FALLBACKS,
     **PACK06_POSE_FALLBACKS,
     **PACK07_POSE_FALLBACKS,
+    **PACK08_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -2010,6 +2195,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "HAIR-PULL MAT SLAM": HAIR_PULL_MAT_SLAM_SPEC,
     "DOUBLE CLOTHESLINE": DOUBLE_CLOTHESLINE_SPEC,
     "HART ATTACK": HART_ATTACK_SPEC,
+    "CHOKESLAM": CHOKESLAM_SPEC,
+    "TOMBSTONE PILEDRIVER": TOMBSTONE_PILEDRIVER_SPEC,
+    "STONE COLD STUNNER": STONE_COLD_STUNNER_V2_SPEC,
+    "SWEET CHIN MUSIC": SWEET_CHIN_MUSIC_V2_SPEC,
+    "DIAMOND CUTTER": DIAMOND_CUTTER_V2_SPEC,
 }
 
 
