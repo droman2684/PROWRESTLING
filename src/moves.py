@@ -42,6 +42,10 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "SUPERPLEX",
     "FLYING CROSSBODY",
     "FROG SPLASH",
+    "LOW BLOW",
+    "HAIR-PULL MAT SLAM",
+    "DOUBLE CLOTHESLINE",
+    "HART ATTACK",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -93,6 +97,14 @@ PACK06_AERIAL_MOVES: frozenset[str] = frozenset({
     "SUPERPLEX",
     "FLYING CROSSBODY",
     "FROG SPLASH",
+})
+
+PACK07_HEEL_TAG_MOVES: frozenset[str] = frozenset({
+    "LOW BLOW",
+    "EYE RAKE",
+    "HAIR-PULL MAT SLAM",
+    "DOUBLE CLOTHESLINE",
+    "HART ATTACK",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -343,12 +355,38 @@ MOVE_DEFS = {
         "end_atk_dx": -40.0, "end_vic_dx": 64.0, "kind": "piledriver", "tier": "heavy",
         "rr_action": "0x0D8/0x0DA", "tick_spec": True,
     },
-    # Standing/Grapple Foul X (0x0CC/0x0CE, 7f x 11 = 77f): Eye rake across face -> standing recoil
+    # Standing/Grapple Foul X (0x0CC/0x0CE -> Pack 07 60 Hz v2 Upgrade: 36 ticks, swipe t=17 -> standing "hit"!)
     "EYE RAKE": {
-        "dur": 0.64, "dmg": 2.8, "impact_t": 0.55, "attacker_falls": False,
+        "dur": 36.0 / 60.0, "dmg": 2.8, "impact_t": 17.0 / 36.0, "attacker_falls": False,
         "victim_knockdown": False, "victim_end_state": "hit", "is_foul": True,
-        "end_atk_dx": -18.0, "end_vic_dx": 48.0, "kind": "eye_rake", "tier": "neutral",
-        "rr_action": "0x0CC/0x0CE",
+        "end_atk_dx": 0.0, "end_vic_dx": 38.0, "kind": "eye_rake", "tier": "neutral",
+        "rr_action": "0x0CC/0x0CE", "tick_spec": True, "speed_scale": 1.0, "power_scale": 0.0,
+    },
+    # Pack 07 — Heel Dirty Tactics & Tag Team Double Teams (60 Hz Tick-Authored Paired Specs!)
+    # Low Blow (34 ticks / 567 ms, impact t=16, is_foul=True -> Ref 2-strike DQ + dirty_heel bonus!)
+    "LOW BLOW": {
+        "dur": 34.0 / 60.0, "dmg": 4.2, "impact_t": 16.0 / 34.0, "attacker_falls": False,
+        "is_foul": True,
+        "end_atk_dx": 0.0, "end_vic_dx": 24.0, "kind": "low_blow", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # Back Rake & Hair-Pull Mat Slam (44 ticks / 733 ms, impact t=22, bounce t=28)
+    "HAIR-PULL MAT SLAM": {
+        "dur": 44.0 / 60.0, "dmg": 3.8, "impact_t": 22.0 / 44.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -44.0, "kind": "hair_pull_mat_slam", "tier": "neutral",
+        "tick_spec": True, "power_scale": 0.55, "speed_scale": 0.45,
+    },
+    # Double Clothesline (46 ticks / 767 ms, impact t=22, bounce t=28; 3-actor Tag Corner Double-Team!)
+    "DOUBLE CLOTHESLINE": {
+        "dur": 46.0 / 60.0, "dmg": 5.8, "impact_t": 22.0 / 46.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 84.0, "kind": "double_clothesline", "tier": "heavy",
+        "tick_spec": True,
+    },
+    # Hart Attack / Doomsday Clothesline (74 ticks / 1,233 ms, impact t=42, bounce t=49; 3-actor Tag Finisher!)
+    "HART ATTACK": {
+        "dur": 74.0 / 60.0, "dmg": 8.2, "impact_t": 42.0 / 74.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -22.0, "kind": "hart_attack", "tier": "heavy",
+        "tick_spec": True,
     },
     # Standing/Grapple Foul Z (0x0D0/0x0D2, 6f x 12 = 72f -> nxt=0x150 Dizzy): Two-hand standing choke
     "CHOKEHOLD": {

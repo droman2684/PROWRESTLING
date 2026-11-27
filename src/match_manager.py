@@ -49,6 +49,7 @@ from combat_rules import (
     can_use_snapmare,
     compute_escape_window,
     evaluate_pack05_submission_tick,
+    execute_hart_attack_resources,
     finisher_limb_zone,
     get_available_midmatch_submission,
     get_corner_splash_branch,
@@ -57,8 +58,10 @@ from combat_rules import (
     limb_finisher_stun_bonus,
     limb_submission_pressure,
     limb_zone_for_move,
+    resolve_foul_impact,
     stamina_fatigue_mult,
     trait_skill_reversal_window,
+    try_corner_double_team,
 )
 from grapple_moves_v2 import (
     BUTTON_PRIORITY,
@@ -66,6 +69,7 @@ from grapple_moves_v2 import (
     REFERENCE_TICK_RATE,
     arbitrate_grapple_buttons,
     classify_damage_tier_label,
+    evaluate_tag_partner_frame,
     evaluate_tick_move_frame,
     get_damage_tier_config,
     get_tick_move_spec,
@@ -101,6 +105,10 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "SUPERPLEX": (275.0, 360.0),
     "FLYING CROSSBODY": (225.0, 270.0),
     "FROG SPLASH": (240.0, 195.0),
+    "LOW BLOW": (155.0, 80.0),
+    "HAIR-PULL MAT SLAM": (205.0, 190.0),
+    "DOUBLE CLOTHESLINE": (245.0, 320.0),
+    "HART ATTACK": (265.0, 360.0),
     "SUPLEX": (230.0, 290.0),
     "PILEDRIVER": (205.0, 145.0),
     "GORILLA PRESS": (265.0, 390.0),
@@ -224,6 +232,9 @@ class Interaction:
         self.current_pose: str = ""
         self.escape_triggered: bool = False
         self.sub_break_reason: str = ""
+        # Pack 07: 3-Actor Tag Team Double-Team Partner Track (Double Clothesline / Hart Attack)
+        self.partner = None
+        self.partner_apron_origin: tuple[float, float, str] | None = None
 
         self.reversal_armed = False
         self.whip_reversed = False
@@ -247,7 +258,7 @@ class Interaction:
 
     def participants(self) -> tuple:
         out = []
-        for w in (self.p1, self.p2, self.actor, self.victim, self.winner, self.loser):
+        for w in (self.p1, self.p2, self.actor, self.victim, self.winner, self.loser, self.partner):
             if w is not None and w not in out:
                 if self.defender_released and w is self.loser:
                     continue
@@ -257,7 +268,7 @@ class Interaction:
     def involves(self, w) -> bool:
         if self.defender_released and w is self.loser:
             return False
-        return w in (self.p1, self.p2, self.actor, self.victim, self.winner, self.loser)
+        return w in (self.p1, self.p2, self.actor, self.victim, self.winner, self.loser, self.partner)
 
     def is_human(self, w) -> bool:
         return w is not None and getattr(w, "control", "CPU") in ("P1", "P2")
@@ -1783,6 +1794,17 @@ class Interaction:
                     def_owned = row.defender_owned and not self.defender_released
                     blend = min(1.0, (cur_tick + 1) / 3.0) if cur_tick < 3 else 1.0
                     hit_wall = self._apply_move_state(w, v, mf, ring=ring, blend=blend, defender_owned=def_owned)
+                    # Pack 07 3-Actor Tag Team Partner Choreography (Double Clothesline / Hart Attack!)
+                    if self.partner is not None:
+                        pf = evaluate_tag_partner_frame(self.move_name, min(cur_tick, tick_spec.end_tick - 1))
+                        if pf is not None:
+                            p_pose, p_df, p_du, p_dl, p_same = pf
+                            self.partner.pose_override = p_pose
+                            self.partner.pose_angle = 0
+                            self.partner.x = self.anchor_x + fdir * p_df
+                            self.partner.y = self.anchor_y + p_dl
+                            self.partner.z = max(0.0, p_du)
+                            self.partner.facing = w.facing if p_same else ("L" if w.facing == "R" else "R")
                     if grip_fu is not None:
                         self.last_grip_world = (self.anchor_x + fdir * grip_fu[0], self.anchor_y, grip_fu[1])
                     else:
@@ -1816,8 +1838,41 @@ class Interaction:
                     ):
                         self.impact_fired = True
                         mdef = MOVE_DEFS[self.move_name]
-                        is_standing_strike = (self.move_name in ("HEADBUTT", "ATOMIC DROP"))
+                        is_standing_strike = (self.move_name in ("HEADBUTT", "ATOMIC DROP", "EYE RAKE"))
                         is_critical_finisher = (mdef.get("tier") == "critical")
+                        is_foul = bool(mdef.get("is_foul", False))
+                        if is_foul:
+                            dq_active = bool(manager.rules.dq_enabled and manager.match_mode in ("SINGLES", "TAG TEAM"))
+                            foul_res = resolve_foul_impact(self.move_name, w, v, ref, dq_enabled=dq_active)
+                            if foul_res["sfx"] == "ref_whistle":
+                                sfx.play("ref_whistle", x=ref.x if ref is not None else self.anchor_x)
+                                sfx.play("crowd_boo")
+                                if getattr(manager, "commentary", None) is not None:
+                                    manager.commentary.trigger(
+                                        "grapple_foul", a=w.name, b=v.name, move=self.move_name,
+                                        priority=72, crowd_fx=crowd_fx, a_align=getattr(w, "alignment", "heel"),
+                                    )
+                                if foul_res["dq_triggered"]:
+                                    sfx.play_bell_finish()
+                                    sfx.set_mode("victory")
+                                    self.match_winner = v
+                                    self.match_loser = w
+                                    self.victory_banner = f"DISQUALIFICATION!!  {v.name} WINS!"
+                                    callouts.append(FloatingCallout("DQ!! FOUL IN FRONT OF REF!", w.x, w.y - 135.0, (255, 86, 72)))
+                                    self.done = True
+                                    return 0.14, 6.0
+                                w_cnt = foul_res["dq_warning_count"]
+                                manager.flash_banner(f"FOUL!! {self.move_name}! REF WARNING ({w_cnt}/2)", 1.05)
+                                callouts.append(FloatingCallout(f"REF WARNING ({w_cnt}/2)!", ref.x if ref is not None else w.x, (ref.y if ref is not None else w.y) - 110.0, (255, 198, 72)))
+                            elif foul_res["dirty_heel_bonus"] > 0.0:
+                                w.add_momentum(foul_res["dirty_heel_bonus"])
+                                sfx.play("crowd_boo")
+                                callouts.append(FloatingCallout("DIRTY TRICK!!", v.x, v.y - 122.0, (255, 138, 92)))
+                                if getattr(manager, "commentary", None) is not None:
+                                    manager.commentary.trigger(
+                                        "grapple_foul", a=w.name, b=v.name, move=self.move_name,
+                                        priority=68, crowd_fx=crowd_fx, a_align=getattr(w, "alignment", "heel"),
+                                    )
                         if not self.damage_applied:
                             self.damage_applied = True
                             base_mv_dmg = mdef["dmg"]
@@ -1836,7 +1891,13 @@ class Interaction:
                             spd_w = float(mdef.get("speed_scale", 0.0))
                             pwr_w = float(mdef.get("power_scale", 1.0)) if spd_w > 0.0 else 1.0
                             stat_mult = (spd_w * getattr(w, "speed_mult", 1.0) + pwr_w * w.power_mult) if spd_w > 0.0 else w.power_mult
-                            if self.move_name == "SCOOP POWERSLAM" and getattr(w, "weight_class", "heavy") in ("heavy", "super_heavy"):
+                            if self.move_name == "DOUBLE CLOTHESLINE":
+                                p_pwr = getattr(self.partner, "power_mult", w.power_mult) if self.partner is not None else w.power_mult
+                                stat_mult = 0.50 * (w.power_mult + p_pwr)
+                            elif self.move_name == "HART ATTACK":
+                                p_pwr = getattr(self.partner, "power_mult", w.power_mult) if self.partner is not None else w.power_mult
+                                stat_mult = 0.55 * w.power_mult + 0.45 * p_pwr
+                            elif self.move_name == "SCOOP POWERSLAM" and getattr(w, "weight_class", "heavy") in ("heavy", "super_heavy"):
                                 stat_mult *= 1.08
                             elif self.move_name == "SAMOAN DROP" and getattr(w, "weight_class", "heavy") == "super_heavy":
                                 stat_mult *= 1.10
@@ -1853,16 +1914,22 @@ class Interaction:
                             if hasattr(v, "apply_limb_wear"):
                                 z_mv = "torso" if self.move_name == "LOU THESZ PRESS" else limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
                                 lw_delta = 2.0 if self.move_name == "LOU THESZ PRESS" else (
-                                    max(11.0, eff_dmg * 1.8) if self.move_name == "SUPERPLEX" else (
-                                        max(9.5, eff_dmg * 1.8) if self.move_name == "FROG SPLASH" else (
-                                            max(9.0, eff_dmg * 1.8) if self.move_name == "STINGER SPLASH" else (
-                                                max(8.0, eff_dmg * 2.0) if self.move_name == "GERMAN SUPLEX" else (
-                                                    max(7.5, eff_dmg * 2.4) if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "FULL NELSON SLAM", "FLYING CROSSBODY") else (
-                                                        max(7.0, eff_dmg * 2.0) if self.move_name == "BELLY-TO-BELLY SUPLEX" else (
-                                                            max(6.5, eff_dmg * 2.0) if self.move_name in ("SCOOP POWERSLAM", "ATOMIC DROP") else (
-                                                                max(6.0, eff_dmg * 2.0) if self.move_name in ("SIDEWALK SLAM", "BACK DROP") else (
-                                                                    max(5.5, eff_dmg * 1.8) if self.move_name == "RUSSIAN LEG SWEEP" else (
-                                                                        max(4.5, eff_dmg * 1.5) if self.move_name == "SNAP SUPLEX" else eff_dmg * 2.4
+                                    max(12.0, eff_dmg * 1.8) if self.move_name == "HART ATTACK" else (
+                                        max(11.0, eff_dmg * 1.8) if self.move_name == "SUPERPLEX" else (
+                                            max(9.5, eff_dmg * 1.8) if self.move_name == "FROG SPLASH" else (
+                                                max(9.0, eff_dmg * 1.8) if self.move_name == "STINGER SPLASH" else (
+                                                    max(8.0, eff_dmg * 2.0) if self.move_name == "GERMAN SUPLEX" else (
+                                                        max(7.5, eff_dmg * 2.4) if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "FULL NELSON SLAM", "FLYING CROSSBODY", "DOUBLE CLOTHESLINE") else (
+                                                            max(7.0, eff_dmg * 2.0) if self.move_name == "BELLY-TO-BELLY SUPLEX" else (
+                                                                max(6.5, eff_dmg * 2.0) if self.move_name in ("SCOOP POWERSLAM", "ATOMIC DROP") else (
+                                                                    max(6.0, eff_dmg * 2.0) if self.move_name in ("SIDEWALK SLAM", "BACK DROP", "LOW BLOW") else (
+                                                                        max(5.5, eff_dmg * 1.8) if self.move_name == "RUSSIAN LEG SWEEP" else (
+                                                                            max(5.0, eff_dmg * 1.6) if self.move_name == "HAIR-PULL MAT SLAM" else (
+                                                                                max(4.5, eff_dmg * 1.5) if self.move_name == "SNAP SUPLEX" else (
+                                                                                    max(4.0, eff_dmg * 1.5) if self.move_name == "EYE RAKE" else eff_dmg * 2.4
+                                                                                )
+                                                                            )
+                                                                        )
                                                                     )
                                                                 )
                                                             )
@@ -1884,6 +1951,10 @@ class Interaction:
                                     v.apply_limb_wear("legs", 3.0)
                                 elif self.move_name == "FULL NELSON SLAM":
                                     v.apply_limb_wear("head", 2.0)
+                                elif self.move_name == "HAIR-PULL MAT SLAM":
+                                    v.apply_limb_wear("torso", 3.5)
+                                elif self.move_name == "DOUBLE CLOTHESLINE":
+                                    v.apply_limb_wear("head", 6.5)
                                 if crossed and getattr(manager, "commentary", None) is not None:
                                     manager.commentary.trigger(
                                         "limb_work", a=w.name, b=v.name, move=z_mv.upper(),
@@ -1891,9 +1962,18 @@ class Interaction:
                                         a_align=getattr(w, "alignment", "face"),
                                     )
                             v.since_hit_timer = 0.0
-                            v.hit_flash = 0.16 if is_critical_finisher else 0.14
-                            v.add_momentum(-5.5 if is_critical_finisher else (-3.0 if is_standing_strike else -4.0))
-                            if is_critical_finisher:
+                            v.hit_flash = 0.16 if (is_critical_finisher or self.move_name == "HART ATTACK") else 0.14
+                            vic_mom_loss = (
+                                -14.0 if self.move_name == "LOW BLOW" else (
+                                    -6.0 if self.move_name == "EYE RAKE" else (
+                                        -5.5 if is_critical_finisher else (-3.0 if is_standing_strike else -4.0)
+                                    )
+                                )
+                            )
+                            v.add_momentum(vic_mom_loss)
+                            if self.move_name == "HART ATTACK":
+                                v.finisher_stun_timer = max(getattr(v, "finisher_stun_timer", 0.0), 7.5)
+                            elif is_critical_finisher:
                                 # Meaningful finisher knockdown recovery weight without guaranteeing pinfall!
                                 v.finisher_stun_timer = max(getattr(v, "finisher_stun_timer", 0.0), 4.5)
                             if self.move_name == "ARM DRAG":
@@ -1914,13 +1994,19 @@ class Interaction:
                                 w.add_momentum(12.0)
                             elif self.move_name == "FULL NELSON SLAM":
                                 w.add_momentum(11.0)
+                            elif self.move_name == "DOUBLE CLOTHESLINE":
+                                w.add_momentum(10.0)
+                                if self.partner is not None:
+                                    self.partner.add_momentum(4.0)
+                            elif self.move_name == "HART ATTACK":
+                                pass  # Tag finisher consumes 50.0 momentum at trigger via execute_hart_attack_resources
                             elif self.move_name in ("RUNNING BULLDOG", "SCOOP POWERSLAM", "ATOMIC DROP", "BELLY-TO-BELLY SUPLEX", "FLYING CROSSBODY"):
                                 w.add_momentum(9.0)
-                            elif self.move_name in ("SIDEWALK SLAM", "SNAP SUPLEX", "RUSSIAN LEG SWEEP"):
+                            elif self.move_name in ("SIDEWALK SLAM", "SNAP SUPLEX", "RUSSIAN LEG SWEEP", "EYE RAKE", "HAIR-PULL MAT SLAM"):
                                 w.add_momentum(8.0)
                             elif self.move_name == "BACK DROP":
                                 w.add_momentum(7.0)
-                            elif self.move_name in ("SAMOAN DROP", "STINGER SPLASH"):
+                            elif self.move_name in ("SAMOAN DROP", "STINGER SPLASH", "LOW BLOW"):
                                 w.add_momentum(10.0)
                             elif self.move_name == "LOU THESZ PRESS":
                                 w.add_momentum(5.0)
@@ -1935,7 +2021,8 @@ class Interaction:
                                     )
                                 )
                             if is_standing_strike:
-                                v.dizzy_meter = getattr(v, "dizzy_meter", 0.0) + 26.0 * (1.0 + v.damage * 0.008)
+                                dz_add = 16.0 if self.move_name == "EYE RAKE" else 26.0
+                                v.dizzy_meter = getattr(v, "dizzy_meter", 0.0) + dz_add * (1.0 + v.damage * 0.008)
                         manager.cam_zoom_punch = 0.08 if is_critical_finisher else (0.035 if is_standing_strike else 0.06)
                         imp_x, imp_y = ((w.x + v.x) * 0.5, self.anchor_y) if is_standing_strike else (v.x, self.anchor_y)
                         if not is_standing_strike and wrestlers is not None and crowd_fx is not None:
@@ -1981,6 +2068,13 @@ class Interaction:
                                 fx_factory(sparks, waves, dusts, imp_x, imp_y - 54.0, heavy=False)
                                 callouts.append(FloatingCallout("ATOMIC DROP!", imp_x, imp_y - 118.0, (255, 232, 92)))
                                 sh_ret_t, sh_ret_m = 0.14, 7.5
+                            elif self.move_name == "EYE RAKE":
+                                sfx.play("punch_1", x=imp_x)
+                                sfx.play("impact_grunt", x=v.x)
+                                sfx.play("crowd_boo")
+                                fx_factory(sparks, waves, dusts, imp_x, imp_y - 102.0 * w.standing_h, heavy=False)
+                                callouts.append(FloatingCallout("EYE RAKE!", imp_x, imp_y - 118.0, (255, 168, 92)))
+                                sh_ret_t, sh_ret_m = 0.09, 4.5
                             else:
                                 sfx.play("punch_3", x=imp_x)
                                 sfx.play("impact_grunt_heavy", x=v.x)
@@ -1994,13 +2088,15 @@ class Interaction:
                                 "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER",
                                 "RUNNING BULLDOG", "SCOOP POWERSLAM", "SIDEWALK SLAM", "SAMOAN DROP",
                                 "GERMAN SUPLEX", "BELLY-TO-BELLY SUPLEX", "FULL NELSON SLAM",
-                                "STINGER SPLASH",
+                                "STINGER SPLASH", "DOUBLE CLOTHESLINE",
                             )
-                            finisher_sfx = is_critical_finisher or self.move_name in ("SUPERPLEX", "FROG SPLASH")
+                            finisher_sfx = is_critical_finisher or self.move_name in ("SUPERPLEX", "FROG SPLASH", "HART ATTACK")
                             sfx.play(
                                 "slam_finisher" if finisher_sfx else (
-                                    "slam_heavy" if heavy_cue else (
-                                        "mat" if self.move_name == "SNAPMARE" else "slam"
+                                    "punch_3" if self.move_name == "LOW BLOW" else (
+                                        "slam_heavy" if heavy_cue else (
+                                            "mat" if self.move_name == "SNAPMARE" else "slam"
+                                        )
                                     )
                                 ),
                                 x=imp_x,
@@ -2014,6 +2110,23 @@ class Interaction:
                                 manager.queue_replay("TOP-ROPE SUPERPLEX!!")
                                 if manager.telemetry is not None:
                                     manager.telemetry.record_moment(f"TOP-ROPE SUPERPLEX BY {w.name}!!", 92)
+                            elif self.move_name == "HART ATTACK":
+                                sfx.play("crowd_ooh")
+                                sfx.play_crowd_pop(1.0)
+                                if getattr(manager, "atmosphere", None) is not None:
+                                    manager.atmosphere.add_heat(26.0, force_chant="HOLY COW!!")
+                                manager.queue_replay("TAG TEAM FINISHER!!")
+                                if manager.telemetry is not None:
+                                    manager.telemetry.record_moment(f"TAG TEAM FINISHER: {w.name} HITS THE HART ATTACK!!", 94)
+                            elif self.move_name == "DOUBLE CLOTHESLINE":
+                                sfx.play("punch_3", x=imp_x)
+                                sfx.play_crowd_pop(0.85)
+                            elif self.move_name == "HAIR-PULL MAT SLAM":
+                                sfx.play("crowd_boo")
+                                if getattr(manager, "atmosphere", None) is not None:
+                                    manager.atmosphere.add_heat(8.0)
+                            elif self.move_name == "LOW BLOW":
+                                sfx.play("crowd_boo")
                             elif self.move_name == "FROG SPLASH":
                                 sfx.play("crowd_ooh")
                                 sfx.play_crowd_pop(0.90)
@@ -2038,22 +2151,28 @@ class Interaction:
                                 manager.queue_replay(f"CRITICAL {self.move_name}!!")
                             if hasattr(sfx, "play_move_callout"):
                                 sfx.play_move_callout(self.move_name, sim_tick=getattr(sfx, "sim_tick", None), actor_id=w.slot)
-                            if not v.outside_ring and self.move_name != "BACKBREAKER":
+                            if not v.outside_ring and self.move_name not in ("BACKBREAKER", "LOW BLOW"):
                                 mb = (
                                     155.0 if self.move_name == "SUPERPLEX" else (
-                                        142.0 if is_critical_finisher else (
-                                            135.0 if self.move_name == "FROG SPLASH" else (
-                                                132.0 if self.move_name == "POWERBOMB" else (
-                                                    130.0 if self.move_name == "GERMAN SUPLEX" else (
-                                                        128.0 if self.move_name == "FULL NELSON SLAM" else (
-                                                            126.0 if self.move_name == "SPINEBUSTER" else (
-                                                                125.0 if self.move_name in ("BELLY-TO-BELLY SUPLEX", "STINGER SPLASH") else (
-                                                                    122.0 if self.move_name in ("VERTICAL SUPLEX", "PILEDRIVER") else (
-                                                                        108.0 if self.move_name in ("SWINGING NECKBREAKER", "FLYING CROSSBODY") else (
-                                                                            105.0 if self.move_name == "HIP TOSS" else (
-                                                                                102.0 if self.move_name == "RUSSIAN LEG SWEEP" else (
-                                                                                    75.0 if self.move_name == "ARM DRAG" else (
-                                                                                        55.0 if self.move_name == "SNAPMARE" else 115.0
+                                        148.0 if self.move_name == "HART ATTACK" else (
+                                            142.0 if is_critical_finisher else (
+                                                135.0 if self.move_name == "FROG SPLASH" else (
+                                                    132.0 if self.move_name == "POWERBOMB" else (
+                                                        130.0 if self.move_name == "GERMAN SUPLEX" else (
+                                                            128.0 if self.move_name == "FULL NELSON SLAM" else (
+                                                                126.0 if self.move_name == "SPINEBUSTER" else (
+                                                                    125.0 if self.move_name in ("BELLY-TO-BELLY SUPLEX", "STINGER SPLASH") else (
+                                                                        122.0 if self.move_name in ("VERTICAL SUPLEX", "PILEDRIVER") else (
+                                                                            120.0 if self.move_name == "DOUBLE CLOTHESLINE" else (
+                                                                                108.0 if self.move_name in ("SWINGING NECKBREAKER", "FLYING CROSSBODY") else (
+                                                                                    105.0 if self.move_name == "HIP TOSS" else (
+                                                                                        102.0 if self.move_name == "RUSSIAN LEG SWEEP" else (
+                                                                                            82.0 if self.move_name == "HAIR-PULL MAT SLAM" else (
+                                                                                                75.0 if self.move_name == "ARM DRAG" else (
+                                                                                                    55.0 if self.move_name == "SNAPMARE" else 115.0
+                                                                                                )
+                                                                                            )
+                                                                                        )
                                                                                     )
                                                                                 )
                                                                             )
@@ -2071,13 +2190,17 @@ class Interaction:
                                 ring.trigger_mat_bounce(mb)
                             imp_fx_y = (imp_y - v.z * 0.5) if self.move_name == "BACKBREAKER" else imp_y
                             fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=(self.move_name != "SNAPMARE"))
-                            callout_col = (255, 118, 92) if (is_critical_finisher or self.move_name == "SUPERPLEX") else (255, 232, 92)
+                            callout_col = (255, 118, 92) if (is_critical_finisher or self.move_name in ("SUPERPLEX", "HART ATTACK")) else (255, 232, 92)
                             disp_mv = (
                                 get_corner_splash_branch(w)
                                 if self.move_name == "STINGER SPLASH"
-                                else ("TOP-ROPE SUPERPLEX" if self.move_name == "SUPERPLEX" else self.move_name)
+                                else (
+                                    "DOUBLE TEAM" if self.move_name == "DOUBLE CLOTHESLINE" else (
+                                        "TOP-ROPE SUPERPLEX" if self.move_name == "SUPERPLEX" else self.move_name
+                                    )
+                                )
                             )
-                            callouts.append(FloatingCallout(disp_mv + ("!!" if (is_critical_finisher or self.move_name in ("SUPERPLEX", "STINGER SPLASH", "FROG SPLASH")) else "!"), imp_x, imp_y - 96.0, callout_col))
+                            callouts.append(FloatingCallout(disp_mv + ("!!" if (is_critical_finisher or self.move_name in ("SUPERPLEX", "STINGER SPLASH", "FROG SPLASH", "DOUBLE CLOTHESLINE", "HART ATTACK")) else "!"), imp_x, imp_y - 96.0, callout_col))
                             sh_ret_t, sh_ret_m = (
                                 (0.26, 13.0) if is_critical_finisher else (
                                     (0.22, 11.5) if self.move_name in ("POWERBOMB", "SPINEBUSTER") else (
@@ -2136,15 +2259,22 @@ class Interaction:
                             "GERMAN SUPLEX", "BELLY-TO-BELLY SUPLEX", "BACK DROP",
                             "RUSSIAN LEG SWEEP", "FULL NELSON SLAM",
                             "STINGER SPLASH", "SUPERPLEX", "FLYING CROSSBODY", "FROG SPLASH",
+                            "HAIR-PULL MAT SLAM", "DOUBLE CLOTHESLINE", "HART ATTACK",
                         ):
                             sfx.play("bounce", x=v.x, volume=0.78)
                             if not v.outside_ring:
                                 ring.trigger_mat_bounce(
                                     155.0 if self.move_name == "SUPERPLEX" else (
-                                        135.0 if self.move_name == "FROG SPLASH" else (
-                                            125.0 if self.move_name == "STINGER SPLASH" else (
-                                                64.0 if self.move_name in ("GERMAN SUPLEX", "FULL NELSON SLAM") else (
-                                                    62.0 if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "FLYING CROSSBODY") else 60.0
+                                        148.0 if self.move_name == "HART ATTACK" else (
+                                            135.0 if self.move_name == "FROG SPLASH" else (
+                                                125.0 if self.move_name == "STINGER SPLASH" else (
+                                                    120.0 if self.move_name == "DOUBLE CLOTHESLINE" else (
+                                                        82.0 if self.move_name == "HAIR-PULL MAT SLAM" else (
+                                                            64.0 if self.move_name in ("GERMAN SUPLEX", "FULL NELSON SLAM") else (
+                                                                62.0 if self.move_name in ("RUNNING BULLDOG", "SAMOAN DROP", "SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "FLYING CROSSBODY") else 60.0
+                                                            )
+                                                        )
+                                                    )
                                                 )
                                             )
                                         )
@@ -2161,6 +2291,17 @@ class Interaction:
                         w.vz = 0.0
                         w.start_state(tick_spec.attacker_end_state)
                         w.clamp_to_ring(ring, sfx)
+                        if self.partner is not None:
+                            if self.partner_apron_origin is not None:
+                                px0, py0, pfac0 = self.partner_apron_origin
+                                self.partner.x, self.partner.y, self.partner.facing = px0, py0, pfac0
+                            self.partner.z = 0.0
+                            self.partner.vz = 0.0
+                            self.partner.role = "apron"
+                            self.partner.is_legal = False
+                            self.partner.start_state("idle")
+                            if hasattr(self.partner, "snapshot_prev"):
+                                self.partner.snapshot_prev()
                         if not self.defender_released:
                             v.z = 0.0
                             v.vz = 0.0
@@ -2801,6 +2942,44 @@ class MatchManager:
         if hasattr(sfx, "play_move_callout"):
             sfx.play_move_callout(attacker.finisher_name, sim_tick=getattr(sfx, "sim_tick", None), actor_id=attacker.slot)
         self.queue_replay(f"SUBMISSION: {attacker.finisher_name}!!")
+
+    def try_tag_double_team(
+        self,
+        legal_attacker,
+        partner,
+        defender,
+        ring,
+        sfx,
+        callouts: list[FloatingCallout] | None = None,
+    ) -> bool:
+        """Pack 07 Tag Team Corner Double-Team (`DOUBLE CLOTHESLINE` <75% mom; `HART ATTACK` >=75% mom!)."""
+        if self.is_busy(legal_attacker) or self.is_busy(defender) or legal_attacker.outside_ring or defender.outside_ring:
+            return False
+        if abs(defender.x - legal_attacker.x) > 140.0 or abs(defender.y - legal_attacker.y) > 56.0:
+            return False
+        mv = try_corner_double_team(legal_attacker, partner, defender, ring, self.match_mode)
+        if mv is None:
+            return False
+
+        it = Interaction("grapple", self.paired_anims, self.grapple_mode, rng=self.rng)
+        it.winner = legal_attacker
+        it.loser = defender
+        it.p1 = legal_attacker
+        it.p2 = defender
+        it.partner = partner
+        it.partner_apron_origin = (partner.x, partner.y, partner.facing)
+        partner.role = "active"
+        legal_attacker.facing = "R" if defender.x >= legal_attacker.x else "L"
+        if mv == "HART ATTACK":
+            execute_hart_attack_resources(legal_attacker, self.telemetry)
+            legal_attacker.stamina = max(0.0, float(getattr(legal_attacker, "stamina", 100.0)) - 8.0)
+            partner.stamina = max(0.0, float(getattr(partner, "stamina", 100.0)) - 5.0)
+        else:
+            legal_attacker.stamina = max(0.0, float(getattr(legal_attacker, "stamina", 100.0)) - 5.5)
+            partner.stamina = max(0.0, float(getattr(partner, "stamina", 100.0)) - 3.0)
+        it.start_throw(mv, sfx, self, callouts=callouts, allow_reverse=False)
+        self.interactions.append(it)
+        return True
 
     def try_corner_interaction(
         self,

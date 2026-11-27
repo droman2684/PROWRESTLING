@@ -3818,6 +3818,12 @@ class MatchSimulation:
             for c in ordered:
                 if c.state == "corner_stun" and self.match.try_corner_interaction(actor, c, sfx, kind="grapple", stick_y=stick_y, callouts=self.callouts):
                     return
+            if self.match_mode == "TAG TEAM" and getattr(actor, "is_legal", True):
+                prt = get_partner(actor, self.wrestlers)
+                if prt is not None and prt.role == "apron":
+                    for c in ordered:
+                        if self.match.try_tag_double_team(actor, prt, c, self.ring, sfx, callouts=self.callouts):
+                            return
             for c in ordered:
                 bias_d = 0.55 if c.state in ("dizzy", "corner_stun") else 0.14
                 if self.match.try_grapple(actor, c, sfx, bias=bias_d):

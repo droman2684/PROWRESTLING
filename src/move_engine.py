@@ -22,15 +22,20 @@ import math
 from dataclasses import dataclass
 
 from combat_rules import (
+    DIRTY_HEEL_IDS,
+    FOUL_MOVE_IDS,
     PACK05_MIDMATCH_SUBMISSIONS,
     SUPER_HEAVY_IDS,
     apply_superplex_self_sell,
     can_use_pack05_ground_attack,
     can_use_pack06_move,
     evaluate_pack05_submission_tick,
+    execute_hart_attack_resources,
     get_available_midmatch_submission,
     get_corner_splash_branch,
+    resolve_foul_impact,
     resolve_top_rope_dive_variant,
+    try_corner_double_team,
     turnbuckle_perch_z,
 )
 
@@ -105,11 +110,15 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "SUPERPLEX": (3, 32),              # Pack 06 96t / 60Hz top-rope superplex spec
     "FLYING CROSSBODY": (3, 15),       # Pack 06 44t / 60Hz flying crossbody spec
     "FROG SPLASH": (3, 17),            # Pack 06 50t / 60Hz frog splash spec
+    "LOW BLOW": (3, 11),               # Pack 07 34t / 60Hz heel low blow foul spec
+    "HAIR-PULL MAT SLAM": (3, 15),     # Pack 07 44t / 60Hz hair-pull mat slam spec
+    "DOUBLE CLOTHESLINE": (3, 15),     # Pack 07 46t / 60Hz 3-actor tag double-team spec
+    "HART ATTACK": (3, 25),            # Pack 07 74t / 60Hz 3-actor tag finisher spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
     "ATOMIC DROP": (3, 18),     # 0x0D4/0x0D6 -> Pack 03 54t / 60Hz v2 dizzy spec
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)
     "IRISH WHIP": (3, 9),       # 26t / 60Hz exact tick spec (release t=18)
-    "EYE RAKE": (7, 10),        # 0x0CC/0x0CE: 7f x 10
+    "EYE RAKE": (3, 12),        # 0x0CC/0x0CE -> Pack 07 36t / 60Hz v2 non-knockdown foul spec
     "CHOKEHOLD": (6, 12),       # 0x0D0/0x0D2: 6f x 12
     "HAIR PULL": (6, 6),        # 0x0C8/0x0CA: 6f x 6
     # Direct Genesis Royal Rumble Finishers

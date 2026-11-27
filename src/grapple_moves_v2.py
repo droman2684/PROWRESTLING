@@ -1759,6 +1759,203 @@ PACK06_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_frog_flattened": ("vic_mat_bounce", "down", "idle"),
 }
 
+# =============================================================================
+#  PACK 07 — HEEL DIRTY TACTICS & TAG TEAM DOUBLE TEAMS (60 Hz Synchronized Specs!)
+#  LOW BLOW (34t/16) | EYE RAKE v2 (36t/17 -> hit!) | HAIR-PULL MAT SLAM (44t/22)
+#  DOUBLE CLOTHESLINE (46t/22, 3-actor) | HART ATTACK (74t/42, 3-actor tag finisher)
+# =============================================================================
+
+# Move 31: Low Blow (34 ticks / 567 ms, impact t=16, is_foul=True -> Ref 2-strike DQ!)
+LOW_BLOW_SPEC = PairedMoveSpec(
+    move_id="LOW BLOW",
+    input_btn="X",
+    end_tick=34,
+    primary_impact_tick=16,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((16, "punch_3"),),
+    poses=(
+        TickPoseRow(0,  4,  "lblow_ref_peek",   "grapple_lock",      0.0, 0.0, 18.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 2.0, -2.0),
+        TickPoseRow(5,  8,  "lblow_drop",       "grapple_lock",      4.0, 0.0, 18.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 2.0, -2.0),
+        TickPoseRow(9,  15, "lblow_strike",     "grapple_lock",      8.0, 0.0, 18.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 2.0, -2.0),
+        TickPoseRow(16, 20, "lblow_strike",     "vic_lblow_jolt",   10.0, 0.0, 20.0, 6.0, False, True, None, (0.0, 0.0), True, False, "none", 2.0, -2.0),
+        TickPoseRow(21, 26, "lblow_smirk",      "vic_lblow_kneel",   6.0, 0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 2.0, -2.0),
+        TickPoseRow(27, 30, "lblow_dust_hands", "vic_lblow_crumple", 2.0, 0.0, 24.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0,  0.0),
+        TickPoseRow(31, 33, "idle",             "down",              0.0, 0.0, 24.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0,  0.0),
+    ),
+)
+
+# Move 32: Eye Poke / Eye Rake v2 Upgrade (36 ticks / 600 ms, impact t=17; MUST end idle / hit!)
+EYE_RAKE_V2_SPEC = PairedMoveSpec(
+    move_id="EYE RAKE",
+    input_btn="X",
+    end_tick=36,
+    primary_impact_tick=17,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="hit",
+    sfx_ticks=((12, "whiff"), (17, "punch_1")),
+    poses=(
+        TickPoseRow(0,  8,  "erake_wind",      "grapple_lock",     0.0, 0.0, 18.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(9,  16, "erake_swipe",     "grapple_lock",     6.0, 0.0, 18.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(17, 21, "erake_swipe",     "vic_erake_flinch", 8.0, 0.0, 22.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(22, 26, "erake_laugh",     "vic_blinded_1",    4.0, 0.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(27, 29, "erake_ref_plead", "vic_blinded_2",    2.0, 0.0, 34.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(30, 31, "erake_ref_plead", "vic_blinded_grope",2.0, 0.0, 36.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(32, 35, "idle",            "hit_stagger",      0.0, 0.0, 38.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+    ),
+)
+
+# Move 33: Back Rake & Hair-Pull Mat Slam (44 ticks / 733 ms, impact t=22, bounce t=28)
+HAIR_PULL_MAT_SLAM_SPEC = PairedMoveSpec(
+    move_id="HAIR-PULL MAT SLAM",
+    input_btn="B",
+    end_tick=44,
+    primary_impact_tick=22,
+    secondary_landing_tick=28,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (16, "whiff"), (22, "slam"), (28, "bounce")),
+    poses=(
+        TickPoseRow(0,  5,  "hairslam_back_rake", "hit_stagger",       0.0, 0.0,  16.0,  0.0, False, False, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(6,  9,  "hairslam_grab",      "vic_hair_yank",     2.0, 0.0,  16.0,  0.0, False, False, None, (0.0, 0.0), True, False, "collar", 2.0, -2.0),
+        TickPoseRow(10, 21, "hairslam_whip",      "vic_hair_arc",      6.0, 0.0, -18.0, 22.0, False, False, None, (0.0, 0.0), True, True,  "collar", 2.0, -2.0),
+        TickPoseRow(22, 27, "hairslam_finish",    "vic_hair_mat_slap", 8.0, 0.0, -42.0,  0.0, False, True,  None, (0.0, 0.0), True, False, "none",   2.0, -2.0),
+        TickPoseRow(28, 34, "hairslam_strut",     "vic_mat_bounce",    4.0, 0.0, -44.0,  5.0, False, True,  None, (0.0, 0.0), True, False, "none",   0.0,  0.0),
+        TickPoseRow(35, 43, "idle",               "down",              0.0, 0.0, -44.0,  0.0, False, True,  None, (0.0, 0.0), True, False, "none",   0.0,  0.0),
+    ),
+)
+
+# Move 34: Double Clothesline (46 ticks / 767 ms, impact t=22, bounce t=28; 3-actor Tag Double-Team!)
+DOUBLE_CLOTHESLINE_SPEC = PairedMoveSpec(
+    move_id="DOUBLE CLOTHESLINE",
+    input_btn="A",
+    end_tick=46,
+    primary_impact_tick=22,
+    secondary_landing_tick=28,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "tag_slap"), (22, "slam_heavy"), (22, "punch_3"), (28, "bounce")),
+    poses=(
+        TickPoseRow(0,  10, "dt_sync_prep",   "vic_dt_trapped",   0.0, 0.0, 28.0,  0.0, False, True, None, (0.0, 0.0), True, False, "none", -10.0, 0.0),
+        TickPoseRow(11, 21, "lariat_extend",  "vic_dt_trapped",  16.0, 0.0, 28.0,  0.0, False, True, None, (0.0, 0.0), True, False, "none", -10.0, 0.0),
+        TickPoseRow(22, 27, "lariat_extend",  "vic_lariat_flip", 22.0, 0.0, 48.0, 22.0, False, True, None, (0.0, 0.0), True, True,  "none", -10.0, 0.0),
+        TickPoseRow(28, 35, "dt_double_flex", "vic_dt_launch",   14.0, 0.0, 74.0,  8.0, False, True, None, (0.0, 0.0), True, False, "none",  -6.0, 0.0),
+        TickPoseRow(36, 41, "idle",           "fall",             4.0, 0.0, 82.0,  2.0, False, True, None, (0.0, 0.0), True, False, "none",  -2.0, 0.0),
+        TickPoseRow(42, 45, "idle",           "down",             0.0, 0.0, 84.0,  0.0, False, True, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+    ),
+)
+
+# Move 35: Hart Attack / Doomsday Clothesline (74 ticks / 1,233 ms, impact t=42, bounce t=49; 3-actor Tag Finisher!)
+HART_ATTACK_SPEC = PairedMoveSpec(
+    move_id="HART ATTACK",
+    input_btn="X",
+    end_tick=74,
+    primary_impact_tick=42,
+    secondary_landing_tick=49,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((6, "grab"), (34, "dive_whoosh"), (42, "slam_finisher"), (49, "bounce")),
+    poses=(
+        TickPoseRow(0,  11, "run",              "vic_hart_held",     -28.0,  0.0,  26.0,  8.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, -2.0),
+        TickPoseRow(12, 22, "run",              "vic_hart_held",     -56.0,  0.0,  26.0, 14.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, -2.0),
+        TickPoseRow(23, 33, "hart_lariat_wind", "vic_hart_held",     -22.0,  0.0,  26.0, 14.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, -2.0),
+        TickPoseRow(34, 41, "hart_fly_lariat",  "vic_hart_held",      12.0, 34.0,  26.0, 14.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, -2.0),
+        TickPoseRow(42, 44, "hart_hit",         "vic_hart_neck_snap", 26.0, 14.0,  16.0, 32.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, -2.0),
+        TickPoseRow(45, 48, "hart_hit",         "vic_hart_whip_flip", 26.0,  6.0,   6.0, 36.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, -2.0),
+        TickPoseRow(49, 57, "hart_cover_ready", "vic_mat_bounce",     24.0,  0.0, -18.0, 10.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0,  0.0),
+        TickPoseRow(58, 66, "getup_push",       "down",               10.0,  0.0, -22.0,  0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0,  0.0),
+        TickPoseRow(67, 73, "idle",             "down",                0.0,  0.0, -22.0,  0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0,  0.0),
+    ),
+)
+
+
+def evaluate_tag_partner_frame(move_name: str, tick: int) -> tuple[str, float, float, float, bool] | None:
+    """Return 3rd-actor Apron Partner (pose, df, du, dl, same_facing_as_legal) for Tag Team Double-Teams."""
+    if move_name == "DOUBLE CLOTHESLINE":
+        if tick <= 5:
+            return ("dt_apron_reach", -6.0, 4.0, 14.0, True)
+        if tick <= 10:
+            return ("dt_sync_prep", 4.0, 0.0, 10.0, True)
+        if tick <= 27:
+            return ("dt_twin_lariat", 22.0 if tick >= 22 else 16.0, 0.0, 10.0, True)
+        if tick <= 35:
+            return ("dt_step_back", -8.0, 0.0, 16.0, True)
+        if tick <= 41:
+            return ("dt_step_back", -22.0, 2.0, 22.0, True)
+        return ("idle", -30.0, 0.0, 24.0, True)
+    if move_name == "HART ATTACK":
+        if tick <= 11:
+            return ("hart_bearhug", 36.0, 0.0, 2.0, False)
+        if tick <= 41:
+            return ("hart_bearhug_lift", 36.0, 0.0, 2.0, False)
+        if tick <= 48:
+            return ("hart_release", 44.0, 0.0, 4.0, False)
+        if tick <= 66:
+            return ("hart_partner_exit", 24.0 if tick <= 57 else 4.0, 2.0 if tick > 57 else 0.0, 14.0 if tick <= 57 else 22.0, False)
+        return ("idle", -12.0, 0.0, 24.0, False)
+    return None
+
+
+# Graceful missing-sheet fallback chain for every Pack 07 pose key when `<id>_pack07_heel_tag_v2.png` is absent
+PACK07_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    # Move 31: LOW BLOW
+    "lblow_drop": ("getup_knee", "scoop_crouch", "idle"),
+    "lblow_strike": ("punch", "haymaker", "idle"),
+    "lblow_smirk": ("taunt", "idle"),
+    "lblow_mule_kick": ("kick", "punch", "idle"),
+    "lblow_dust_hands": ("idle", "taunt"),
+    "lblow_ref_peek": ("grapple_lock", "idle"),
+    "vic_lblow_jolt": ("hit_stagger", "gut_hit", "hit", "idle"),
+    "vic_lblow_kneel": ("getup_knee", "gut_hit", "down", "idle"),
+    "vic_lblow_crumple": ("down", "fall", "idle"),
+    # Move 32: EYE RAKE v2
+    "erake_wind": ("eye_rake_wind", "grapple_lock", "grapple", "idle"),
+    "erake_swipe": ("eye_rake_swipe", "punch", "grapple", "idle"),
+    "erake_laugh": ("taunt", "idle"),
+    "erake_thumb_jab": ("eye_rake_swipe", "punch", "idle"),
+    "erake_ref_plead": ("idle", "taunt"),
+    "vic_erake_flinch": ("vic_blinded", "hit_stagger", "hit", "idle"),
+    "vic_blinded_1": ("vic_blinded", "hit_stagger", "hit", "idle"),
+    "vic_blinded_2": ("vic_blinded", "hit_stagger", "hit", "idle"),
+    "vic_blinded_grope": ("vic_blinded", "hit_stagger", "hit", "idle"),
+    # Move 33: HAIR-PULL MAT SLAM
+    "hairslam_grab": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "hairslam_whip": ("whip_hurl", "grapple_waistlock", "slam_drive", "idle"),
+    "hairslam_finish": ("idle", "slam_drive"),
+    "hairslam_back_rake": ("punch", "chop_contact", "grapple", "idle"),
+    "hairslam_strut": ("taunt", "idle"),
+    "vic_hair_yank": ("hit_stagger", "hit", "idle"),
+    "vic_hair_arc": ("fall", "hit", "idle"),
+    "vic_hair_mat_slap": ("vic_mat_bounce", "down", "fall", "idle"),
+    # Move 34: DOUBLE CLOTHESLINE
+    "dt_sync_prep": ("run", "clothesline", "idle"),
+    "dt_twin_lariat": ("lariat_extend", "clothesline", "punch", "idle"),
+    "dt_step_back": ("idle", "walk"),
+    "dt_apron_reach": ("run", "walk", "idle"),
+    "dt_double_flex": ("taunt", "idle"),
+    "vic_dt_trapped": ("hit_stagger", "grapple_lock", "idle"),
+    "vic_dt_launch": ("vic_lariat_flip", "fall", "down", "idle"),
+    # Move 35: HART ATTACK
+    "hart_bearhug": ("grapple_waistlock", "grapple_lock", "grapple", "idle"),
+    "hart_bearhug_lift": ("grapple_waistlock", "overhead_hold", "lift", "idle"),
+    "hart_lariat_wind": ("run", "lariat_prep", "idle"),
+    "hart_fly_lariat": ("lariat_extend", "clothesline", "dive_apex", "idle"),
+    "hart_hit": ("lariat_extend", "clothesline", "punch", "idle"),
+    "hart_release": ("idle", "taunt"),
+    "hart_cover_ready": ("getup_knee", "pin_cover", "idle"),
+    "hart_partner_exit": ("idle", "walk"),
+    "vic_hart_held": ("hit_stagger", "grapple_lock", "hit", "idle"),
+    "vic_hart_neck_snap": ("vic_lariat_whip", "vic_lariat_flip", "fall", "idle"),
+    "vic_hart_whip_flip": ("vic_lariat_flip", "fall", "down", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
@@ -1766,6 +1963,7 @@ PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK04_POSE_FALLBACKS,
     **PACK05_POSE_FALLBACKS,
     **PACK06_POSE_FALLBACKS,
+    **PACK07_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -1807,6 +2005,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "SUPERPLEX": SUPERPLEX_SPEC,
     "FLYING CROSSBODY": FLYING_CROSSBODY_SPEC,
     "FROG SPLASH": FROG_SPLASH_SPEC,
+    "LOW BLOW": LOW_BLOW_SPEC,
+    "EYE RAKE": EYE_RAKE_V2_SPEC,
+    "HAIR-PULL MAT SLAM": HAIR_PULL_MAT_SLAM_SPEC,
+    "DOUBLE CLOTHESLINE": DOUBLE_CLOTHESLINE_SPEC,
+    "HART ATTACK": HART_ATTACK_SPEC,
 }
 
 

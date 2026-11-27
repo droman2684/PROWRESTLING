@@ -261,6 +261,28 @@ PACK06_ACTIVE_KEYS: tuple[str, ...] = tuple(
 )
 PACK06_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack07_heel_tag_v2.png
+# Pack 07 — Heel Dirty Tactics & Tag Team Double Teams: Low Blow, Eye Rake v2, Hair-Pull Mat Slam, Double Clothesline, Hart Attack!
+PACK07_HEEL_TAG_V2_SHEET_KEYS = (
+    ("lblow_drop", "lblow_strike", "lblow_smirk", "vic_lblow_jolt",
+     "vic_lblow_kneel", "erake_wind", "erake_swipe", "erake_laugh"),
+    ("vic_erake_flinch", "vic_blinded_1", "vic_blinded_2", "hairslam_grab",
+     "hairslam_whip", "hairslam_finish", "vic_hair_yank", "vic_hair_arc"),
+    ("dt_sync_prep", "dt_twin_lariat", "dt_step_back", "vic_dt_trapped",
+     "hart_bearhug", "hart_fly_lariat", "hart_hit", "hart_release"),
+    ("vic_hart_held", "vic_hart_whip_flip", "lblow_mule_kick", "lblow_dust_hands",
+     "vic_lblow_crumple", "erake_thumb_jab", "vic_blinded_grope", "hairslam_back_rake"),
+    ("hairslam_strut", "vic_hair_mat_slap", "dt_apron_reach", "dt_double_flex",
+     "vic_dt_launch", "hart_bearhug_lift", "hart_lariat_wind", "hart_cover_ready"),
+    ("hart_partner_exit", "vic_hart_neck_snap", "erake_ref_plead", "lblow_ref_peek",
+     "p07_pad_r5c4", "p07_pad_r5c5", "p07_pad_r5c6", "p07_pad_r5c7"),
+)
+PACK07_RESERVED_KEYS: frozenset[str] = frozenset({"p07_pad_r5c4", "p07_pad_r5c5", "p07_pad_r5c6", "p07_pad_r5c7"})
+PACK07_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK07_HEEL_TAG_V2_SHEET_KEYS for k in row if k not in PACK07_RESERVED_KEYS
+)
+PACK07_V2_CACHE_VERSION = 1
+
 
 def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
     """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
@@ -1872,6 +1894,19 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("frog_impact", "frog_extend", "frog_tuck", "frog_apex_spread"):
         out["frog_belly"] = [fx(cx), up(bb.bottom - max(4.0, bb.h * 0.22))]
 
+    # Pack 07 Heel Dirty Tactics & Tag Team Double Teams anatomical anchors
+    out["low_drive"] = [fx(cx + bb.w * 0.16), up(bb.y + bb.h * 0.56)]
+    out["eye_rake"] = [fx(_band_x_edge(0.08, 0.34, right=True) - 2.0), up(bb.y + bb.h * 0.22)]
+    out["hair_yank"] = [fx(_band_x_edge(0.08, 0.34, right=True) - 3.0), up(bb.y + bb.h * 0.18)]
+    out["twin_lariat"] = [fx(_band_x_edge(0.22, 0.52, right=True) - 2.0), up(bb.y + bb.h * 0.34)]
+    out["hart_bearhug"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.42)]
+    if pose_name in ("lblow_strike", "lblow_mule_kick"):
+        out["low_drive"] = [fx(_band_x_edge(0.42, 0.74, right=True) - 2.0), up(bb.y + bb.h * 0.54)]
+    elif pose_name in ("erake_swipe", "erake_thumb_jab"):
+        out["eye_rake"] = [fx(_band_x_edge(0.10, 0.38, right=True) - 1.0), up(bb.y + bb.h * 0.24)]
+    elif pose_name in ("hart_bearhug", "hart_bearhug_lift"):
+        out["hart_bearhug"] = [fx(cx + bb.w * 0.16), up(bb.y + bb.h * 0.40)]
+
     return out
 
 
@@ -2918,6 +2953,106 @@ def _attach_pack06_aerial_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -
     return w_dict
 
 
+def _discover_pack07_heel_tag_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 07 Heel Dirty Tactics & Tag Team Double Teams 6x8 (1024x768) #FF00FF magenta sheet."""
+    wid = entry["id"]
+    p = os.path.join(assets_dir, f"{wid}_pack07_heel_tag_v2.png")
+    return p if os.path.exists(p) else None
+
+
+def _attach_pack07_heel_tag_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 07 Heel & Tag Double-Team v2 sidecar sheet without touching CACHE_VERSION=26!"""
+    wid = entry["id"]
+    sheet_p = _discover_pack07_heel_tag_v2_sheet(assets_dir, entry)
+    p07_cache_dir = os.path.join(assets_dir, "cache_32bit", "p07_v2")
+    anchors: dict[str, dict[str, list[float]]] = dict(w_dict.get("_fg_anchors") or {})
+
+    if sheet_p is not None:
+        os.makedirs(p07_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK07_V2_CACHE_VERSION,
+            "sheet": os.path.basename(sheet_p),
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p07_cache_dir, f"p07v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p07_anims = _load_single_atlas(p07_cache_dir, meta["data"])
+                    for k, val in p07_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p07_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference poses (`erake_wind` R0C5 / `hairslam_finish` R1C5)
+            ref_h = max(p07_grid[0][5].get_height(), p07_grid[1][5].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p07_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p07_anims: dict[str, dict] = {}
+            p07_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "vic_lblow_crumple", "vic_hair_arc", "vic_hair_mat_slap",
+                "vic_dt_launch", "hart_fly_lariat", "vic_hart_whip_flip", "vic_hart_neck_snap",
+            }
+            for ridx, row_keys in enumerate(PACK07_HEEL_TAG_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK07_RESERVED_KEYS:
+                        continue
+                    cell_surf = p07_grid[ridx][cidx]
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p07_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p07_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p07_anims[pose_name]
+            if p07_anims:
+                anchors.update(p07_anchors)
+                p07_data = _dump_single_atlas(p07_cache_dir, f"atlas_p07v2_{wid}.png", p07_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p07_data, "anchors": p07_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -2941,7 +3076,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_pack03_grapples_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack04_rear_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack05_ground_v2_poses(assets_dir, entry, loaded)
-                return _attach_pack06_aerial_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_pack06_aerial_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack07_heel_tag_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -2959,7 +3095,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_pack03_grapples_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack04_rear_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack05_ground_v2_poses(assets_dir, entry, w_dict)
-    return _attach_pack06_aerial_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_pack06_aerial_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack07_heel_tag_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

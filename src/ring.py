@@ -850,6 +850,11 @@ class WrestlingRing:
                 return cid, cx, cy
         return None
 
+    def is_near_team_corner(self, x: float, y: float, team_id: int, radius: float = 115.0) -> bool:
+        """True if (x, y) is inside Tag Team corner double-team activation zone (Team 0 = TL, Team 1 = TR)."""
+        cx, cy = (294.0, 290.0) if int(team_id) == 0 else (986.0, 290.0)
+        return math.hypot(float(x) - cx, float(y) - cy) <= float(radius)
+
     def try_pickup_ringside_weapon(self, x: float, y: float, radius: float = 96.0) -> str:
         """Pick up the closest available ringside weapon ('chair', 'kendo_stick', or 'bell_hammer')."""
         cands: list[tuple[float, str]] = []

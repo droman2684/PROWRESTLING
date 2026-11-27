@@ -252,6 +252,8 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "FIST DROP": "head",
     "fist_drop": "head",
     "CORNER 10-PUNCH": "head",
+    "HAIR-PULL MAT SLAM": "head",
+    "HART ATTACK": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -265,6 +267,8 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     # Torso / Back targeting
     "CAMEL CLUTCH": "torso",
     "ABDOMINAL STRETCH": "torso",
+    "LOW BLOW": "torso",
+    "DOUBLE CLOTHESLINE": "torso",
     "STINGER SPLASH": "torso",
     "CORNER AVALANCHE": "torso",
     "SUPERPLEX": "torso",
@@ -734,6 +738,77 @@ def apply_superplex_self_sell(attacker, self_dmg: float = 2.2) -> float:
     new_dmg = min(98.0, cur + float(self_dmg))
     attacker.damage = new_dmg
     return new_dmg
+
+
+DIRTY_HEEL_IDS: frozenset[str] = frozenset({"flair", "piper", "dibiase", "jake", "rude", "hall", "owen"})
+FOUL_MOVE_IDS: frozenset[str] = frozenset({"LOW BLOW", "EYE RAKE"})
+
+
+def resolve_foul_impact(move_id: str, attacker, defender, ref, dq_enabled: bool) -> dict:
+    """Sprint 2 & Pack 07 Ref-watched 2-strike DQ & dirty_heel behind-the-ref momentum bonus.
+
+    Applies identically to LOW BLOW and EYE RAKE on primary impact tick.
+    """
+    mid = str(move_id or "").strip().upper()
+    aid = str(_attr_or_key(attacker, "roster_id", _attr_or_key(attacker, "id", "")) or "").lower()
+    align = str(_attr_or_key(attacker, "alignment", "face") or "face")
+    trait = str(_attr_or_key(attacker, "trait", "") or "")
+    is_dirty_heel = (align == "heel") or (trait == "dirty_heel") or (aid in DIRTY_HEEL_IDS)
+
+    ref_watching = False
+    if ref is not None and not bool(getattr(ref, "is_bumped", False)):
+        if hasattr(ref, "is_watching"):
+            try:
+                ref_watching = bool(ref.is_watching(float(getattr(attacker, "x", 640.0)), float(getattr(attacker, "y", 360.0))))
+            except TypeError:
+                ref_watching = bool(ref.is_watching(attacker, defender))
+
+    # Preserve Sprint 2 `id(wrestler)` key on real Wrestlers while supporting dummy `.team` unit mocks!
+    warn_key = getattr(attacker, "team", id(attacker))
+    if ref_watching and dq_enabled:
+        ref.dq_warnings[warn_key] = ref.dq_warnings.get(warn_key, 0) + 1
+        strikes = ref.dq_warnings[warn_key]
+        return {
+            "sfx": "ref_whistle",
+            "dq_triggered": strikes >= 2,
+            "dq_warning_count": strikes,
+            "dirty_heel_bonus": 0.0,
+            "commentary": "grapple_foul",
+        }
+
+    bonus = 6.0 if (is_dirty_heel and mid == "LOW BLOW") else (4.0 if is_dirty_heel else 0.0)
+    return {
+        "sfx": "crowd_boo",
+        "dq_triggered": False,
+        "dq_warning_count": ref.dq_warnings.get(warn_key, 0) if ref is not None else 0,
+        "dirty_heel_bonus": bonus,
+        "commentary": "grapple_foul",
+    }
+
+
+def try_corner_double_team(legal_attacker, partner, defender, ring, match_mode: str) -> str | None:
+    """Tag Team corner double-team activation near own team corner while partner is on apron.
+
+    - If legal_attacker.momentum >= 75.0 -> triggers 'HART ATTACK' (consumes 50.0 momentum).
+    - Otherwise -> triggers 'DOUBLE CLOTHESLINE'.
+    """
+    if str(match_mode or "").upper() != "TAG TEAM" or partner is None or getattr(partner, "role", "") != "apron":
+        return None
+    team_id = int(getattr(legal_attacker, "team_id", getattr(legal_attacker, "team", 0)) or 0)
+    if ring is None or not hasattr(ring, "is_near_team_corner"):
+        return None
+    if not ring.is_near_team_corner(float(getattr(legal_attacker, "x", 640.0)), float(getattr(legal_attacker, "y", 360.0)), team_id):
+        return None
+    if float(getattr(legal_attacker, "momentum", 0.0) or 0.0) >= 75.0:
+        return "HART ATTACK"
+    return "DOUBLE CLOTHESLINE"
+
+
+def execute_hart_attack_resources(legal_attacker, telemetry) -> None:
+    """Consume 50.0 Legal momentum (distinct from solo 100%) and credit Tag Team Finisher telemetry."""
+    legal_attacker.momentum = max(0.0, float(getattr(legal_attacker, "momentum", 0.0) or 0.0) - 50.0)
+    if telemetry is not None:
+        telemetry.finishers_hit += 1
 
 
 # =============================================================================
