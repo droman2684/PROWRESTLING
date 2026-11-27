@@ -251,6 +251,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "leg_drop": "head",
     "FIST DROP": "head",
     "fist_drop": "head",
+    "CORNER 10-PUNCH": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -264,6 +265,13 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     # Torso / Back targeting
     "CAMEL CLUTCH": "torso",
     "ABDOMINAL STRETCH": "torso",
+    "STINGER SPLASH": "torso",
+    "CORNER AVALANCHE": "torso",
+    "SUPERPLEX": "torso",
+    "FLYING CROSSBODY": "torso",
+    "FROG SPLASH": "torso",
+    "crossbody": "torso",
+    "frog_splash": "torso",
     "KNIFE-EDGE CHOP": "torso",
     "chop": "torso",
     "ARM DRAG": "torso",
@@ -662,6 +670,70 @@ def can_use_springboard(weight_class: str) -> bool:
 def turnbuckle_perch_z(weight_class: str) -> float:
     """Super-heavyweights step to the 2nd rope (z=58) for Avalanche/Banzai drops instead of top-rope dives."""
     return 58.0 if str(weight_class or "heavy") == "super_heavy" else 96.0
+
+
+SUPER_HEAVY_IDS: frozenset[str] = frozenset({"yokozuna", "earthquake", "nash", "sid"})
+
+
+def _is_super_heavy_actor(attacker) -> bool:
+    wc = str(_attr_or_key(attacker, "weight_class", "heavy") or "heavy")
+    aid = str(_attr_or_key(attacker, "roster_id", _attr_or_key(attacker, "id", "")) or "").lower()
+    return wc == "super_heavy" or aid in SUPER_HEAVY_IDS
+
+
+def can_use_pack06_move(attacker, move_id: str) -> bool:
+    """Pack 06 weight-class & alignment gating (preserves Sprint 2 super_heavy aerial limits)."""
+    mid = str(move_id or "").strip().upper()
+    is_sh = _is_super_heavy_actor(attacker)
+    wc = str(_attr_or_key(attacker, "weight_class", "heavy") or "heavy")
+    align = str(_attr_or_key(attacker, "alignment", "face") or "face")
+    style = str(_attr_or_key(attacker, "ai_style", "") or "")
+
+    if mid in ("STINGER SPLASH", "CORNER AVALANCHE"):
+        return True
+    if mid == "CORNER 10-PUNCH":
+        return (not is_sh) and align in ("face", "tweener")
+    if mid == "SUPERPLEX":
+        return not is_sh
+    if mid == "FLYING CROSSBODY":
+        return (not is_sh) and can_use_springboard(wc)
+    if mid == "FROG SPLASH":
+        if is_sh:
+            return False
+        return wc == "cruiser" or style in ("highflyer", "allrounder", "technical")
+    return False
+
+
+def get_corner_splash_branch(attacker) -> str:
+    """Super-heavyweights execute low-altitude CORNER AVALANCHE; cruiser/heavy execute leaping STINGER SPLASH."""
+    return "CORNER AVALANCHE" if _is_super_heavy_actor(attacker) else "STINGER SPLASH"
+
+
+def resolve_top_rope_dive_variant(attacker, victim, button: str) -> str:
+    """Resolve top-rope dive variant while preserving Sprint 2 super-heavyweight 2nd-rope gating.
+
+    - super_heavy at 2nd rope (z == 58.0) -> "2ND ROPE SPLASH"
+    - Button A vs standing foe -> "FLYING CROSSBODY" (counterable by Genesis try_midair_catch!)
+    - Button B vs downed foe   -> "FROG SPLASH" (or "DIVING ELBOW" fallback)
+    """
+    if _is_super_heavy_actor(attacker):
+        return "2ND ROPE SPLASH"
+    vic_state = str(_attr_or_key(victim, "state", "") or "") if victim is not None else ""
+    is_down = bool(_attr_or_key(victim, "is_down", False) or vic_state in ("down", "down_roll")) if victim is not None else False
+    btn_u = str(button or "").upper()
+    if btn_u == "A" and not is_down and can_use_pack06_move(attacker, "FLYING CROSSBODY"):
+        return "FLYING CROSSBODY"
+    if btn_u == "B" and is_down and can_use_pack06_move(attacker, "FROG SPLASH"):
+        return "FROG SPLASH"
+    return "DIVING ELBOW"
+
+
+def apply_superplex_self_sell(attacker, self_dmg: float = 2.2) -> float:
+    """Apply 2.2 self-sell damage to attacker on Top-Rope Superplex, strictly capped at 98.0 (never self-KOs!)."""
+    cur = float(getattr(attacker, "damage", 0.0) or 0.0)
+    new_dmg = min(98.0, cur + float(self_dmg))
+    attacker.damage = new_dmg
+    return new_dmg
 
 
 # =============================================================================

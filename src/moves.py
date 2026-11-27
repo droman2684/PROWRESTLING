@@ -37,6 +37,11 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "BELLY-TO-BELLY SUPLEX",
     "RUSSIAN LEG SWEEP",
     "FULL NELSON SLAM",
+    "CORNER 10-PUNCH",
+    "STINGER SPLASH",
+    "SUPERPLEX",
+    "FLYING CROSSBODY",
+    "FROG SPLASH",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
@@ -80,6 +85,14 @@ PACK05_MIDMATCH_SUBMISSIONS: frozenset[str] = frozenset({
     "BOSTON CRAB",
     "CAMEL CLUTCH",
     "ABDOMINAL STRETCH",
+})
+
+PACK06_AERIAL_MOVES: frozenset[str] = frozenset({
+    "CORNER 10-PUNCH",
+    "STINGER SPLASH",
+    "SUPERPLEX",
+    "FLYING CROSSBODY",
+    "FROG SPLASH",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -220,6 +233,37 @@ MOVE_DEFS = {
         "dur": 60.0 / 60.0, "dmg": 5.6, "impact_t": 38.0 / 60.0, "attacker_falls": False,
         "end_atk_dx": 0.0, "end_vic_dx": 76.0, "kind": "full_nelson_slam", "tier": "heavy",
         "tick_spec": True,
+    },
+    # Pack 06 — Corner Turnbuckle & Top-Rope High-Flying (60 Hz Tick-Authored Paired Specs!)
+    # Corner 10-Punch Mount (86 ticks / 1,433 ms, 5 arcade punch beats t=18/28/38/48/58 -> 5.0 dmg, +16 mom!)
+    "CORNER 10-PUNCH": {
+        "dur": 86.0 / 60.0, "dmg": 1.0, "impact_t": 18.0 / 86.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 14.0, "kind": "corner_10_punch", "tier": "neutral",
+        "tick_spec": True, "speed_scale": 0.50, "power_scale": 0.50,
+    },
+    # Stinger Splash / Corner Avalanche (48 ticks / 800 ms, impact t=22, bounce t=42)
+    "STINGER SPLASH": {
+        "dur": 48.0 / 60.0, "dmg": 5.2, "impact_t": 22.0 / 48.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 24.0, "kind": "stinger_splash", "tier": "heavy",
+        "tick_spec": True,
+    },
+    # Superplex (96 ticks / 1,600 ms, sky-high z=132, mega crash t=68, bounce t=74; triggers Instant Replay!)
+    "SUPERPLEX": {
+        "dur": 96.0 / 60.0, "dmg": 7.2, "impact_t": 68.0 / 96.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": -70.0, "kind": "superplex", "tier": "heavy",
+        "tick_spec": True, "power_scale": 0.50, "speed_scale": 0.50,
+    },
+    # Flying Crossbody (44 ticks / 733 ms, impact t=25, bounce t=34; pin-ready top-rope press!)
+    "FLYING CROSSBODY": {
+        "dur": 44.0 / 60.0, "dmg": 4.8, "impact_t": 25.0 / 44.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 86.0, "kind": "flying_crossbody", "tier": "neutral",
+        "tick_spec": True, "speed_scale": 0.60, "power_scale": 0.40,
+    },
+    # Frog Splash / Five-Star Diving Splash (50 ticks / 833 ms, peak z=134, impact t=32, bounce t=36)
+    "FROG SPLASH": {
+        "dur": 50.0 / 60.0, "dmg": 6.4, "impact_t": 32.0 / 50.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 76.0, "kind": "frog_splash", "tier": "heavy",
+        "tick_spec": True, "speed_scale": 0.55, "power_scale": 0.45,
     },
     # Pack 01 — Bread-and-Butter Basics (60 Hz Tick-Authored Paired Specs!)
     # Snapmare (42 ticks / 700 ms, impact tick 23; short stun fast ground setup)

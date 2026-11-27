@@ -106,6 +106,7 @@ from combat_rules import (
     can_use_big_boot,
     can_use_dropkick,
     can_use_pack05_ground_attack,
+    can_use_pack06_move,
     can_use_springboard,
     comeback_momentum_mult,
     compute_down_duration_rule,
@@ -115,6 +116,7 @@ from combat_rules import (
     limb_head_dizzy_mult,
     limb_speed_mult,
     limb_zone_for_move,
+    resolve_top_rope_dive_variant,
     stamina_fatigue_mult,
     strike_total_duration,
     trait_comeback_banner,
@@ -331,6 +333,7 @@ class Wrestler:
         self.strike_flavor: dict[str, str] = dict(meta.get("strike_flavor", {}))
         self.comeback_surge_timer: float = 0.0
         self.comeback_surge_used: bool = False
+        self.dive_variant: str = ""
         self._pending_trait_callout: str = ""
         self._heel_bailout_pending: bool = False
         # Sprint 2: Lightweight 3-Zone Limb Wear (0..100)
@@ -542,6 +545,7 @@ class Wrestler:
         if new_state != "dive":
             self.cage_dive = False
             self.ladder_dive = False
+            self.dive_variant = ""
         if new_state not in ("cage_climb", "cage_top", "cage_door"):
             self.cage_wall = ""
             self.cage_escape_prog = 0.0
@@ -684,12 +688,13 @@ class Wrestler:
             stam_cost = 7.0
         self.stamina = max(0.0, self.stamina - stam_cost)
 
-    def trigger_dive(self, sfx: SoundBank, from_cage: bool = False, from_ladder: bool = False, from_apron: bool = False, target: "Wrestler | None" = None) -> None:
-        """Genesis 0x0083CA Dynamic Target Homing Dive: computes exact flight arc onto target's chest!"""
+    def trigger_dive(self, sfx: SoundBank, from_cage: bool = False, from_ladder: bool = False, from_apron: bool = False, target: "Wrestler | None" = None, dive_variant: str = "") -> None:
+        """Genesis 0x0083CA Dynamic Target Homing Dive + Pack 06 Crossbody & Frog Splash aerial variants!"""
         self.start_state("dive")
         self.attack_momentum = True
         self.cage_dive = from_cage
         self.ladder_dive = from_ladder
+        self.dive_variant = str(dive_variant or "")
         if from_apron:
             self.ring_zone = "ring"
             self.outside_ring = False
@@ -698,6 +703,14 @@ class Wrestler:
         elif from_cage or from_ladder:
             self.z = max(140.0 if from_ladder else 145.0, self.z)
             self.vz = 185.0 if from_ladder else 175.0
+        elif self.dive_variant == "frog_splash":
+            self.z = max(96.0, self.z)
+            self.vz = 335.0
+            self.stamina = max(0.0, self.stamina - 7.2)
+        elif self.dive_variant == "crossbody":
+            self.z = max(96.0, self.z)
+            self.vz = 255.0
+            self.stamina = max(0.0, self.stamina - 5.8)
         else:
             self.z = max(96.0, self.z)
             self.vz = 265.0
@@ -2176,8 +2189,21 @@ class Wrestler:
             anim_key = "pin_cover"
             fallback_keys = ("getup", "idle")
         elif self.state == "dive":
-            # RR 0x060 Turnbuckle / Cage / Ladder Flying Dive: crisp native launch -> soar apex -> drop cels!
-            if self.vz > 120.0 and "dive_launch" in self.anims:
+            # RR 0x060 Turnbuckle / Cage / Ladder Flying Dive + Pack 06 Crossbody & Frog Splash native poses!
+            if self.dive_variant == "crossbody" and "xbody_soar" in self.anims:
+                anim_key = "xbody_launch" if self.vz > 130.0 else ("xbody_soar" if self.vz > -110.0 else "xbody_impact")
+                fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("dive_apex", "idle"))
+            elif self.dive_variant == "frog_splash" and "frog_tuck" in self.anims:
+                if self.vz > 150.0:
+                    anim_key = "frog_launch"
+                elif self.vz > 20.0:
+                    anim_key = "frog_tuck"
+                elif self.vz > -90.0:
+                    anim_key = "frog_apex_spread" if "frog_apex_spread" in self.anims else "frog_tuck"
+                else:
+                    anim_key = "frog_extend" if "frog_extend" in self.anims else "frog_impact"
+                fallback_keys = PACK_V2_POSE_FALLBACKS.get(anim_key, ("dive_apex", "idle"))
+            elif self.vz > 120.0 and "dive_launch" in self.anims:
                 anim_key = "dive_launch"
             elif self.vz > -90.0 and "dive_apex" in self.anims:
                 anim_key = "dive_apex"
@@ -3746,15 +3772,22 @@ class MatchSimulation:
             return
 
         if actor.state == "top_rope" and btn in ("A", "B"):
-            actor.trigger_dive(sfx, target=tgt)
+            dive_name = resolve_top_rope_dive_variant(actor, tgt, btn)
+            dv_key = "crossbody" if dive_name == "FLYING CROSSBODY" else ("frog_splash" if dive_name == "FROG SPLASH" else "")
+            actor.trigger_dive(sfx, target=tgt, dive_variant=dv_key)
             self.telemetry.strikes_started += 1
             self.telemetry.top_rope_dives += 1
-            is_sh = (actor.weight_class == "super_heavy")
-            self.telemetry.record_move("2ND ROPE SPLASH" if is_sh else "TOP ROPE DIVE")
+            self.telemetry.record_move(dive_name)
             self.commentary.trigger("top_dive", a=actor.name, priority=68, crowd_fx=self.crowd_fx, a_align=actor.alignment)
-            self.crowd_fx.trigger_pop(0.75)
-            self.callouts.append(FloatingCallout("2ND ROPE SPLASH!!" if is_sh else "TOP ROPE DIVE!!", actor.x, actor.y - 140.0, (255, 224, 72)))
+            self.crowd_fx.trigger_pop(0.90 if dv_key == "frog_splash" else 0.75)
+            lbl_dive = f"{dive_name}!!" if dive_name != "DIVING ELBOW" else "TOP ROPE DIVE!!"
+            self.callouts.append(FloatingCallout(lbl_dive, actor.x, actor.y - 140.0, (255, 224, 72)))
             return
+
+        if btn in ("A", "B") and actor.state in ("rope_run", "rope_rebound"):
+            for c in same_zone:
+                if c.state == "corner_stun" and self.match.try_corner_interaction(actor, c, sfx, kind="splash", callouts=self.callouts):
+                    return
 
         if btn == "A":
             actor.trigger_punch(sfx)
@@ -3781,6 +3814,9 @@ class MatchSimulation:
             for c in ordered:
                 if self.match.try_counter_running(actor, c, sfx):
                     self.callouts.append(FloatingCallout("COUNTER!", actor.x, actor.y - 120.0, (255, 228, 72)))
+                    return
+            for c in ordered:
+                if c.state == "corner_stun" and self.match.try_corner_interaction(actor, c, sfx, kind="grapple", stick_y=stick_y, callouts=self.callouts):
                     return
             for c in ordered:
                 bias_d = 0.55 if c.state in ("dizzy", "corner_stun") else 0.14

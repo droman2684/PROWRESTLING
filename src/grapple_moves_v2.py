@@ -1574,12 +1574,198 @@ PACK05_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     "vic_ab_hip_counter": ("hiptoss_hurl", "whip_hurl", "slam_drive", "idle"),
 }
 
+# =============================================================================
+#  PACK 06 — CORNER TURNBUCKLE & TOP-ROPE HIGH-FLYING (60 Hz Synchronized Specs!)
+#  CORNER 10-PUNCH (86t) | STINGER SPLASH / AVALANCHE (48t/22) | SUPERPLEX (96t/68)
+#  FLYING CROSSBODY (44t/25) | FROG SPLASH (50t/32)
+# =============================================================================
+
+# Move 26: Corner 10-Punch Mount (86 ticks / 1,433 ms, 5 arcade punch beats at t=18, 28, 38, 48, 58!)
+CORNER_10_PUNCH_SPEC = PairedMoveSpec(
+    move_id="CORNER 10-PUNCH",
+    input_btn="X",
+    end_tick=86,
+    primary_impact_tick=None,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((6, "rope"),),
+    multi_impact_ticks=(
+        (18, 1.0, "punch_1", "head"),
+        (28, 1.0, "punch_2", "head"),
+        (38, 1.0, "punch_1", "head"),
+        (48, 1.0, "punch_2", "head"),
+        (58, 1.0, "punch_3", "head"),
+    ),
+    poses=(
+        TickPoseRow(0,  14, "c10_climb",     "corner_stun",   18.0, 28.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(15, 17, "c10_wind",      "corner_stun",   22.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(18, 23, "c10_punch",     "vic_c10_hit_1", 24.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(24, 27, "c10_wind",      "vic_c10_hit_1", 22.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(28, 33, "c10_punch_alt", "vic_c10_hit_2", 24.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(34, 37, "c10_wind",      "vic_c10_hit_2", 22.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(38, 43, "c10_punch",     "vic_c10_hit_1", 24.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(44, 47, "c10_wind",      "vic_c10_hit_1", 22.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(48, 53, "c10_punch_alt", "vic_c10_hit_2", 24.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(54, 57, "c10_wind",      "vic_c10_hit_2", 22.0, 34.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(58, 63, "c10_fist_pump", "vic_c10_slump", 24.0, 36.0, 30.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(64, 75, "c10_hop_off",   "fall",           8.0, 12.0, 20.0, 4.0, False, True, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(76, 85, "idle",          "down",           0.0,  0.0, 14.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+    ),
+)
+
+# Move 27: Stinger Splash / Corner Avalanche (48 ticks / 800 ms, impact t=22, bounce t=42)
+STINGER_SPLASH_SPEC = PairedMoveSpec(
+    move_id="STINGER SPLASH",
+    input_btn="A",
+    end_tick=48,
+    primary_impact_tick=22,
+    secondary_landing_tick=42,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((11, "dive_whoosh"), (22, "corner_crash"), (40, "mat"), (42, "bounce")),
+    poses=(
+        TickPoseRow(0,  10, "run",               "corner_stun",         14.0,  0.0, 44.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(11, 21, "csplash_leap",      "corner_stun",         32.0, 42.0, 44.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(22, 28, "csplash_impact",    "vic_csplash_squash",  40.0, 28.0, 44.0, 2.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(29, 37, "csplash_land",      "vic_csplash_rebound", 22.0,  0.0, 34.0, 6.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(38, 43, "csplash_backpedal", "fall",                 8.0,  0.0, 26.0, 2.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(44, 47, "idle",              "down",                 0.0,  0.0, 24.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+    ),
+)
+
+# Move 28: Superplex (96 ticks / 1,600 ms, peak z=132, mega mat crash t=68, bounce t=74; cruiser & heavy only!)
+SUPERPLEX_SPEC = PairedMoveSpec(
+    move_id="SUPERPLEX",
+    input_btn="X",
+    end_tick=96,
+    primary_impact_tick=68,
+    secondary_landing_tick=74,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((18, "rope"), (46, "lift"), (68, "slam_finisher"), (74, "bounce")),
+    poses=(
+        TickPoseRow(0,  14, "splex_hoist",    "vic_splex_perch",     24.0, 18.0,  38.0,  64.0, False, True,  None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(15, 22, "splex_step_up",  "vic_splex_perch",     28.0, 42.0,  40.0,  92.0, False, True,  None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(23, 31, "climb_l",        "vic_splex_dazed_top", 30.0, 56.0,  40.0,  92.0, False, True,  None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(32, 40, "climb_r",        "vic_splex_dazed_top", 30.0, 64.0,  40.0,  92.0, False, True,  None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(41, 52, "splex_lock_top", "vic_splex_lock_top",  30.0, 68.0,  38.0,  96.0, False, True,  None, (0.0, 0.0), True, False, "collar", 0.0, 0.0),
+        TickPoseRow(53, 60, "splex_arc_1",    "vic_splex_inv_1",     10.0, 88.0,   6.0, 132.0, False, True,  None, (0.0, 0.0), True, True,  "collar", 0.0, 0.0),
+        TickPoseRow(61, 67, "splex_arc_2",    "vic_splex_inv_2",    -18.0, 46.0, -38.0,  68.0, False, False, None, (0.0, 0.0), True, True,  "collar", 0.0, 0.0),
+        TickPoseRow(68, 73, "splex_impact",   "vic_splex_impact",   -28.0,  0.0, -64.0,   0.0, False, False, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(74, 82, "down",           "vic_mat_bounce",     -28.0,  0.0, -68.0,  10.0, False, False, None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(83, 90, "getup_elbow",    "down",               -14.0,  0.0, -70.0,   0.0, False, True,  None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(91, 95, "idle",           "down",                 0.0,  0.0, -70.0,   0.0, False, True,  None, (0.0, 0.0), True, False, "none",   0.0, 0.0),
+    ),
+)
+
+# Move 29: Flying Crossbody (44 ticks / 733 ms, impact t=25, bounce t=34; pin-ready top-rope press!)
+FLYING_CROSSBODY_SPEC = PairedMoveSpec(
+    move_id="FLYING CROSSBODY",
+    input_btn="A",
+    end_tick=44,
+    primary_impact_tick=25,
+    secondary_landing_tick=34,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((2, "dive_whoosh"), (25, "slam"), (34, "bounce")),
+    poses=(
+        TickPoseRow(0,  8,  "xbody_launch",     "idle",              12.0, 96.0, 78.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(9,  24, "xbody_soar",       "vic_brace",         48.0, 56.0, 78.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(25, 33, "xbody_impact",     "vic_xbody_caught",  74.0, 18.0, 82.0, 8.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(34, 39, "xbody_roll_cover", "vic_xbody_flatten", 82.0,  0.0, 86.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(40, 43, "idle",             "down",               0.0,  0.0, 86.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+    ),
+)
+
+# Move 30: Frog Splash / Five-Star Diving Splash (50 ticks / 833 ms, peak z=134, impact t=32, bounce t=36)
+FROG_SPLASH_SPEC = PairedMoveSpec(
+    move_id="FROG SPLASH",
+    input_btn="B",
+    end_tick=50,
+    primary_impact_tick=32,
+    secondary_landing_tick=36,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((3, "dive_whoosh"), (32, "slam_finisher"), (36, "bounce")),
+    poses=(
+        TickPoseRow(0,  10, "frog_launch",      "down",               18.0, 126.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(11, 15, "frog_tuck",        "down",               42.0, 134.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(16, 20, "frog_apex_spread", "down",               50.0, 134.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(21, 31, "frog_extend",      "down",               68.0,  54.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, True,  "none", 0.0, 0.0),
+        TickPoseRow(32, 35, "frog_impact",      "vic_frog_flattened", 76.0,   4.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(36, 38, "frog_bounce",      "vic_mat_bounce",     70.0,  14.0, 76.0, 6.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(39, 40, "frog_rib_clutch",  "vic_mat_bounce",     66.0,   6.0, 76.0, 2.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(41, 46, "getup_knee",       "down",               38.0,   0.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+        TickPoseRow(47, 49, "idle",             "down",                0.0,   0.0, 76.0, 0.0, False, True, None, (0.0, 0.0), True, False, "none", 0.0, 0.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 06 pose key when `<id>_pack06_aerial_v2.png` is absent
+PACK06_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    # Move 26: CORNER 10-PUNCH
+    "c10_climb": ("climb_l", "lift", "grapple", "idle"),
+    "c10_wind": ("climb_r", "taunt", "punch", "idle"),
+    "c10_punch": ("punch", "haymaker", "idle"),
+    "c10_punch_alt": ("punch_cross", "punch", "idle"),
+    "c10_fist_pump": ("taunt", "lift", "idle"),
+    "c10_hop_off": ("dive_launch", "getup_knee", "idle"),
+    "vic_c10_hit_1": ("corner_stun", "hit", "idle"),
+    "vic_c10_hit_2": ("corner_stun", "hit", "idle"),
+    "vic_c10_slump": ("corner_stun", "dizzy", "hit", "idle"),
+    # Move 27: STINGER SPLASH / CORNER AVALANCHE
+    "csplash_leap": ("dive_launch", "dive_apex", "run", "idle"),
+    "csplash_impact": ("dive_apex", "dive_drop", "clothesline", "idle"),
+    "csplash_land": ("getup_knee", "scoop_crouch", "idle"),
+    "csplash_backpedal": ("idle", "walk"),
+    "cavalanche_charge": ("run", "clothesline", "idle"),
+    "cavalanche_crush": ("clothesline", "slam_drive", "idle"),
+    "vic_csplash_squash": ("corner_stun", "gut_hit", "hit", "idle"),
+    "vic_csplash_rebound": ("hit_stagger", "corner_stun", "hit", "idle"),
+    # Move 28: SUPERPLEX
+    "splex_hoist": ("grapple_lock", "lift", "grapple", "idle"),
+    "splex_step_up": ("climb_l", "lift", "idle"),
+    "splex_lock_top": ("climb_r", "suplex_hold", "lift", "idle"),
+    "splex_arc_1": ("suplex_bridge", "fall", "idle"),
+    "splex_arc_2": ("fall", "down", "idle"),
+    "splex_impact": ("down", "fall", "idle"),
+    "vic_splex_perch": ("corner_stun", "top_rope_ready", "idle"),
+    "vic_splex_dazed_top": ("corner_stun", "dizzy", "idle"),
+    "vic_splex_lock_top": ("corner_stun", "vic_facelocked", "idle"),
+    "vic_splex_inv_1": ("vic_suplex_vert", "fall", "idle"),
+    "vic_splex_inv_2": ("fall", "vic_overhead_flat", "idle"),
+    "vic_splex_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    # Move 29: FLYING CROSSBODY
+    "xbody_launch": ("dive_launch", "dive_apex", "idle"),
+    "xbody_soar": ("dive_apex", "dive_drop", "fall", "idle"),
+    "xbody_impact": ("dive_drop", "down", "idle"),
+    "xbody_roll_cover": ("pin_cover", "getup_knee", "idle"),
+    "vic_brace": ("block", "hit", "idle"),
+    "vic_xbody_caught": ("fall", "hit", "idle"),
+    "vic_xbody_flatten": ("down", "vic_mat_bounce", "idle"),
+    # Move 30: FROG SPLASH
+    "frog_launch": ("dive_launch", "lift", "idle"),
+    "frog_tuck": ("dive_apex", "dive_launch", "idle"),
+    "frog_apex_spread": ("dive_apex", "dive_drop", "idle"),
+    "frog_extend": ("dive_drop", "dive_apex", "idle"),
+    "frog_impact": ("down", "dive_drop", "idle"),
+    "frog_bounce": ("getup_elbow", "getup_knee", "down", "idle"),
+    "frog_rib_clutch": ("getup_knee", "getup_elbow", "idle"),
+    "vic_frog_flattened": ("vic_mat_bounce", "down", "idle"),
+}
+
 PACK_V2_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
     **PACK01_POSE_FALLBACKS,
     **PACK02_POSE_FALLBACKS,
     **PACK03_POSE_FALLBACKS,
     **PACK04_POSE_FALLBACKS,
     **PACK05_POSE_FALLBACKS,
+    **PACK06_POSE_FALLBACKS,
 }
 
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
@@ -1616,6 +1802,11 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "BOSTON CRAB": BOSTON_CRAB_SPEC,
     "CAMEL CLUTCH": CAMEL_CLUTCH_SPEC,
     "ABDOMINAL STRETCH": ABDOMINAL_STRETCH_SPEC,
+    "CORNER 10-PUNCH": CORNER_10_PUNCH_SPEC,
+    "STINGER SPLASH": STINGER_SPLASH_SPEC,
+    "SUPERPLEX": SUPERPLEX_SPEC,
+    "FLYING CROSSBODY": FLYING_CROSSBODY_SPEC,
+    "FROG SPLASH": FROG_SPLASH_SPEC,
 }
 
 

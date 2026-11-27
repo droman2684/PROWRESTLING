@@ -239,6 +239,28 @@ PACK05_ACTIVE_KEYS: tuple[str, ...] = tuple(
 )
 PACK05_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack06_aerial_v2.png
+# Pack 06 — Corner Turnbuckle & Top-Rope High-Flying: Corner 10-Punch, Stinger Splash/Avalanche, Superplex, Flying Crossbody, Frog Splash!
+PACK06_AERIAL_V2_SHEET_KEYS = (
+    ("c10_climb", "c10_wind", "c10_punch", "c10_hop_off",
+     "vic_c10_hit_1", "vic_c10_hit_2", "csplash_leap", "csplash_impact"),
+    ("csplash_land", "vic_csplash_squash", "cavalanche_charge", "cavalanche_crush",
+     "splex_hoist", "splex_lock_top", "splex_arc_1", "splex_arc_2"),
+    ("splex_impact", "vic_splex_perch", "vic_splex_lock_top", "vic_splex_inv_1",
+     "vic_splex_inv_2", "vic_splex_impact", "xbody_launch", "xbody_soar"),
+    ("xbody_impact", "vic_brace", "vic_xbody_caught", "frog_launch",
+     "frog_tuck", "frog_extend", "frog_impact", "frog_bounce"),
+    ("c10_punch_alt", "c10_fist_pump", "vic_c10_slump", "vic_csplash_rebound",
+     "splex_step_up", "vic_splex_dazed_top", "xbody_roll_cover", "vic_xbody_flatten"),
+    ("frog_apex_spread", "frog_rib_clutch", "vic_frog_flattened", "csplash_backpedal",
+     "p06_pad_r5c4", "p06_pad_r5c5", "p06_pad_r5c6", "p06_pad_r5c7"),
+)
+PACK06_RESERVED_KEYS: frozenset[str] = frozenset({"p06_pad_r5c4", "p06_pad_r5c5", "p06_pad_r5c6", "p06_pad_r5c7"})
+PACK06_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK06_AERIAL_V2_SHEET_KEYS for k in row if k not in PACK06_RESERVED_KEYS
+)
+PACK06_V2_CACHE_VERSION = 1
+
 
 def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
     """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
@@ -1837,6 +1859,19 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("ab_rope_cheat", "ab_ref_glance"):
         out["rope_cheat"] = [fx(_band_x_edge(0.18, 0.50, right=False) + 2.0), up(bb.y + bb.h * 0.36)]
 
+    # Pack 06 Corner Turnbuckle & Top-Rope High-Flying anatomical anchors
+    out["buckle_mount"] = [fx(cx + bb.w * 0.14), up(bb.y + bb.h * 0.42)]
+    out["corner_chest"] = [fx(cx + bb.w * 0.18), up(bb.y + bb.h * 0.36)]
+    out["top_facelock"] = [fx(_band_x_edge(0.18, 0.46, right=True) - 4.0), up(bb.y + bb.h * 0.30)]
+    out["xbody_chest"] = [fx(cx + bb.w * 0.12), up(bb.y + bb.h * 0.44)]
+    out["frog_belly"] = [fx(cx), up(bb.bottom - max(4.0, bb.h * 0.24))]
+    if pose_name in ("c10_climb", "c10_wind", "c10_punch", "c10_punch_alt", "c10_fist_pump"):
+        out["buckle_mount"] = [fx(cx + bb.w * 0.16), up(bb.y + bb.h * 0.40)]
+    elif pose_name in ("splex_hoist", "splex_step_up", "splex_lock_top", "splex_arc_1", "splex_arc_2"):
+        out["top_facelock"] = [fx(_band_x_edge(0.16, 0.44, right=True) - 4.0), up(bb.y + bb.h * 0.28)]
+    elif pose_name in ("frog_impact", "frog_extend", "frog_tuck", "frog_apex_spread"):
+        out["frog_belly"] = [fx(cx), up(bb.bottom - max(4.0, bb.h * 0.22))]
+
     return out
 
 
@@ -2778,6 +2813,111 @@ def _attach_pack05_ground_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -
     return w_dict
 
 
+def _discover_pack06_aerial_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 06 Corner Turnbuckle & Top-Rope High-Flying 6x8 (1024x768) #FF00FF magenta sheet."""
+    wid = entry["id"]
+    p = os.path.join(assets_dir, f"{wid}_pack06_aerial_v2.png")
+    return p if os.path.exists(p) else None
+
+
+def _attach_pack06_aerial_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 06 Corner & Top-Rope Aerial v2 sidecar sheet without touching CACHE_VERSION=26!"""
+    wid = entry["id"]
+    sheet_p = _discover_pack06_aerial_v2_sheet(assets_dir, entry)
+    p06_cache_dir = os.path.join(assets_dir, "cache_32bit", "p06_v2")
+    anchors: dict[str, dict[str, list[float]]] = dict(w_dict.get("_fg_anchors") or {})
+
+    if sheet_p is not None:
+        os.makedirs(p06_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK06_V2_CACHE_VERSION,
+            "sheet": os.path.basename(sheet_p),
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p06_cache_dir, f"p06v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p06_anims = _load_single_atlas(p06_cache_dir, meta["data"])
+                    for k, val in p06_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p06_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference poses (`splex_hoist` R1C4 / `vic_brace` R3C1)
+            ref_h = max(p06_grid[1][4].get_height(), p06_grid[3][1].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p06_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p06_anims: dict[str, dict] = {}
+            p06_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "csplash_leap", "csplash_impact",
+                "splex_arc_1", "splex_arc_2", "splex_impact",
+                "vic_splex_inv_1", "vic_splex_inv_2", "vic_splex_impact",
+                "xbody_launch", "xbody_soar", "xbody_impact", "xbody_roll_cover",
+                "vic_xbody_caught", "vic_xbody_flatten",
+                "frog_launch", "frog_tuck", "frog_apex_spread", "frog_extend",
+                "frog_impact", "frog_bounce", "vic_frog_flattened",
+            }
+            for ridx, row_keys in enumerate(PACK06_AERIAL_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK06_RESERVED_KEYS:
+                        continue
+                    cell_surf = p06_grid[ridx][cidx]
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p06_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p06_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p06_anims[pose_name]
+            if p06_anims:
+                anchors.update(p06_anchors)
+                p06_data = _dump_single_atlas(p06_cache_dir, f"atlas_p06v2_{wid}.png", p06_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p06_data, "anchors": p06_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -2800,7 +2940,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_pack02_running_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack03_grapples_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_pack04_rear_v2_poses(assets_dir, entry, loaded)
-                return _attach_pack05_ground_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_pack05_ground_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack06_aerial_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -2817,7 +2958,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_pack02_running_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack03_grapples_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_pack04_rear_v2_poses(assets_dir, entry, w_dict)
-    return _attach_pack05_ground_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_pack05_ground_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack06_aerial_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

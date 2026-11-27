@@ -23,9 +23,15 @@ from dataclasses import dataclass
 
 from combat_rules import (
     PACK05_MIDMATCH_SUBMISSIONS,
+    SUPER_HEAVY_IDS,
+    apply_superplex_self_sell,
     can_use_pack05_ground_attack,
+    can_use_pack06_move,
     evaluate_pack05_submission_tick,
     get_available_midmatch_submission,
+    get_corner_splash_branch,
+    resolve_top_rope_dive_variant,
+    turnbuckle_perch_z,
 )
 
 
@@ -94,6 +100,11 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "BELLY-TO-BELLY SUPLEX": (3, 19),  # Pack 04 56t / 60Hz exact tick spec
     "RUSSIAN LEG SWEEP": (3, 16),      # Pack 04 48t / 60Hz exact tick spec
     "FULL NELSON SLAM": (3, 20),       # Pack 04 60t / 60Hz exact tick spec
+    "CORNER 10-PUNCH": (3, 29),        # Pack 06 86t / 60Hz 5-punch corner mount spec
+    "STINGER SPLASH": (3, 16),         # Pack 06 48t / 60Hz corner splash / avalanche spec
+    "SUPERPLEX": (3, 32),              # Pack 06 96t / 60Hz top-rope superplex spec
+    "FLYING CROSSBODY": (3, 15),       # Pack 06 44t / 60Hz flying crossbody spec
+    "FROG SPLASH": (3, 17),            # Pack 06 50t / 60Hz frog splash spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
     "ATOMIC DROP": (3, 18),     # 0x0D4/0x0D6 -> Pack 03 54t / 60Hz v2 dizzy spec
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)
