@@ -231,6 +231,9 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SCORPION DEATH DROP": "head",
     "SCISSOR KICK": "head",
     "ISABEL'S EDGE": "head",
+    "SNAPMARE": "head",
+    "RUNNING LARIAT": "head",
+    "lariat": "head",
     "punch": "head",
     "chair": "head",
     "bell_hammer": "head",
@@ -241,6 +244,9 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "knee_drop": "legs",
     "stomp": "legs",
     # Torso / Back targeting
+    "KNIFE-EDGE CHOP": "torso",
+    "chop": "torso",
+    "ARM DRAG": "torso",
     "BODY SLAM": "torso",
     "BACKBREAKER": "torso",
     "VERTICAL SUPLEX": "torso",
@@ -357,6 +363,33 @@ def limb_finisher_stun_bonus(limb_val: float) -> float:
 def can_use_dropkick(weight_class: str) -> bool:
     """Super-heavyweights (Yokozuna, Earthquake, Nash, Sid) throw crushing Body Blocks instead of Dropkicks."""
     return str(weight_class or "heavy") != "super_heavy"
+
+
+def can_use_snapmare(weight_class: str) -> bool:
+    """Super-heavyweights do not execute nimble Snapmare headlock takedowns."""
+    return str(weight_class or "heavy") != "super_heavy"
+
+
+def can_use_arm_drag(weight_class: str, speed_mult: float = 1.0) -> bool:
+    """Cruiserweights & agile heavyweights can execute crisp Arm Drag takedowns & running counters."""
+    wc = str(weight_class or "heavy")
+    if wc == "cruiser":
+        return True
+    if wc == "super_heavy":
+        return False
+    return float(speed_mult) >= 0.96
+
+
+def is_heavy_lariat(power_mult: float, weight_class: str = "heavy") -> bool:
+    """Powerhouses (power >= 1.12) & super-heavyweights trigger the Heavyweight Lariat Flip-Bump."""
+    return float(power_mult) >= 1.12 or str(weight_class or "heavy") == "super_heavy"
+
+
+def can_hip_toss_target(atk_weight_class: str, def_weight_class: str, atk_power_mult: float = 1.0) -> bool:
+    """Hip-tossing a super-heavyweight requires either super-heavy mass or powerhouse strength (>=1.12)."""
+    if str(def_weight_class or "heavy") == "super_heavy" and str(atk_weight_class or "heavy") != "super_heavy":
+        return float(atk_power_mult) >= 1.12
+    return True
 
 
 def can_use_springboard(weight_class: str) -> bool:

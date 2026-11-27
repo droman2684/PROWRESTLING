@@ -35,6 +35,9 @@ from combat_rules import (
     TIMING_SYNC_GRACE,
     TIMING_TIE_TOLERANCE,
     check_heavy_lift_strain,
+    can_hip_toss_target,
+    can_use_arm_drag,
+    can_use_snapmare,
     compute_escape_window,
     finisher_limb_zone,
     limb_finisher_stun_bonus,
@@ -66,6 +69,8 @@ WINDOW_W, WINDOW_H = 1280, 720
 THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "BODY SLAM": (235.0, 325.0),
     "HIP TOSS": (245.0, 360.0),
+    "SNAPMARE": (175.0, 140.0),
+    "ARM DRAG": (235.0, 320.0),
     "BACK DROP": (245.0, 345.0),
     "SUPLEX": (230.0, 290.0),
     "PILEDRIVER": (205.0, 145.0),
@@ -112,6 +117,7 @@ class Interaction:
         self.timer = 0.0
         self.choose_guard = 0.0
         self.move_name = ""
+        self.is_running_counter: bool = False
         self.anchor_x = 0.0
         self.anchor_y = 0.0
         self.start_p1 = (0.0, 0.0)
@@ -1657,7 +1663,8 @@ class Interaction:
                         is_critical_finisher = (mdef.get("tier") == "critical")
                         if not self.damage_applied:
                             self.damage_applied = True
-                            eff_dmg = mdef["dmg"] * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
+                            base_mv_dmg = mdef["dmg"] + (0.6 if (self.move_name == "ARM DRAG" and self.is_running_counter) else 0.0)
+                            eff_dmg = base_mv_dmg * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
                             v.damage = min(100.0, v.damage + eff_dmg)
                             if hasattr(v, "apply_limb_wear"):
                                 z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
@@ -1674,15 +1681,25 @@ class Interaction:
                             if is_critical_finisher:
                                 # Meaningful finisher knockdown recovery weight without guaranteeing pinfall!
                                 v.finisher_stun_timer = max(getattr(v, "finisher_stun_timer", 0.0), 4.5)
-                            w.add_momentum(
-                                6.5 if is_critical_finisher else (
-                                    5.5 if self.move_name == "POWERBOMB" else (
-                                        5.0 if self.move_name in ("PILEDRIVER", "SPINEBUSTER") else (
-                                            4.5 if self.move_name in ("BACKBREAKER", "DDT", "VERTICAL SUPLEX", "SWINGING NECKBREAKER") else 3.5
+                            if self.move_name == "ARM DRAG":
+                                ad_mom = 9.0 if (self.is_running_counter and getattr(w, "alignment", "face") == "face") else 6.0
+                                w.add_momentum(ad_mom)
+                                if self.is_running_counter:
+                                    sfx.play_crowd_pop(0.35)
+                            elif self.move_name == "HIP TOSS":
+                                w.add_momentum(5.5)
+                            elif self.move_name == "SNAPMARE":
+                                w.add_momentum(4.0)
+                            else:
+                                w.add_momentum(
+                                    6.5 if is_critical_finisher else (
+                                        5.5 if self.move_name == "POWERBOMB" else (
+                                            5.0 if self.move_name in ("PILEDRIVER", "SPINEBUSTER") else (
+                                                4.5 if self.move_name in ("BACKBREAKER", "DDT", "VERTICAL SUPLEX", "SWINGING NECKBREAKER") else 3.5
+                                            )
                                         )
                                     )
                                 )
-                            )
                             if is_standing_strike:
                                 v.dizzy_meter = getattr(v, "dizzy_meter", 0.0) + 26.0 * (1.0 + v.damage * 0.008)
                         manager.cam_zoom_punch = 0.08 if is_critical_finisher else (0.035 if is_standing_strike else 0.06)
@@ -1734,8 +1751,15 @@ class Interaction:
                                 "BACKBREAKER", "DDT", "VERTICAL SUPLEX", "PILEDRIVER",
                                 "POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER",
                             )
-                            sfx.play("slam_finisher" if is_critical_finisher else ("slam_heavy" if heavy_cue else "slam"), x=imp_x)
-                            sfx.play("impact_grunt_heavy", x=imp_x)
+                            sfx.play(
+                                "slam_finisher" if is_critical_finisher else (
+                                    "slam_heavy" if heavy_cue else (
+                                        "mat" if self.move_name == "SNAPMARE" else "slam"
+                                    )
+                                ),
+                                x=imp_x,
+                            )
+                            sfx.play("impact_grunt_heavy" if self.move_name != "SNAPMARE" else "impact_grunt", x=imp_x)
                             if is_critical_finisher:
                                 sfx.play_crowd_pop(0.95)
                                 if manager.telemetry is not None:
@@ -1755,7 +1779,13 @@ class Interaction:
                                         132.0 if self.move_name == "POWERBOMB" else (
                                             126.0 if self.move_name == "SPINEBUSTER" else (
                                                 122.0 if self.move_name in ("VERTICAL SUPLEX", "PILEDRIVER") else (
-                                                    108.0 if self.move_name == "SWINGING NECKBREAKER" else 115.0
+                                                    108.0 if self.move_name == "SWINGING NECKBREAKER" else (
+                                                        105.0 if self.move_name == "HIP TOSS" else (
+                                                            75.0 if self.move_name == "ARM DRAG" else (
+                                                                55.0 if self.move_name == "SNAPMARE" else 115.0
+                                                            )
+                                                        )
+                                                    )
                                                 )
                                             )
                                         )
@@ -1763,21 +1793,34 @@ class Interaction:
                                 )
                                 ring.trigger_mat_bounce(mb)
                             imp_fx_y = (imp_y - v.z * 0.5) if self.move_name == "BACKBREAKER" else imp_y
-                            fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=True)
+                            fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=(self.move_name != "SNAPMARE"))
                             callout_col = (255, 118, 92) if is_critical_finisher else (255, 232, 92)
                             callouts.append(FloatingCallout(self.move_name + ("!!" if is_critical_finisher else "!"), imp_x, imp_y - 96.0, callout_col))
-                            sh_ret_t, sh_ret_m = (0.26, 13.0) if is_critical_finisher else ((0.22, 11.5) if self.move_name in ("POWERBOMB", "SPINEBUSTER") else (0.20, 10.5))
+                            sh_ret_t, sh_ret_m = (
+                                (0.26, 13.0) if is_critical_finisher else (
+                                    (0.22, 11.5) if self.move_name in ("POWERBOMB", "SPINEBUSTER") else (
+                                        (0.11, 5.5) if self.move_name == "SNAPMARE" else (
+                                            (0.15, 8.0) if self.move_name == "ARM DRAG" else (0.20, 10.5)
+                                        )
+                                    )
+                                )
+                            )
 
-                    # Optional Secondary Mat Landing (Backbreaker t=49 / Piledriver rollover t=49: ZERO extra damage!)
+                    # Optional Secondary Mat Landing (Backbreaker t=49 / Piledriver t=49 / Hip Toss v2 bounce t=32: ZERO extra damage!)
                     if (
                         tick_spec.secondary_landing_tick is not None
                         and cur_tick >= tick_spec.secondary_landing_tick
                         and not self.secondary_impact_fired
                     ):
                         self.secondary_impact_fired = True
-                        sfx.play("mat", x=v.x, volume=0.72)
-                        if not v.outside_ring:
-                            ring.trigger_mat_bounce(52.0)
+                        if self.move_name == "HIP TOSS":
+                            sfx.play("bounce", x=v.x, volume=0.78)
+                            if not v.outside_ring:
+                                ring.trigger_mat_bounce(60.0)
+                        else:
+                            sfx.play("mat", x=v.x, volume=0.72)
+                            if not v.outside_ring:
+                                ring.trigger_mat_bounce(52.0)
 
                     # Exact End-Tick Handoff (zero teleport; preserves final root & honors knockout/stun rules!)
                     if next_tick >= tick_spec.end_tick:
@@ -1796,7 +1839,11 @@ class Interaction:
                                     if tick_spec.primary_impact_tick is not None
                                     else 0.0
                                 )
-                                v.down_duration = max(0.65, v.compute_down_duration() - elapsed_down)
+                                base_down = max(0.65, v.compute_down_duration() - elapsed_down)
+                                if MOVE_DEFS.get(self.move_name, {}).get("short_stun", False):
+                                    v.down_duration = max(0.55, base_down * 0.72)
+                                else:
+                                    v.down_duration = base_down
                                 v.start_state("down")
                                 v.down_prone = (tick_spec.defender_end_state == "down_prone")
                             elif tick_spec.defender_end_state == "hit":
@@ -2304,8 +2351,24 @@ class MatchManager:
         it.loser = runner
         it.p1 = defender
         it.p2 = runner
+        it.is_running_counter = True
         defender.facing = "R" if runner.x >= defender.x else "L"
-        counter_mv = "HIP TOSS" if self.rng.random() < 0.45 else "BACK DROP"
+        def_wc = getattr(defender, "weight_class", "heavy")
+        run_wc = getattr(runner, "weight_class", "heavy")
+        def_spd = getattr(defender, "speed_mult", 1.0)
+        def_pwr = getattr(defender, "power_mult", 1.0)
+        can_ad = can_use_arm_drag(def_wc, def_spd)
+        can_ht = can_hip_toss_target(def_wc, run_wc, def_pwr)
+        roll = self.rng.random()
+        if can_ad:
+            if roll < 0.48:
+                counter_mv = "ARM DRAG"
+            elif can_ht and roll < 0.78:
+                counter_mv = "HIP TOSS"
+            else:
+                counter_mv = "BACK DROP"
+        else:
+            counter_mv = "HIP TOSS" if (can_ht and roll < 0.45) else "BACK DROP"
         it.start_throw(counter_mv, sfx, self)
         self.interactions.append(it)
         self.flash_banner(f"COUNTER {counter_mv}!", 0.95)

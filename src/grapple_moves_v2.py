@@ -832,6 +832,143 @@ F5_SPEC = PairedMoveSpec(
     ),
 )
 
+# =============================================================================
+#  PACK 01 — BREAD-AND-BUTTER BASICS (60 Hz Synchronized Tick-Authored Specs!)
+#  SNAPMARE (42t/23) | ARM DRAG (44t/24) | HIP TOSS v2 (46t/28, bounce 32)
+#  Note: TickPoseRow uses (atk_f, atk_u=Lift/Z, vic_f, vic_u=Lift/Z, ..., atk_l=Depth/Y, vic_l=Depth/Y)
+# =============================================================================
+
+# Snapmare (42 ticks / 700 ms, primary mat impact tick 23; short-stun seated knockdown)
+SNAPMARE_SPEC = PairedMoveSpec(
+    move_id="SNAPMARE",
+    input_btn="A",
+    end_tick=42,
+    primary_impact_tick=23,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((3, "grab"), (9, "impact_grunt"), (15, "whiff"), (23, "mat"), (28, "step_run")),
+    poses=(
+        TickPoseRow(0,  2,  "snapmare_grab",  "grapple_lock",     0.0, 0.0, 28.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "collar",   0.0,  0.0),
+        TickPoseRow(3,  6,  "snapmare_grab",  "grapple_lock",     4.0, 0.0, 20.0,  0.0, True,  False, ("headlock_arm", "head"),   (0.0, 0.0), True, False, "collar",  -2.0, -2.0),
+        TickPoseRow(7,  10, "snapmare_turn",  "vic_snap_lean",    5.0, 0.0, 15.0,  8.0, True,  False, None,                     (0.0, 0.0), True, False, "shoulder",-3.0, -2.0),
+        TickPoseRow(11, 14, "snapmare_turn",  "vic_snap_lean",    6.0, 0.0, 10.0, 16.0, True,  False, None,                     (0.0, 0.0), True, False, "shoulder",-4.0, -2.0),
+        TickPoseRow(15, 17, "snapmare_pull",  "vic_snap_invert",  6.0, 0.0, 26.0, 58.0, False, False, None,                     (0.0, 0.0), True, True,  "collar",  -4.0,  0.0),
+        TickPoseRow(18, 20, "snapmare_pull",  "vic_snap_invert",  6.0, 0.0, 38.0, 40.0, False, False, None,                     (0.0, 0.0), True, True,  "collar",  -4.0,  0.0),
+        TickPoseRow(21, 22, "snapmare_pull",  "vic_snap_invert",  6.0, 0.0, 46.0, 24.0, False, False, None,                     (0.0, 0.0), True, True,  "collar",  -4.0,  0.0),
+        TickPoseRow(23, 24, "snapmare_kneel", "vic_snap_seat",    6.0, 0.0, 54.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",    -4.0,  0.0),
+        TickPoseRow(25, 27, "snapmare_kneel", "vic_snap_seat",    4.0, 0.0, 56.0,  6.0, True,  False, None,                     (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(28, 31, "snapmare_ready", "vic_snap_seat",    2.0, 0.0, 57.0,  3.0, True,  False, None,                     (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(32, 35, "snapmare_ready", "vic_snap_seat",    0.0, 0.0, 58.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",     0.0,  0.0),
+        TickPoseRow(36, 41, "idle",           "down",             0.0, 0.0, 58.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",     0.0,  0.0),
+    ),
+)
+
+# Arm Drag (44 ticks / 733 ms, primary mat crash tick 24; agile kip-up recovery + high momentum gain)
+ARM_DRAG_SPEC = PairedMoveSpec(
+    move_id="ARM DRAG",
+    input_btn="A",
+    end_tick=44,
+    primary_impact_tick=24,
+    secondary_landing_tick=None,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (10, "step_run"), (16, "whiff"), (24, "slam"), (32, "whiff")),
+    poses=(
+        TickPoseRow(0,  2,  "armdrag_catch", "grapple_lock",      0.0,  0.0, 30.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "wrist",  0.0, 0.0),
+        TickPoseRow(3,  6,  "armdrag_catch", "grapple_lock",      6.0,  0.0, 18.0,  0.0, True,  False, ("wrist_grip", "waist"),  (0.0, 0.0), True, False, "wrist",  4.0, 2.0),
+        TickPoseRow(7,  10, "armdrag_drop",  "vic_armdrag_lift",  9.0,  0.0, 16.0, 10.0, False, False, None,                     (0.0, 0.0), True, False, "wrist",  5.0, 2.0),
+        TickPoseRow(11, 15, "armdrag_drop",  "vic_armdrag_lift", 12.0,  0.0, 14.0, 22.0, False, False, None,                     (0.0, 0.0), True, False, "wrist",  6.0, 2.0),
+        TickPoseRow(16, 18, "armdrag_pull",  "vic_armdrag_arc",  13.0,  0.0, 48.0, 66.0, False, False, None,                     (0.0, 0.0), True, True,  "wrist",  5.0, 0.0),
+        TickPoseRow(19, 21, "armdrag_pull",  "vic_armdrag_arc",  14.0,  0.0, 64.0, 44.0, False, False, None,                     (0.0, 0.0), True, True,  "wrist",  4.0, 0.0),
+        TickPoseRow(22, 23, "armdrag_pull",  "vic_armdrag_arc",  14.0,  0.0, 76.0, 22.0, False, False, None,                     (0.0, 0.0), True, True,  "wrist",  4.0, 0.0),
+        TickPoseRow(24, 25, "armdrag_sit",   "vic_mat_bounce",   14.0,  0.0, 82.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   4.0, 0.0),
+        TickPoseRow(26, 29, "armdrag_sit",   "vic_mat_bounce",   10.0,  0.0, 84.0, 10.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   2.0, 0.0),
+        TickPoseRow(30, 33, "armdrag_kipup", "vic_armdrag_roll",  6.0, 18.0, 85.0,  4.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(34, 36, "armdrag_kipup", "vic_armdrag_roll",  4.0,  0.0, 86.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(37, 40, "idle",          "down",              2.0,  0.0, 86.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0, 0.0),
+        TickPoseRow(41, 43, "idle",          "down",              0.0,  0.0, 86.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0, 0.0),
+    ),
+)
+
+# Hip Toss v2 (46 ticks / 767 ms, primary impact tick 28, bounce tick 32; exact terminal Atk F=+24, Def F=-86)
+HIP_TOSS_V2_SPEC = PairedMoveSpec(
+    move_id="HIP TOSS",
+    input_btn="A",
+    end_tick=46,
+    primary_impact_tick=28,
+    secondary_landing_tick=32,
+    defender_release_tick=None,
+    attacker_end_state="idle",
+    defender_end_state="down",
+    sfx_ticks=((4, "grab"), (13, "lift"), (16, "whiff"), (22, "dive_whoosh"), (28, "slam"), (32, "bounce")),
+    poses=(
+        TickPoseRow(0,  2,  "hiptoss_enter",  "grapple_lock",        0.0, 0.0,  28.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "wrist",  0.0,  0.0),
+        TickPoseRow(3,  5,  "hiptoss_enter",  "grapple_lock",        8.0, 0.0,  20.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "wrist", -2.0, -2.0),
+        TickPoseRow(6,  10, "hiptoss_load",   "vic_hiptoss_load",   12.0, 0.0,  16.0, 12.0, True,  False, ("hip_fulcrum", "waist"), (0.0, 0.0), True, False, "waist", -2.0, -2.0),
+        TickPoseRow(11, 14, "hiptoss_load",   "vic_hiptoss_load",   16.0, 0.0,  12.0, 26.0, True,  False, None,                     (0.0, 0.0), True, False, "waist", -2.0, -2.0),
+        TickPoseRow(15, 17, "hiptoss_hurl",   "vic_hiptoss_apex",   18.0, 0.0,  -8.0, 64.0, False, False, None,                     (0.0, 0.0), True, True,  "wrist", -1.0,  0.0),
+        TickPoseRow(18, 20, "hiptoss_hurl",   "vic_hiptoss_apex",   20.0, 0.0, -24.0, 84.0, False, False, None,                     (0.0, 0.0), True, True,  "wrist",  0.0,  0.0),
+        TickPoseRow(21, 23, "hiptoss_hurl",   "vic_hiptoss_drop",   22.0, 0.0, -52.0, 54.0, True,  False, None,                     (0.0, 0.0), True, True,  "none",   0.0,  0.0),
+        TickPoseRow(24, 26, "hiptoss_hurl",   "vic_hiptoss_drop",   24.0, 0.0, -74.0, 24.0, True,  False, None,                     (0.0, 0.0), True, True,  "none",   0.0,  0.0),
+        TickPoseRow(27, 27, "hiptoss_follow", "vic_hiptoss_drop",   24.0, 0.0, -79.0, 10.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0,  0.0),
+        TickPoseRow(28, 31, "hiptoss_follow", "vic_hiptoss_impact", 24.0, 0.0, -82.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0,  0.0),
+        TickPoseRow(32, 35, "hiptoss_reset",  "vic_mat_bounce",     24.0, 0.0, -85.0, 12.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0,  0.0),
+        TickPoseRow(36, 38, "hiptoss_reset",  "vic_hiptoss_groan",  24.0, 0.0, -86.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0,  0.0),
+        TickPoseRow(39, 45, "idle",           "down",               24.0, 0.0, -86.0,  0.0, True,  False, None,                     (0.0, 0.0), True, False, "none",   0.0,  0.0),
+    ),
+)
+
+# Graceful missing-sheet fallback chain for every Pack 01 pose key when `<id>_pack01_basics_v2.png` is absent
+PACK01_POSE_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "chop_windup": ("punch", "idle"),
+    "chop_swing": ("punch_cross", "punch", "idle"),
+    "chop_contact": ("haymaker", "punch_cross", "punch", "idle"),
+    "chop_follow": ("punch", "idle"),
+    "chop_corner_pin": ("haymaker", "punch", "idle"),
+    "vic_chest_recoil": ("hit_snap", "hit", "idle"),
+    "vic_chest_clutch": ("hit_stagger", "gut_hit", "hit", "idle"),
+    "vic_corner_recoil": ("corner_stun", "hit_snap", "hit", "idle"),
+    "lariat_prep": ("run", "punch", "idle"),
+    "lariat_extend": ("clothesline", "haymaker", "punch", "idle"),
+    "lariat_follow": ("clothesline", "haymaker", "punch", "idle"),
+    "lariat_brake": ("rope_brace", "idle"),
+    "lariat_heavy_drive": ("clothesline", "haymaker", "punch", "idle"),
+    "vic_lariat_whip": ("fall", "hit_snap", "hit", "idle"),
+    "vic_lariat_flip": ("fall", "vic_overhead_flat", "hit", "idle"),
+    "vic_lariat_spin": ("fall", "vic_suplex_vert", "hit", "idle"),
+    "snapmare_grab": ("facelock", "grapple_lock", "grapple", "idle"),
+    "snapmare_turn": ("scoop_crouch", "facelock", "grapple", "idle"),
+    "snapmare_pull": ("hiptoss_pivot", "whip_pull", "scoop_crouch", "grapple", "idle"),
+    "snapmare_kneel": ("piledriver_sit", "scoop_crouch", "getup", "idle"),
+    "snapmare_ready": ("getup_rise", "getup", "idle"),
+    "vic_snap_lean": ("vic_facelocked", "grapple_headlock_vic", "gut_hit", "hit", "idle"),
+    "vic_snap_invert": ("vic_cradled", "vic_suplex_vert", "fall", "hit", "idle"),
+    "vic_snap_seat": ("vic_mat_bounce", "down", "getup_elbow", "hit", "idle"),
+    "armdrag_catch": ("whip_pull", "grapple_lock", "grapple", "idle"),
+    "armdrag_drop": ("scoop_crouch", "backdrop_duck", "grapple", "idle"),
+    "armdrag_pull": ("hiptoss_hurl", "whip_hurl", "slam_drive", "down", "idle"),
+    "armdrag_sit": ("getup_elbow", "piledriver_sit", "getup", "idle"),
+    "armdrag_kipup": ("getup_rise", "getup_push", "getup", "idle"),
+    "vic_armdrag_lift": ("vic_cradled", "hit_stagger", "hit", "idle"),
+    "vic_armdrag_arc": ("vic_overhead_flat", "vic_cradled", "fall", "hit", "idle"),
+    "vic_armdrag_roll": ("roll_tuck", "vic_mat_bounce", "down", "idle"),
+    "hiptoss_enter": ("grapple_lock", "whip_pull", "grapple", "idle"),
+    "hiptoss_load": ("hiptoss_pivot", "scoop_crouch", "grapple", "idle"),
+    "hiptoss_hurl": ("hiptoss_hurl", "whip_hurl", "slam_drive", "lift", "idle"),
+    "hiptoss_follow": ("slam_drive", "hiptoss_hurl", "grapple", "idle"),
+    "hiptoss_reset": ("getup_rise", "idle"),
+    "hiptoss_taunt_wrist": ("taunt", "idle"),
+    "vic_hiptoss_load": ("vic_cradled", "hit_stagger", "hit", "idle"),
+    "vic_hiptoss_apex": ("vic_suplex_vert", "vic_overhead_flat", "fall", "hit", "idle"),
+    "vic_hiptoss_drop": ("vic_overhead_flat", "fall", "hit", "idle"),
+    "vic_hiptoss_impact": ("vic_mat_bounce", "down", "fall", "idle"),
+    "vic_hiptoss_slide": ("down", "vic_mat_bounce", "idle"),
+    "vic_hiptoss_groan": ("down", "idle"),
+}
+
 PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "BODY SLAM": BODY_SLAM_SPEC,
     "BACKBREAKER": BACKBREAKER_SPEC,
@@ -846,6 +983,9 @@ PAIRED_MOVE_SPECS: dict[str, PairedMoveSpec] = {
     "RAZOR'S EDGE": RAZORS_EDGE_SPEC,
     "SPEAR": SPEAR_SPEC,
     "F5": F5_SPEC,
+    "SNAPMARE": SNAPMARE_SPEC,
+    "ARM DRAG": ARM_DRAG_SPEC,
+    "HIP TOSS": HIP_TOSS_V2_SPEC,
 }
 
 

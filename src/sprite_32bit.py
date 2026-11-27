@@ -129,6 +129,129 @@ CRITICAL_GRAPPLE_V2_SHEET_KEYS = (
 )
 CG_V2_CACHE_VERSION = 1
 
+# Exact 6x8 (48-cell: 44 active + 4 reserved) additive mapping for assets/<id>_pack01_basics_v2.png
+# Pack 01 — Bread-and-Butter Basics: Knife-Edge Chop, Running Lariat, Snapmare, Arm Drag, Hip Toss v2!
+PACK01_BASICS_V2_SHEET_KEYS = (
+    ("chop_windup", "chop_swing", "chop_contact", "chop_follow",
+     "vic_chest_recoil", "vic_chest_clutch", "chop_corner_pin", "vic_corner_recoil"),
+    ("lariat_prep", "lariat_extend", "lariat_follow", "lariat_brake",
+     "vic_lariat_whip", "vic_lariat_flip", "lariat_heavy_drive", "vic_lariat_spin"),
+    ("snapmare_grab", "snapmare_turn", "snapmare_pull", "snapmare_kneel",
+     "vic_snap_lean", "vic_snap_invert", "vic_snap_seat", "snapmare_ready"),
+    ("armdrag_catch", "armdrag_drop", "armdrag_pull", "armdrag_sit",
+     "vic_armdrag_lift", "vic_armdrag_arc", "vic_armdrag_roll", "armdrag_kipup"),
+    ("hiptoss_enter", "hiptoss_load", "hiptoss_hurl", "hiptoss_follow",
+     "hiptoss_reset", "hiptoss_taunt_wrist", "pad_r4c6", "pad_r4c7"),
+    ("vic_hiptoss_load", "vic_hiptoss_apex", "vic_hiptoss_drop", "vic_hiptoss_impact",
+     "vic_hiptoss_slide", "vic_hiptoss_groan", "pad_r5c6", "pad_r5c7"),
+)
+PACK01_RESERVED_KEYS: frozenset[str] = frozenset({"pad_r4c6", "pad_r4c7", "pad_r5c6", "pad_r5c7"})
+PACK01_ACTIVE_KEYS: tuple[str, ...] = tuple(
+    k for row in PACK01_BASICS_V2_SHEET_KEYS for k in row if k not in PACK01_RESERVED_KEYS
+)
+PACK01_V2_CACHE_VERSION = 1
+
+
+def _key_out_chroma_magenta_global(sheet: pygame.Surface) -> tuple[pygame.Surface, int, int]:
+    """Globally remove solid flat #FF00FF pure magenta background while preserving pink/purple ring gear!
+
+    Specifically protects Bret Hart's pink singlet (#E83E98: r-b=80, g=62) and Rick Rude's purple tights
+    (g>=60) by requiring tight RGB symmetry (|r-b|<=32), low green (g<=48), and tight distance to sampled
+    pure-magenta corners.
+    """
+    w, h = sheet.get_size()
+    rgba = sheet.convert_alpha()
+    buf = bytearray(pygame.image.tobytes(rgba, "RGBA"))
+    corners = [
+        (min(4, max(0, w - 1)), min(4, max(0, h - 1))),
+        (max(0, w - 5), min(4, max(0, h - 1))),
+        (min(4, max(0, w - 1)), max(0, h - 5)),
+        (max(0, w - 5), max(0, h - 5)),
+    ]
+    bg_r = sum(buf[(y * w + x) * 4] for x, y in corners) // 4
+    bg_g = sum(buf[(y * w + x) * 4 + 1] for x, y in corners) // 4
+    bg_b = sum(buf[(y * w + x) * 4 + 2] for x, y in corners) // 4
+
+    # Pass 1: Strict global pure-magenta (#FF00FF) keying
+    total_px = w * h
+    for idx in range(total_px):
+        o = idx * 4
+        r, g, b = buf[o], buf[o + 1], buf[o + 2]
+        if r >= 198 and b >= 198 and g <= 58 and abs(r - b) <= 36:
+            dr, dg, db = r - bg_r, g - bg_g, b - bg_b
+            if (dr * dr + dg * dg + db * db) <= 58 * 58:
+                buf[o + 3] = 0
+
+    # Pass 2: 3-pass outer edge fringe cleanup & magenta outline de-spill (strictly on pixels bordering transparency!)
+    # Strips JPEG/anti-aliasing magenta halo (e.g. (165, 14, 165)) without touching Bret Hart pink (#E83E98: r-b=80)
+    # or interior purple gear (which sits inside the 1px dark ink outline).
+    for _ in range(3):
+        to_clear = []
+        for y in range(1, h - 1):
+            row_off = y * w
+            for x in range(1, w - 1):
+                idx = row_off + x
+                o = idx * 4
+                if buf[o + 3] == 0:
+                    continue
+                if (
+                    buf[(idx - 1) * 4 + 3] == 0
+                    or buf[(idx + 1) * 4 + 3] == 0
+                    or buf[(idx - w) * 4 + 3] == 0
+                    or buf[(idx + w) * 4 + 3] == 0
+                ):
+                    r, g, b = buf[o], buf[o + 1], buf[o + 2]
+                    if r > g + 30 and b > g + 30 and abs(r - b) <= 44 and g <= 96:
+                        if r >= 122 and b >= 122:
+                            to_clear.append(o)
+                        else:
+                            # Convert remaining dark magenta-tinted outline fringe to clean neutral dark outline
+                            neutral = min(28, max(12, g + 4))
+                            buf[o] = neutral
+                            buf[o + 1] = neutral
+                            buf[o + 2] = neutral + 4
+        for o in to_clear:
+            buf[o + 3] = 0
+
+    # Pass 3: 2-ring perimeter de-spill on dark outline pixels (within 2px of transparency)
+    # Neutralizes JPEG 4:2:0 plum/violet outline tint back to crisp dark arcade ink without touching pink/purple gear!
+    border_mask = bytearray(total_px)
+    for y in range(1, h - 1):
+        row_off = y * w
+        for x in range(1, w - 1):
+            idx = row_off + x
+            if buf[idx * 4 + 3] == 0:
+                continue
+            if (
+                buf[(idx - 1) * 4 + 3] == 0
+                or buf[(idx + 1) * 4 + 3] == 0
+                or buf[(idx - w) * 4 + 3] == 0
+                or buf[(idx + w) * 4 + 3] == 0
+            ):
+                border_mask[idx] = 1
+    ring2_mask = bytearray(border_mask)
+    for y in range(1, h - 1):
+        row_off = y * w
+        for x in range(1, w - 1):
+            idx = row_off + x
+            if border_mask[idx] or buf[idx * 4 + 3] == 0:
+                continue
+            if border_mask[idx - 1] or border_mask[idx + 1] or border_mask[idx - w] or border_mask[idx + w]:
+                ring2_mask[idx] = 1
+
+    for idx in range(total_px):
+        if not ring2_mask[idx]:
+            continue
+        o = idx * 4
+        r, g, b = buf[o], buf[o + 1], buf[o + 2]
+        if r > g + 16 and b > g + 16 and abs(r - b) <= 44 and g <= 76 and max(r, b) <= 168:
+            neutral = min(28, max(12, g))
+            buf[o] = neutral
+            buf[o + 1] = neutral
+            buf[o + 2] = neutral + 4
+
+    return pygame.image.frombytes(bytes(buf), (w, h), "RGBA"), w, h
+
 
 def _quantize_32bit_arcade(surf: pygame.Surface) -> pygame.Surface:
     """Apply crisp PS1/Saturn/CPS-2 32-bit 5-bit/channel quantization + 1px dark arcade pixel outline."""
@@ -398,14 +521,26 @@ def _slice_grid_raw(
     strip_grid: bool = False,
     stabilize_rows: tuple[int, ...] = (),
     preserve_bright_green: bool = False,
+    chroma_key: str = "green",
+    cell_pad: int | None = None,
 ) -> tuple[list[list[pygame.Surface]], float]:
-    """Slice any RxC chroma-green sprite sheet (3x5 base/fluid OR 4x4 16-frame locomotion/combat!)."""
+    """Slice any RxC chroma-keyed sprite sheet (chroma-green legacy OR #FF00FF pure magenta Pack v2!)."""
     raw = pygame.image.load(sheet_path)
     if raw.get_width() > 1600:
         nw = 1408
         nh = max(64, int(round(raw.get_height() * (nw / float(raw.get_width())))))
         raw = pygame.transform.smoothscale(raw, (nw, nh))
-    keyed, w, h = _key_out_chroma_green_global(raw, strip_grid=strip_grid, preserve_bright_green=preserve_bright_green)
+    if chroma_key == "magenta":
+        keyed, w, h = _key_out_chroma_magenta_global(raw)
+    elif chroma_key == "auto_magenta":
+        rw, rh = raw.get_size()
+        c0 = raw.get_at((min(4, max(0, rw - 1)), min(4, max(0, rh - 1))))
+        if c0[1] > c0[0] + 25 and c0[1] > c0[2] + 15:
+            keyed, w, h = _key_out_chroma_green_global(raw, strip_grid=strip_grid, preserve_bright_green=preserve_bright_green)
+        else:
+            keyed, w, h = _key_out_chroma_magenta_global(raw)
+    else:
+        keyed, w, h = _key_out_chroma_green_global(raw, strip_grid=strip_grid, preserve_bright_green=preserve_bright_green)
 
     if fixed_cells or (rows_n != 3 or cols_n != 5):
         cw, ch = w / float(cols_n), h / float(rows_n)
@@ -415,7 +550,7 @@ def _slice_grid_raw(
             y0, y1 = int(round(ridx * ch)), int(round((ridx + 1) * ch))
             for cidx in range(cols_n):
                 x0, x1 = int(round(cidx * cw)), int(round((cidx + 1) * cw))
-                pad = 6 if strip_grid else 3
+                pad = cell_pad if cell_pad is not None else (6 if strip_grid else 3)
                 cell_rect = pygame.Rect(x0 + pad, y0 + pad, max(1, x1 - x0 - pad * 2), max(1, y1 - y0 - pad * 2))
                 cell = keyed.subsurface(cell_rect)
                 bbox = cell.get_bounding_rect(min_alpha=128)
@@ -1548,6 +1683,23 @@ def _measure_pose_anchors_native(pose_name: str, spr: pygame.Surface, foot_ax: i
     elif pose_name in ("cg_vic_sp_fold_back", "cg_vic_sp_lifted"):
         out["midsection"] = [fx(cx - bb.w * 0.08), up(bb.y + bb.h * 0.50)]
 
+    # Pack 01 Bread-and-Butter Basics anatomical anchors (Chop sternum, Lariat collarbone, Snapmare/Arm Drag/Hip Toss grips)
+    out["sternum"] = [fx(cx + bb.w * 0.08), up(bb.y + bb.h * 0.34)]
+    out["collarbone"] = [fx(cx + bb.w * 0.06), up(bb.y + bb.h * 0.28)]
+    out["wrist_grip"] = [fx(_band_x_edge(0.26, 0.56, right=True) - 3.0), up(bb.y + bb.h * 0.44)]
+    out["hip_fulcrum"] = [fx(cx + bb.w * 0.10), up(bb.y + bb.h * 0.54)]
+    if pose_name in ("snapmare_grab", "snapmare_turn", "snapmare_pull"):
+        out["headlock_arm"] = [fx(_band_x_edge(0.20, 0.50, right=True) - 4.0), up(bb.y + bb.h * 0.34)]
+    elif pose_name in ("vic_snap_lean", "vic_snap_invert"):
+        out["head"] = [fx(_band_x_edge(0.18, 0.52, right=True) - 5.0), up(bb.y + bb.h * 0.36)]
+    elif pose_name in ("armdrag_catch", "armdrag_drop", "armdrag_pull"):
+        out["wrist_grip"] = [fx(_band_x_edge(0.22, 0.62, right=True) - 3.0), up(bb.y + bb.h * 0.44)]
+    elif pose_name in ("hiptoss_enter", "hiptoss_load", "hiptoss_hurl"):
+        out["hip_fulcrum"] = [fx(cx + bb.w * 0.12), up(bb.y + bb.h * 0.52)]
+        out["wrist_grip"] = [fx(_band_x_edge(0.18, 0.52, right=True) - 3.0), up(bb.y + bb.h * 0.36)]
+    elif pose_name in ("vic_hiptoss_load", "vic_hiptoss_apex"):
+        out["waist"] = [fx(cx), up(bb.y + bb.h * 0.50)]
+
     return out
 
 
@@ -1916,6 +2068,124 @@ def _attach_critical_grapple_v2_poses(assets_dir: str, entry: dict, w_dict: dict
     return w_dict
 
 
+def _discover_pack01_basics_v2_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Locate optional Pack 01 Bread-and-Butter Basics 6x8 (#FF00FF magenta) sidecar sprite sheet."""
+    wid = entry["id"]
+    cand_id = os.path.join(assets_dir, f"{wid}_pack01_basics_v2.png")
+    if os.path.exists(cand_id):
+        return cand_id
+    sheet_name = entry.get("sheet", "")
+    if sheet_name:
+        stem = os.path.splitext(sheet_name)[0]
+        if stem.endswith("_firepro"):
+            stem = stem[:-8]
+        cand_stem = os.path.join(assets_dir, f"{stem}_pack01_basics_v2.png")
+        if os.path.exists(cand_stem):
+            return cand_stem
+    return None
+
+
+def _attach_pack01_basics_v2_poses(assets_dir: str, entry: dict, w_dict: dict) -> dict:
+    """Load additive 44-pose Pack 01 Bread-and-Butter Basics sidecar sheet (6x8, #FF00FF magenta key)
+    into isolated cache `assets/cache_32bit/p01_v2/` without touching CACHE_VERSION=26!
+    """
+    wid = entry["id"]
+    sheet_p = _discover_pack01_basics_v2_sheet(assets_dir, entry)
+    p01_cache_dir = os.path.join(assets_dir, "cache_32bit", "p01_v2")
+    anchors = w_dict.get("_fg_anchors")
+    if not isinstance(anchors, dict):
+        anchors = {}
+        w_dict["_fg_anchors"] = anchors
+
+    if sheet_p is not None and os.path.exists(sheet_p):
+        os.makedirs(p01_cache_dir, exist_ok=True)
+        sig = {
+            "v": PACK01_V2_CACHE_VERSION,
+            "sheet_mtime": round(os.path.getmtime(sheet_p), 2),
+            "sheet_size": os.path.getsize(sheet_p),
+            "h_cm": int(entry.get("height", 186)),
+        }
+        meta_p = os.path.join(p01_cache_dir, f"p01v2_{wid}.json")
+        loaded_from_cache = False
+        if os.path.exists(meta_p):
+            try:
+                with open(meta_p, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                if meta.get("sig") == sig:
+                    p01_anims = _load_single_atlas(p01_cache_dir, meta["data"])
+                    for k, val in p01_anims.items():
+                        w_dict[k] = val
+                    if isinstance(meta.get("anchors"), dict):
+                        anchors.update(meta["anchors"])
+                    loaded_from_cache = True
+            except Exception:
+                loaded_from_cache = False
+
+        if not loaded_from_cache:
+            h32 = max(84, min(110, int(round(entry["height"] * 0.50))))
+            idle_h_now = w_dict["idle"]["R"][0][0].get_height() if ("idle" in w_dict and w_dict["idle"]["R"]) else h32
+            keep_green = bool(entry.get("preserve_bright_green", False))
+            p01_grid, sc_auto = _slice_grid_raw(
+                sheet_p,
+                rows_n=6,
+                cols_n=8,
+                target_h_32=idle_h_now,
+                scale=None,
+                fixed_cells=True,
+                stabilize_rows=(),
+                preserve_bright_green=keep_green,
+                chroma_key="auto_magenta",
+                cell_pad=2,
+            )
+            # Lock uniform native scale to upright standing reference pose (`chop_windup` R0C0 / `hiptoss_reset` R4C4)
+            ref_h = max(p01_grid[0][0].get_height(), p01_grid[4][4].get_height(), 12)
+            sc_final = sc_auto * (float(idle_h_now) / float(ref_h))
+            if abs(sc_final - sc_auto) / max(1e-4, sc_auto) > 0.03:
+                p01_grid, _ = _slice_grid_raw(
+                    sheet_p,
+                    rows_n=6,
+                    cols_n=8,
+                    target_h_32=idle_h_now,
+                    scale=sc_final,
+                    fixed_cells=True,
+                    stabilize_rows=(),
+                    preserve_bright_green=keep_green,
+                    chroma_key="auto_magenta",
+                    cell_pad=2,
+                )
+            p01_anims: dict[str, dict] = {}
+            p01_anchors: dict[str, dict[str, list[float]]] = {}
+            center_anchored = {
+                "vic_lariat_whip", "vic_lariat_flip", "vic_lariat_spin",
+                "vic_snap_invert", "vic_armdrag_arc", "vic_armdrag_roll",
+                "armdrag_pull", "armdrag_kipup",
+                "vic_hiptoss_apex", "vic_hiptoss_drop", "vic_hiptoss_impact",
+                "vic_hiptoss_slide", "vic_hiptoss_groan",
+            }
+            for ridx, row_keys in enumerate(PACK01_BASICS_V2_SHEET_KEYS):
+                for cidx, pose_name in enumerate(row_keys):
+                    if pose_name in PACK01_RESERVED_KEYS:
+                        continue
+                    cell_surf = p01_grid[ridx][cidx]
+                    # Skip blank/unpopulated cells gracefully so partial WIP sheets never inject empty sprites!
+                    if cell_surf.get_bounding_rect(min_alpha=128).w <= 4:
+                        continue
+                    spr_q = _quantize_32bit_arcade(cell_surf)
+                    sw, sh = spr_q.get_size()
+                    ax = (sw // 2) if pose_name in center_anchored else _compute_foot_anchor_x(spr_q)
+                    p01_anims[pose_name] = _pair_flips([(spr_q, ax)])
+                    p01_anchors[pose_name] = _measure_pose_anchors_native(pose_name, spr_q, ax)
+                    w_dict[pose_name] = p01_anims[pose_name]
+            if p01_anims:
+                anchors.update(p01_anchors)
+                p01_data = _dump_single_atlas(p01_cache_dir, f"atlas_p01v2_{wid}.png", p01_anims)
+                with open(meta_p, "w", encoding="utf-8") as fh:
+                    json.dump({"sig": sig, "data": p01_data, "anchors": p01_anchors}, fh)
+
+    w_dict["_fg_anchors"] = anchors
+    return w_dict
+
+
 def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     """Lazy-load (or build & cache) ONLY the single requested wrestler's 32-bit sprite atlas (~0.10s cached!)."""
     from roster import ROSTER_BY_ID
@@ -1933,7 +2203,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
                 loaded = _attach_front_grapple_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_medium_grapple_v2_poses(assets_dir, entry, loaded)
                 loaded = _attach_high_grapple_v2_poses(assets_dir, entry, loaded)
-                return _attach_critical_grapple_v2_poses(assets_dir, entry, loaded)
+                loaded = _attach_critical_grapple_v2_poses(assets_dir, entry, loaded)
+                return _attach_pack01_basics_v2_poses(assets_dir, entry, loaded)
         except Exception:
             pass
 
@@ -1945,7 +2216,8 @@ def load_single_wrestler_32bit(assets_dir: str, wid: str) -> dict:
     w_dict = _attach_front_grapple_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_medium_grapple_v2_poses(assets_dir, entry, w_dict)
     w_dict = _attach_high_grapple_v2_poses(assets_dir, entry, w_dict)
-    return _attach_critical_grapple_v2_poses(assets_dir, entry, w_dict)
+    w_dict = _attach_critical_grapple_v2_poses(assets_dir, entry, w_dict)
+    return _attach_pack01_basics_v2_poses(assets_dir, entry, w_dict)
 
 
 def load_referee_32bit(assets_dir: str) -> dict:

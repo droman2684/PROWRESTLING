@@ -74,7 +74,9 @@ MOVE_RR_CADENCE: dict[str, tuple[int, int]] = {
     "F5": (3, 30),              # 90t / 60Hz exact tick spec (Tier-4 Critical X, prone!)
     "SUPLEX": (7, 11),          # 0x0B4/0x0B6: 7f x 11
     "BACK DROP": (6, 10),       # 0x0C4/0x0C6: 6f x 10
-    "HIP TOSS": (6, 10),        # 0x0C0/0x0C2: 6f x 10
+    "HIP TOSS": (3, 16),        # 0x0C0/0x0C2 -> Pack 01 46t / 60Hz exact tick spec
+    "SNAPMARE": (3, 14),        # Pack 01 42t / 60Hz exact tick spec
+    "ARM DRAG": (3, 15),        # Pack 01 44t / 60Hz exact tick spec
     "HEADBUTT": (3, 10),        # 30t / 60Hz exact tick spec (Tier-2 Medium X)
     "ATOMIC DROP": (7, 12),     # 0x0D4/0x0D6: 7f x 12 (scaled from 15c)
     "PILEDRIVER": (3, 24),      # 72t / 60Hz exact tick spec (Tier-2 Medium B)

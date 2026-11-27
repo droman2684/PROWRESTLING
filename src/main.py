@@ -108,6 +108,7 @@ from combat_rules import (
     comeback_momentum_mult,
     compute_down_duration_rule,
     hit_stun_duration_for,
+    is_heavy_lariat,
     limb_head_dizzy_mult,
     limb_speed_mult,
     limb_zone_for_move,
@@ -116,6 +117,7 @@ from combat_rules import (
     trait_comeback_banner,
     turnbuckle_perch_z,
 )
+from grapple_moves_v2 import PACK01_POSE_FALLBACKS
 from hud_renderer import draw_match_hud
 from match_manager import MatchManager
 from match_rating import MatchRatingResult, compute_match_rating
@@ -397,6 +399,9 @@ class Wrestler:
         self.hit_flash = 0.0
         self.hit_stun_dur = HIT_STUN_LIGHT
         self.gut_hit = False
+        self.strike_variant: str = ""          # "", "chop", "chop_corner", "lariat", "lariat_heavy"
+        self.hit_reaction_variant: str = ""    # "", "chest_chop", "corner_chop", "lariat_flip", "lariat_spin"
+        self.consecutive_chops_taken: int = 0
         self.ground_stomps_taken = 0
         self.wakeup_mash_saved = 0.0
         self.down_roll_dir = 0.0
@@ -527,6 +532,10 @@ class Wrestler:
             self.down_prone = False
         if new_state not in ("punch", "kick", "dive"):
             self.attack_momentum = False
+        if new_state != "punch":
+            self.strike_variant = ""
+        if new_state not in ("hit", "fall", "corner_stun"):
+            self.hit_reaction_variant = ""
         if new_state != "dive":
             self.cage_dive = False
             self.ladder_dive = False
@@ -630,9 +639,16 @@ class Wrestler:
         self.start_state("punch")
         self.record_attack("punch")
         self.attack_momentum = from_ropes
+        has_any_wpn = bool(self.has_chair or self.weapon_kind or self.has_ladder)
+        if from_ropes and not has_any_wpn:
+            self.strike_variant = "lariat_heavy" if is_heavy_lariat(self.power_mult, self.weight_class) else "lariat"
+        elif not has_any_wpn and (self.roster_id == "flair" or self.strike_flavor.get("sfx_punch") == "chop"):
+            self.strike_variant = "chop"
+        else:
+            self.strike_variant = ""
         dir_x = 1.0 if self.facing == "R" else -1.0
         self.vx = dir_x * (395.0 if from_ropes else (160.0 if self.combo_step == 2 else 118.0))
-        self.stamina = max(0.0, self.stamina - 4.0)
+        self.stamina = max(0.0, self.stamina - (9.0 if (from_ropes and not has_any_wpn) else 4.0))
 
     def trigger_kick(self, sfx: SoundBank) -> None:
         if self.state == "top_rope":
@@ -882,6 +898,27 @@ class Wrestler:
 
         self.hit_flash = 0.14
         self.last_attacker = attacker
+        atk_sv = getattr(attacker, "strike_variant", "")
+        is_lariat = (
+            not is_kick
+            and not has_wpn
+            and not attacker.has_ladder
+            and attacker.state == "punch"
+            and attacker.attack_momentum
+        )
+        is_lariat_heavy = is_lariat and is_heavy_lariat(attacker.power_mult, attacker.weight_class)
+        is_chop = (
+            not is_kick
+            and not has_wpn
+            and not attacker.has_ladder
+            and not is_lariat
+            and attacker.state == "punch"
+            and (
+                atk_sv in ("chop", "chop_corner")
+                or attacker.roster_id == "flair"
+                or attacker.strike_flavor.get("sfx_punch") == "chop"
+            )
+        )
         hot_mult = 1.18 if attacker.hot_tag_timer > 0.0 else 1.0
         surge_mult = 1.15 if getattr(attacker, "comeback_surge_timer", 0.0) > 0.0 else 1.0
         aerial_mult = 1.18 if (attacker.state == "dive" and getattr(attacker, "trait", "") == "highflyer_ace") else 1.0
@@ -890,7 +927,13 @@ class Wrestler:
             12.5 if attacker.ladder_dive else (
                 11.5 if attacker.cage_dive else (
                     10.5 if attacker.has_ladder else (
-                        wpn_d if wpn_d > 0.0 else (2.5 if heavy else 1.2)
+                        wpn_d if wpn_d > 0.0 else (
+                            5.0 if is_lariat_heavy else (
+                                4.2 if is_lariat else (
+                                    2.2 if (is_chop and not heavy) else (2.5 if heavy else 1.2)
+                                )
+                            )
+                        )
                     )
                 )
             )
@@ -902,31 +945,58 @@ class Wrestler:
             "ladder" if attacker.has_ladder else (
                 attacker.weapon_kind if attacker.weapon_kind else (
                     "chair" if attacker.has_chair else (
-                        "dive" if attacker.state == "dive" else ("kick" if is_kick else "punch")
+                        "dive" if attacker.state == "dive" else (
+                            "kick" if is_kick else (
+                                "lariat" if is_lariat else (
+                                    "chop" if is_chop else "punch"
+                                )
+                            )
+                        )
                     )
                 )
             )
         )
-        self.apply_limb_wear(limb_zone_for_move(hit_src, getattr(attacker, "ai_style", "")), dmg * 2.1)
-        mom_gain = 11.0 if (attacker.cage_dive or attacker.ladder_dive) else (8.5 if attacker.has_ladder else (6.5 if has_wpn else (3.0 if heavy else 1.6)))
+        wear_amt = max(4.0, dmg * 2.1) if is_chop else (max(6.5, dmg * 2.1) if is_lariat else dmg * 2.1)
+        self.apply_limb_wear(limb_zone_for_move(hit_src, getattr(attacker, "ai_style", "")), wear_amt)
+        was_corner_stun = (self.state == "corner_stun")
+        mom_gain = (
+            11.0 if (attacker.cage_dive or attacker.ladder_dive) else (
+                8.5 if attacker.has_ladder else (
+                    6.5 if has_wpn else (
+                        6.0 if is_lariat else (
+                            5.0 if (is_chop and (attacker.roster_id == "flair" or was_corner_stun)) else (
+                                3.0 if (is_chop or heavy) else 1.6
+                            )
+                        )
+                    )
+                )
+            )
+        )
         grit_mult = 1.15 if (heavy and getattr(attacker, "trait", "") == "brawler_grit") else 1.0
         attacker.add_momentum(mom_gain * grit_mult * comeback_momentum_mult(attacker.damage, self.damage))
         self.add_momentum((1.8 if heavy else 1.0) * comeback_momentum_mult(self.damage, attacker.damage))
         self.hits_taken_chain += 1
         self.chain_reset_timer = 1.35
+        if is_chop:
+            self.consecutive_chops_taken += 1
+        else:
+            self.consecutive_chops_taken = 0
         was_dizzy = (self.state == "dizzy")
-        was_corner_stun = (self.state == "corner_stun")
         punch_cue = f"punch_{min(3, attacker.combo_step + 1)}"
         if was_corner_stun:
             self.corner_stun_hits += 1
             if self.corner_stun_hits < 3 and not attacker.has_chair and not attacker.has_ladder:
-                self.damage = min(100.0, self.damage + 2.2 * attacker.power_mult)
+                corner_bonus = 2.8 if is_chop else 2.2
+                self.damage = min(100.0, self.damage + corner_bonus * attacker.power_mult)
                 self.corner_stun_timer = min(2.4, self.corner_stun_timer + 0.65)
                 self.vx = 0.0
-                if attacker.roster_id == "flair":
+                if is_chop:
+                    attacker.strike_variant = "chop_corner"
+                    self.hit_reaction_variant = "corner_chop"
                     sfx.play("chop", x=spark_x)
-                    sfx.play_crowd_pop(0.35)
-                    attacker._pending_trait_callout = "WOOO!!"
+                    if attacker.roster_id == "flair":
+                        sfx.play_crowd_pop(0.35)
+                        attacker._pending_trait_callout = "WOOO!!"
                 else:
                     sfx.play(punch_cue, x=spark_x)
                 return False, False, False, spark_x, spark_y
@@ -971,6 +1041,8 @@ class Wrestler:
                 or attacker.has_ladder
                 or attacker.ladder_dive
                 or attacker.cage_dive
+                or is_lariat
+                or (is_chop and (self.consecutive_chops_taken >= 3 or self.limb_torso >= 65.0))
                 or (heavy and (attacker.attack_momentum or self.damage >= 42.0 or self.dizzy_meter >= 90.0))
                 or self.hits_taken_chain >= MAX_STANDING_HIT_CHAIN
             )
@@ -1027,34 +1099,52 @@ class Wrestler:
             sfx.play("crowd_ooh")
         elif knockdown:
             self.hits_taken_chain = 0
+            self.consecutive_chops_taken = 0
             self.dizzy_meter = 0.0
             self.dizzy_timer = 0.0
             self.add_momentum(-3.5)
             self.start_state("fall")
-            self.vx = push_dir * (390.0 if attacker.attack_momentum else 295.0)
-            self.vy = (self.y - attacker.y) * 0.45
-            self.vz = 305.0
-            sfx.play("kick" if (is_kick or attacker.attack_momentum) else "punch_3", x=spark_x)
-            sfx.play("impact_grunt_heavy", x=spark_x)
+            if is_lariat:
+                self.hit_reaction_variant = "lariat_spin" if is_lariat_heavy else "lariat_flip"
+                self.vx = push_dir * (435.0 if is_lariat_heavy else 390.0)
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 345.0 if is_lariat_heavy else 305.0
+                sfx.play("punch_3", x=spark_x)
+                sfx.play("impact_grunt_heavy", x=spark_x)
+            else:
+                self.vx = push_dir * (390.0 if attacker.attack_momentum else 295.0)
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 305.0
+                if is_chop:
+                    sfx.play("chop", x=spark_x)
+                    if attacker.roster_id == "flair":
+                        sfx.play_crowd_pop(0.35)
+                        attacker._pending_trait_callout = "WOOO!!"
+                else:
+                    sfx.play("kick" if (is_kick or attacker.attack_momentum) else "punch_3", x=spark_x)
+                sfx.play("impact_grunt_heavy", x=spark_x)
         elif self.dizzy_meter >= 100.0:
             self.dizzy_meter = 0.0
             self.dizzy_timer = 2.25
             self.start_state("dizzy")
             self.vx = push_dir * 135.0
             self.vy = 0.0
-            sfx.play("kick" if is_kick else punch_cue, x=spark_x)
+            sfx.play("chop" if is_chop else ("kick" if is_kick else punch_cue), x=spark_x)
             sfx.play("impact_grunt", x=spark_x)
             sfx.play("dizzy", x=self.x)
         else:
             self.gut_hit = is_kick
             self.start_state("hit")
+            if is_chop:
+                self.hit_reaction_variant = "chest_chop"
             self.hit_stun_dur = hit_stun_duration_for(heavy, is_kick, attacker.attack_momentum)
             self.vx = push_dir * (275.0 if (heavy or is_kick) else 240.0)
             self.vy = 0.0
-            if (attacker.roster_id == "flair" or attacker.strike_flavor.get("sfx_punch") == "chop") and not is_kick:
+            if is_chop:
                 sfx.play("chop", x=spark_x)
                 if attacker.roster_id == "flair":
                     sfx.play_crowd_pop(0.35)
+                    attacker._pending_trait_callout = "WOOO!!"
             else:
                 sfx.play("kick" if is_kick else punch_cue, x=spark_x)
             sfx.play("impact_grunt_heavy" if (heavy or is_kick) else "impact_grunt", x=spark_x)
@@ -1773,7 +1863,48 @@ class Wrestler:
         fallback_keys = manifest.fallback_keys
         if self.pose_override is not None:
             anim_key = self.pose_override
-            fallback_keys = ("hit", "idle")
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+        elif self.state == "punch" and self.strike_variant in ("chop", "chop_corner") and "chop_contact" in self.anims:
+            # Pack 01 Knife-Edge Chest Chop native frames (windup -> swing -> contact/corner -> follow -> idle)
+            p_ch = min(1.0, self.state_time / max(1e-4, manifest.duration))
+            if p_ch < 0.25:
+                anim_key = "chop_windup"
+            elif p_ch < 0.38:
+                anim_key = "chop_swing"
+            elif p_ch < 0.62:
+                anim_key = "chop_corner_pin" if (self.strike_variant == "chop_corner" and "chop_corner_pin" in self.anims) else "chop_contact"
+            elif p_ch < 0.85:
+                anim_key = "chop_follow"
+            else:
+                anim_key = "idle"
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("punch", "idle"))
+        elif self.state == "punch" and self.attack_momentum and self.strike_variant in ("lariat", "lariat_heavy") and "lariat_extend" in self.anims:
+            # Pack 01 Running Clothesline / Lariat native frames (prep -> extend/heavy_drive -> follow -> brake)
+            p_la = min(1.0, self.state_time / max(1e-4, manifest.duration))
+            if p_la < 0.20:
+                anim_key = "lariat_prep"
+            elif p_la < 0.56:
+                anim_key = "lariat_heavy_drive" if (self.strike_variant == "lariat_heavy" and "lariat_heavy_drive" in self.anims) else "lariat_extend"
+            elif p_la < 0.78:
+                anim_key = "lariat_follow"
+            else:
+                anim_key = "lariat_brake"
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("clothesline", "punch", "idle"))
+        elif self.state == "corner_stun" and self.hit_reaction_variant == "corner_chop" and "vic_corner_recoil" in self.anims:
+            anim_key = "vic_corner_recoil"
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("corner_stun", "hit", "idle"))
+        elif self.state == "hit" and self.hit_reaction_variant == "chest_chop" and "vic_chest_recoil" in self.anims:
+            p_hr = min(1.0, self.state_time / max(0.18, self.hit_stun_dur))
+            anim_key = "vic_chest_recoil" if p_hr < 0.45 else ("vic_chest_clutch" if "vic_chest_clutch" in self.anims else "vic_chest_recoil")
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("hit", "idle"))
+        elif self.state == "fall" and self.hit_reaction_variant in ("lariat_flip", "lariat_spin") and "vic_lariat_whip" in self.anims:
+            if self.vz > 140.0:
+                anim_key = "vic_lariat_whip"
+            elif self.vz > -60.0:
+                anim_key = "vic_lariat_spin" if (self.hit_reaction_variant == "lariat_spin" and "vic_lariat_spin" in self.anims) else "vic_lariat_flip"
+            else:
+                anim_key = "vic_mat_bounce" if "vic_mat_bounce" in self.anims else "fall"
+            fallback_keys = PACK01_POSE_FALLBACKS.get(anim_key, ("fall", "hit", "idle"))
         elif self.state in ("ladder_climb", "cage_climb"):
             step_z = 13.0 if self.state == "ladder_climb" else 14.0
             anim_key = "climb_l" if int(self.z / step_z) % 2 == 0 else "climb_r"
@@ -3612,13 +3743,17 @@ class MatchSimulation:
                     continue
                 prev_st_w = w.state
                 prev_st_time_w = w.state_time
+                prev_hit_var_w = w.hit_reaction_variant
                 had_landed_w = bool(w.attack_has_hit or w.attack_hit_ids)
                 tgt = resolve_target(w, self.wrestlers, self.match, stick_x=mx, stick_y=my)
                 if w.update(dt, mx, my, blk, tgt, self.ring, sfx):
-                    self.waves.append(Shockwave(w.x, w.y, heavy=False))
-                    spawn_dust_burst(self.dusts, w.x, w.y, heavy=False, fx_rng=self.rng_hub.fx)
-                    self.crowd_fx.trigger_pop(0.35)
-                    self.shake_timer, self.shake_mag = 0.16, 7.5
+                    is_heavy_lariat_land = (prev_hit_var_w == "lariat_spin")
+                    self.waves.append(Shockwave(w.x, w.y, heavy=is_heavy_lariat_land))
+                    spawn_dust_burst(self.dusts, w.x, w.y, heavy=is_heavy_lariat_land, fx_rng=self.rng_hub.fx)
+                    if is_heavy_lariat_land and not w.outside_ring:
+                        self.ring.trigger_mat_bounce(115.0)
+                    self.crowd_fx.trigger_pop(0.55 if is_heavy_lariat_land else 0.35)
+                    self.shake_timer, self.shake_mag = (0.19, 9.0) if is_heavy_lariat_land else (0.16, 7.5)
                 if prev_st_w in ("punch", "kick", "stomp", "elbow_drop", "knee_drop") and w.state == "idle" and not had_landed_w:
                     self.telemetry.strikes_whiffed += 1
                 elif prev_st_w == "down" and w.state == "getup":
@@ -3956,6 +4091,8 @@ class MatchSimulation:
                                 self.callouts.append(FloatingCallout(rk_lbl, sx, sy - 26.0, (255, 232, 92)))
                             elif atk_state == "punch" and attacker.attack_momentum and attacker.strike_flavor.get("running_punch"):
                                 self.callouts.append(FloatingCallout(attacker.strike_flavor["running_punch"], sx, sy - 26.0, (255, 224, 92)))
+                            elif atk_state == "punch" and attacker.attack_momentum and attacker.strike_variant == "lariat_heavy":
+                                self.callouts.append(FloatingCallout("POWERHOUSE LARIAT!!", sx, sy - 28.0, (255, 198, 72)))
                             elif atk_state == "punch" and heavy and attacker.strike_flavor.get("haymaker"):
                                 self.callouts.append(FloatingCallout(attacker.strike_flavor["haymaker"], sx, sy - 26.0, (255, 218, 86)))
                             elif is_kick and attacker.strike_flavor.get("kick"):

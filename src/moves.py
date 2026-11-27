@@ -25,11 +25,19 @@ ROYAL_RUMBLE_STANDARD_MOVES: frozenset[str] = frozenset({
     "SUPLEX",
     "BACK DROP",
     "HIP TOSS",
+    "SNAPMARE",
+    "ARM DRAG",
     "HEADBUTT",
     "ATOMIC DROP",
     "PILEDRIVER",
     "EYE RAKE",
     "CHOKEHOLD",
+})
+
+PACK01_BASICS_MOVES: frozenset[str] = frozenset({
+    "SNAPMARE",
+    "ARM DRAG",
+    "HIP TOSS",
 })
 
 FRONT_GRAPPLE_CORE_MOVES: frozenset[str] = frozenset({
@@ -146,11 +154,24 @@ MOVE_DEFS = {
         "end_atk_dx": 26.0, "end_vic_dx": -76.0, "kind": "backdrop", "tier": "neutral",
         "rr_action": "0x0C4/0x0C6",
     },
-    # Counter / Grapple (0x0C0/0x0C2, 6f x 10, oy=-87): High-arc flying hip toss
+    # Pack 01 — Bread-and-Butter Basics (60 Hz Tick-Authored Paired Specs!)
+    # Snapmare (42 ticks / 700 ms, impact tick 23; short stun fast ground setup)
+    "SNAPMARE": {
+        "dur": 42.0 / 60.0, "dmg": 3.0, "impact_t": 23.0 / 42.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 58.0, "kind": "snapmare", "tier": "neutral",
+        "tick_spec": True, "short_stun": True,
+    },
+    # Arm Drag (44 ticks / 733 ms, impact tick 24; agile high-momentum tumble counter/grapple)
+    "ARM DRAG": {
+        "dur": 44.0 / 60.0, "dmg": 3.2, "impact_t": 24.0 / 44.0, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 86.0, "kind": "armdrag", "tier": "neutral",
+        "tick_spec": True,
+    },
+    # Counter / Grapple (0x0C0/0x0C2 -> Pack 01 60 Hz v2 Upgrade: 46 ticks / 767 ms, impact tick 28, bounce tick 32)
     "HIP TOSS": {
-        "dur": 0.68, "dmg": 3.5, "impact_t": 0.68, "attacker_falls": False,
+        "dur": 46.0 / 60.0, "dmg": 3.5, "impact_t": 28.0 / 46.0, "attacker_falls": False,
         "end_atk_dx": 24.0, "end_vic_dx": -86.0, "kind": "hiptoss", "tier": "neutral",
-        "rr_action": "0x0C0/0x0C2",
+        "rr_action": "0x0C0/0x0C2", "tick_spec": True,
     },
     # Medium-Tier X / provisional C (30 ticks / 500 ms, contact tick 11): Non-knockdown snapping headbutt stagger
     "HEADBUTT": {
