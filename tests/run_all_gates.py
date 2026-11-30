@@ -1,4 +1,4 @@
-"""Run all 23 verification gate scripts sequentially and fail-fast on any non-zero exit."""
+"""Run all 25 verification gate scripts sequentially and fail-fast on any non-zero exit."""
 
 from __future__ import annotations
 
@@ -33,6 +33,8 @@ SUITES = (
     "test_phase5_modes_ai_gate.py",
     "test_royal_rumble_moves_gate.py",
     "test_career_mode_gate.py",
+    "test_render3d_phase1_gate.py",
+    "test_render3d_phase2_gate.py",
 )
 
 

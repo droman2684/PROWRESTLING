@@ -1,0 +1,20 @@
+{
+  "yaws": 8,
+  "poses": 3,
+  "variants": 16,
+  "cell_px": [
+    128,
+    192
+  ],
+  "cell_in": [
+    64.0,
+    96.0
+  ],
+  "origin_v": 0.08,
+  "elevation_deg": 40.0,
+  "pose_names": [
+    "sit",
+    "clap",
+    "cheer"
+  ]
+}
