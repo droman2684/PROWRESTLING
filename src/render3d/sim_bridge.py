@@ -1345,6 +1345,7 @@ def _winded(w) -> float:
     return v
 
 
+STALE_GAP = 0.25              # seconds without being drawn after which a wrestler's motion history resets
 LIVE_FOOTWORK = True          # live: cross-fades, smooth turning, side-steps, planted feet (render3d.footwork)
 _LIVE_FW: dict = {}           # wrestler id -> footwork.State
 
@@ -1519,7 +1520,20 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         st = _LIVE_FW.get(id(who))
         if st is None:
             st = _LIVE_FW[id(who)] = FW.State(_LIVE_T, facing3d, foot_used)
-        dt = max(0.0, min(0.1, _LIVE_T - st.t))
+        gap = _LIVE_T - st.t
+        if gap > STALE_GAP or gap < 0.0:
+            # not drawn for a while (paused, skipped frames, a replay): don't blend from, or plant
+            # feet at, a pose that is no longer where he is
+            st.last_world = st.fade_from = None
+            st.mode = ""
+            st.planted.clear()
+            st.step = None
+            for k in ("locks", "release", "springs", "last_feet_world", "feet_from"):
+                st.__dict__.pop(k, None)
+            st.facing = facing3d
+            st.last_foot = np.asarray(foot_used, float)
+            st.vel[:] = 0.0
+        dt = max(0.0, min(0.1, gap))
         st.t = _LIVE_T
         FW.track_velocity(st, foot_used, dt)
         if solo:
