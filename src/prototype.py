@@ -2,7 +2,7 @@
 characters (build/sprites/<legend>_rig, tools/blender3d/render_sprites_rig.py).
 
 The "basics" move set, and nothing else:
-    A  punch            B  kick            X  grapple (lock-up)
+    A  punch            B  kick            X  grapple (lock-up)       Y  sprint
     in the lock-up:  A  body slam   B  vertical suplex   (other buttons do nothing)
     opponent down:   X  cover       (A / B still punch and kick)
 No running, Irish whips, drops, stomps, holds, top rope or finishers, for the player or the CPU.
@@ -33,7 +33,8 @@ def substitute(move: str, attacker=None, btn: str = "A") -> str:
 
 CLIPS = ("stance", "walk", "run", "punch", "kick", "hit", "body_hit", "fall", "down", "getup", "tie", "cover",
          "taunt", "mv-body-slam-atk", "mv-body-slam-vic", "mv-vertical-suplex-atk", "mv-vertical-suplex-vic")
-SPACING_IN = 32.0                     # centre to centre: strikes land at full extension, not through the body
+SPACING_IN = 40.0                     # centre to centre: room for a punch to travel (stances lean in)
+STRIKE_REACH_PLUS = {"punch": 24.0, "kick": 26.0}   # px added to the sim's strike reach to match
 CPU_LOCKUP_GAP = (7.0, 12.0)          # seconds between CPU lock-up attempts
 HIT_KNOCKBACK = {"punch": 1.4, "kick": 3.2}   # x the sim's hit push (about 4 in): punch ~6 in, kick ~13 in
 CIRCLE_PERIOD, CIRCLE_TICKS = 480, 230   # later in the match: circle ~4 s of every 8 s (when in range)
@@ -52,6 +53,29 @@ def suplex_time_scale(it) -> float:
         if a <= p < b:
             return s
     return 1.0
+
+
+SPRINT_TIME = 1.4                     # seconds a Y press sprints for
+SPRINT_MULT = 1.95                    # x walking speed
+CPU_SPRINT_FROM_IN = 100.0            # the CPU sprints to close a gap at least this wide
+
+
+def sprint_speed(sim) -> None:
+    """Sprinting: walking speed scaled up while the sprint lasts (Y for a player; the CPU runs at a
+    far-off opponent). Only plain movement - no rope runs, no running attacks."""
+    from sim_style import PX_PER_IN
+    now = float(getattr(sim, "match_elapsed", 0.0))
+    ws = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"]
+    for w in ws:
+        base = getattr(w, "proto_base_speed", None)
+        if base is None:
+            base = w.proto_base_speed = float(getattr(w, "speed_mult", 1.0))
+        sprint = now < float(getattr(w, "proto_sprint_until", -1.0))
+        if w.control == "CPU" and str(w.state) == "walk":
+            opp = min((o for o in ws if o is not w), key=lambda o: (o.x - w.x) ** 2 + (o.y - w.y) ** 2, default=None)
+            if opp is not None and ((opp.x - w.x) ** 2 + (opp.y - w.y) ** 2) ** 0.5 / PX_PER_IN > CPU_SPRINT_FROM_IN:
+                sprint = True
+        w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
 
 
 def keep_spacing(sim) -> None:
@@ -108,8 +132,10 @@ def filter_action(sim, actor, btn: str):
         if it is not None and it.kind == "grapple":
             return None, btn                          # mid-move: nothing to press
         return "pass", btn                            # pins: kick-out presses
+    if btn == "Y" and actor.control != "CPU":
+        return "sprint", btn                          # Y: sprint (no rope runs, no running attacks)
     if btn not in ("A", "B", "X"):
-        return None, btn                              # Y (run / whip / drops), FIN: gone
+        return None, btn                              # FIN, the CPU's Y (whips / drops / rope runs): gone
     if _downed_near(sim, actor) is not None:
         return {"A": "punch", "B": "kick", "X": "pin"}[btn], btn
     if btn == "X" and actor.control == "CPU":
@@ -216,7 +242,9 @@ def install() -> None:
         kind, b = filter_action(self, actor, btn)
         if kind == "pass":
             return orig_handle(self, actor, b, stick_x, stick_y, sfx, *args, **kwargs)
-        if kind == "punch":
+        if kind == "sprint":
+            actor.proto_sprint_until = float(getattr(self, "match_elapsed", 0.0)) + SPRINT_TIME
+        elif kind == "punch":
             actor.trigger_punch(sfx)
         elif kind == "kick":
             actor.trigger_kick(sfx)
@@ -237,6 +265,8 @@ def install() -> None:
 
     def take_hit(self, attacker, heavy, sfx, is_kick=False):
         self.struck_kind = "kick" if is_kick else "punch"      # the sell: doubled over vs rocked back
+        self.struck_by = attacker                              # live reactions match the blow
+        self.struck_step = int(getattr(attacker, "combo_step", 0))
         out = orig_take(self, attacker, heavy, sfx, is_kick)
         if str(self.state) == "hit":
             # driven back by the blow (a kick to the gut much more): the bodies separate instead of
@@ -246,10 +276,24 @@ def install() -> None:
         return out
     W.trigger_kick, W.take_hit = trigger_kick, take_hit
 
+    # --- strike reach: longer, to match the wider fighting distance (not the classic numbers) -------
+    import collision_shapes as CS
+    orig_spec = CS.get_strike_hitbox_spec
+
+    def get_strike_hitbox_spec(actor):
+        lb, heavy, sweep, prio = orig_spec(actor)
+        st = str(getattr(actor, "state", ""))
+        if lb is not None and st in STRIKE_REACH_PLUS and lb.label in ("jab", "cross", "haymaker", "big_boot"):
+            lb = CS.LocalBox(lb.front_lo, lb.front_hi + STRIKE_REACH_PLUS[st], lb.depth_half, lb.z_lo, lb.z_hi,
+                             kind=lb.kind, label=lb.label)
+        return lb, heavy, sweep, prio
+    CS.get_strike_hitbox_spec = get_strike_hitbox_spec
+
     # --- spacing: free-standing wrestlers keep about an arm's length apart -------------------------
     orig_step = main.MatchSimulation.step_fixed_tick
 
     def step_fixed_tick(self, *args, **kwargs):
+        sprint_speed(self)
         suplexing = [it for it in self.match.interactions
                      if not it.done and it.kind == "grapple" and it.phase == "throw" and it.move_name == SUPLEX]
         out = orig_step(self, *args, **kwargs)

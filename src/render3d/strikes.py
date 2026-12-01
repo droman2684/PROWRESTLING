@@ -1,0 +1,352 @@
+"""Strikes for live characters (render3d.live_rig): punches and kicks built at runtime, aimed at the
+opponent's real body, with weight transfer. Not frame-locked to the classic Fire Pro timings: the
+sim still decides when a strike starts and whether it lands; this decides how it looks.
+
+Punches (the sim's combo step picks the punch):
+  0 jab        lead (left) hand, quick snap, small turn, lead foot slides in
+  1 cross      rear (right) hand, hips and shoulders turn through, rear heel pivots, weight forward
+  2 hook       rear hand wound up wide, swung round on an arc, big turn, follows through past
+Kicks:
+  front kick   rear leg: knee chambers, the sole drives into the midsection, re-chamber, step down
+  roundhouse   when a kick follows a punch: the support foot pivots out, the shin swings round
+               into the ribs, the body leans away to counter, the leg swings back down
+
+The striking fist / foot is aimed at the opponent's head / midsection (his live joints) through the
+model's own arm / leg IK, so a landed blow visibly connects and a whiff sails past. Everything is in
+figure space (inches, facing +y, x to the right, z up).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from render3d.alive import UPPER, _pitch_about
+
+ARM_NAMES = ("shL", "shR", "elL", "elR", "haL", "haR")
+PUNCH_DUR = (0.25, 0.28, 0.34)          # combat_rules.PUNCH_DUR_BY_STEP (landed)
+KICK_DUR = 0.38                         # combat_rules.KICK_STAND_DUR
+FIST_IN = 3.5                           # wrist to knuckles
+ROUNDHOUSE_AFTER_PUNCH = 0.8            # seconds: a kick this soon after a punch is a roundhouse
+
+
+def _ease(k: float, kind: str = "smooth") -> float:
+    k = max(0.0, min(1.0, k))
+    if kind == "out":
+        return 1.0 - (1.0 - k) ** 3
+    if kind == "in":
+        return k * k * k
+    if kind == "snap":
+        return 1.0 - (1.0 - k) ** 5
+    return k * k * (3.0 - 2.0 * k)
+
+
+def _keyed(keys, u):
+    """keys: [(u, {param: value}, ease)] -> params at u (linear in time, eased per segment)."""
+    if u <= keys[0][0]:
+        return dict(keys[0][1])
+    for (ua, a, _), (ub, b, kind) in zip(keys, keys[1:]):
+        if u <= ub:
+            k = _ease((u - ua) / max(1e-6, ub - ua), kind)
+            out = {}
+            for n in set(a) | set(b):
+                va, vb = a.get(n, 0.0), b.get(n, 0.0)
+                out[n] = va + (vb - va) * k
+            return out
+    return dict(keys[-1][1])
+
+
+def _twist(j: dict, names, pivot, ang: float) -> None:
+    """Turn joints about the vertical axis through the pivot (+ = to the left)."""
+    c, s = math.cos(ang), math.sin(ang)
+    for n in names:
+        x, y, z = j[n]
+        dx, dy = x - pivot[0], y - pivot[1]
+        j[n] = [pivot[0] + dx * c - dy * s, pivot[1] + dx * s + dy * c, z]
+
+
+def _roll(j: dict, names, pivot, ang: float) -> None:
+    """Tip joints sideways about the forward axis through the pivot (+ = head to the right)."""
+    c, s = math.cos(ang), math.sin(ang)
+    for n in names:
+        x, y, z = j[n]
+        dx, dz = x - pivot[0], z - pivot[2]
+        j[n] = [pivot[0] + dx * c + dz * s, y, pivot[2] - dx * s + dz * c]
+
+
+def _add(j, names, d):
+    for n in names:
+        p = j[n]
+        j[n] = [p[0] + d[0], p[1] + d[1], p[2] + d[2]]
+
+
+def _v(p):
+    return np.asarray(p, float)
+
+
+def _lerp(a, b, k):
+    return _v(a) + (_v(b) - _v(a)) * k
+
+
+def _bezier(a, b, c, k):
+    a, b, c = _v(a), _v(b), _v(c)
+    return (1 - k) ** 2 * a + 2 * (1 - k) * k * b + k * k * c
+
+
+def _aim_point(target_fig, shoulder, fallback_fwd: float, height: float):
+    if target_fig is None:
+        sh = _v(shoulder)
+        return sh + np.array((0.0, fallback_fwd, height - sh[2]))
+    return _v(target_fig)
+
+
+def _wrist_for(fist, shoulder):
+    """Wrist target so the knuckles (not the wrist) reach the point."""
+    f, sh = _v(fist), _v(shoulder)
+    d = f - sh
+    n = float(np.linalg.norm(d))
+    return f - d / max(1e-6, n) * FIST_IN
+
+
+# ---- punches ----------------------------------------------------------------------------------------
+JAB = [(0.00, {"tw": 0, "fwd": 0, "lean": 0, "ext": 0, "load": 0, "step": 0}, "smooth"),
+       (0.13, {"tw": 6, "fwd": -0.5, "lean": 2, "ext": 0, "load": 1, "step": 0}, "smooth"),
+       (0.30, {"tw": -16, "fwd": 3.0, "lean": 8, "ext": 1, "load": 0, "step": 1}, "snap"),
+       (0.40, {"tw": -14, "fwd": 3.0, "lean": 8, "ext": 1, "load": 0, "step": 1}, "smooth"),
+       (0.72, {"tw": 0, "fwd": 1.0, "lean": 2, "ext": 0, "load": 0, "step": 1}, "smooth"),
+       (1.00, {"tw": 0, "fwd": 0, "lean": 0, "ext": 0, "load": 0, "step": 1}, "smooth")]
+CROSS = [(0.00, {"tw": 0, "fwd": 0, "lean": 0, "ext": 0, "load": 0, "dip": 0, "pivot": 0}, "smooth"),
+         (0.16, {"tw": 12, "fwd": -1.0, "lean": 0, "ext": 0, "load": 1, "dip": 1.6, "pivot": 0}, "smooth"),
+         (0.31, {"tw": -34, "fwd": 4.5, "lean": 12, "ext": 1, "load": 0, "dip": 0.6, "pivot": 1}, "snap"),
+         (0.44, {"tw": -30, "fwd": 4.0, "lean": 11, "ext": 1, "load": 0, "dip": 0.6, "pivot": 1}, "smooth"),
+         (0.80, {"tw": -4, "fwd": 1.0, "lean": 3, "ext": 0, "load": 0, "dip": 0, "pivot": 0.3}, "smooth"),
+         (1.00, {"tw": 0, "fwd": 0, "lean": 0, "ext": 0, "load": 0, "dip": 0, "pivot": 0}, "smooth")]
+HOOK = [(0.00, {"tw": 0, "fwd": 0, "lean": 0, "arc": 0, "wind": 0, "dip": 0, "through": 0, "rec": 0}, "smooth"),
+        (0.26, {"tw": 30, "fwd": -2.0, "lean": -5, "arc": 0, "wind": 1, "dip": 2.0, "through": 0, "rec": 0}, "out"),
+        (0.38, {"tw": -40, "fwd": 5.0, "lean": 15, "arc": 1, "wind": 1, "dip": 1.0, "through": 0, "rec": 0}, "in"),
+        (0.52, {"tw": -58, "fwd": 5.5, "lean": 17, "arc": 1, "wind": 1, "dip": 1.0, "through": 1, "rec": 0}, "out"),
+        (0.82, {"tw": -10, "fwd": 1.5, "lean": 4, "arc": 1, "wind": 1, "dip": 0, "through": 1, "rec": 1}, "smooth"),
+        (1.00, {"tw": 0, "fwd": 0, "lean": 0, "arc": 1, "wind": 1, "dip": 0, "through": 1, "rec": 1}, "smooth")]
+PUNCH_KEYS = (JAB, CROSS, HOOK)
+
+
+def punch(base: dict, step: int, u: float, target_fig=None, whiff: float = 0.0, style: str = "head"):
+    """(joints, hands) for a punch. u: 0..1 over the landed duration (> 1: a whiff's overrun);
+    target_fig: what he is punching (chin, gut, or a blocker's forearms) in this wrestler's figure
+    space (None: punch the air). style: "head", "body" (dips down to dig it in) or "uppercut"
+    (the rear hand drops and drives up under the chin of a man doubled over)."""
+    step = max(0, min(2, int(step)))
+    if style == "uppercut":
+        return uppercut(base, u, target_fig, whiff)
+    j = {n: list(v) for n, v in base.items()}
+    over = max(0.0, u - 1.0)
+    p = _keyed(PUNCH_KEYS[step], min(1.0, u))
+    if style == "body":
+        k = max(p.get("ext", 0.0), p.get("arc", 0.0) * (1.0 - p.get("rec", 0.0)))
+        p["dip"] = p.get("dip", 0.0) + 4.0 * k            # level change: knees bend to dig it in
+        p["lean"] = p.get("lean", 0.0) + 10.0 * k
+    if whiff > 0.0 and u > 0.3:
+        # missed: carried through by the swing, a stumble forward before he resets
+        w = whiff * math.sin(math.pi * min(1.0, (u - 0.3) / 0.9))
+        p["fwd"] = p.get("fwd", 0.0) + 3.0 * w
+        p["lean"] = p.get("lean", 0.0) + 10.0 * w
+    pelvis = list(j["pelvis"])
+    lean = math.radians(p.get("lean", 0.0))
+    if lean:
+        _pitch_about(j, UPPER, pelvis, lean)
+    tw = math.radians(p.get("tw", 0.0))
+    _twist(j, UPPER, pelvis, tw)
+    hips = ("pelvis", "belly", "hipL", "hipR")
+    _twist(j, ("hipL", "hipR"), pelvis, tw * 0.35)
+    fwd, dip = p.get("fwd", 0.0), p.get("dip", 0.0)
+    _add(j, UPPER + hips, (0.0, fwd, -dip))
+    _add(j, ("knL", "knR"), (0.0, fwd * 0.5, -dip * 0.5))
+    # feet: jab slides the lead foot in; cross / hook pivot the rear heel
+    if p.get("step", 0.0):
+        _add(j, ("anL", "toL"), (0.0, 4.5 * p["step"], 0.0))
+        _add(j, ("knL",), (0.0, 2.5 * p["step"], 0.0))
+    if p.get("pivot", 0.0):
+        to = j["toR"]
+        j["toR"] = [to[0] - 2.5 * p["pivot"], to[1] + 0.5 * p["pivot"], to[2]]
+    head = _v(j["head"])
+    guard_L = head + np.array((-3.0, 5.0, -6.0))
+    guard_R = head + np.array((3.0, 5.0, -6.0))
+    hands = {"L": guard_L, "R": guard_R}
+    if step == 0:
+        sh = j["shL"]
+        T = _aim_point(target_fig, sh, 28.0, head[2] - 2.0)
+        chamber = _v(sh) + np.array((1.0, 6.0, -5.0))
+        fist = _lerp(_lerp(guard_L, chamber, p["load"]), T, p["ext"])
+        hands["L"] = _wrist_for(fist, sh)
+        j["elL"] = list(_v(sh) + np.array((-3.0, 4.0, -7.0)))         # elbow down behind the jab
+    elif step == 1:
+        sh = j["shR"]
+        T = _aim_point(target_fig, sh, 28.0, head[2] - 2.0)
+        chamber = head + np.array((5.0, 2.0, -4.0))
+        fist = _lerp(_lerp(guard_R, chamber, p["load"]), T, p["ext"])
+        hands["R"] = _wrist_for(fist, sh)
+        j["elR"] = list(_v(sh) + np.array((3.0, 3.0, -7.0)))
+    else:
+        sh = j["shR"]
+        T = _aim_point(target_fig, sh, 26.0, head[2] - 2.0)
+        wound = _v(sh) + np.array((9.0, -4.0, -2.0))
+        side = _v(sh) + np.array((14.0, 12.0, -1.0))
+        past = T + np.array((-12.0, -3.0, -3.0))
+        if p["through"] > 0.0:
+            fist = _lerp(T, past, p["through"])
+        elif p["arc"] > 0.0:
+            fist = _bezier(wound, side, T, p["arc"])
+        else:
+            fist = _lerp(guard_R, wound, p["wind"])
+        fist = _lerp(fist, guard_R, p["rec"])
+        hands["R"] = _wrist_for(fist, sh)
+        j["elR"] = list(_v(sh) + np.array((10.0, 2.0, 1.0)))           # elbow up and out: a hook
+    if over > 0.0:
+        # recovery after a whiff: ease the arms back to guard
+        k = _ease(min(1.0, over / 0.4))
+        hands = {s: _lerp(hands[s], g, k) for s, g in (("L", guard_L), ("R", guard_R))}
+    return j, hands
+
+
+UPPER_KEYS = [(0.00, {"tw": 0, "dip": 0, "lean": 0, "drop": 0, "ext": 0}, "smooth"),
+              (0.18, {"tw": 14, "dip": 3.0, "lean": 8, "drop": 1, "ext": 0}, "out"),
+              (0.32, {"tw": -26, "dip": -1.0, "lean": -6, "drop": 1, "ext": 1}, "snap"),
+              (0.46, {"tw": -24, "dip": -0.5, "lean": -5, "drop": 1, "ext": 1}, "smooth"),
+              (0.82, {"tw": -4, "dip": 0, "lean": 0, "drop": 0, "ext": 0}, "smooth"),
+              (1.00, {"tw": 0, "dip": 0, "lean": 0, "drop": 0, "ext": 0}, "smooth")]
+
+
+def uppercut(base: dict, u: float, target_fig=None, whiff: float = 0.0):
+    """Rear-hand uppercut: sink, the fist drops to the hip, then the legs drive it up under the chin."""
+    j = {n: list(v) for n, v in base.items()}
+    p = _keyed(UPPER_KEYS, min(1.0, u))
+    pelvis = list(j["pelvis"])
+    if p["lean"]:
+        _pitch_about(j, UPPER, pelvis, math.radians(p["lean"]))
+    _twist(j, UPPER, pelvis, math.radians(p["tw"]))
+    _add(j, UPPER + ("pelvis", "belly", "hipL", "hipR"), (0.0, 1.5 * p["ext"], -p["dip"]))
+    _add(j, ("knL", "knR"), (0.0, 0.5 * p["dip"], -0.5 * p["dip"]))
+    head = _v(j["head"])
+    sh = j["shR"]
+    guard_L = head + np.array((-3.0, 5.0, -6.0))
+    guard_R = head + np.array((3.0, 5.0, -6.0))
+    T = _aim_point(target_fig, sh, 22.0, head[2] - 8.0)
+    low = _v(sh) + np.array((3.0, 7.0, -22.0))
+    fist = _lerp(_lerp(guard_R, low, p["drop"]), T, p["ext"])
+    if p["drop"] < 1e-3 and p["ext"] < 1e-3:
+        fist = guard_R
+    hands = {"L": guard_L, "R": _wrist_for(fist, sh)}
+    j["elR"] = list(_v(sh) + np.array((2.0, 4.0, -10.0)))
+    return j, hands
+
+
+BLOCK_HANDS = {"L": (-3.2, 4.5, 0.5), "R": (3.2, 4.0, 0.0)}     # fists at the temples (from the head)
+
+
+def block(base: dict, jolt: float = 0.0):
+    """Covering up: forearms up around the face, elbows tight, chin tucked, a slight crouch.
+    jolt 0..1: a blow just landed on the guard - the arms and head are driven back."""
+    j = {n: list(v) for n, v in base.items()}
+    pelvis = list(j["pelvis"])
+    _pitch_about(j, UPPER, pelvis, math.radians(7.0 - 9.0 * jolt))
+    _add(j, UPPER + ("pelvis", "belly", "hipL", "hipR"), (0.0, -2.0 * jolt, -1.5))
+    _add(j, ("knL", "knR"), (0.0, 0.8, -0.7))
+    head = _v(j["head"])
+    hands = {}
+    for side in ("L", "R"):
+        off = np.array(BLOCK_HANDS[side]) + np.array((0.0, -2.5 * jolt, 0.0))
+        hands[side] = head + off
+        sh = _v(j["sh" + side])
+        j["el" + side] = list(sh + np.array((0.5 if side == "R" else -0.5, 7.0, -9.0)))
+    return j, hands
+
+
+# ---- kicks -------------------------------------------------------------------------------------------
+FRONT = [(0.00, {"ch": 0, "ext": 0, "down": 0, "lean": 0, "arms": 0}, "smooth"),
+         (0.12, {"ch": 1, "ext": 0, "down": 0, "lean": -4, "arms": 0.6}, "out"),
+         (0.26, {"ch": 1, "ext": 1, "down": 0, "lean": -14, "arms": 1}, "snap"),
+         (0.40, {"ch": 1, "ext": 0.85, "down": 0, "lean": -12, "arms": 1}, "smooth"),
+         (0.56, {"ch": 1, "ext": 0, "down": 0, "lean": -4, "arms": 0.6}, "smooth"),
+         (0.78, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0.2}, "smooth"),
+         (1.00, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0}, "smooth")]
+ROUND = [(0.00, {"ch": 0, "arc": 0, "down": 0, "roll": 0, "piv": 0, "arms": 0, "tw": 0}, "smooth"),
+         (0.14, {"ch": 1, "arc": 0, "down": 0, "roll": -10, "piv": 1, "arms": 0.7, "tw": 10}, "out"),
+         (0.30, {"ch": 1, "arc": 1, "down": 0, "roll": -24, "piv": 1, "arms": 1, "tw": -30}, "in"),
+         (0.42, {"ch": 1, "arc": 1.12, "down": 0, "roll": -22, "piv": 1, "arms": 1, "tw": -38}, "out"),
+         (0.62, {"ch": 1, "arc": 0.2, "down": 0, "roll": -8, "piv": 0.6, "arms": 0.5, "tw": -10}, "smooth"),
+         (0.82, {"ch": 0, "arc": 0, "down": 1, "roll": 0, "piv": 0.2, "arms": 0.1, "tw": 0}, "smooth"),
+         (1.00, {"ch": 0, "arc": 0, "down": 1, "roll": 0, "piv": 0, "arms": 0, "tw": 0}, "smooth")]
+
+
+def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: bool = False,
+         support_fig=None, whiff: float = 0.0):
+    """(joints, hands, feet) for a kick with the rear (right) leg. base_feet: the MODEL's stance feet
+    {"L"/"R": (ankle, toe)}; support_fig: the planted left foot (ankle, toe) in figure space."""
+    j = {n: list(v) for n, v in base.items()}
+    pelvis = list(j["pelvis"])
+    p = _keyed(ROUND if roundhouse else FRONT, min(1.0, u))
+    hipR = _v(j["hipR"])
+    a0, t0 = _v(base_feet["R"][0]), _v(base_feet["R"][1])
+    fwd_dir = np.array((0.0, 1.0, 0.0))
+    if roundhouse:
+        T = _v(target_fig) if target_fig is not None else hipR + np.array((-4.0, 30.0, 6.0))
+        rad = max(18.0, float(np.linalg.norm((T - hipR)[:2])))
+        h = T[2]
+        ang_t = math.atan2(T[0] - hipR[0], T[1] - hipR[1])         # from forward toward +x
+        ang = ang_t + math.radians(75.0) * (1.0 - p["arc"])           # swing in from his right side
+        arc_pt = hipR + np.array((math.sin(ang) * rad, math.cos(ang) * rad, h - hipR[2]))
+        chamber = hipR + np.array((10.0, 6.0, -10.0))
+        ankle = _lerp(_lerp(a0, chamber, p["ch"]), arc_pt, min(1.0, p["arc"]))
+        tang = np.array((-math.cos(ang), math.sin(ang), 0.0))       # direction of travel (toward -x)
+        toe = ankle + tang * 5.0 + np.array((0.0, 0.0, -1.0))
+        if p["down"]:
+            ankle = _lerp(ankle, a0, p["down"])
+            toe = _lerp(toe, t0, p["down"])
+        tw = math.radians(p["tw"])
+        _twist(j, UPPER, pelvis, tw)
+        _roll(j, UPPER, pelvis, math.radians(p["roll"]))
+        _twist(j, ("hipL", "hipR"), pelvis, tw * 0.5)
+    else:
+        T = _v(target_fig) if target_fig is not None else hipR + np.array((0.0, 30.0, 4.0))
+        chamber = hipR + np.array((0.0, 9.0, -13.0))
+        ankle = _lerp(a0, chamber, p["ch"])
+        to_t = T - hipR
+        n = float(np.linalg.norm(to_t))
+        d = to_t / max(1e-6, n)
+        ext_pt = T - d * 4.0
+        ankle = _lerp(ankle, ext_pt, p["ext"])
+        # sole into the target: toes up during the drive, pointing ahead while chambered
+        toe = ankle + _lerp(fwd_dir * 5.0 + np.array((0.0, 0.0, -1.5)), d * 2.0 + np.array((0.0, 0.0, 4.5)), p["ext"])
+        if p["down"]:
+            plant_a, plant_t = a0 + np.array((0.0, 4.0, 0.0)), t0 + np.array((0.0, 4.0, 0.0))
+            ankle = _lerp(ankle, plant_a, p["down"])
+            toe = _lerp(toe, plant_t, p["down"])
+    lean = math.radians(p.get("lean", 0.0))
+    if lean:
+        _pitch_about(j, UPPER, pelvis, lean)
+    # arms counter-balance: out and up, the lead hand guarding
+    arms = p["arms"]
+    head = _v(j["head"])
+    hands = {"L": _lerp(head + np.array((-3.0, 5.0, -6.0)), _v(j["shL"]) + np.array((-12.0, 6.0, -4.0)), arms * 0.5),
+             "R": _lerp(head + np.array((3.0, 5.0, -6.0)), _v(j["shR"]) + np.array((14.0, -6.0, -8.0)), arms)}
+    if whiff > 0.0 and u > 0.3:
+        k = whiff * math.sin(math.pi * min(1.0, (u - 0.3) / 0.9))
+        _add(j, UPPER, (0.0, 2.5 * k, 0.0))
+    sup = support_fig or base_feet["L"]
+    feet = {"L": (sup[0], sup[1]), "R": (ankle, toe)}
+    if roundhouse and p["piv"]:
+        # the support foot pivots out: its toe swings round about the ankle
+        sa, st = _v(sup[0]), _v(sup[1])
+        dvec = st - sa
+        c, s = math.cos(math.radians(-55.0 * p["piv"])), math.sin(math.radians(-55.0 * p["piv"]))
+        feet["L"] = (sa, sa + np.array((dvec[0] * c - dvec[1] * s, dvec[0] * s + dvec[1] * c, dvec[2])))
+    return j, hands, feet
+
+
+# ---- reactions -------------------------------------------------------------------------------------------
+REACTION_POWER = {0: 0.55, 1: 0.95, 2: 1.45}    # jab / cross / hook
+
+
+def reaction(u: float, struck_step: int, side: float, power: float | None = None):
+    from render3d import poses as P
+    return P.hit_react(u, side, REACTION_POWER.get(int(struck_step), 1.0) if power is None else power)

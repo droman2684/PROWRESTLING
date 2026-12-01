@@ -100,29 +100,80 @@ def track_velocity(st: State, foot, dt: float) -> None:
     st.last_foot = f
 
 
-def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float):
+WALK_SPEED_IN = 47.0             # sim_style.SIM3D_WALK_SPEED in inches / second
+LEG_JOINTS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
+GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
+
+
+RUN_FROM_IN, RUN_FULL_IN = 62.0, 88.0     # inches / second: walk -> run blend
+
+
+def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, guard: float = 0.0,
+               wear: float = 0.0, run_cycle_in: float = 0.0):
     """(mode, joints, feet) while walking: forward walk, backpedal or side-step, distance driven.
-    feet: model foot targets (side-step) or None (the walk cycle's own feet)."""
+
+    The walk is the motion-capture cycle sampled continuously (not key frames), with:
+      stride by speed   slow steps are short steps (blended toward the stance), cadence follows
+      guard             near the opponent the hands stay up in the fighting stance (stalking him)
+                        instead of swinging like a stroll
+      hurt              worn down: the motion-capture hurt walk, heavier the more worn
+      lean              tips into a speed-up, sits back into a stop
+    feet: model foot targets (side-step, foot-locked walk)."""
+    from render3d import poses as P
+    from render3d.alive import UPPER, _pitch_about
     a = -(facing - math.pi / 2.0)
-    c, s = math.cos(a), math.sin(a)
+    c, s_ = math.cos(a), math.sin(a)
     vx, vy = st.vel
-    lat, fwd = c * vx - s * vy, s * vx + c * vy           # figure frame: x right, y forward
+    lat, fwd = c * vx - s_ * vy, s_ * vx + c * vy           # figure frame: x right, y forward
     st.s_fwd += fwd * dt
     st.s_lat += lat * dt
     if abs(lat) > 1.25 * abs(fwd) and abs(lat) > MOVE_EPS:
         joints, feet = sidestep(rig, (st.s_lat / SIDESTEP_IN) % 1.0)
         return "sidestep", joints, feet
-    u = (st.s_fwd / walk_cycle_in) % 1.0
-    mode = "backpedal" if fwd < -MOVE_EPS else "walk"
-    joints = rig.clip_joints("walk", u, True)
-    return mode, joints, lock_feet(st, rig, joints, facing)
+    speed = math.hypot(vx, vy)
+    amp = max(0.45, min(1.05, speed / WALK_SPEED_IN))
+    run_k = max(0.0, min(1.0, (speed - RUN_FROM_IN) / (RUN_FULL_IN - RUN_FROM_IN)))
+    cyc = walk_cycle_in * amp + (run_cycle_in - walk_cycle_in * amp) * run_k if run_cycle_in else walk_cycle_in * amp
+    ph = st.__dict__.get("walk_ph", 0.0) + fwd * dt / cyc
+    st.walk_ph = ph
+    u = ph % 1.0
+    walkj = P.walk(u)
+    if wear > 0.45:
+        walkj = P.hurt_walk(u, (wear - 0.45) / 0.55, st.t)
+    base = _base_feet(rig)[0]
+    j = {n: [base[n][i] + (walkj[n][i] - base[n][i]) * amp for i in range(3)] for n in walkj}
+    if run_k > 0.0:
+        # running: the motion-capture run (arms pumping) takes over with speed
+        runj = P.run(u)
+        j = {n: [j[n][i] + (runj[n][i] - j[n][i]) * run_k for i in range(3)] for n in j}
+        guard = guard * (1.0 - run_k)
+    if guard > 0.0:
+        # hands up: arms (relative to the chest) and head held as in the fighting stance
+        ch_w, ch_b = j["chest"], base["chest"]
+        g = 0.8 * guard
+        for n in GUARD_JOINTS:
+            want = [ch_w[i] + (base[n][i] - ch_b[i]) for i in range(3)]
+            j[n] = [j[n][i] + (want[i] - j[n][i]) * g for i in range(3)]
+    # lean with the change of speed
+    prev = st.__dict__.get("prev_fwd", fwd)
+    acc = (fwd - prev) / max(1e-3, dt) if dt > 0 else 0.0
+    st.prev_fwd = fwd
+    sm = st.__dict__.get("acc_s", 0.0)
+    sm += (acc - sm) * min(1.0, dt / 0.12)
+    st.acc_s = sm
+    lean = max(-10.0, min(12.0, sm * 0.05)) + 9.0 * run_k        # runners lean into it
+    if abs(lean) > 0.2:
+        _pitch_about(j, UPPER, j["pelvis"], math.radians(lean))
+    mode = "backpedal" if fwd < -MOVE_EPS else ("run" if run_k > 0.5 else "walk")
+    return mode, j, lock_feet(st, rig, j, facing, "run" if run_k > 0.5 else "walk")
 
 
 CONTACT_IN = 1.0                 # a walk-cycle foot within this of the lower foot is on the ground
+AIRBORNE_IN = 1.4                # the lower foot this far above the gait's floor: both feet are off the mat
 RELEASE_DUR = 0.07
 
 
-def lock_feet(st: State, rig, joints: dict, facing: float):
+def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk"):
     """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
     absorbs the cycle's uneven sweep); when it lifts it eases back onto the cycle's path."""
     foot = st.last_foot
@@ -130,13 +181,16 @@ def lock_feet(st: State, rig, joints: dict, facing: float):
     R, f = _rot(facing), np.asarray(foot, float)
     Rt = R.T
     mf = rig.model_feet(joints)
+    # a run has moments with both feet in the air: then nothing is planted
     zmin = min(mf["L"][0][2], mf["R"][0][2])
+    floor_z = getattr(rig, "gait_floor", {}).get(gait, zmin)
+    airborne = zmin > floor_z + AIRBORNE_IN
     locks = st.__dict__.setdefault("locks", {})
     rel = st.__dict__.setdefault("release", {})
     feet = {}
     for s_ in ("L", "R"):
         wa, wt = R @ mf[s_][0] + f, R @ mf[s_][1] + f
-        contact = mf[s_][0][2] <= zmin + CONTACT_IN
+        contact = (mf[s_][0][2] <= zmin + CONTACT_IN) and not airborne
         if contact:
             if s_ not in locks:
                 locks[s_] = (wa.copy(), wt.copy())
@@ -201,7 +255,8 @@ def _foot_dir(an, to):
     return math.atan2(d[1], d[0])
 
 
-def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float) -> dict:
+def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step_dur: float = STEP_DUR,
+               trigger_in: float = STEP_TRIGGER_IN) -> dict:
     """Model foot targets that keep the stance feet planted in the world; a foot that falls too far
     behind where the pose wants it takes a quick lifted step to catch up (one foot at a time)."""
     R, f = _rot(facing), np.asarray(foot, float)
@@ -211,7 +266,7 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float) -> d
     for s_ in ("L", "R"):
         if s_ not in st.planted:
             st.planted[s_] = want[s_]
-    if st.step is not None and (t - st.step[3]) / STEP_DUR >= 1.0:
+    if st.step is not None and (t - st.step[3]) / step_dur >= 1.0:
         st.planted[st.step[0]] = want[st.step[0]]
         st.step = None
     if st.step is None:
@@ -221,7 +276,7 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float) -> d
             wa, wt = want[s_]
             e = float(np.linalg.norm(pa[:2] - wa[:2]))
             ang = abs(_wrap(_foot_dir(pa, pt) - _foot_dir(wa, wt)))
-            score = max(e / STEP_TRIGGER_IN, ang / STEP_TRIGGER_RAD)
+            score = max(e / trigger_in, ang / STEP_TRIGGER_RAD)
             if score > worst:
                 worst, side = score, s_
         if side is not None:
@@ -231,7 +286,7 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float) -> d
     for s_ in ("L", "R"):
         if st.step is not None and st.step[0] == s_:
             _, a0, t0_, s0 = st.step
-            k = max(0.0, min(1.0, (t - s0) / STEP_DUR))
+            k = max(0.0, min(1.0, (t - s0) / step_dur))
             sm = k * k * (3.0 - 2.0 * k)
             wa, wt = want[s_]
             lift = np.array((0.0, 0.0, STEP_LIFT * math.sin(math.pi * k)))

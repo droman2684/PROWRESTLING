@@ -1340,7 +1340,151 @@ LIVE_FOOTWORK = True          # live: cross-fades, smooth turning, side-steps, p
 _LIVE_FW: dict = {}           # wrestler id -> footwork.State
 
 
-PLANT_CLIPS = {"stance", "hit", "body_hit", "mv-body-slam-atk"}   # feet stay planted, steps to catch up
+PLANT_CLIPS = {"stance", "hit", "body_hit", "punch", "mv-body-slam-atk"}   # feet stay planted, steps to catch up
+LIVE_STRIKES = True           # live: aimed, weight-shifting punches / kicks and matched reactions (render3d.strikes)
+HIT_STOP = 0.055              # seconds both bodies hold at the moment of contact
+
+
+def _guard_up(w) -> float:
+    """0..1: how much a walking wrestler keeps his hands up (the opponent is close)."""
+    if _LIVE_SIM is None:
+        return 0.0
+    near = min((math.hypot(o.x - w.x, o.y - w.y) / PX_PER_IN for o in _LIVE_SIM.wrestlers if o is not w),
+               default=999.0)
+    return max(0.0, min(1.0, (220.0 - near) / 80.0))
+
+
+def _opponent(w):
+    if _LIVE_SIM is None:
+        return None
+    others = [o for o in _LIVE_SIM.wrestlers if o is not w]
+    return min(others, key=lambda o: (o.x - w.x) ** 2 + (o.y - w.y) ** 2) if others else None
+
+
+def _live_strike(who, clip, rig, st, foot, facing):
+    """(joints, hands, feet) for a live punch / kick / matched hit reaction, or None."""
+    from render3d import footwork as FW, strikes as SK
+    t = _LIVE_T
+    d = st.__dict__
+    stt = float(getattr(who, "state_time", 0.0))
+    if d.get("sk_clip") != clip or stt + 1e-6 < d.get("sk_last", 0.0):
+        d["sk_clip"], d["sk_hold"], d["sk_stop"], d["sk_contact"] = clip, 0.0, -1.0, False
+        d["sk_t0"], d["sk_block_done"] = t, False
+        d["sk_n"] = d.get("sk_n", 0) + 1
+        if clip in ("hit", "body_hit"):
+            d["sk_stop"] = t + HIT_STOP                          # the struck body holds too
+        if clip == "kick":
+            d["sk_round"] = (t - d.get("last_punch_t", -99.0)) < SK.ROUNDHOUSE_AFTER_PUNCH
+            lf = d.get("last_feet_world")
+            d["sk_support"] = lf["L"] if lf else None
+            who.live_kick_variant = "roundhouse" if d["sk_round"] else "front"
+    d["sk_last"] = stt
+    dt = max(0.0, min(0.1, t - d.get("sk_t", t)))
+    d["sk_t"] = t
+    if clip in ("punch", "kick"):
+        hit = bool(getattr(who, "attack_has_hit", False) or getattr(who, "attack_hit_ids", None))
+        if hit and not d["sk_contact"]:
+            d["sk_contact"] = True
+            d["sk_stop"] = t + HIT_STOP
+    if t < d["sk_stop"]:
+        d["sk_hold"] += dt
+    te = max(0.0, stt - d["sk_hold"])
+    Rt = FW._rot(facing).T
+    f = np.asarray(foot, float)
+    fig = lambda pw: Rt @ (np.asarray(pw, float) - f)
+    opp = _opponent(who)
+    ow = None
+    if opp is not None:
+        ost = _LIVE_FW.get(id(opp))
+        if ost is not None and ost.last_world is not None:
+            ow = ost.last_world
+        else:
+            of = np.asarray(_foot_of(opp), float)
+            ow = {"head": of + (0, 0, 64.0), "chest": of + (0, 0, 50.0), "belly": of + (0, 0, 42.0)}
+    me_head = FW._rot(facing) @ np.asarray(rig.clips["stance"][0]["head"], float) + f
+
+    def toward_me(pw, by):
+        pw = np.asarray(pw, float)
+        dvec = me_head - pw
+        dvec[2] = 0.0
+        n = float(np.linalg.norm(dvec))
+        return pw + (dvec / n * by if n > 1e-6 else 0.0)
+    if clip == "punch":
+        step = 0 if getattr(who, "attack_momentum", False) else int(getattr(who, "combo_step", 0))
+        if d.get("sk_style_for") != d["sk_t0"]:
+            d["sk_style_for"] = d["sk_t0"]
+            d["sk_style"] = _punch_style(who, opp, step, d)
+        style = d["sk_style"]
+        who.live_punch_style = style
+        u = te / SK.PUNCH_DUR[max(0, min(2, step))]
+        whiff = 1.0 if (u > 0.45 and not d["sk_contact"]) else 0.0
+        tgt = None
+        if ow is not None:
+            if opp is not None and str(opp.state) == "block":
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -1.0), 6.0))   # into the forearms
+            elif style == "body":
+                tgt = fig(toward_me(np.asarray(ow["belly"], float) + (0, 0, 2.0), 4.0))
+            elif style == "uppercut":
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -4.0), 2.0))
+            else:
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -2.5), 3.0))
+        if d["sk_contact"] and not d.get("sk_block_done") and opp is not None and str(opp.state) == "block":
+            d["sk_block_done"] = True
+            ost = _LIVE_FW.get(id(opp))
+            if ost is not None:
+                ost.block_jolt_t = t                       # the blow drives the guard back
+                ost.__dict__["sk_stop_ext"] = t + HIT_STOP
+        d["last_punch_t"] = t
+        base = rig.clip_joints("stance", (t * 0.6) % 1.0, True)
+        j, hands = SK.punch(base, step, u, tgt, whiff, style)
+        return j, hands, None
+    if clip == "kick":
+        u = te / SK.KICK_DUR
+        whiff = 1.0 if (u > 0.45 and not d["sk_contact"]) else 0.0
+        rnd = d.get("sk_round", False)
+        tgt = None
+        if ow is not None:
+            tgt = fig(toward_me(np.asarray(ow["chest" if rnd else "belly"], float) + (0, 0, -3.0 if rnd else 0.0),
+                                2.0 if rnd else 3.0))
+        base, bfeet = FW._base_feet(rig)
+        sup = d.get("sk_support")
+        sup_fig = (fig(sup[0]), fig(sup[1])) if sup is not None else None
+        return SK.kick(base, bfeet, u, tgt, rnd, sup_fig, whiff)
+    # reactions matched to the blow
+    by = getattr(who, "struck_by", None)
+    kind = getattr(who, "struck_kind", "")
+    if kind == "kick" and getattr(by, "live_kick_variant", "") == "roundhouse":
+        return SK.reaction(te / 0.45, 2, -1.0), None, None
+    if kind == "punch" and clip == "hit":
+        step = int(getattr(who, "struck_step", 1))
+        style = getattr(by, "live_punch_style", "head")
+        if style == "body":
+            # a shot to the gut folds him over it - hips back, so he folds away from the puncher
+            from render3d.alive import HIPS, UPPER
+            j = {n: list(v) for n, v in rig.clip_joints("body_hit", min(1.0, te / 0.4), False).items()}
+            for n in HIPS + UPPER:
+                j[n][1] -= 5.0 if n in HIPS else 6.0
+            for n in ("knL", "knR"):
+                j[n][1] -= 2.0
+            return j, None, None
+        if style == "uppercut":
+            return SK.reaction(te / 0.45, 2, 0.25, 1.35), None, None   # the chin snaps up and back
+        return SK.reaction(te / 0.42, step, 1.0 if step == 0 else -1.0), None, None
+    return None
+
+
+def _punch_style(who, opp, step: int, d: dict) -> str:
+    """Which punch this is: an uppercut for a man doubled over, sometimes a body shot (cross / hook),
+    otherwise to the head. Deterministic per punch (no random state in the presentation)."""
+    if opp is None or step == 0:
+        return "head"
+    hunched = (str(opp.state) in ("hit",) and getattr(opp, "struck_kind", "") == "kick") or _winded(opp) > 0.5
+    if hunched and step >= 1:
+        return "uppercut"
+    n = d.get("sk_n", 0)
+    if (n * 7 + step * 3) % 10 < (4 if step == 1 else 3):
+        return "body"
+    return "head"
 
 
 def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
@@ -1371,7 +1515,10 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         else:
             st.facing = facing3d                       # moves: the choreography's exact facing
         if clip == "walk" and joints is None:
-            mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"))
+            from sim_style import wear_of
+            mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
+                                               guard=_guard_up(who), wear=wear_of(who),
+                                               run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
     if joints is None and solo and LIVE_ALIVE:
         # Phase 6: selling on the mat, staged get-ups, a stumble once up
         from render3d import recovery
@@ -1394,22 +1541,38 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             if clip == "stance" and "stumble_t0" in st.__dict__:
                 base = joints if joints is not None else rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
                 joints = recovery.stumble(base, _LIVE_T - st.stumble_t0, wear_of(who))
+    hands = override.get("hands")
+    if joints is None and solo and LIVE_STRIKES and st is not None and str(who.state) == "block":
+        from render3d import strikes as SK
+        jt = st.__dict__.get("block_jolt_t", -9.0)
+        jolt = max(0.0, 1.0 - (_LIVE_T - jt) / 0.22) if _LIVE_T >= jt else 0.0
+        joints, hands = SK.block(rig.clip_joints("stance", (_LIVE_T * 0.6) % 1.0, True), jolt * jolt)
+        mode = "block"
+    if joints is None and solo and LIVE_STRIKES and st is not None and clip in ("punch", "kick", "hit", "body_hit"):
+        res = _live_strike(who, clip, rig, st, foot_used, facing3d)
+        if res is not None:
+            joints, h2, f2 = res
+            hands = h2 if h2 is not None else hands
+            feet = f2 if f2 is not None else feet
     if joints is None:
         joints = rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
     if who is not None and LIVE_ALIVE:
         from render3d import alive
         from sim_style import wear_of
         joints = alive.apply(joints, clip, _LIVE_T, getattr(who, "roster_id", id(who)), wear_of(who), _winded(who),
-                             _calm(who))
+                             _calm(who), _guard_up(who) if who.state == "idle" else 0.0)
     if st is not None:
         from render3d import footwork as FW
         joints = FW.crossfade(st, mode, joints, foot_used, facing3d, _LIVE_T)
         if clip in PLANT_CLIPS and feet is None:
-            feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T)
+            if clip == "punch":                 # quick shuffle steps under a punch
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.1, trigger_in=2.5)
+            else:
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T)
         else:
             st.planted.clear()
             st.step = None
-        if mode not in ("walk", "backpedal"):
+        if mode not in ("walk", "backpedal", "run"):
             st.__dict__.pop("locks", None)
             st.__dict__.pop("release", None)
     look = override.get("look")
@@ -1419,7 +1582,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     if st is not None:
         feet = FW.fade_feet(st, rig, joints, feet, foot_used, facing3d, _LIVE_T)
     ground = clip not in rig.noground and not clip.startswith("mv-")
-    skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=override.get("hands"))
+    skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
     if st is not None:
         FW.remember_feet(st, rig, foot_used, facing3d)

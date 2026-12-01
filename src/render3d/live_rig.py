@@ -22,6 +22,23 @@ LIVE_DIR = ROOT / "build" / "live"
 SPRITE_DIR = ROOT / "build" / "sprites"
 
 HEAD_AO_KEEP = 0.45
+STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
+
+STANCE_GUARD = 0.85              # live stance: hands in a relaxed fighter's guard (0 = the clip's arms)
+
+
+def guard_pose(j: dict, k: float = 1.0) -> None:
+    """Arms into a relaxed guard: fists up by the chin (the lead / left hand a little further out),
+    elbows down and tucked in, not held out straight. In place, figure space."""
+    hd = j["head"]
+    tg = {"haL": (hd[0] - 3.5, hd[1] + 8.5, hd[2] - 7.0), "haR": (hd[0] + 3.5, hd[1] + 5.0, hd[2] - 8.0)}
+    for side, sx in (("L", -1.0), ("R", 1.0)):
+        sh = j["sh" + side]
+        tg["el" + side] = (sh[0] + sx * 1.0, sh[1] + 5.0, sh[2] - 10.0)
+    for n, t in tg.items():
+        p = j[n]
+        j[n] = [p[i] + (t[i] - p[i]) * k for i in range(3)]
+
 
 TORSO = {
     "Hips": ("pelvis", "belly", "hipL", "hipR"),
@@ -368,17 +385,20 @@ class LiveRig:
             out[side] = ((self.A @ P[self.idx[foot]])[:3, 3].copy(), (self.A @ P[self.idx[toe]])[:3, 3].copy())
         return out
 
-    def cycle_in(self, clip: str = "walk", samples: int = 48) -> float:
+    def cycle_in(self, clip: str = "walk", samples: int = 48, sampler=None) -> float:
         """Body travel per cycle of a locomotion clip ON THIS MODEL (its own leg lengths): the
         backward sweep of the supporting (lower) foot, summed over the cycle. Feet don't skate when
         the cycle phase advances by distance travelled / this."""
         cache = self.__dict__.setdefault("_cycle_in", {})
         if clip in cache:
             return cache[clip]
+        if sampler is None:
+            from render3d import poses as P
+            sampler = {"walk": P.walk, "run": P.run}.get(clip)     # what the live gait actually plays
         fl, fr = self.idx["LeftFoot"], self.idx["RightFoot"]
         pts = []
         for i in range(samples):
-            P = self.bone_mats(self.clip_joints(clip, i / samples, True))
+            P = self.bone_mats(sampler(i / samples) if sampler is not None else self.clip_joints(clip, i / samples, True))
             pts.append(((self.A @ P[fl])[:3, 3], (self.A @ P[fr])[:3, 3]))
         tot = 0.0
         for i in range(samples):
@@ -386,6 +406,8 @@ class LiveRig:
             a1, b1 = pts[(i + 1) % samples]
             tot += -((a1[1] - a0[1]) if a0[2] < b0[2] else (b1[1] - b0[1]))
         cache[clip] = max(8.0, tot)
+        floors = self.__dict__.setdefault("gait_floor", {})
+        floors[clip] = float(min(min(a[2], b[2]) for a, b in pts))     # lowest ankle over the cycle
         return cache[clip]
 
     def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None) -> np.ndarray:
@@ -407,6 +429,18 @@ class LiveRig:
         return S
 
     def clip_joints(self, clip: str, u: float, loop: bool, smooth: bool = True) -> dict | None:
+        j = self._clip_joints(clip, u, loop, smooth)
+        if j is not None and clip == "stance" and STANCE_UPRIGHT_DEG:
+            # a fighter's stance, more upright than the lock-up-ready crouch the clip was made for,
+            # so two men squared up leave room for a punch to travel
+            from render3d.alive import UPPER, _pitch_about
+            j = {n: list(v) for n, v in j.items()}
+            _pitch_about(j, UPPER, list(j["pelvis"]), -math.radians(STANCE_UPRIGHT_DEG))
+            if STANCE_GUARD:
+                guard_pose(j, STANCE_GUARD)
+        return j
+
+    def _clip_joints(self, clip: str, u: float, loop: bool, smooth: bool = True) -> dict | None:
         frames = self.clips.get(clip)
         if not frames:
             return None

@@ -259,7 +259,7 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
             w1, w2 = sim.wrestlers[:2]
             pygame.display.set_caption(
                 f"FPS:PW 3D   {w1.name} vs {w2.name}   {frames / (now - fps_t):.0f} fps   (F1: HUD)"
-                + ("   |  A punch  B kick  X lock-up (then A: body slam, B: suplex)  X on a downed man: cover"
+                + ("   |  A punch  B kick  Y sprint  X lock-up (then A: body slam, B: suplex)  X on a downed man: cover"
                    if "prototype" in sys.modules else "")
                 + ("   MATCH OVER" if sim.match.is_victory else ""))
             fps_t, frames = now, 0

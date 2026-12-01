@@ -91,7 +91,7 @@ def fidget(j: dict, t: float, key, amount: float) -> None:
 
 
 def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: float = 0.0,
-          calm: float = 0.0) -> dict:
+          calm: float = 0.0, guard: float = 0.0) -> dict:
     """The key pose with life laid over it. t: seconds (sim clock); key: per-wrestler id."""
     k = STRENGTH.get(clip)
     if k is None:
@@ -147,6 +147,17 @@ def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: flo
         _pitch_about(j, UPPER, j["pelvis"], math.radians(14.0) * h)
         for n in ("haL", "haR", "elL", "elR"):
             _add(j, n, dz=-2.2 * h * (1.0 if n.startswith("ha") else 0.5))
+    # ---- squared up: a light bounce on the balls of the feet (knees give, fists bob) --------------
+    if clip == "stance" and guard > 0.0:
+        g = guard * max(0.0, 1.0 - f * 1.4) * max(0.0, 1.0 - winded)
+        bb = 0.5 - 0.5 * math.cos(2.0 * math.pi * (2.1 + 0.3 * sd) * t)
+        dz = -0.9 * g * bb
+        for n in UPPER + HIPS:
+            _add(j, n, dz=dz)
+        for n in ("haL", "haR"):
+            _add(j, n, dz=0.4 * g * math.sin(2.0 * math.pi * (2.1 + 0.3 * sd) * t + 0.8))
+        for n in ("knL", "knR"):
+            _add(j, n, dy=-0.6 * dz, dz=0.5 * dz)
     # ---- idle business ----------------------------------------------------------------------------
     if clip == "stance" and calm > 0.0:
         fidget(j, t, key, calm * max(0.0, 1.0 - winded))
