@@ -110,28 +110,45 @@ SHOULDERS = {"LeftShoulder": "shL", "RightShoulder": "shR"}
 
 
 def _unit(v):
-    n = float(np.linalg.norm(v))
-    return v / n if n > 1e-9 else v
+    x, y, z = float(v[0]), float(v[1]), float(v[2])
+    n = math.sqrt(x * x + y * y + z * z)
+    return np.array((x / n, y / n, z / n)) if n > 1e-9 else np.array((x, y, z))
 
 
+# (plain arithmetic for 3-vectors: numpy's per-call overhead on tiny arrays was most of the posing time)
 def _frame(up, right):
-    y = _unit(np.asarray(up, float))
-    x = right - y * float(np.dot(right, y))
-    x = _unit(x) if np.linalg.norm(x) > 1e-6 else np.array((1.0, 0.0, 0.0))
-    z = np.cross(x, y)
-    return np.column_stack((x, y, z))
+    ux, uy, uz = float(up[0]), float(up[1]), float(up[2])
+    n = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
+    ux, uy, uz = ux / n, uy / n, uz / n
+    rx, ry, rz = float(right[0]), float(right[1]), float(right[2])
+    d = rx * ux + ry * uy + rz * uz
+    xx, xy, xz = rx - ux * d, ry - uy * d, rz - uz * d
+    m = math.sqrt(xx * xx + xy * xy + xz * xz)
+    if m > 1e-6:
+        xx, xy, xz = xx / m, xy / m, xz / m
+    else:
+        xx, xy, xz = 1.0, 0.0, 0.0
+    zx, zy, zz = xy * uz - xz * uy, xz * ux - xx * uz, xx * uy - xy * ux
+    return np.array(((xx, ux, zx), (xy, uy, zy), (xz, uz, zz)))
 
 
 def _rot_between(a, b):
     """Shortest rotation taking direction a onto b (mathutils rotation_difference)."""
-    a, b = _unit(a), _unit(b)
-    v = np.cross(a, b)
-    c = float(np.dot(a, b))
+    ax, ay, az = float(a[0]), float(a[1]), float(a[2])
+    bx, by, bz = float(b[0]), float(b[1]), float(b[2])
+    na = math.sqrt(ax * ax + ay * ay + az * az) or 1.0
+    nb = math.sqrt(bx * bx + by * by + bz * bz) or 1.0
+    ax, ay, az, bx, by, bz = ax / na, ay / na, az / na, bx / nb, by / nb, bz / nb
+    vx, vy, vz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+    c = ax * bx + ay * by + az * bz
     if c < -0.999999:
-        axis = _unit(np.cross(a, (1.0, 0.0, 0.0)) if abs(a[0]) < 0.9 else np.cross(a, (0.0, 1.0, 0.0)))
+        axis = _unit(np.cross((ax, ay, az), (1.0, 0.0, 0.0)) if abs(ax) < 0.9 else np.cross((ax, ay, az), (0.0, 1.0, 0.0)))
         return 2.0 * np.outer(axis, axis) - np.eye(3)
-    vx = np.array(((0, -v[2], v[1]), (v[2], 0, -v[0]), (-v[1], v[0], 0)))
-    return np.eye(3) + vx + vx @ vx * (1.0 / (1.0 + c))
+    k = 1.0 / (1.0 + c)
+    # I + [v]x + [v]x^2 * k
+    return np.array(((1.0 - (vy * vy + vz * vz) * k, -vz + vx * vy * k, vy + vx * vz * k),
+                     (vz + vx * vy * k, 1.0 - (vx * vx + vz * vz) * k, -vx + vy * vz * k),
+                     (-vy + vx * vz * k, vx + vy * vz * k, 1.0 - (vx * vx + vy * vy) * k)))
 
 
 class LiveRig:
@@ -408,7 +425,13 @@ class LiveRig:
             L = posed[p][:3, :3].T @ posed[b][:3, :3]
             if active and prev is not None and dt is not None and 0.0 <= dt <= 0.1 and b in prev:
                 # (drawn twice in one frame - a move ending - still counts as a frame's worth of motion)
-                L = _limit_rot(prev[b], L, math.radians(MAX_JOINT_DEG_PER_S) * max(dt, 1.0 / 60.0))
+                lim = math.radians(MAX_JOINT_DEG_PER_S) * max(dt, 1.0 / 60.0)
+                P0 = prev[b]
+                tr = (P0[0, 0] * L[0, 0] + P0[1, 0] * L[1, 0] + P0[2, 0] * L[2, 0] + P0[0, 1] * L[0, 1]
+                      + P0[1, 1] * L[1, 1] + P0[2, 1] * L[2, 1] + P0[0, 2] * L[0, 2] + P0[1, 2] * L[1, 2]
+                      + P0[2, 2] * L[2, 2])                        # trace(P0^T L) = 1 + 2 cos(angle)
+                if tr < 1.0 + 2.0 * math.cos(lim):                 # only a joint over the limit is slerped
+                    L = _limit_rot(P0, L, lim)
             L_now[b] = L
             M = out[p] @ (self.rest_inv[p] @ self.rest[b])
             out[b][:3, 3] = M[:3, 3]

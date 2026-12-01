@@ -8,7 +8,9 @@ The move set (classic controls):
         A / B / X throw a move that grows with the opponent's damage (GRAPPLE_TABLE), stick toward the
         opponent + A / B / X the TOWARD_TABLE move, Y the Irish whip; X with a full SPECIAL meter is
         the wrestler's finisher
-    opponent down:   X  cover       (A / B still punch and kick)
+    at a corner: Y climbs the turnbuckle - then A diving body attack, B crossbody, Y climb down
+    opponent down:   A stomp   B elbow drop   Y leg drop   X cover
+    Irish whip: the stick picks the direction (whip him into a corner: he slumps against the turnbuckle)
 No running, Irish whips, drops, stomps, holds, top rope or finishers, for the player or the CPU.
 
     .venv\\Scripts\\python src\\play3d.py --proto            (or launch_proto_hogan_warrior.bat)
@@ -251,6 +253,7 @@ def mash_press(it, who, btn, sx, sy) -> None:
     sign = 1.0 if who is it.p1 else -1.0
     it.proto_mash = max(-1.0, min(1.0, it.proto_mash + sign * MASH_PER_PRESS * mash_strength(who)))
     it.proto_last[id(who)] = ("T" + btn) if (btn in ("A", "B", "X") and _toward(it, who, sx, sy)) else btn
+    it.__dict__.setdefault("proto_stick", {})[id(who)] = (sx, sy)
     if it.p1.control != "CPU" and it.p2.control != "CPU":
         pass
 
@@ -279,15 +282,84 @@ def mash_update(it, dt, sfx, manager, callouts, sg) -> None:
         it._break_stalemate(sfx, manager, callouts=callouts)
 
 
-def run_ropes(w, stick_x: float, stick_y: float, sfx) -> None:
-    """Run the ropes: off in the stick's direction (or straight ahead), rebound and come back.
-    Corners are never climbed in the prototype (no top-rope moves); Y while running stops."""
+BRIDGE_PIN_MOVES = {"PERFECT-PLEX"}
+
+
+def bridge_pin(sim, att, vic, sfx) -> bool:
+    """Roll straight into a bridging pin: the attacker ends beside the man's shoulders (in reach of
+    the cover) and the pin starts at once."""
+    import math as _m
+    if str(att.state) in ("getup", "down", "fall"):
+        att.start_state("idle")
+    hx, hy = vic.forward() if getattr(vic, "down_prone", False) else (-vic.forward()[0], -vic.forward()[1])
+    from sim_style import PX_PER_IN
+    att.x, att.y = vic.x + hx * 14.0 * PX_PER_IN, vic.y + hy * 14.0 * PX_PER_IN
+    att.set_facing_angle(_m.atan2(vic.y - att.y, vic.x - att.x))
+    att.proto_bridge_pin = True
+    ok = bool(sim.match.try_pin(att, vic, sfx))
+    if not ok:
+        att.proto_bridge_pin = False
+    return ok
+CPU_WHIP_CORNER = 0.35                # how often the CPU whips the man into a corner
+
+
+def whip_direction(sim) -> None:
+    """The Irish whip sends the man where the stick points (a neutral stick: straight away from the
+    attacker; the CPU now and then picks a corner). The engine's free-facing release kept a stale
+    running direction."""
+    import math as _m
+    for it in sim.match.interactions:
+        if (it.done or it.kind != "grapple" or str(it.move_name) != WHIP or not getattr(it, "defender_released", False)
+                or getattr(it, "proto_whip_set", False) or it.loser is None or it.winner is None):
+            continue
+        it.proto_whip_set = True
+        att, vic = it.winner, it.loser
+        sx, sy = getattr(it, "proto_stick", {}).get(id(att), (0.0, 0.0))
+        if att.control == "CPU" and it.rng.random() < CPU_WHIP_CORNER:
+            cs = [(cx, cy) for _, cx, cy in getattr(sim.ring, "corner_points", lambda: [])()] if hasattr(sim.ring, "corner_points") else []
+            if not cs:
+                from sim_style import CENTER_X, CENTER_Y, ROPE_HALF
+                cs = [(CENTER_X + ax * ROPE_HALF, CENTER_Y + ay * ROPE_HALF) for ax in (-1, 1) for ay in (-1, 1)]
+            cx, cy = min(cs, key=lambda c: (c[0] - vic.x) ** 2 + (c[1] - vic.y) ** 2)
+            sx, sy = cx - vic.x, cy - vic.y
+        m = _m.hypot(sx, sy)
+        if m > 0.35 or (m > 1e-6 and att.control == "CPU"):
+            dx, dy = sx / m, sy / m
+        else:
+            dx, dy = vic.x - att.x, vic.y - att.y
+            d = _m.hypot(dx, dy) or 1.0
+            dx, dy = dx / d, dy / d
+        vic.rope_vec = (dx, dy)
+        vic.rope_dir = 1.0 if dx >= 0.0 else -1.0
+        vic.set_facing_angle(_m.atan2(dy, dx))
+
+
+def run_ropes(w, stick_x: float, stick_y: float, sfx, ring=None) -> None:
+    """Y: run the ropes off in the stick's direction (or straight ahead), rebound and come back; at a
+    corner, climb the turnbuckle instead; on the turnbuckle, climb down. Y while running stops."""
     import math as _m
     st = str(w.state)
+    if st == "top_rope":
+        w.z = 0.0
+        w.start_state("idle")
+        return
     if st in ("rope_run", "rope_rebound"):
         w.start_state("idle")
         return
     if st not in ("idle", "walk", "run", "block") or w.outside_ring:
+        return
+    corner = ring.nearest_corner(w.x, w.y) if ring is not None else None
+    if corner is not None:
+        from main import turnbuckle_perch_z
+        _, cx, cy = corner
+        perch_z = turnbuckle_perch_z(w.weight_class)
+        w.x, w.y, w.z = cx, cy, perch_z
+        w.corner_target_z = perch_z
+        w.corner_climb_t = 0.24
+        # perched facing the middle of the ring
+        from sim_style import CENTER_X, CENTER_Y
+        w.set_facing_angle(_m.atan2(CENTER_Y - cy, CENTER_X - cx))
+        w.start_state("top_rope")
         return
     mag = _m.hypot(stick_x, stick_y)
     vx_, vy_ = (stick_x / mag, stick_y / mag) if mag > 0.25 else w.forward()
@@ -352,14 +424,16 @@ def filter_action(sim, actor, btn: str):
             return None, btn                          # mid-move: nothing to press
         return "pass", btn                            # pins: kick-out presses
     downed = _downed_near(sim, actor)
+    if str(actor.state) == "top_rope":
+        return {"A": "dive", "B": "crossbody", "Y": "ropes"}.get(btn, None), btn
     if btn == "Y":
         if downed is not None:
-            return None, btn                          # no drops off the ropes onto a downed man (yet)
-        return "ropes", btn                           # Y: run the ropes (Y again stops)
+            return "legdrop", btn
+        return "ropes", btn                           # Y: run the ropes / climb at a corner (Y again stops)
     if btn not in ("A", "B", "X"):
         return None, btn                              # FIN: gone
     if downed is not None:
-        return {"A": "punch", "B": "kick", "X": "pin"}[btn], btn
+        return {"A": "stomp", "B": "elbow", "X": "pin"}[btn], btn
     if btn == "X" and actor.control == "CPU":
         # pacing: the CPU works the opponent over with strikes between lock-ups
         now = float(getattr(sim, "match_elapsed", 0.0))
@@ -501,7 +575,17 @@ def install() -> None:
         if kind == "pass":
             return orig_handle(self, actor, b, stick_x, stick_y, sfx, *args, **kwargs)
         if kind == "ropes":
-            run_ropes(actor, stick_x, stick_y, sfx)
+            run_ropes(actor, stick_x, stick_y, sfx, self.ring)
+        elif kind in ("dive", "crossbody"):
+            from main import active_enemies
+            tgt = min(active_enemies(actor, self.wrestlers),
+                      key=lambda e: (e.x - actor.x) ** 2 + (e.y - actor.y) ** 2, default=None)
+            actor.trigger_dive(sfx, target=tgt, dive_variant="crossbody" if kind == "crossbody" else "")
+        elif kind in ("stomp", "elbow", "legdrop"):
+            tgt = _downed_near(self, actor)
+            if tgt is not None:
+                {"stomp": actor.trigger_stomp, "elbow": actor.trigger_elbow_drop,
+                 "legdrop": actor.trigger_leg_drop}[kind](tgt, sfx)
         elif kind == "punch":
             actor.trigger_punch(sfx)
         elif kind == "kick":
@@ -645,7 +729,21 @@ def install() -> None:
                     if not it.done and it.kind == "grapple" and it.phase == "throw"
                     and (_ch.keys_for(it.move_name) or [None])[-1] is not None
                     and _ch.keys_for(it.move_name)[-1].aground]
+        bridging = [it for it in self.match.interactions
+                    if not it.done and it.kind == "grapple" and it.phase == "throw"
+                    and it.winner is not None and it.move_name in BRIDGE_PIN_MOVES]
         out = orig_step(self, *args, **kwargs)
+        whip_direction(self)
+        for it in bridging:
+            # Perfect-plex: the suplex rolls straight into a bridging pin
+            if it.done and it.loser is not None and str(it.loser.state) in ("down", "floor_flat") \
+                    and getattr(it, "sim_result", "landed") != "reversed":
+                bridge_pin(self, it.winner, it.loser, args[-1])
+        for w in self.wrestlers:
+            if getattr(w, "proto_bridge_pin", False) and not any(
+                    i.kind == "pin" and not i.done and getattr(i, "actor", None) is w for i in self.match.interactions):
+                if str(w.state) not in ("throw_atk", "pin_atk"):
+                    w.proto_bridge_pin = False
         for it in throwing:
             # moves that take the attacker down with them (suplexes, DDT, piledriver): he gets up off
             # the mat, not out of thin air
@@ -681,10 +779,9 @@ def install() -> None:
         return False
 
     def trigger_rope_or_corner(self, stick_x, ring, sfx, stick_y=0.0):
-        run_ropes(self, stick_x, stick_y, sfx)
+        run_ropes(self, stick_x, stick_y, sfx, ring)
     W.trigger_rope_or_corner = trigger_rope_or_corner
-    for name in ("trigger_dive", "trigger_stomp", "trigger_elbow_drop",
-                 "trigger_knee_drop", "trigger_leg_drop", "trigger_fist_drop"):
+    for name in ("trigger_knee_drop", "trigger_fist_drop"):
         setattr(W, name, _no)
     from match_manager import MatchManager
     for name in ("try_finisher", "try_midmatch_submission", "try_hair_pullup", "try_corner_interaction",

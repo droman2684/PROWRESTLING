@@ -1351,7 +1351,8 @@ _LIVE_FW: dict = {}           # wrestler id -> footwork.State
 
 
 PLANT_CLIPS = {"stance", "hit", "body_hit", "punch", "mv-body-slam-atk"}
-NO_PLANT_STATES = {"rope_run", "rope_rebound"}   # feet stay planted, steps to catch up
+NO_PLANT_STATES = {"rope_run", "rope_rebound", "top_rope", "dive", "corner_stun", "stomp", "elbow_drop", "leg_drop",
+                   "knee_drop", "fist_drop"}   # feet stay planted, steps to catch up
 UNLIMITED_CLIPS = {"punch", "kick"}   # authored, continuous strike paths: fast on purpose, not pops
 LIVE_STRIKES = True           # live: aimed, weight-shifting punches / kicks and matched reactions (render3d.strikes)
 HIT_STOP = 0.055              # seconds both bodies hold at the moment of contact
@@ -1577,6 +1578,14 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
                                                guard=_guard_up(who), wear=wear_of(who),
                                                run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
+            if str(getattr(who, "state", "")) == "rope_rebound":
+                joints = _rope_bounce(joints, float(getattr(who, "state_time", 0.0)))
+    if joints is None and solo:
+        rp = _ring_pose(who, rig, u, facing3d, foot_used, st)
+        if rp is not None:
+            joints, f3 = rp
+            feet = f3 if f3 is not None else feet
+            mode = "ring:" + str(who.state)
     if joints is None and solo and LIVE_ALIVE:
         # Phase 6: selling on the mat, staged get-ups, a stumble once up
         from render3d import recovery
@@ -1614,7 +1623,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             feet = f2 if f2 is not None else feet
     if joints is None:
         joints = rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
-    if who is not None and LIVE_ALIVE:
+    if who is not None and LIVE_ALIVE and not str(mode).startswith("ring:"):
         from render3d import alive
         from sim_style import wear_of
         joints = alive.apply(joints, clip, _LIVE_T, getattr(who, "roster_id", id(who)), wear_of(who), _winded(who),
@@ -1734,6 +1743,149 @@ def rig_sprite(w, cam: Camera):
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
+WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)
+ROPE_BOUNCE_TIME = 0.28          # a runner leaning back into the ropes after hitting them
+
+
+def _ring_pose(who, rig, u, facing, foot, st):
+    """(joints, feet) for the turnbuckle, the dive, the corner slump, the stomp and the drops, or None."""
+    from render3d import choreo, poses as P, footwork as FW
+    from render3d.alive import UPPER, HIPS, _pitch_about
+    wst = str(getattr(who, "state", ""))
+    t = float(getattr(who, "state_time", 0.0))
+    z = float(getattr(who, "z", 0.0))
+    if wst == "top_rope":
+        # crouched on the second rope in the corner, hands on the top rope either side, sizing him up
+        climb = max(0.0, float(getattr(who, "corner_climb_t", 0.0)) / 0.24)
+        j = P.pose(lean=22, legs=((64, 96), (52, 84)), arms=((70, 70, 40), (70, 70, 40)), stance_w=6.0,
+                   head_pitch=-8.0, ground=True)
+        if climb > 0.0:
+            j = P.lerp_pose(j, P.pose(lean=10, legs=((80, 110), (10, 20)), arms=((150, 30, 30), (150, 30, 30)),
+                                      ground=True), climb)
+        return j, None
+    if wst == "dive":
+        # off the top: launch, the body levels out arms wide (a flying body attack / crossbody), lands flat
+        vz = float(getattr(who, "vz", 0.0))
+        k = max(0.0, min(1.0, (265.0 - vz) / 330.0))
+        body = P.pose(lean=0, legs=((6, 14), (-4, 18)), arms=((150, 75, 15), (150, 75, 15)), stance_w=3.0,
+                      head_pitch=-30.0, ground=False)
+        cb = getattr(who, "dive_variant", "") == "crossbody"
+        j = P.tilt(body, (70.0 if cb else 85.0) * min(1.0, 0.35 + k), lift=-3.5)
+        if cb:                                            # turned side-on for the crossbody
+            j = {n: (v[0] * 0.6 + v[2] * 0.0, v[1], v[2]) for n, v in j.items()}
+        return j, None
+    if wst == "corner_stun":
+        # slumped back against the turnbuckle, arms draped along the top ropes, knees sagging
+        sway = math.sin(t * 2.2) * 0.5
+        j = {n: list(v) for n, v in P.pose(lean=-16, legs=((24, 46), (18, 40)), arms=((60, 85, 25), (60, 85, 25)),
+                                            stance_w=6.0, head_pitch=22.0 + 6.0 * sway, ground=True).items()}
+        return j, None
+    if wst == "stomp":
+        # knee up high, the boot driven down onto the man on the mat
+        base, bf = FW._base_feet(rig)
+        j = {n: list(v) for n, v in base.items()}
+        e = math.sin(math.pi * min(1.0, t / 0.42))
+        lift = max(0.0, math.sin(math.pi * min(1.0, t / 0.22)))
+        a0, t0 = np.asarray(bf["R"][0], float), np.asarray(bf["R"][1], float)
+        down = np.array((0.0, 13.0, 0.0))
+        up = np.array((0.0, 8.0, 18.0))
+        k = min(1.0, t / 0.22)
+        off = up * lift if k < 1.0 else down * min(1.0, (t - 0.22) / 0.06) + up * max(0.0, 1.0 - (t - 0.22) / 0.06)
+        feet = {"L": bf["L"], "R": (a0 + off, t0 + off, np.array((0.0, 1.0, 0.4)))}
+        _pitch_about(j, UPPER, list(j["pelvis"]), math.radians(8.0 * e))
+        return j, feet
+    if wst in ("elbow_drop", "leg_drop", "knee_drop", "fist_drop"):
+        air = z > 6.0
+        if wst == "leg_drop":
+            j = choreo.base("legdrop_air" if air else "legdrop_sit")
+        else:
+            # leaping: the body tips forward through the air, the elbow cocked under him; lands across him
+            k = max(0.0, min(1.0, (60.0 - z) / 60.0)) if air else 1.0
+            j = P.tilt(choreo.base("elbow_air"), 35.0 + 53.0 * k, lift=-3.5)
+        return {n: list(v) for n, v in j.items()}, None
+    return None
+
+
+def _live_whip(it):
+    """Irish whip: the attacker holds the victim's wrist, sits his weight back and swings him round;
+    the victim turns away and is sent off, already leaning into his first running stride."""
+    from render3d import footwork as FW, poses as P
+    from render3d.alive import UPPER, _pitch_about
+    att, vic = it.winner, it.loser
+    u = max(0.0, min(1.0, float(getattr(it, "timer", 0.0)) / WHIP_TIME))
+    e = u * u * (3.0 - 2.0 * u)
+    af, floor = _foot_world(att.x, att.y, att.z, att.outside_ring)
+    vf, vfloor = _foot_world(vic.x, vic.y, vic.z, vic.outside_ring)
+    dx, dy = vf[0] - af[0], vf[1] - af[1]
+    away = math.atan2(dy, dx) if math.hypot(dx, dy) > 1e-3 else to_3d_facing(att.facing_angle)
+    # attacker: faces the victim, turning a little with the throw, weight sitting back
+    arig = _live_rig(att.roster_id)
+    aj = {n: list(v) for n, v in arig.clip_joints("stance", 0.0, True).items()}
+    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(10.0 * e))
+    a_face = away + math.radians(25.0) * e
+    # victim: from facing the attacker to facing away, body pitched forward into the run
+    vrig = _live_rig(vic.roster_id)
+    stance = vrig.clip_joints("stance", 0.0, True)
+    run = P.run(0.15 + 0.35 * u)
+    vj = {n: [stance[n][i] + (run[n][i] - stance[n][i]) * e for i in range(3)] for n in stance}
+    _pitch_about(vj, UPPER, list(vj["pelvis"]), math.radians(12.0 * e))
+    v_face = away + math.pi * (1.0 - e)
+    # the grip: the attacker's right hand on the victim's left wrist, the arm stretching as he goes
+    vw = FW.to_world(vj, (vf[0], vf[1], vfloor), v_face)
+    wrist = np.asarray(vw["haL"], float)
+    Rt = FW._rot(a_face).T
+    hands = {"R": Rt @ (wrist - np.asarray((af[0], af[1], floor), float))}
+    out = []
+    for w, j, foot, fl, face, extra in ((att, aj, (af[0], af[1], floor), floor, a_face, {"hands": hands}),
+                                        (vic, vj, (vf[0], vf[1], vfloor), vfloor, v_face, {})):
+        sp = _live_item(w.roster_id, "whip", u, False, face, foot, fl, who=w,
+                        override=dict({"joints": j, "look": (0.0, 0.0)}, **extra))
+        if sp is not None:
+            out.append(sp)
+    return out
+
+
+def _rope_bounce(joints: dict, since: float) -> dict:
+    """Just off the ropes: the body leans back into them, arms swung back, then springs forward."""
+    from render3d.alive import UPPER, _pitch_about
+    if since < 0.0 or since >= ROPE_BOUNCE_TIME:
+        return joints
+    k = math.sin(math.pi * since / ROPE_BOUNCE_TIME)
+    j = {n: list(v) for n, v in joints.items()}
+    _pitch_about(j, UPPER, list(j["pelvis"]), -math.radians(24.0) * k)
+    for side in ("L", "R"):
+        sh = j["sh" + side]
+        for n, back, down in (("el" + side, -8.0, -4.0), ("ha" + side, -14.0, -2.0)):
+            p_ = j[n]
+            j[n] = [p_[0], p_[1] + (sh[1] + back - p_[1]) * k, p_[2] + (sh[2] + down - p_[2]) * k * 0.6]
+    return j
+
+
+def _live_bridge_pin(it):
+    """Bridging pin (the Perfect-plex): the victim flat on his back, the attacker bridged up beside
+    him, holding the leg."""
+    from render3d import choreo, poses as P, footwork as FW
+    att, vic = it.actor, it.victim
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    vface = to_3d_facing(vic.facing_angle)
+    vj = P.down_face_up()
+    vw = FW.to_world(vj, (vf[0], vf[1], floor), vface)
+    head = np.asarray(vw["head"], float)
+    # attacker: head down by the victim's head, arching his back up beside him, facing the same way
+    bj = choreo.base("bridge")
+    bj = P.tilt(bj, -90.0)
+    ux, uy = math.cos(vface), math.sin(vface)
+    sx, sy = -uy, ux
+    afoot = (head[0] - ux * 26.0 + sx * 10.0, head[1] - uy * 26.0 + sy * 10.0, floor)
+    out = []
+    for w, j, foot, face in ((vic, vj, (vf[0], vf[1], floor), vface), (att, bj, afoot, vface + math.pi)):
+        sp = _live_item(w.roster_id, "pin", 0.0, False, face, foot, floor, who=w,
+                        override={"joints": {n: list(v) for n, v in j.items()}, "look": (0.0, 0.0)})
+        if sp is not None:
+            out.append(sp)
+    return out
+
+
 def _live_submission(it):
     """Sharpshooter: the victim face down, legs crossed and bent up over his own back; the attacker
     stands over him facing his feet, his legs locked round the victim's, sitting back and pulling.
@@ -1840,6 +1992,10 @@ def rig_pair_sprites(it, cam: Camera):
     if not parts or not all(has_rig(p) for p in parts):
         return None
     out = []
+    if (it.kind == "grapple" and it.phase == "throw" and str(it.move_name) == "IRISH WHIP"
+            and it.winner is not None and it.loser is not None
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.winner, it.loser))):
+        return _live_whip(it)
     if it.kind == "grapple" and it.phase == "throw" and it.winner is not None and it.loser is not None:
         from render3d import choreo
         from render3d.renderer import Look
@@ -1877,6 +2033,9 @@ def rig_pair_sprites(it, cam: Camera):
     if (it.kind == "submission" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
         return _live_submission(it)
+    if (it.kind == "pin" and getattr(getattr(it, "actor", None), "proto_bridge_pin", False)
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in parts)):
+        return _live_bridge_pin(it)
     for w in parts:
         if it.kind == "pin":
             clip = "cover" if w is getattr(it, "actor", None) else "down"
