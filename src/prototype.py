@@ -1,9 +1,10 @@
 """Hogan vs Warrior prototype: a complete SIM 3D match drawn entirely with the pre-rendered 3D
 characters (build/sprites/<legend>_rig, tools/blender3d/render_sprites_rig.py).
 
-The "basics" move set, and nothing else:
+The move set:
     A  punch            B  kick            X  grapple (lock-up)       Y  sprint
-    in the lock-up:  A  body slam   B  vertical suplex   (other buttons do nothing)
+    in the lock-up: A / B / X / Y throw a move that grows with the opponent's damage
+                    (GRAPPLE_TABLE: fresh < 25 %, worn 25-50 %, beaten 50 %+)
     opponent down:   X  cover       (A / B still punch and kick)
 No running, Irish whips, drops, stomps, holds, top rope or finishers, for the player or the CPU.
 
@@ -16,19 +17,46 @@ from __future__ import annotations
 
 SLAM = "BODY SLAM"
 SUPLEX = "VERTICAL SUPLEX"
-ALLOWED = {SLAM, SUPLEX}
-GRAPPLE_MOVES = {"A": SLAM, "B": SUPLEX}      # lock-up button -> the one move it does
-CPU_SUPLEX_SHARE = 0.4                        # how often the CPU goes for the suplex in a lock-up
+# Lock-up moves by button and the opponent's damage (Fire Pro style: takedowns first, then the big
+# throws, then the damage moves). Each column carries its success tier: the fresh moves nearly
+# always land; the worn / beaten ones need the opponent that worn down (sim_grapple.TIER_NEED) and
+# are blocked or reversed otherwise.
+GRAPPLE_TABLE = {
+    #     fresh (< 25 %)  worn (25-50 %)       beaten (50 %+)
+    "A": ("BODY SLAM",   "BODY SLAM",       "BACKBREAKER"),
+    "B": ("SNAPMARE",    "VERTICAL SUPLEX", "GERMAN SUPLEX"),
+    "X": ("ARM DRAG",    "HIP TOSS",        "PILEDRIVER"),
+    "Y": ("HEADBUTT",    "DDT",             "POWERBOMB"),
+}
+DAMAGE_PHASES = (25.0, 50.0)
+PHASE_TIER = ("weak", "medium", "strong")
+ALLOWED = {m for row in GRAPPLE_TABLE.values() for m in row}
+CPU_GRAPPLE_WEIGHTS = (("A", 0.30), ("B", 0.27), ("X", 0.23), ("Y", 0.20))   # the CPU's lock-up buttons
+
+
+def damage_phase(defender) -> int:
+    """0 fresh, 1 worn, 2 beaten (the opponent's damage)."""
+    d = float(getattr(defender, "damage", 0.0))
+    return 0 if d < DAMAGE_PHASES[0] else (1 if d < DAMAGE_PHASES[1] else 2)
+
+
+def grapple_move(btn: str, defender) -> tuple[str, str]:
+    """(move, success tier) for a lock-up button against this opponent."""
+    ph = damage_phase(defender)
+    return GRAPPLE_TABLE.get(btn, GRAPPLE_TABLE["A"])[ph], PHASE_TIER[ph]
 LEGENDS = ("hogan", "warrior")
 PASS_BUTTONS = {"TARGET", "GUARD", "BACK", "START"}       # non-move inputs pass straight through
 _installed = False
 
 
-def substitute(move: str, attacker=None, btn: str = "A") -> str:
-    """Every throw in the prototype is the body slam (A) or the vertical suplex (B)."""
+def substitute(move: str, attacker=None, btn: str = "A", defender=None) -> str:
+    """Every throw in the prototype comes from GRAPPLE_TABLE (a reversal is the A move for the
+    reverser against this opponent)."""
     if move in ALLOWED:
         return move
-    return GRAPPLE_MOVES.get(btn, SLAM)
+    if defender is not None:
+        return grapple_move(btn, defender)[0]
+    return GRAPPLE_TABLE.get(btn, GRAPPLE_TABLE["A"])[0]
 
 
 CLIPS = ("stance", "walk", "run", "punch", "kick", "hit", "body_hit", "fall", "down", "getup", "tie", "cover",
@@ -179,7 +207,7 @@ def filter_action(sim, actor, btn: str):
     if sim.match.is_busy(actor):
         it = _interaction_of(sim.match, actor)
         if it is not None and it.kind == "grapple" and getattr(it, "phase", "") == "tie":
-            return ("pass", btn) if btn in GRAPPLE_MOVES else (None, btn)
+            return ("pass", btn) if btn in GRAPPLE_TABLE else (None, btn)
         if it is not None and it.kind == "grapple":
             return None, btn                          # mid-move: nothing to press
         return "pass", btn                            # pins: kick-out presses
@@ -243,7 +271,8 @@ def install() -> None:
     orig_throw = Interaction.start_throw
 
     def start_throw(self, move_name, *args, **kwargs):
-        new = substitute(move_name, getattr(self, "winner", None), kwargs.get("input_btn", "A"))
+        new = substitute(move_name, getattr(self, "winner", None), kwargs.get("input_btn", "A"),
+                         getattr(self, "loser", None))
         if new != move_name:
             manager = args[1] if len(args) > 1 else kwargs.get("manager")
             log = getattr(manager, "sim_log", None)
@@ -252,22 +281,28 @@ def install() -> None:
         return orig_throw(self, new, *args, **kwargs)
     Interaction.start_throw = start_throw
 
-    # --- lock-up: A = body slam, B = vertical suplex (the B tier needs a more worn opponent) ------
-    orig_begin, orig_press, orig_pick = sim_grapple.begin_tie, sim_grapple.press, sim_grapple.pick_move
+    # --- lock-up: A / B / X / Y from GRAPPLE_TABLE by the opponent's damage -------------------------
+    orig_begin, orig_press = sim_grapple.begin_tie, sim_grapple.press
+
+    def _cpu_button(rng):
+        r, acc = rng.random(), 0.0
+        for b, wgt in CPU_GRAPPLE_WEIGHTS:
+            acc += wgt
+            if r < acc:
+                return b
+        return "A"
 
     def begin_tie(it, manager):
         orig_begin(it, manager)
-        it.sim_cpu_plan = {k: (p[0], "B" if it.rng.random() < CPU_SUPLEX_SHARE else "A", 0.0, 0.0)
-                           for k, p in it.sim_cpu_plan.items()}
+        it.sim_cpu_plan = {k: (p[0], _cpu_button(it.rng), 0.0, 0.0) for k, p in it.sim_cpu_plan.items()}
         it.sim_cpu_move = {}
 
     def press(it, who, btn, sx, sy):
-        if btn in GRAPPLE_MOVES:
+        if btn in GRAPPLE_TABLE:
             orig_press(it, who, btn, sx, sy)
 
     def pick_move(it, winner, loser, btn, sx, manager):
-        _mv, tier = orig_pick(it, winner, loser, btn, sx, manager)
-        return GRAPPLE_MOVES.get(btn, SLAM), tier
+        return grapple_move(btn, loser)
     sim_grapple.begin_tie, sim_grapple.press, sim_grapple.pick_move = begin_tie, press, pick_move
 
     from render3d import choreo
@@ -374,11 +409,15 @@ def install() -> None:
         sprint_speed(self)
         for w in self.wrestlers:
             w.proto_clock = float(getattr(self, "match_elapsed", 0.0))
-        suplexing = [it for it in self.match.interactions
-                     if not it.done and it.kind == "grapple" and it.phase == "throw" and it.move_name == SUPLEX]
+        from render3d import choreo as _ch
+        throwing = [it for it in self.match.interactions
+                    if not it.done and it.kind == "grapple" and it.phase == "throw"
+                    and (_ch.keys_for(it.move_name) or [None])[-1] is not None
+                    and _ch.keys_for(it.move_name)[-1].aground]
         out = orig_step(self, *args, **kwargs)
-        for it in suplexing:
-            # the suplex takes the attacker down with it: he gets up off the mat, not out of thin air
+        for it in throwing:
+            # moves that take the attacker down with them (suplexes, DDT, piledriver): he gets up off
+            # the mat, not out of thin air
             if it.done and it.winner is not None and str(it.winner.state) in FREE_STATES:
                 it.winner.start_state("getup")
         keep_spacing(self)

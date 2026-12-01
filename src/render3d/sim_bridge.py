@@ -1249,6 +1249,15 @@ def take_live() -> list:
 
 # ---- Phase 7: impacts ------------------------------------------------------------------------------
 CAMERA_KICK = {"slam": 2.6, "suplex": 3.0, "knockdown": 1.4}   # inches of camera jolt
+MOVE_KICK = ((("PILEDRIVER", "POWERBOMB", "GERMAN"), 3.6), (("SUPLEX", "DDT"), 3.0),
+             (("SLAM", "BACKBREAKER"), 2.6), (("HIP TOSS", "SNAPMARE", "ARM DRAG"), 1.5), (("HEADBUTT",), 1.1))
+
+
+def _move_kick(name: str) -> float:
+    for keys, amp in MOVE_KICK:
+        if any(k in name for k in keys):
+            return amp
+    return CAMERA_KICK["slam"]
 _KICK = {"t0": -99.0, "amp": 0.0}
 _MOVE_P: dict = {}            # interaction id -> last progress (impact detection)
 
@@ -1750,7 +1759,7 @@ def rig_pair_sprites(it, cam: Camera):
             last_p = _MOVE_P.get(id(it), 0.0)
             _MOVE_P[id(it)] = prog
             if last_p < 1.0 <= prog:
-                camera_kick(CAMERA_KICK["suplex" if "SUPLEX" in str(it.move_name) else "slam"])
+                camera_kick(_move_kick(str(it.move_name)))
             for w, act, role in ((it.winner, a, "atk"), (it.loser, v, "vic")):
                 floor = 0.0 if w.outside_ring else RS.MAT_H
                 if live_pair:
