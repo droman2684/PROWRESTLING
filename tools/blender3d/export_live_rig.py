@@ -21,6 +21,35 @@ from render_sprites_rig import LEGEND_HEIGHT_IN, load_character, short  # noqa: 
 OUT = ROOT / "build" / "live"
 
 
+CANON_TORSO = ("Spine", "Spine1", "Spine2", "Neck")
+
+
+def canonical_names(bones) -> list[str]:
+    """Bone names in the Mixamo convention the game expects, matched by POSITION in the skeleton,
+    not by name: rigs differ (one Meshy export names its spine Spine02 / Spine01 / Spine bottom to
+    top and the neck "neck"). The chain Hips -> ... -> Head gives Spine, Spine1, Spine2, Neck; the
+    head's child is HeadTop_End. Limb names (LeftArm, RightUpLeg ...) are already standard."""
+    lower = {short(b.name).lower(): b for b in bones}
+    head = lower.get("head")
+    if head is None:
+        return [short(b.name) for b in bones]
+    chain = []
+    b = head.parent
+    while b is not None and short(b.name).lower() != "hips":
+        chain.append(b)
+        b = b.parent
+    chain.reverse()                                   # hips-side first
+    out = {}
+    if len(chain) == 4:
+        for bb, nm in zip(chain, CANON_TORSO):
+            out[bb.name] = nm
+    out[head.name] = "Head"
+    tips = [c for c in head.children if "front" not in short(c.name).lower()]
+    if tips:
+        out[tips[0].name] = "HeadTop_End"
+    return [out.get(b.name, short(b.name)) for b in bones]
+
+
 def base_color_image(obj):
     for slot in obj.material_slots:
         m = slot.material
@@ -73,7 +102,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
 
     bones = list(arm.data.bones)
-    names = [short(b.name) for b in bones]
+    names = canonical_names(bones)
     index = {b.name: i for i, b in enumerate(bones)}
     parents = np.array([index[b.parent.name] if b.parent else -1 for b in bones], np.int32)
     rest = np.array([np.array(b.matrix_local) for b in bones], np.float64)

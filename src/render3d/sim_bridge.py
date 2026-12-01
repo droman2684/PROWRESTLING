@@ -1448,6 +1448,18 @@ def _live_strike(who, clip, rig, st, foot, facing):
         base = rig.clip_joints("stance", (t * 0.6) % 1.0, True)
         j, hands = SK.punch(base, step, u, tgt, whiff, style)
         return j, hands, None
+    if clip == "kick" and getattr(who, "proto_spin", False):
+        u = te / (SK.KICK_DUR * SK.SPIN_DUR_SCALE)
+        whiff = 1.0 if (u > 0.4 and not d["sk_contact"]) else 0.0
+        who.live_kick_variant = "spin"
+        tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -8.0), 2.0)) if ow is not None else None
+        base, bfeet = FW._base_feet(rig)
+        legs = rig.__dict__.get("_kick_legs")
+        if legs is None:
+            legs = rig.__dict__["_kick_legs"] = rig.leg_info(base, "R")
+        sup = d.get("sk_support")
+        sup_fig = (fig(sup[0]), fig(sup[1])) if sup is not None else None
+        return SK.spin_kick(base, bfeet, u, tgt, legs, sup_fig, whiff)
     if clip == "kick":
         u = te / SK.KICK_DUR
         whiff = 1.0 if (u > 0.45 and not d["sk_contact"]) else 0.0
@@ -1469,6 +1481,8 @@ def _live_strike(who, clip, rig, st, foot, facing):
     # reactions matched to the blow
     by = getattr(who, "struck_by", None)
     kind = getattr(who, "struck_kind", "")
+    if kind == "kick" and getattr(by, "live_kick_variant", "") == "spin":
+        return SK.reaction(te / 0.55, 2, -1.0, 1.75), None, None     # the heel to the head: snapped round hard
     if kind == "kick" and getattr(by, "live_kick_variant", "") == "roundhouse":
         return SK.reaction(te / 0.45, 2, -1.0), None, None
     if kind == "punch" and clip == "hit":

@@ -381,6 +381,77 @@ def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: boo
     return j, hands, feet
 
 
+SPIN_DUR_SCALE = 1.6            # a spinning heel kick takes this much longer than a standing kick
+SPIN_KEYS = [(0.00, {"psi": 0, "ch": 0, "ext": 0, "down": 0, "lean": 0, "arms": 0}, "smooth"),
+             (0.08, {"psi": 14, "ch": 0.2, "ext": 0, "down": 0, "lean": 0, "arms": 0.3}, "out"),       # wind up
+             (0.17, {"psi": -110, "ch": 1, "ext": 0.25, "down": 0, "lean": -6, "arms": 1}, "in"),      # spin
+             (0.28, {"psi": -225, "ch": 1, "ext": 1, "down": 0, "lean": -16, "arms": 1}, "lin"),       # the heel lands
+             (0.40, {"psi": -320, "ch": 1, "ext": 0.7, "down": 0, "lean": -11, "arms": 0.8}, "out"),   # follow through
+             (0.54, {"psi": -360, "ch": 0.4, "ext": 0, "down": 0.5, "lean": -3, "arms": 0.4}, "smooth"),
+             (0.72, {"psi": -360, "ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0.15}, "smooth"),
+             (1.00, {"psi": -360, "ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0}, "smooth")]
+SPIN_LEG_ANGLE = -135.0          # the kicking leg leaves the body to its right rear (deg, + = to the left)
+
+
+def _rot_pt(p, c, ang):
+    c_ = math.cos(ang)
+    s_ = math.sin(ang)
+    dx, dy = p[0] - c[0], p[1] - c[1]
+    return np.array((c[0] + dx * c_ - dy * s_, c[1] + dx * s_ + dy * c_, p[2]))
+
+
+def spin_kick(base: dict, base_feet: dict, u: float, target_fig=None, legs=None, support_fig=None,
+              whiff: float = 0.0):
+    """Spinning heel kick (rear / right leg): a short wind-up, then a full turn to his right on the
+    planted left foot; the right leg extends behind him and sweeps round at chest height, the heel
+    crossing the target as he comes about; he finishes facing forward again and plants the leg.
+    u: 0..1 over the spin's duration (SPIN_DUR_SCALE x a standing kick). (joints, hands, feet)."""
+    p = _keyed(SPIN_KEYS, min(1.0, u))
+    psi = math.radians(p["psi"])
+    if legs is not None:
+        H, th, sh = _v(legs[0]), float(legs[1]), float(legs[2])
+    else:
+        H, th, sh = _v(base["hipR"]), 17.0, 17.0
+    sup = support_fig or base_feet["L"]
+    P = _v(sup[0])                                            # he pivots on the planted foot
+    j = {n: list(v) for n, v in base.items()}
+    pelvis = list(j["pelvis"])
+    if p["lean"]:
+        _roll(j, UPPER, pelvis, math.radians(p["lean"]))      # leaning away from the kicking leg
+    head = _v(j["head"])
+    guard = {"L": head + np.array((-3.0, 5.0, -6.0)), "R": head + np.array((3.0, 5.0, -6.0))}
+    wide = {"L": _v(j["shL"]) + np.array((-13.0, 4.0, -3.0)), "R": _v(j["shR"]) + np.array((12.0, 6.0, -5.0))}
+    hands_b = {s: _lerp(guard[s], wide[s], p["arms"]) for s in ("L", "R")}
+    for n in list(j):
+        j[n] = list(_rot_pt(j[n], P, psi))
+    hands = {s: _rot_pt(v, P, psi) for s, v in hands_b.items()}
+    Hr = _rot_pt(H, P, psi)
+    a0, t0 = _v(base_feet["R"][0]), _v(base_feet["R"][1])
+    a0r, t0r = _rot_pt(a0, P, psi), _rot_pt(t0, P, psi)
+    # the leg's direction in the world: the body's turn plus where it leaves the body
+    th_dir = psi + math.radians(SPIN_LEG_ANGLE)
+    ldir = np.array((-math.sin(th_dir), math.cos(th_dir), 0.0))
+    reach = (th + sh) * 0.97
+    zt = float(target_fig[2]) if target_fig is not None else H[2] + 10.0
+    el = math.asin(max(-0.6, min(0.6, (zt - Hr[2]) / reach)))
+    ext = Hr + reach * (ldir * math.cos(el) + np.array((0.0, 0.0, math.sin(el))))
+    cham = _rot_pt(H + np.array((2.0, 5.0, -14.0)), P, psi)  # knee up, foot tucked under it
+    ankle = _lerp(_lerp(a0r, cham, p["ch"]), ext, p["ext"])
+    lift = max(p["ch"], p["ext"])
+    toe = _lerp(t0r + (ankle - a0r), ankle + ldir * 4.5, lift)
+    pole = _lerp(_rot_pt(np.array((0.0, 1.0, 0.0)), (0, 0, 0), psi), np.array((0.0, 0.0, 1.0)), p["ext"]) if lift > 0.1 else None
+    if p["down"]:
+        ankle = _lerp(ankle, a0, p["down"])
+        toe = _lerp(toe, t0, p["down"])
+    sa, st = _v(sup[0]), _v(sup[1])
+    feet = {"L": (sa, _rot_pt(st, sa, psi)),                  # the support foot turns on the spot
+            "R": (ankle, toe, pole if p["down"] < 0.6 else None)}
+    if whiff > 0.0 and u > 0.35:
+        k = whiff * math.sin(math.pi * min(1.0, (u - 0.35) / 0.6))
+        _add(j, UPPER, (0.0, 0.0, -1.5 * k))                  # off balance after missing
+    return j, hands, feet
+
+
 # ---- reactions -------------------------------------------------------------------------------------------
 REACTION_POWER = {0: 0.55, 1: 0.95, 2: 1.45}    # jab / cross / hook
 

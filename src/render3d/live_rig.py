@@ -22,6 +22,7 @@ LIVE_DIR = ROOT / "build" / "live"
 SPRITE_DIR = ROOT / "build" / "sprites"
 
 HEAD_AO_KEEP = 0.45
+TASSEL_MIN_VERTS = 120          # per arm, before arm-skinned vivid points count as tassels
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
@@ -194,6 +195,12 @@ class LiveRig:
             sel = mine & vivid & (radial > r75)
             m = np.where(sel, np.clip((radial - r75) / 1.2 + 0.4, 0.4, 1.0), m)
             ch = np.where(sel, side, ch)
+        # real tassels are a big bunch on each arm (Warrior: 200+ points); a few stray vivid points near
+        # the shoulder (a singlet strap, a wristband) are not
+        for side in (1, 2):
+            if int((ch == side).sum()) < TASSEL_MIN_VERTS:
+                m = np.where(ch == side, 0.0, m)
+                ch = np.where(ch == side, 0, ch)
         return m.astype(np.float32), ch
 
     def bone_world(self, name: str, skin: np.ndarray, M: np.ndarray) -> np.ndarray:

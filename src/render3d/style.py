@@ -25,6 +25,10 @@ STYLES = {
     # Hulk Hogan: big, heavy and planted - a wide base, little bounce, slower turns, long steps
     "hogan": {"stance_w": 0.26, "walk_w": 0.11, "toe_out": 15.0, "bounce": 0.55, "bounce_hz": 1.8,
               "turn_tau": 0.09, "stride": 1.06, "chamber": 0.92},
+    # Mr. Perfect: smooth, cocky, athletic - a balanced stance, a little swagger in the bounce,
+    # quick hands, unhurried steps
+    "perfect": {"stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 0.9, "bounce_hz": 2.2,
+                "turn_tau": 0.065, "stride": 1.0, "chamber": 1.05},
     # Ultimate Warrior: explosive and restless - wide, bouncing, quick to turn
     "warrior": {"stance_w": 0.25, "walk_w": 0.10, "toe_out": 13.0, "bounce": 1.3, "bounce_hz": 2.4,
                 "turn_tau": 0.06, "stride": 1.0},

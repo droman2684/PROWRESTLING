@@ -114,6 +114,7 @@ def sprint_speed(sim) -> None:
         w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
 
 
+SPIN_KICKERS = {"owen"}               # B is a spinning heel kick for these legends
 CPU_GUARD_UP_PER_S = 0.55             # chance per second of covering up with the opponent close
 CPU_GUARD_HOLD = (0.5, 1.0)           # seconds the guard stays up
 CPU_REACT_BLOCK = 0.08                # chance of throwing the guard up at a strike already coming (a parry)
@@ -357,10 +358,16 @@ def install() -> None:
         if self.state == "kick":
             self.strike_variant = ""
             self.proto_strike_n = int(getattr(self, "proto_strike_n", 0)) + 1
+            # Owen's B: the spinning heel kick (a kick straight off a punch stays the roundhouse)
+            now = float(getattr(self, "proto_clock", 0.0))
+            after_punch = now - float(getattr(self, "proto_last_punch", -99.0)) < 0.8
+            self.proto_spin = (str(getattr(self, "roster_id", "")) in SPIN_KICKERS and not after_punch
+                               and not self.attack_momentum)
 
     def trigger_punch(self, sfx):
         orig_punch(self, sfx)
         if self.state == "punch":
+            self.proto_last_punch = float(getattr(self, "proto_clock", 0.0))
             self.proto_strike_n = int(getattr(self, "proto_strike_n", 0)) + 1
             self.proto_punch_style = ""
             tgt = getattr(self, "target", None)
@@ -388,6 +395,38 @@ def install() -> None:
             self.vx, self.vy = self.vx * k, self.vy * k
         return out
     W.trigger_kick, W.take_hit, W.trigger_punch = trigger_kick, take_hit, trigger_punch
+
+    # --- the spinning heel kick runs longer (its hit window stretches with it) --------------------
+    import anim_manifest as AM
+    from render3d.strikes import SPIN_DUR_SCALE
+    orig_window = AM.strike_window_from_manifest
+    orig_total = main.strike_total_duration
+    orig_update = W.update
+    _upd = {"w": None}
+
+    def strike_window_from_manifest(actor):
+        dur, p_now, lo, hi = orig_window(actor)
+        if str(getattr(actor, "state", "")) == "kick" and getattr(actor, "proto_spin", False):
+            dur *= SPIN_DUR_SCALE
+            p_now = float(actor.state_time) / max(1e-4, dur)
+        return dur, p_now, lo, hi
+
+    def strike_total_duration(state, *a, **k):
+        d = orig_total(state, *a, **k)
+        w = _upd["w"]
+        if state == "kick" and w is not None and getattr(w, "proto_spin", False):
+            d *= SPIN_DUR_SCALE
+        return d
+
+    def update(self, *a, **k):
+        _upd["w"] = self
+        try:
+            return orig_update(self, *a, **k)
+        finally:
+            _upd["w"] = None
+    AM.strike_window_from_manifest = strike_window_from_manifest
+    main.strike_total_duration = strike_total_duration
+    W.update = update
 
     # --- CPU defence and offence around the guard -----------------------------------------------
     orig_decide = main.decide_ai
