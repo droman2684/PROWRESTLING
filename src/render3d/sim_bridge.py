@@ -1476,6 +1476,9 @@ def _live_strike(who, clip, rig, st, foot, facing):
 def _punch_style(who, opp, step: int, d: dict) -> str:
     """Which punch this is: an uppercut for a man doubled over, sometimes a body shot (cross / hook),
     otherwise to the head. Deterministic per punch (no random state in the presentation)."""
+    forced = getattr(who, "proto_punch_style", "")
+    if forced:
+        return forced                      # the sim decided (a body shot under a high guard)
     if opp is None or step == 0:
         return "head"
     hunched = (str(opp.state) in ("hit",) and getattr(opp, "struck_kind", "") == "kick") or _winded(opp) > 0.5

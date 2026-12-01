@@ -78,6 +78,57 @@ def sprint_speed(sim) -> None:
         w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
 
 
+CPU_GUARD_UP_PER_S = 0.55             # chance per second of covering up with the opponent close
+CPU_GUARD_HOLD = (0.5, 1.0)           # seconds the guard stays up
+CPU_REACT_BLOCK = 0.08                # chance of throwing the guard up at a strike already coming (a parry)
+CPU_ATTACK_BLOCKER = 0.35             # chance per decision of punching a covered-up opponent (to the body)
+BODY_SHOT_BEATS_GUARD = 0.6           # share of body shots that get in under a high guard
+GUARD_RANGE_IN = 54.0
+
+
+def cpu_guard_tactics(w, dec, rng=None):
+    """The CPU and the guard: it covers up now and then when the opponent is in range (a held guard
+    blocks; a guard thrown up as a strike arrives is a parry - kept rare), and when the opponent is
+    covered up it goes to the body, which gets in under the guard."""
+    import random as _random
+    from sim_style import PX_PER_IN
+    r = rng or _random
+    opp = getattr(w, "target", None)
+    if opp is None or str(w.state) not in ("idle", "walk", "block"):
+        return dec
+    now = float(getattr(w, "proto_clock", 0.0))
+    dist = ((opp.x - w.x) ** 2 + (opp.y - w.y) ** 2) ** 0.5 / PX_PER_IN
+    ost = str(opp.state)
+    # covered-up opponent in range: punch (trigger_punch turns it into a body shot)
+    if ost == "block" and dist <= GUARD_RANGE_IN and getattr(w, "ai_attack_cooldown", 0.0) <= 0.0 \
+            and str(w.state) != "block" and r.random() < CPU_ATTACK_BLOCKER:
+        w.ai_attack_cooldown = 0.45
+        dec.btn = "A"
+        dec.blocking = False
+        return dec
+    if now < float(getattr(w, "proto_block_until", -1.0)):
+        dec.blocking, dec.btn = True, ""
+        dec.move_x = dec.move_y = 0.0
+        return dec
+    if dist > GUARD_RANGE_IN or dec.btn:
+        return dec
+    # a strike already on its way: rarely reacts in time (a late guard is a parry)
+    if ost in ("punch", "kick"):
+        n = (id(opp), int(getattr(opp, "proto_strike_n", 0)))
+        if getattr(w, "proto_seen_strike", None) != n:
+            w.proto_seen_strike = n
+            if r.random() < CPU_REACT_BLOCK:
+                w.proto_block_until = now + 0.45
+                dec.blocking, dec.btn = True, ""
+        return dec
+    # squared up: cover up for a moment now and then
+    if ost in ("idle", "walk") and r.random() < CPU_GUARD_UP_PER_S / 60.0:
+        w.proto_block_until = now + CPU_GUARD_HOLD[0] + (CPU_GUARD_HOLD[1] - CPU_GUARD_HOLD[0]) * r.random()
+        dec.blocking, dec.btn = True, ""
+        dec.move_x = dec.move_y = 0.0
+    return dec
+
+
 def keep_spacing(sim) -> None:
     """Push two free-standing wrestlers apart to SPACING_IN (strikes land at arm's length instead of
     chest to chest). Lock-ups, throws, pins and downed bodies are left alone."""
@@ -256,17 +307,36 @@ def install() -> None:
 
     # --- strikes: B is a plain front kick to the body (not the big boot knockdown) ----------------
     W = main.Wrestler
-    orig_kick, orig_take = W.trigger_kick, W.take_hit
+    orig_kick, orig_take, orig_punch = W.trigger_kick, W.take_hit, W.trigger_punch
 
     def trigger_kick(self, sfx):
         orig_kick(self, sfx)
         if self.state == "kick":
             self.strike_variant = ""
+            self.proto_strike_n = int(getattr(self, "proto_strike_n", 0)) + 1
+
+    def trigger_punch(self, sfx):
+        orig_punch(self, sfx)
+        if self.state == "punch":
+            self.proto_strike_n = int(getattr(self, "proto_strike_n", 0)) + 1
+            self.proto_punch_style = ""
+            tgt = getattr(self, "target", None)
+            if tgt is not None and str(tgt.state) == "block" and not self.attack_momentum:
+                # a high guard: go downstairs - a cross / hook to the body, under the forearms
+                self.combo_step = max(1, int(self.combo_step))
+                self.proto_punch_style = "body"
 
     def take_hit(self, attacker, heavy, sfx, is_kick=False):
         self.struck_kind = "kick" if is_kick else "punch"      # the sell: doubled over vs rocked back
         self.struck_by = attacker                              # live reactions match the blow
         self.struck_step = int(getattr(attacker, "combo_step", 0))
+        if (str(self.state) == "block" and not is_kick and str(attacker.state) == "punch"
+                and getattr(attacker, "proto_punch_style", "") == "body"
+                and (int(getattr(attacker, "proto_strike_n", 0)) * 7) % 10 < int(BODY_SHOT_BEATS_GUARD * 10)):
+            # the body shot gets in under the high guard: it lands as a hit (otherwise an elbow
+            # drops in time and it is blocked)
+            self.state = "idle"
+            self.block_hold_time = 0.0
         out = orig_take(self, attacker, heavy, sfx, is_kick)
         if str(self.state) == "hit":
             # driven back by the blow (a kick to the gut much more): the bodies separate instead of
@@ -274,7 +344,15 @@ def install() -> None:
             k = HIT_KNOCKBACK["kick" if is_kick else "punch"]
             self.vx, self.vy = self.vx * k, self.vy * k
         return out
-    W.trigger_kick, W.take_hit = trigger_kick, take_hit
+    W.trigger_kick, W.take_hit, W.trigger_punch = trigger_kick, take_hit, trigger_punch
+
+    # --- CPU defence and offence around the guard -----------------------------------------------
+    orig_decide = main.decide_ai
+
+    def decide_ai(w, *args, **kwargs):
+        dec = orig_decide(w, *args, **kwargs)
+        return cpu_guard_tactics(w, dec, kwargs.get("rng"))
+    main.decide_ai = decide_ai
 
     # --- strike reach: longer, to match the wider fighting distance (not the classic numbers) -------
     import collision_shapes as CS
@@ -294,6 +372,8 @@ def install() -> None:
 
     def step_fixed_tick(self, *args, **kwargs):
         sprint_speed(self)
+        for w in self.wrestlers:
+            w.proto_clock = float(getattr(self, "match_elapsed", 0.0))
         suplexing = [it for it in self.match.interactions
                      if not it.done and it.kind == "grapple" and it.phase == "throw" and it.move_name == SUPLEX]
         out = orig_step(self, *args, **kwargs)
