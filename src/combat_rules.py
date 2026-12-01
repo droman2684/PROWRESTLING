@@ -19,6 +19,8 @@ import math
 
 WALK_SPEED_X: float = 312.0       # ~35.2% Ring-W/s Hogan, ~40.7% Perfect (WrestleFest 39-43% zone)
 WALK_SPEED_Y: float = 208.0       # 1.50:1 fluid 3D brawler ratio (vs old 1.85:1 Genesis lane lock)
+BACKPEDAL_SPEED_MULT: float = 0.88  # Agile opponent-facing backward footwork (like Pro Boxing)
+FACING_LOCK_HYSTERESIS_X: float = 10.0  # Horizontal deadzone preventing rapid side-flip jitter at dx ~= 0
 WALK_ACCEL_RATE: float = 28.0     # Snappy step initiation
 WALK_STOP_DAMP: float = 0.36      # Crisp 2-3 frame boot stop
 WALK_STOP_SNAP_VEL: float = 24.0  # Velocity threshold to snap cleanly to idle
@@ -237,6 +239,13 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SCORPION DEATH DROP": "head",
     "SCISSOR KICK": "head",
     "ISABEL'S EDGE": "head",
+    "SHAKE RATTLE & ROLL": "head",
+    "THE STROKE": "head",
+    "THE WRITE-OFF": "head",
+    "X-FACTOR": "head",
+    "GO TO SLEEP": "head",
+    "PEDIGREE": "head",
+    "MANDIBLE CLAW": "head",
     "SNAPMARE": "head",
     "RUNNING LARIAT": "head",
     "lariat": "head",
@@ -263,6 +272,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "BOSTON CRAB": "legs",
     "SHARPSHOOTER": "legs",
     "FIGURE-FOUR": "legs",
+    "ANKLE LOCK": "legs",
     "knee_drop": "legs",
     "stomp": "legs",
     # Torso / Back targeting
@@ -316,6 +326,17 @@ MOVE_LIMB_TARGET: dict[str, str] = {
     "SLEEPER HOLD": "torso",
     "MILLION DOLLAR DREAM": "torso",
     "TORTURE RACK": "torso",
+    "ANVIL FLATTENER": "torso",
+    "SHATTERED DREAMS": "torso",
+    "BOSS MAN SLAM": "torso",
+    "VOODOO SHOULDERBREAKER": "torso",
+    "HOLLYWOOD LEG DROP": "torso",
+    "WHOOPIE CUSHION": "torso",
+    "RUNNING POWERSLAM": "torso",
+    "JACKHAMMER": "torso",
+    "GIANT ELBOW DROP": "torso",
+    "COBRA CLUTCH": "torso",
+    "CONVICT CHOKEHOLD": "torso",
     "elbow_drop": "torso",
     "dive": "torso",
     "kendo_stick": "torso",
@@ -325,6 +346,7 @@ MOVE_LIMB_TARGET: dict[str, str] = {
 FINISHER_LIMB_SYNERGY: dict[str, str] = {
     "SHARPSHOOTER": "legs",
     "FIGURE-FOUR": "legs",
+    "ANKLE LOCK": "legs",
     "STONE COLD STUNNER": "head",
     "SWEET CHIN MUSIC": "head",
     "DIAMOND CUTTER": "head",
@@ -333,6 +355,13 @@ FINISHER_LIMB_SYNERGY: dict[str, str] = {
     "SCORPION DEATH DROP": "head",
     "SCISSOR KICK": "head",
     "ISABEL'S EDGE": "head",
+    "SHAKE RATTLE & ROLL": "head",
+    "THE STROKE": "head",
+    "THE WRITE-OFF": "head",
+    "X-FACTOR": "head",
+    "GO TO SLEEP": "head",
+    "PEDIGREE": "head",
+    "MANDIBLE CLAW": "head",
     "ATOMIC LEG DROP": "torso",
     "MACHO ELBOW DROP": "torso",
     "EARTHQUAKE SPLASH": "torso",
@@ -347,6 +376,20 @@ FINISHER_LIMB_SYNERGY: dict[str, str] = {
     "SLEEPER HOLD": "torso",
     "MILLION DOLLAR DREAM": "torso",
     "TORTURE RACK": "torso",
+    "ANVIL FLATTENER": "torso",
+    "SHATTERED DREAMS": "torso",
+    "BOSS MAN SLAM": "torso",
+    "VOODOO SHOULDERBREAKER": "torso",
+    "HOLLYWOOD LEG DROP": "torso",
+    "WHOOPIE CUSHION": "torso",
+    "RUNNING POWERSLAM": "torso",
+    "JACKHAMMER": "torso",
+    "GIANT ELBOW DROP": "torso",
+    "COBRA CLUTCH": "torso",
+    "CONVICT CHOKEHOLD": "torso",
+    "RAZOR'S EDGE": "torso",
+    "F5": "torso",
+    "CHOKESLAM": "torso",
 }
 
 
@@ -484,10 +527,12 @@ def can_counter_runner_with_powerslam(ai_style: str, weight_class: str) -> bool:
 
 TECHNICAL_BRIDGE_MASTERS: frozenset[str] = frozenset({
     "bret", "owen", "perfect", "flair", "hbk", "sting", "isabel", "dibiase", "rude",
+    "angle", "cmpunk", "xpac", "jarrett", "doink",
 })
 
 BELLY_TO_BELLY_COUNTER_IDS: frozenset[str] = frozenset({
     "bret", "owen", "perfect", "warrior", "luger", "sid", "earthquake", "yokozuna", "cena", "booker",
+    "angle", "lesnar", "goldberg", "bulldog", "anvil", "kane", "diesel", "andre",
 })
 
 

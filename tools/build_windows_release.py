@@ -70,6 +70,34 @@ HIDDEN_IMPORTS: tuple[str, ...] = (
     "arena_atmosphere",
     "custom_legends",
     "records_exporter",
+    # 3D sim style (METHODICAL_GRAPPLE_3D_PLAN.md)
+    "moderngl",
+    "glcontext",
+    "sim_style",
+    "sim_grapple",
+    "sim_positions",
+    "sim_ai",
+    "sim_rating",
+    "pair_frame",
+    "present3d",
+    "sim_bodies",
+    "play3d",
+    "create3d",
+    "render3d",
+    "render3d.renderer",
+    "render3d.rig_solver",
+    "render3d.poses",
+    "render3d.move_poses",
+    "render3d.arena",
+    "render3d.crowd",
+    "render3d.ropes",
+    "render3d.camera",
+    "render3d.ring_spec",
+    "render3d.appearance",
+    "render3d.sim_bridge",
+    "render3d.mocap",
+    "render3d.feel",
+    "render3d.choreo",
 )
 
 
@@ -114,22 +142,27 @@ def build_pyinstaller_cmd(root: Path = ROOT, out_dist: Path = DIST_DIR) -> list[
         "--add-data",
         f"{root / 'assets'}{sep}assets",
     ]
+    ico_p = root / "assets" / "fps_pro_wrestling_2k26.ico"
+    if ico_p.is_file():
+        cmd.extend(["--icon", str(ico_p)])
     for hi in HIDDEN_IMPORTS:
         cmd.extend(["--hidden-import", hi])
     cmd.append(str(root / "src" / "main.py"))
     return cmd
 
 
-def create_windows_shortcut(target_exe: Path, shortcut_path: Path) -> bool:
+def create_windows_shortcut(target_exe: Path, shortcut_path: Path, icon_path: Path | None = None) -> bool:
     """Create a standard Windows .lnk Desktop shortcut via PowerShell WScript.Shell."""
     if os.name != "nt" or not target_exe.exists():
         return False
+    icon_line = f"$sc.IconLocation = '{str(icon_path)},0'; " if (icon_path is not None and icon_path.exists()) else ""
     ps_script = (
         "$ws = New-Object -ComObject WScript.Shell; "
         f"$sc = $ws.CreateShortcut('{str(shortcut_path)}'); "
         f"$sc.TargetPath = '{str(target_exe)}'; "
         f"$sc.WorkingDirectory = '{str(target_exe.parent)}'; "
-        "$sc.Description = 'Front Page Sports: Pro Wrestling - 32-Bit Arcade'; "
+        f"{icon_line}"
+        "$sc.Description = 'FPS Pro Wrestling 2K26 - 32-Bit Arcade'; "
         "$sc.Save()"
     )
     res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True)
@@ -174,8 +207,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.shortcut:
         exe_p = bundle_dir / f"{APP_NAME}.exe"
-        desk = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / "Front Page Sports Pro Wrestling.lnk"
-        if create_windows_shortcut(exe_p, desk):
+        ico_p = ROOT / "assets" / "fps_pro_wrestling_2k26.ico"
+        desk = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / "FPS Pro Wrestling 2K26.lnk"
+        if create_windows_shortcut(exe_p, desk, icon_path=ico_p):
             print(f"Created Desktop shortcut: {desk}")
 
     print(f"Standalone build complete: {bundle_dir}")

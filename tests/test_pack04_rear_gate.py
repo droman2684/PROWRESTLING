@@ -329,7 +329,7 @@ def test_4_belly_to_belly_running_counter_intercept() -> None:
 
 def test_5_move_ids_locked_signatures_and_invariants() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
 
     # Exact Move ID invariant: "BELLY-TO-BELLY SUPLEX" present, bare "BELLY-TO-BELLY" strictly forbidden!
     assert "BELLY-TO-BELLY SUPLEX" in MOVE_DEFS and "BELLY-TO-BELLY" not in MOVE_DEFS

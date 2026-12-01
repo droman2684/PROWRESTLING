@@ -2,6 +2,13 @@
 import math
 import pygame
 
+from depth_3d_fx import (
+    compute_arena_light_params,
+    compute_shadow_shear_bucket,
+    get_lit_sprite_32,
+    get_pose_shadow_32,
+)
+
 _REF_SHADOW_CACHE: dict[tuple[int, int, bool], pygame.Surface] = {}
 
 
@@ -170,8 +177,15 @@ class Referee:
         else:
             self.state = "walk" if moving else "idle"
 
-    def draw_32(self, surf: pygame.Surface, mat_oy: float = 0.0, interp_alpha: float = 1.0) -> None:
-        """Draw crisp 32-bit 15-frame Referee directly onto native 640x360 framebuffer."""
+    def draw_32(
+        self,
+        surf: pygame.Surface,
+        mat_oy: float = 0.0,
+        interp_alpha: float = 1.0,
+        rim_color: tuple[int, int, int] = (232, 238, 250),
+        effects_enabled: bool = True,
+    ) -> None:
+        """Draw crisp 32-bit 15-frame Referee directly onto native 640x360 framebuffer with 3D shadow & lighting."""
         if not self.anims:
             return
         if self.state == "bumped":
@@ -204,31 +218,40 @@ class Referee:
             vy = self.prev_y + (self.y - self.prev_y) * a
         rx = int(vx * 0.5)
         ry = int((vy + mat_oy) * 0.5)
-        # 3/4 Perspective Depth Scaling (0.90x back ropes -> 1.06x front ropes!)
+        # Matched 3/4 Perspective Depth Scaling (0.85x back ropes -> 1.11x front ropes!)
         t_depth = max(0.0, min(1.0, (vy - 246.0) / 236.0))
-        d_scale = round((0.90 + 0.16 * t_depth) * 25.0) / 25.0
-        if abs(d_scale - 1.0) > 0.015:
-            fw = max(4, int(round(frame.get_width() * d_scale)))
-            fh = max(4, int(round(frame.get_height() * d_scale)))
-            frame = pygame.transform.scale(frame, (fw, fh))
-            foot_x = int(round(foot_x * d_scale))
+        d_scale = round((0.85 + 0.26 * t_depth) * 50.0) / 50.0
+        base_frame = frame
+        fw = max(4, int(round(frame.get_width() * d_scale)))
+        fh = max(4, int(round(frame.get_height() * d_scale)))
+        foot_x = int(round(foot_x * d_scale))
 
-        # Grounded Dual-Boot Contact Shadow (cached — zero per-frame SRCALPHA allocs!)
+        # 3D Projected Pose Silhouette Shadow + Tight Boot Contact AO
         is_bmp = (self.state == "bumped")
-        sw = max(8, int((56 if is_bmp else 36) * d_scale))
-        sh = max(4, int((11 if is_bmp else 9) * d_scale))
+        shear_b = compute_shadow_shear_bucket(vx, vy)
+        pose_sh, sh_pad = get_pose_shadow_32(base_frame, d_scale, shear_b, air_scale=1.0, is_flat=is_bmp)
+        surf.blit(pose_sh, (rx - foot_x - sh_pad, ry - pose_sh.get_height() + 3))
+
+        sw = max(8, int((52 if is_bmp else 34) * d_scale))
+        sh = max(4, int((10 if is_bmp else 8) * d_scale))
         sh_key = (sw, sh, is_bmp)
         shadow = _REF_SHADOW_CACHE.get(sh_key)
         if shadow is None:
             shadow = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            pygame.draw.ellipse(shadow, (12, 14, 22, 72), (0, 0, sw, sh))
+            pygame.draw.ellipse(shadow, (8, 10, 18, 64), (0, 0, sw, sh))
             if not is_bmp:
                 pad_w = max(4, sw // 3)
-                pygame.draw.ellipse(shadow, (8, 10, 16, 128), (3, sh // 2 - 2, pad_w, 4))
-                pygame.draw.ellipse(shadow, (8, 10, 16, 128), (sw - pad_w - 3, sh // 2 - 2, pad_w, 4))
+                pygame.draw.ellipse(shadow, (6, 8, 14, 132), (3, sh // 2 - 2, pad_w, 4))
+                pygame.draw.ellipse(shadow, (6, 8, 14, 132), (sw - pad_w - 3, sh // 2 - 2, pad_w, 4))
             if len(_REF_SHADOW_CACHE) < 128:
                 _REF_SHADOW_CACHE[sh_key] = shadow
         surf.blit(shadow, (rx - sw // 2, ry - sh // 2))
+
+        if effects_enabled:
+            lb, rd = compute_arena_light_params(vx, vy, 0.0, outside_ring=False)
+            frame = get_lit_sprite_32(base_frame, fw, fh, lb, rd, rim_color)
+        elif abs(d_scale - 1.0) > 0.015:
+            frame = pygame.transform.scale(base_frame, (fw, fh))
 
         surf.blit(frame, (rx - foot_x, ry - frame.get_height() + 3))
         if self.is_bumped:

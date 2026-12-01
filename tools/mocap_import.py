@@ -1,0 +1,365 @@
+"""Import CMU motion capture (ASF/AMC) and retarget it onto the game's 17-joint pose figure.
+
+Source: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu). The data is free to use,
+including commercially; the database asks for the credit line kept in assets/anim3d/CREDITS.txt.
+Raw files live in tools/mocap_cmu/ (subject .asf skeletons + trial .amc motions).
+
+Pipeline:
+  1. ASF/AMC forward kinematics (positions of every bone end, CMU units -> inches, Y-up -> Z-up).
+  2. Body frame: heading from the hips at the clip's first frame, so +y is the actor's forward.
+  3. Retarget: each game joint is placed from its parent along the mocap bone direction, at the
+     game figure's own bone length (render3d.poses.pose()), so the clip fits every body build.
+  4. Cut: gait loops are found from foot plants and cross-faded to loop seamlessly; one-shot
+     clips (punch, kick, get-ups) are trimmed around their action. 30 fps output.
+  5. Ground: every frame is lifted so the lowest body part touches the mat.
+
+Output: assets/anim3d/mocap_clips.npz  (one array per clip: frames x 17 joints x 3, + metadata)
+
+    python tools/mocap_import.py
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "tools" / "mocap_cmu"
+OUT = ROOT / "assets" / "anim3d" / "mocap_clips.npz"
+sys.path.insert(0, str(ROOT / "src"))
+
+JOINTS = ("pelvis", "belly", "chest", "neck", "head", "shL", "elL", "haL", "shR", "elR", "haR",
+          "hipL", "knL", "anL", "toL", "hipR", "knR", "anR", "toR")
+PARENT = {"belly": "pelvis", "chest": "belly", "neck": "chest", "head": "neck",
+          "shL": "chest", "elL": "shL", "haL": "elL", "shR": "chest", "elR": "shR", "haR": "elR",
+          "hipL": "pelvis", "knL": "hipL", "anL": "knL", "toL": "anL",
+          "hipR": "pelvis", "knR": "hipR", "anR": "knR", "toR": "anR"}
+ORDER = ("belly", "chest", "neck", "head", "shL", "elL", "haL", "shR", "elR", "haR",
+         "hipL", "knL", "anL", "toL", "hipR", "knR", "anR", "toR")
+# Body-part radii for grounding (inches)
+RADIUS = {"pelvis": 4.0, "belly": 4.2, "chest": 4.8, "neck": 2.5, "head": 4.3, "shL": 3.2, "shR": 3.2,
+          "elL": 1.8, "elR": 1.8, "haL": 1.4, "haR": 1.4, "hipL": 3.6, "hipR": 3.6, "knL": 2.2,
+          "knR": 2.2, "anL": 3.0, "anR": 3.0, "toL": 0.9, "toR": 0.9}
+
+
+# ---------------------------------------------------------------------------------------------
+# ASF / AMC
+# ---------------------------------------------------------------------------------------------
+def _rot(ax: str, a: float) -> np.ndarray:
+    c, s = math.cos(a), math.sin(a)
+    if ax == "x":
+        return np.array(((1, 0, 0), (0, c, -s), (0, s, c)))
+    if ax == "y":
+        return np.array(((c, 0, s), (0, 1, 0), (-s, 0, c)))
+    return np.array(((c, -s, 0), (s, c, 0), (0, 0, 1)))
+
+
+def _euler(x, y, z) -> np.ndarray:
+    return _rot("z", z) @ _rot("y", y) @ _rot("x", x)
+
+
+def parse_asf(path: Path):
+    lines = [ln.strip() for ln in path.read_text(encoding="latin-1").splitlines()]
+    unit = 1.0
+    bones = {"root": {"dir": np.zeros(3), "len": 0.0, "C": np.eye(3), "dof": ["rx", "ry", "rz"]}}
+    children: dict[str, list[str]] = {}
+    i = 0
+    section = ""
+    cur = None
+    while i < len(lines):
+        ln = lines[i]
+        if ln.startswith(":"):
+            section = ln.split()[0]
+            if section == ":units":
+                pass
+        elif section == ":units" and ln.startswith("length"):
+            unit = float(ln.split()[1])
+        elif section == ":root" and ln.startswith("orientation"):
+            o = [math.radians(float(v)) for v in ln.split()[1:4]]
+            bones["root"]["C"] = _euler(*o)
+        elif section == ":bonedata":
+            if ln == "begin":
+                cur = {"dof": []}
+            elif ln == "end":
+                bones[cur["name"]] = cur
+                cur = None
+            elif cur is not None:
+                parts = ln.split()
+                if parts[0] == "name":
+                    cur["name"] = parts[1]
+                elif parts[0] == "direction":
+                    cur["dir"] = np.array([float(v) for v in parts[1:4]])
+                elif parts[0] == "length":
+                    cur["len"] = float(parts[1]) / unit          # -> inches
+                elif parts[0] == "axis":
+                    cur["C"] = _euler(*[math.radians(float(v)) for v in parts[1:4]])
+                elif parts[0] == "dof":
+                    cur["dof"] = parts[1:]
+        elif section == ":hierarchy" and ln not in ("begin", "end") and ln:
+            parts = ln.split()
+            children.setdefault(parts[0], []).extend(parts[1:])
+        i += 1
+    return bones, children, unit
+
+
+def parse_amc(path: Path):
+    frames, cur = [], None
+    for ln in path.read_text(encoding="latin-1").splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or ln.startswith(":"):
+            continue
+        if ln.isdigit():
+            cur = {}
+            frames.append(cur)
+        elif cur is not None:
+            parts = ln.split()
+            cur[parts[0]] = [float(v) for v in parts[1:]]
+    return frames
+
+
+def fk(bones, children, unit, frame) -> dict[str, np.ndarray]:
+    """End position of every bone (CMU frame, inches)."""
+    pos: dict[str, np.ndarray] = {}
+    mats: dict[str, np.ndarray] = {}
+    r = frame["root"]
+    pos["root"] = np.array(r[:3]) / unit
+    C = bones["root"]["C"]
+    mats["root"] = C @ _euler(*[math.radians(v) for v in r[3:6]]) @ C.T
+    stack = ["root"]
+    while stack:
+        b = stack.pop()
+        for ch in children.get(b, []):
+            bd = bones[ch]
+            vals = frame.get(ch, [])
+            ang = {"rx": 0.0, "ry": 0.0, "rz": 0.0}
+            for k, d in enumerate(bd["dof"]):
+                if k < len(vals) and d in ang:
+                    ang[d] = math.radians(vals[k])
+            Cb = bd["C"]
+            M = mats[b] @ Cb @ _euler(ang["rx"], ang["ry"], ang["rz"]) @ Cb.T
+            mats[ch] = M
+            pos[ch] = pos[b] + bd["len"] * (M @ bd["dir"])
+            stack.append(ch)
+    return pos
+
+
+def game_joints(p: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """CMU bone ends -> game joints (CMU Y-up frame, inches)."""
+    return {
+        "pelvis": p["root"], "belly": p["lowerback"], "chest": p["upperback"], "neck": p["lowerneck"],
+        "head": p["upperneck"] + 0.55 * (p["head"] - p["upperneck"]),
+        "shL": p["lclavicle"], "elL": p["lhumerus"], "haL": p["lradius"],
+        "shR": p["rclavicle"], "elR": p["rhumerus"], "haR": p["rradius"],
+        "hipL": p["lhipjoint"], "knL": p["lfemur"], "anL": p["ltibia"], "toL": p["lfoot"],
+        "hipR": p["rhipjoint"], "knR": p["rfemur"], "anR": p["rtibia"], "toR": p["rfoot"],
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Retarget
+# ---------------------------------------------------------------------------------------------
+def figure_lengths() -> dict[str, float]:
+    from render3d.poses import pose
+    j = pose(lean=0.0, legs=((0, 0), (0, 0)), arms=((0, 10, 0), (0, 10, 0)), ground=False)
+    return {c: float(np.linalg.norm(np.subtract(j[c], j[PARENT[c]]))) for c in ORDER}
+
+
+def load_trial(code: str) -> np.ndarray:
+    """(frames, 19, 3) in a Z-up, body-forward frame (+y forward, +x right) at 120 fps."""
+    subj = code.split("_")[0]
+    bones, children, unit = parse_asf(SRC / f"{subj}.asf")
+    frames = parse_amc(SRC / f"{code}.amc")
+    raw = []
+    for fr in frames:
+        g = game_joints(fk(bones, children, unit, fr))
+        raw.append([g[k] for k in JOINTS])
+    A = np.asarray(raw, dtype=np.float64)                 # CMU: x, y(up), z
+    A = A[:, :, [0, 2, 1]] * np.array((1.0, 1.0, 1.0))    # -> x, z, y(up)  (handedness fixed below)
+    A[:, :, 1] *= -1.0
+    return A
+
+
+def body_frame(A: np.ndarray, frame: int = 0) -> np.ndarray:
+    """Rotate about Z so the hips' right vector at `frame` is +x (forward = +y)."""
+    iL, iR = JOINTS.index("hipL"), JOINTS.index("hipR")
+    r = A[frame, iR] - A[frame, iL]
+    yaw = math.atan2(r[1], r[0])
+    c, s = math.cos(-yaw), math.sin(-yaw)
+    R = np.array(((c, -s, 0), (s, c, 0), (0, 0, 1)))
+    out = A @ R.T
+    # make sure the figure faces +y (toes ahead of ankles)
+    fwd = (out[frame, JOINTS.index("toL"), 1] - out[frame, JOINTS.index("anL"), 1])
+    if fwd < 0:
+        out[:, :, 0] *= -1.0
+        out[:, :, 1] *= -1.0
+        # mirroring both x and y is a 180 deg turn: left stays left
+    return out
+
+
+def retarget(A: np.ndarray, lengths: dict[str, float]) -> np.ndarray:
+    out = np.zeros_like(A)
+    ip = JOINTS.index("pelvis")
+    out[:, ip] = A[:, ip]
+    for c in ORDER:
+        ic, iparent = JOINTS.index(c), JOINTS.index(PARENT[c])
+        d = A[:, ic] - A[:, iparent]
+        n = np.linalg.norm(d, axis=1, keepdims=True)
+        out[:, ic] = out[:, iparent] + d / np.maximum(n, 1e-6) * lengths[c]
+    return out
+
+
+def ground(A: np.ndarray) -> np.ndarray:
+    rad = np.array([RADIUS[k] for k in JOINTS])
+    low = (A[:, :, 2] - rad[None, :]).min(axis=1)
+    out = A.copy()
+    out[:, :, 2] -= low[:, None]
+    return out
+
+
+def strip_root(A: np.ndarray, keep_vertical: bool = True) -> np.ndarray:
+    ip = JOINTS.index("pelvis")
+    out = A.copy()
+    out[:, :, 0] -= A[:, ip:ip + 1, 0]
+    out[:, :, 1] -= A[:, ip:ip + 1, 1]
+    return out
+
+
+def smooth(A: np.ndarray, k: int = 2) -> np.ndarray:
+    if k <= 0:
+        return A
+    pad = np.concatenate([A[:1].repeat(k, 0), A, A[-1:].repeat(k, 0)])
+    w = np.ones(2 * k + 1) / (2 * k + 1)
+    return np.apply_along_axis(lambda v: np.convolve(v, w, mode="valid"), 0, pad)
+
+
+# ---------------------------------------------------------------------------------------------
+# Cutting
+# ---------------------------------------------------------------------------------------------
+def gait_cycle(A: np.ndarray, search=(0.25, 0.75)) -> tuple[int, int]:
+    """Frames [a, b) of one full gait cycle (left plant to next left plant) mid-clip."""
+    z = A[:, JOINTS.index("anL"), 2]
+    n = len(z)
+    lo, hi = int(n * search[0]), int(n * search[1])
+    zs = smooth(z[:, None], 6)[:, 0]
+    mins = [i for i in range(lo + 1, hi - 1) if zs[i] <= zs[i - 1] and zs[i] < zs[i + 1]
+            and zs[i] < np.percentile(zs[lo:hi], 30)]
+    merged = []
+    for m in mins:
+        if not merged or m - merged[-1] > 30:
+            merged.append(m)
+    if len(merged) < 2:
+        return lo, min(hi, lo + 120)
+    return merged[0], merged[1]
+
+
+def make_loop(A: np.ndarray, blend: int = 10) -> np.ndarray:
+    """Cross-fade the cycle's tail into its head so frame N wraps to frame 0 seamlessly."""
+    out = A.copy()
+    n = len(A)
+    blend = min(blend, n // 3)
+    for i in range(blend):
+        w = (i + 1) / (blend + 1)
+        out[n - blend + i] = A[n - blend + i] * (1 - w) + A[i] * w
+    return out
+
+
+def peak_window(A: np.ndarray, joint: str, before: float = 0.55, after: float = 0.65, fps: int = 120,
+                pick: int = 0) -> tuple[int, int]:
+    p = A[:, JOINTS.index(joint)] - A[:, JOINTS.index("pelvis")]
+    v = np.linalg.norm(np.diff(p, axis=0), axis=1) * fps
+    v = smooth(v[:, None], 4)[:, 0]
+    order = np.argsort(-v)
+    peaks = []
+    for i in order:
+        if all(abs(i - q) > fps * 0.8 for q in peaks):
+            peaks.append(int(i))
+        if len(peaks) >= 6:
+            break
+    peaks.sort()
+    c = peaks[min(pick, len(peaks) - 1)] if peaks else len(v) // 2
+    return max(0, c - int(before * fps)), min(len(A), c + int(after * fps))
+
+
+def rise_window(A: np.ndarray, fps: int = 120) -> tuple[int, int]:
+    """Get-up: from just before the pelvis starts to rise until the actor is standing."""
+    z = smooth(A[:, JOINTS.index("pelvis"), 2:3], 6)[:, 0]
+    lo, hi = float(np.percentile(z, 5)), float(np.percentile(z, 97))
+    start = int(np.argmax(z > lo + 0.12 * (hi - lo)))
+    end = start + int(np.argmax(z[start:] > lo + 0.95 * (hi - lo)))
+    return max(0, start - int(1.0 * fps)), min(len(A), end + int(0.35 * fps))
+
+
+# (name, trial, kind, options)
+CLIPS = (
+    ("walk", "35_01", "gait", {}),
+    ("run", "35_17", "gait", {"search": (0.2, 0.8)}),
+    ("hurt_walk", "91_26", "gait", {}),
+    ("limp_walk", "91_24", "gait", {}),
+    ("drunk_walk", "91_09", "gait", {"search": (0.3, 0.7)}),
+    ("getup_back", "140_08", "rise", {}),
+    ("getup_front", "140_01", "rise", {}),
+    ("punch", "143_23", "peak", {"joint": "haR", "pick": 1}),
+    ("kick", "143_24", "peak", {"joint": "anR", "pick": 1, "before": 0.6, "after": 0.8}),
+    ("guard", "76_04", "slice", {"range": (0.30, 0.70)}),
+    ("climb", "143_37", "slice", {"range": (0.25, 0.55)}),
+)
+
+
+def build(only=None) -> dict:
+    lengths = figure_lengths()
+    out: dict[str, np.ndarray] = {}
+    meta = {}
+    for name, trial, kind, opt in CLIPS:
+        if only and name not in only:
+            continue
+        A = body_frame(load_trial(trial))
+        if kind == "gait":
+            a, b = gait_cycle(A, opt.get("search", (0.25, 0.75)))
+            ip = JOINTS.index("pelvis")
+            stride = float(np.linalg.norm(A[b, ip, :2] - A[a, ip, :2]))
+            seg = body_frame(A[a:b + 1].copy(), 0)
+            seg = strip_root(seg)
+            seg = make_loop(seg[:-1], 12)
+            loop = True
+        elif kind == "rise":
+            a, b = rise_window(A)
+            seg = strip_root(A[a:b].copy())
+            stride, loop = 0.0, False
+        elif kind == "peak":
+            a, b = peak_window(A, opt["joint"], opt.get("before", 0.55), opt.get("after", 0.65), pick=opt.get("pick", 0))
+            seg = strip_root(body_frame(A, a)[a:b].copy())
+            stride, loop = 0.0, False
+        else:
+            r0, r1 = opt["range"]
+            a, b = int(len(A) * r0), int(len(A) * r1)
+            seg = make_loop(strip_root(body_frame(A, a)[a:b].copy()), 30)
+            stride, loop = 0.0, True
+        seg = smooth(seg, 1)
+        seg = ground(retarget(seg, lengths))
+        seg = seg[::4].astype(np.float32)                 # 120 -> 30 fps
+        out[name] = seg
+        meta[name] = {"trial": trial, "frames": int(len(seg)), "fps": 30, "loop": loop,
+                      "stride_in": round(stride, 2), "src_range": [int(a), int(b)]}
+        print(f"  {name:12s} {trial:7s} {len(seg):4d} frames  loop={loop}  stride={stride:.1f} in")
+    out["_meta"] = np.array(json.dumps(meta))
+    out["_joints"] = np.array(JOINTS)
+    return out
+
+
+def main() -> int:
+    data = build()
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(OUT, **data)
+    (OUT.parent / "CREDITS.txt").write_text(
+        "Motion capture: the data used in this project was obtained from mocap.cs.cmu.edu.\n"
+        "The database was created with funding from NSF EIA-0196217.\n"
+        "Trials: " + ", ".join(sorted({c[1] for c in CLIPS})) + "\n", encoding="utf-8")
+    print("wrote", OUT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -19,9 +19,26 @@ import os
 from typing import Any
 
 import pygame
+from ui_kit import (
+    SKEW,
+    THEME,
+    display_font,
+    draw_backdrop,
+    draw_hgrad,
+    draw_panel,
+    draw_prompt_bar,
+    draw_section_label,
+    draw_select_bar,
+    draw_slant,
+    draw_vgrad,
+    font,
+    lerp_col,
+    render_fit,
+    render_spaced,
+)
 
 from menu_system import read_menu_pad_dir
-from roster import ROSTER, ROSTER_BY_ID
+from roster import ROSTER, ROSTER_BY_ID, playable_id
 
 WINDOW_W, WINDOW_H = 1280, 720
 
@@ -397,7 +414,7 @@ class CreateLegendScreen:
             if rk == "save_test":
                 self.store.save()
                 meta = custom_entry_to_roster_meta(self.active_slot)
-                opp = "perfect" if meta["base_id"] != "perfect" else "bret"
+                opp = playable_id("perfect", taken={meta["base_id"]}) if meta["base_id"] != "perfect" else "bret"
                 return "launch", {
                     "roster_ids": [meta["id"], opp],
                     "p2_is_human": False,
@@ -445,17 +462,20 @@ class CreateLegendScreen:
         pal = PALETTE_BY_KEY.get(str(s.get("palette_key", "GOLD_CHAMP")), PALETTE_PRESETS[0])
         accent = tuple(pal["rgb"])
 
-        surf.fill((10, 12, 22))
-        pygame.draw.rect(surf, (8, 10, 18), (0, 0, WINDOW_W, 64))
-        pygame.draw.line(surf, accent, (0, 64), (WINDOW_W, 64), 3)
-        surf.blit(self.hero_font.render("CREATE-A-LEGEND STUDIO — PALETTE, ATTIRE & MOVESET EDITOR", True, accent), (24, 8))
-        surf.blit(self.small_font.render("6 PERSISTENT CUSTOM SLOTS  •  LIVE 32-BIT GEAR RECOLORING  •  INSTANT RING TEST", True, (192, 210, 236)), (26, 44))
+        t_now = pygame.time.get_ticks() / 1000.0
+        draw_backdrop(surf, accent, t_now, False)
+        band = pygame.Surface((WINDOW_W, 68), pygame.SRCALPHA)
+        band.fill((0, 0, 0, 160))
+        surf.blit(band, (0, 0))
+        draw_hgrad(surf, pygame.Rect(0, 67, WINDOW_W, 2), accent, (30, 30, 36), 255, 0)
+        draw_slant(surf, pygame.Rect(20, 12, 12, 44), accent, 6)
+        surf.blit(render_fit(display_font(32), "CREATE-A-LEGEND", THEME["text"], 600), (40, 2))
+        surf.blit(render_spaced(font(10), "6 PERSISTENT CUSTOM SLOTS  •  LIVE 32-BIT GEAR RECOLORING  •  INSTANT RING TEST", THEME["dim"], 2), (42, 46))
 
         lp = pygame.Rect(28, 82, 742, 594)
         rp = pygame.Rect(790, 82, 462, 594)
-        for p, bd in ((lp, (72, 88, 122)), (rp, accent)):
-            pygame.draw.rect(surf, (16, 20, 32), p, border_radius=10)
-            pygame.draw.rect(surf, bd, p, 2, border_radius=10)
+        draw_panel(surf, lp, accent=THEME["accent"])
+        draw_panel(surf, rp, accent=accent)
 
         base_name = ROSTER_BY_ID.get(s["base_id"], ROSTER[0])["name"]
         rows_disp = [
@@ -478,57 +498,73 @@ class CreateLegendScreen:
             sel = (idx == self.cursor)
             rr = pygame.Rect(lp.x + 14, y0 + idx * row_h, lp.w - 28, row_h - 6)
             is_go = (rk == "save_test")
-            bg = (52, 46, 20) if (sel and is_go) else ((36, 48, 76) if sel else (20, 24, 38))
-            bd = (255, 224, 68) if sel else ((148, 124, 42) if is_go else (48, 58, 80))
-            pygame.draw.rect(surf, bg, rr, border_radius=6)
-            pygame.draw.rect(surf, bd, rr, 2 if sel else 1, border_radius=6)
-            surf.blit(self.sec_font.render(("> " if sel else "  ") + lbl, True, (255, 240, 128) if sel else (228, 236, 246)), (rr.x + 10, rr.y + 10))
+            if sel:
+                draw_select_bar(surf, rr, accent if not is_go else THEME["gold"], t_now)
+            else:
+                draw_slant(surf, rr, (40, 32, 8) if is_go else (0, 0, 0), SKEW, alpha=150 if is_go else 120)
+                if is_go:
+                    draw_slant(surf, rr, THEME["gold"], SKEW, width=1)
+            tx = rr.x + (SKEW + 22 if sel else 20)
+            lcol = THEME["select_text"] if sel else (THEME["gold"] if is_go else THEME["text"])
+            surf.blit(render_fit(font(15), lbl, lcol, 300), (tx, rr.y + 10))
             if val:
-                vd = f"< {val} >" if (sel and rk not in ("save_test", "save_only", "back")) else val
-                vt = _render_fit(self.sec_font, vd, (255, 255, 255) if sel else (164, 218, 252), 380)
-                surf.blit(vt, (rr.right - vt.get_width() - 12, rr.y + 10))
+                vd = f"‹ {val} ›" if (sel and rk not in ("save_test", "save_only", "back")) else val
+                vt = render_fit(font(15), vd.upper() if rk != "save_only" else vd, THEME["select_text"] if sel else lerp_col(accent, (255, 255, 255), 0.35), 380)
+                surf.blit(vt, (rr.right - vt.get_width() - 22, rr.y + 10))
 
         # Right Preview Panel: Live 32-Bit Recolored Portrait + Palette Swatches + Attribute Bars
-        surf.blit(self.title_font.render("LIVE 32-BIT PREVIEW", True, accent), (rp.centerx - 92, rp.y + 16))
+        draw_section_label(surf, rp.x + 24, rp.y + 18, "LIVE 32-BIT PREVIEW", accent)
         pbox = pygame.Rect(rp.centerx - 86, rp.y + 52, 172, 172)
-        pygame.draw.rect(surf, (10, 12, 20), pbox, border_radius=8)
+        tile = pygame.Surface(pbox.size, pygame.SRCALPHA)
+        draw_vgrad(tile, tile.get_rect(), lerp_col(accent, (0, 0, 0), 0.55), (10, 10, 14))
+        surf.blit(tile, pbox.topleft)
         prev = self._preview_portrait(s["base_id"], s["palette_key"])
         if prev is not None:
             surf.blit(prev, (pbox.x + 4, pbox.y + 4))
-        pygame.draw.rect(surf, accent, pbox, 3, border_radius=8)
+        pygame.draw.rect(surf, accent, pbox.inflate(6, 6), 2)
+        pygame.draw.rect(surf, THEME["select"], pbox, 3)
 
-        nt = _render_fit(self.title_font, s["name"], (255, 255, 255), rp.w - 32)
-        surf.blit(nt, (rp.centerx - nt.get_width() // 2, pbox.bottom + 14))
-        st = _render_fit(self.row_font, f"{s['nickname']}  •  {s['finisher']}", accent, rp.w - 32)
-        surf.blit(st, (rp.centerx - st.get_width() // 2, pbox.bottom + 44))
-        tr = _render_fit(self.small_font, f"TRAIT: {s['trait_label']}   •   WEIGHT: {s['weight_class'].upper()}", (132, 236, 178), rp.w - 32)
-        surf.blit(tr, (rp.centerx - tr.get_width() // 2, pbox.bottom + 72))
+        nt = render_fit(display_font(30), s["name"].upper(), THEME["text"], rp.w - 32)
+        surf.blit(nt, (rp.centerx - nt.get_width() // 2, pbox.bottom + 10))
+        st = render_fit(font(13), f"{s['nickname']}  •  {s['finisher']}".upper(), accent, rp.w - 32)
+        surf.blit(st, (rp.centerx - st.get_width() // 2, pbox.bottom + 48))
+        tr = render_fit(font(11), f"TRAIT: {s['trait_label']}   •   WEIGHT: {s['weight_class'].upper()}", THEME["live"], rp.w - 32)
+        surf.blit(tr, (rp.centerx - tr.get_width() // 2, pbox.bottom + 74))
 
         # Palette Swatch Row
         sw_y = pbox.bottom + 106
-        surf.blit(self.small_font.render("GEAR PALETTE SWATCHES:", True, (176, 192, 216)), (rp.x + 24, sw_y))
+        draw_section_label(surf, rp.x + 24, sw_y, "GEAR PALETTE SWATCHES", accent)
         sw_y += 22
         for pi, p_item in enumerate(PALETTE_PRESETS):
             sx = rp.x + 24 + pi * 52
             sr = pygame.Rect(sx, sw_y, 42, 28)
-            pygame.draw.rect(surf, p_item["rgb"], sr, border_radius=5)
             is_p = (p_item["key"] == s["palette_key"])
-            pygame.draw.rect(surf, (255, 255, 255) if is_p else (24, 28, 40), sr, 3 if is_p else 1, border_radius=5)
+            draw_slant(surf, sr, p_item["rgb"], 8)
+            if is_p:
+                draw_slant(surf, sr.inflate(6, 6), (255, 255, 255), 9, width=2)
 
-        # Speed & Power Bars
+        # Speed & Power Bars (segmented)
         by = sw_y + 52
         for lbl, val, lo, hi in (("SPEED", float(s["speed"]), 0.85, 1.15), ("POWER", float(s["power"]), 0.85, 1.25)):
-            surf.blit(self.row_font.render(f"{lbl}: {int(round(val * 100))}%", True, (226, 234, 246)), (rp.x + 24, by))
-            bar = pygame.Rect(rp.x + 24, by + 22, rp.w - 48, 14)
-            pygame.draw.rect(surf, (12, 14, 22), bar, border_radius=4)
+            surf.blit(font(13).render(f"{lbl}", True, THEME["dim"]), (rp.x + 24, by))
+            vt = font(13).render(f"{int(round(val * 100))}%", True, THEME["text"])
+            surf.blit(vt, (rp.right - 24 - vt.get_width(), by))
             frac = max(0.08, min(1.0, (val - lo) / (hi - lo)))
-            pygame.draw.rect(surf, accent, (bar.x, bar.y, int(bar.w * frac), bar.h), border_radius=4)
-            pygame.draw.rect(surf, (76, 92, 120), bar, 1, border_radius=4)
+            segs = 20
+            bw = rp.w - 48
+            sw = bw // segs
+            for k in range(segs):
+                on = (k + 0.5) / segs <= frac
+                draw_slant(surf, pygame.Rect(rp.x + 24 + k * sw, by + 22, sw - 3, 14), accent if on else (36, 38, 48), 4)
             by += 50
 
         if self.status_timer > 0.0 and self.status_msg:
-            mt = _render_fit(self.sec_font, self.status_msg, (118, 244, 168), rp.w - 36)
+            mt = render_fit(font(15), self.status_msg, THEME["live"], rp.w - 36)
             surf.blit(mt, (rp.centerx - mt.get_width() // 2, rp.bottom - 42))
 
-        foot = self.small_font.render("UP/DOWN: Field  |  LEFT/RIGHT: Change  |  A/ENTER: Save & Test  |  ESC: Home", True, (166, 182, 206))
-        surf.blit(foot, (WINDOW_W // 2 - foot.get_width() // 2, WINDOW_H - 24))
+        draw_prompt_bar(
+            surf,
+            [("move", "FIELD"), ("confirm", "SAVE & TEST"), ("back", "HOME")],
+            y=WINDOW_H - 34,
+            right_text="LEFT/RIGHT: CHANGE VALUE",
+        )

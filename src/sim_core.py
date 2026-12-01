@@ -541,8 +541,14 @@ def resolve_common_target(actor, wrestlers: list, match, stick_x: float = 0.0, s
         actor.target = pool[0]
         return pool[0]
 
-    # Desired horizontal facing: held stick overrides current facing if clearly pushed
-    intent_dir = (1.0 if stick_x > 0.25 else (-1.0 if stick_x < -0.25 else (1.0 if actor.facing == "R" else -1.0)))
+    # Desired horizontal facing:
+    # When already tracking an active target in the same zone, keep facing intent anchored to
+    # current stance so backpedaling away with stick_x doesn't break opponent lock-on!
+    has_active_tgt = (actor.target in same_zone)
+    if has_active_tgt:
+        intent_dir = 1.0 if actor.facing == "R" else -1.0
+    else:
+        intent_dir = (1.0 if stick_x > 0.25 else (-1.0 if stick_x < -0.25 else (1.0 if actor.facing == "R" else -1.0)))
     has_free = any((match is None or not match.is_busy(e)) for e in pool)
     pin_it = match.active_pin_or_sub() if match is not None else None
 
@@ -557,8 +563,9 @@ def resolve_common_target(actor, wrestlers: list, match, stick_x: float = 0.0, s
         # Disperse crowds in 4-6 man brawls: mildly deprioritize wrestlers already locked in a throw
         is_pin_actor = (pin_it is not None and pin_it.actor is e)
         busy_pen = 90.0 if (has_free and match is not None and match.is_busy(e) and not is_pin_actor) else 0.0
-        # Small hysteresis (-22px) to prevent jittering back and forth on ties
-        sticky_bonus = -22.0 if e is actor.target else 0.0
+        # Strong engagement hysteresis so wrestlers stay locked onto their current opponent while backpedaling/circling
+        is_busy_e = (match is not None and match.is_busy(e) and not is_pin_actor)
+        sticky_bonus = (-110.0 if not is_busy_e else -36.0) if e is actor.target else 0.0
         return abs(dx) + lane_cost + facing_pen + busy_pen + sticky_bonus
 
     best = min(pool, key=_score)

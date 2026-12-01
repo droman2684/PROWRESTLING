@@ -95,6 +95,22 @@ AI_PROFILES: dict[str, AIDifficultyProfile] = {
 }
 
 
+
+def _near(ai, dx: float, dy: float, max_dx: float, max_dy: float) -> bool:
+    """Range gate: classic separate x/depth limits; free facing (3D sim style) a true radius."""
+    if getattr(ai, "free_facing", False):
+        return math.hypot(dx, dy) <= max_dx
+    return abs(dx) <= max_dx and abs(dy) <= max_dy
+
+
+def _face(ai, dx: float, dy: float) -> None:
+    """Face a target offset: classic L/R by x (dx >= 0 faces R); free facing aims straight at it."""
+    if getattr(ai, "free_facing", False):
+        if abs(dx) + abs(dy) > 1e-6:
+            ai.set_facing_angle(math.atan2(dy, dx))
+        return
+    ai.facing = "R" if dx >= 0 else "L"
+
 def normalize_difficulty(name: str | None) -> str:
     up = str(name or "NORMAL").strip().upper()
     return up if up in AI_PROFILES else "NORMAL"
@@ -117,6 +133,10 @@ class AIDecision:
 
 
 def _in_visible_arena(w) -> bool:
+    if getattr(w, "free_facing", False):
+        # SIM 3D: the camera follows the action over the whole square ring and ringside floor
+        from sim_style import CENTER_X, CENTER_Y, FLOOR_HALF
+        return abs(w.x - CENTER_X) <= FLOOR_HALF and abs(w.y - CENTER_Y) <= FLOOR_HALF
     return ARENA_MIN_X <= w.x <= ARENA_MAX_X and ARENA_MIN_Y <= w.y <= ARENA_MAX_Y
 
 
@@ -332,6 +352,11 @@ def decide_ai(
     ai.ai_decision_timer = max(0.0, ai.ai_decision_timer - dt)
     ai.ai_attack_cooldown = max(0.0, ai.ai_attack_cooldown - dt)
     ai.ai_breather_timer = max(0.0, ai.ai_breather_timer - dt)
+    beat = getattr(ai, "post_move_beat", 0.0)
+    if beat > 0.0:
+        # RC4: after landing a big move the CPU takes a beat (pose, catch a breath) before acting
+        ai.post_move_beat = max(0.0, beat - dt)
+        ai.ai_attack_cooldown = max(ai.ai_attack_cooldown, ai.post_move_beat)
     ai.ai_wakeup_cd = max(0.0, ai.ai_wakeup_cd - dt)
     ai.ai_bailout_cd = max(0.0, ai.ai_bailout_cd - dt)
     ai.ai_bailout_stall_t = max(0.0, ai.ai_bailout_stall_t - dt)
@@ -397,7 +422,7 @@ def decide_ai(
         if ladder.state == "carried" and ladder.carrier is ai:
             e0 = enemies[0]
             if e0.is_standing() and math.hypot(e0.x - ai.x, e0.y - ai.y) <= 136.0 and ai.ai_attack_cooldown <= 0.0:
-                ai.facing = "R" if e0.x >= ai.x else "L"
+                _face(ai, e0.x - ai.x, e0.y - ai.y)
                 ai.ai_attack_cooldown = 0.72 * prof.attack_cd_mult
                 return AIDecision(btn="A")
             dx, dy = 640.0 - ai.x, 340.0 - ai.y
@@ -436,7 +461,7 @@ def decide_ai(
             cl = climbers[0]
             ai.target = cl
             dx, dy = cl.x - ai.x, cl.y - ai.y
-            if abs(dx) <= 92.0 and abs(dy) <= 58.0 and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
+            if _near(ai, dx, dy, 92.0, 58.0) and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
                 ai.ai_attack_cooldown = 0.68 * prof.attack_cd_mult
                 return AIDecision(btn="X")
             mx, my = _steer_toward(dx, dy, 12.0, 10.0)
@@ -456,8 +481,8 @@ def decide_ai(
             if not ai.returning_to_apron and pin_it is not None and pin_it.actor is not None and pin_it.actor.team_id != ai.team_id:
                 tgt_p = pin_it.actor
                 dx, dy = tgt_p.x - ai.x, tgt_p.y - ai.y
-                if abs(dx) <= 116.0 and abs(dy) <= 42.0 and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
-                    ai.facing = "R" if dx >= 0 else "L"
+                if _near(ai, dx, dy, 116.0, 42.0) and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
+                    _face(ai, dx, dy)
                     ai.ai_attack_cooldown = 0.48 * prof.attack_cd_mult
                     return AIDecision(btn="B")
                 mx, my = _steer_toward(dx, dy, 12.0, 10.0)
@@ -486,8 +511,8 @@ def decide_ai(
             ai.ai_attack_cooldown = 0.8
             return AIDecision(btn="RING")
         dx, dy = target.x - ai.x, target.y - ai.y
-        if abs(dx) <= 116.0 and abs(dy) <= 42.0 and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
-            ai.facing = "R" if dx >= 0 else "L"
+        if _near(ai, dx, dy, 116.0, 42.0) and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
+            _face(ai, dx, dy)
             ai.ai_attack_cooldown = 0.48 * prof.attack_cd_mult
             return AIDecision(btn="B" if _r.random() < 0.55 else "A")
         mx, my = _steer_toward(dx, dy, 12.0, 10.0)
@@ -497,18 +522,18 @@ def decide_ai(
     if rumble is not None and rumble.active and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
         for e in enemies:
             if not match.is_busy(e) and not rumble.is_in_elim(e) and rumble.rope_side_for(e, ring) is not None:
-                if abs(e.x - ai.x) <= 130.0 and abs(e.y - ai.y) <= 50.0:
+                if _near(ai, e.x - ai.x, e.y - ai.y, 130.0, 50.0):
                     elim_p = min(0.92, prof.rumble_elim_prob + (0.30 if e.damage >= 55.0 else 0.0))
                     if _r.random() < elim_p:
-                        ai.facing = "R" if e.x >= ai.x else "L"
+                        _face(ai, e.x - ai.x, e.y - ai.y)
                         ai.target = e
                         ai.ai_attack_cooldown = 0.72 * prof.attack_cd_mult
                         return AIDecision(btn="X")
         # Opportunistically strike a wounded victim already hanging over the ropes!
         for el in getattr(rumble, "active_elims", ()):
             if not el.done and el.victim.team_id != ai.team_id and not el.involves(ai):
-                if abs(el.victim.x - ai.x) <= 105.0 and abs(el.victim.y - ai.y) <= 44.0 and _r.random() < 0.45:
-                    ai.facing = "R" if el.victim.x >= ai.x else "L"
+                if _near(ai, el.victim.x - ai.x, el.victim.y - ai.y, 105.0, 44.0) and _r.random() < 0.45:
+                    _face(ai, el.victim.x - ai.x, el.victim.y - ai.y)
                     ai.ai_attack_cooldown = 0.65 * prof.attack_cd_mult
                     return AIDecision(btn="B")
 
@@ -563,7 +588,7 @@ def decide_ai(
 
     if ai.state == "rope_rebound":
         dx, dy = target.x - ai.x, target.y - ai.y
-        if abs(dx) <= 132.0 and abs(dy) <= 42.0:
+        if _near(ai, dx, dy, 132.0, 42.0):
             # Super-heavyweights smash with running A/B body blocks; highflyers favor B dropkicks!
             b_prob = 0.35 if wc == "super_heavy" else (0.65 if style_s == "highflyer" else 0.52)
             return AIDecision(btn="B" if _r.random() < b_prob else "A")
@@ -584,7 +609,7 @@ def decide_ai(
     threat_active = (
         target.state in ("punch", "kick", "dive")
         and dist < 138.0
-        and abs(dy) < 42.0
+        and (ai.free_facing or abs(dy) < 42.0)
     )
     if threat_active:
         ai.ai_threat_seen_t += dt
@@ -603,7 +628,7 @@ def decide_ai(
         ai.ai_threat_seen_t = 0.0
 
     # ---- 8. SIGNATURE FINISHER ----
-    if ai.momentum >= 100.0 and dist <= 140.0 and abs(dy) <= 46.0 and ai.ai_attack_cooldown <= 0.0:
+    if ai.momentum >= 100.0 and dist <= 140.0 and (ai.free_facing or abs(dy) <= 46.0) and ai.ai_attack_cooldown <= 0.0:
         ai.ai_attack_cooldown = 0.85 * act_cd_mult
         ai.ai_pressure_count = 0
         return AIDecision(btn="FIN")
@@ -666,6 +691,9 @@ def decide_ai(
             ai.ai_attack_cooldown = 1.35
             return AIDecision(btn="TAUNT")
 
+        if ai.free_facing and target.state == "down" and not getattr(target, "ring_zone", "ring").startswith("apron"):
+            import sim_ai
+            return sim_ai.ground_decision(ai, target, match, _r)
         if ai.near_downed(target) and ai.ai_attack_cooldown <= 0.0:
             r = _r.random()
             can_win_pin = (
@@ -737,10 +765,12 @@ def decide_ai(
     has_wpn = bool(getattr(ai, "has_chair", False) or getattr(ai, "weapon_kind", ""))
     if has_wpn:
         grapple_bias = 0.0  # Swing the weapon instead of dropping into lockup!
+    elif ai.free_facing:
+        grapple_bias = min(0.85, grapple_bias + 0.35)   # 3D sim style: the lock-up is the core of the match
 
     strike_reach_ai = 126.0 if (is_brawl or has_wpn) else 116.0
-    if ai.ai_attack_cooldown <= 0.0 and abs(dx) <= strike_reach_ai and abs(dy) <= 36.0:
-        ai.facing = "R" if dx >= 0 else "L"
+    if ai.ai_attack_cooldown <= 0.0 and _near(ai, dx, dy, strike_reach_ai, 36.0):
+        _face(ai, dx, dy)
         if not is_surging:
             ai.ai_pressure_count += 1
             if ai.ai_pressure_count >= prof.max_pressure_burst:
@@ -772,7 +802,7 @@ def decide_ai(
         ai.ai_decision_timer = _r.uniform(prof.decision_min_s, prof.decision_max_s) * (0.80 if is_brawl else 1.0)
         if dist > (96.0 if is_brawl else 106.0):
             ai.ai_goal_dx, ai.ai_goal_dy = _steer_toward(dx, dy, 22.0, 14.0)
-        elif abs(dy) > 22.0:
+        elif abs(dy) > 22.0 and not ai.free_facing:
             ai.ai_goal_dx = 0.0
             ai.ai_goal_dy = 1.0 if dy > 0 else -1.0
         else:

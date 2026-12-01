@@ -1,0 +1,298 @@
+"""Play the 3D sim style: the real match simulation (SIM3D) drawn by the real-time 3D renderer.
+
+    .venv\\Scripts\\python src\\play3d.py                     P1 (keyboard / pad) vs CPU singles
+    .venv\\Scripts\\python src\\play3d.py --p1 macho --p2 bret
+    .venv\\Scripts\\python src\\play3d.py --shots 300,900 --out screenshots/3d/play   headless, scripted P1
+    .venv\\Scripts\\python src\\play3d.py --bench 600
+
+Controls are camera-relative: up on the stick walks away from the camera. Buttons use the game's
+normal bindings (Z/J punch, X/K kick, C/G grapple, Space/Y run the ropes, E ring exit, F finisher,
+V target, Shift guard). F1 toggles the optional HUD bars. Esc quits.
+
+Phase 3 scope: free facing, slower pace, the classic rule set on a square ring. Poses are one
+representative pose per state; the timing lock-up (Phase 4) and full move library (Phase 8) come later.
+"""
+from __future__ import annotations
+
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+DT = 1.0 / 60.0
+
+
+def _parse(flag, default=None):
+    if flag in sys.argv:
+        i = sys.argv.index(flag)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+    return default
+
+
+class _QuietSFX:
+    sim_tick = 0
+    enabled = False
+
+    def play(self, *a, **k):
+        pass
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+MODES = {"singles": "SINGLES", "tag": "TAG TEAM", "cage": "STEEL CAGE", "ladder": "LADDER",
+         "rumble": "ROYAL RUMBLE", "nodq": "NO DQ"}
+
+
+def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20) -> dict:
+    from roster import ROSTER
+    mm = MODES.get(mode, "SINGLES")
+    ids = [p1, p2]
+    if mm == "TAG TEAM":
+        extra = [r["id"] for r in ROSTER if r["id"] not in ids][:2]
+        ids = [p1, extra[0], p2, extra[1]]
+    elif mm == "ROYAL RUMBLE":
+        ids = [p1]
+    return {"roster_ids": ids, "p2_is_human": False, "match_mode": mm, "sim_style": "sim3d",
+            "rumble_size": rumble_size, "rumble_entry": "#1 IRONMAN", "rumble_interval": "12s TURBO"}
+
+
+def _display_ready() -> bool:
+    import pygame
+    return bool(pygame.display.get_init() and pygame.display.get_surface() is not None)
+
+
+def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles", rumble_size: int = 20):
+    import main
+    from render3d import sim_bridge as _SB
+    sim = main.MatchSimulation(assets_dir=str(ROOT / "assets"), root_dir=str(ROOT), seed=seed,
+                               load_assets=(_SB.PRESENTATION == "sprites" and _display_ready()))
+    sfx = _QuietSFX()
+    if not headless:
+        try:
+            sfx = main.SoundBank()
+        except Exception:
+            sfx = _QuietSFX()
+    sim.start_match(match_cfg(mode, p1, p2, rumble_size), sfx, seed=seed)
+    return sim, sfx
+
+
+def scripted_p1(sim, t: int):
+    """Headless stand-in for a player: stalk the opponent, grapple or strike when close."""
+    p1 = sim.wrestlers[0]
+    p2 = sim.wrestlers[1]
+    dx, dy = p2.x - p1.x, p2.y - p1.y
+    d = math.hypot(dx, dy) or 1.0
+    mx, my = (dx / d, dy / d) if d > 75.0 else (0.0, 0.0)
+    if p2.state == "down" and d < 110 and t % 120 == 0:
+        sim.push_edge("P1", "X", mx, my)
+    elif d < 110 and t % 100 == 50:
+        sim.push_edge("P1", ("X", "A", "B")[(t // 100) % 3], mx, my)
+    elif t % 700 == 350:
+        sim.push_edge("P1", "Y", -mx, -my)
+    return (mx, my, False)
+
+
+def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", rumble_size=20, cpu_p1=False):
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    import moderngl
+    import pygame
+    from render3d.camera import CameraDirector
+    from render3d.renderer import WrestlingRenderer
+    from render3d import sim_bridge as SB
+
+    pygame.init()
+    sim, sfx = make_match(p1, p2, seed, headless=True, mode=mode, rumble_size=rumble_size)
+    if cpu_p1:
+        for w in sim.wrestlers:
+            if w.control == "P1":
+                w.control = "CPU"
+    ctx = moderngl.create_standalone_context(require=330)
+    r = WrestlingRenderer(ctx, size=size)
+    director = CameraDirector(aspect=size[0] / size[1])
+    director.snap(SB.focus_points(sim))
+    Path(out_prefix).parent.mkdir(parents=True, exist_ok=True)
+    last = max(shots) if shots else bench
+    times = []
+    for f in range(last + 1):
+        held = (0.0, 0.0, False) if cpu_p1 else scripted_p1(sim, f)
+        sim.step_fixed_tick(sim.clock.tick + 1, held, (0.0, 0.0, False), sfx)
+        sim.clock.tick += 1
+        SB.feed_ropes(r.ropes, sim)
+        r.update(DT)
+        cam = director.update(DT, SB.focus_points(sim))
+        t0 = time.perf_counter()
+        cage, props = SB.scene_props(sim)
+        acts, spr = SB.scene(sim, cam)
+        r.render(SB.kicked_camera(cam), acts, cage=cage, props=props, sprites=spr, live=SB.take_live())
+        ov = pygame.Surface(size, pygame.SRCALPHA)
+        drew_ov = SB.draw_count_overlay(ov, sim, cam)
+        drew_ov = SB.draw_result_overlay(ov, sim) or drew_ov
+        if drew_ov:
+            r.draw_overlay(ov)
+        if bench:
+            ctx.finish()
+            times.append(time.perf_counter() - t0)
+        if f in shots:
+            surf = pygame.transform.flip(pygame.image.frombytes(r.read_pixels(), size, "RGB"), False, True)
+            path = f"{out_prefix}_{f:05d}.png"
+            pygame.image.save(surf, path)
+            w1, w2 = sim.wrestlers[:2]
+            print(f"saved {path}  P1 {w1.state} dmg {w1.damage:.0f}  P2 {w2.state} dmg {w2.damage:.0f}")
+    if times:
+        times = times[30:] or times
+        avg = sum(times) / len(times) * 1000.0
+        print(f"bench: {len(times)} frames  avg {avg:.2f} ms ({1000.0 / avg:.0f} fps)  worst {max(times) * 1000:.2f} ms")
+
+
+def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20, cpu_p1=False):
+    import moderngl
+    import pygame
+    from render3d.camera import CameraDirector
+    from render3d.renderer import WrestlingRenderer
+    from render3d import sim_bridge as SB
+    from sim_core import read_gamepad_axes_clean
+
+    pygame.init()
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
+    pygame.display.set_mode(size, pygame.OPENGL | pygame.DOUBLEBUF)
+    pygame.display.set_caption("FPS:PW 3D")
+    ctx = moderngl.create_context()
+    sim, sfx = make_match(p1, p2, seed, headless=False, mode=mode, rumble_size=rumble_size)
+    if cpu_p1:
+        for w in sim.wrestlers:
+            if w.control == "P1":
+                w.control = "CPU"
+    def _loading(frac, legend):
+        pygame.event.pump()                       # keep the window responsive while loading
+        ctx.screen.use()
+        ctx.clear(0.04, 0.04, 0.06)
+        w0, h0 = size[0] // 3, 18
+        x0, y0 = (size[0] - w0) // 2, size[1] // 2
+        ctx.enable_only(0)
+        ctx.scissor = (x0, y0, w0, h0)
+        ctx.clear(0.25, 0.25, 0.3)
+        ctx.scissor = (x0, y0, max(1, int(w0 * frac)), h0)
+        ctx.clear(0.95, 0.8, 0.15)
+        ctx.scissor = None
+        pygame.display.set_caption(f"FPS:PW 3D   loading {legend} ... {int(frac * 100)}%")
+        pygame.display.flip()
+    _loading(0.0, "wrestlers")
+    SB.preload_rigs(sim, _loading)
+    r = WrestlingRenderer(ctx, size=size)
+    director = CameraDirector(aspect=size[0] / size[1])
+    director.snap(SB.focus_points(sim))
+    binds = sim.bindings
+    pad = None
+    if pygame.joystick.get_count() > 0:
+        pad = pygame.joystick.Joystick(0)
+        pad.init()
+    overlay = pygame.Surface(size, pygame.SRCALPHA)
+    show_hud = False          # Phase 6: no HUD by default; F1 shows broadcast bars
+    clock = pygame.time.Clock()
+    acc = 0.0
+    fps_t, frames = time.perf_counter(), 0
+    running = True
+    while running:
+        dt = clock.tick(144) / 1000.0
+        keys = pygame.key.get_pressed()
+        kx = (1.0 if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) else 0.0) - (1.0 if (keys[pygame.K_a] or keys[pygame.K_LEFT]) else 0.0)
+        ky = (1.0 if (keys[pygame.K_s] or keys[pygame.K_DOWN]) else 0.0) - (1.0 if (keys[pygame.K_w] or keys[pygame.K_UP]) else 0.0)
+        if pad is not None:
+            px, py, _active = read_gamepad_axes_clean(pad, binds.deadzone)
+            if abs(px) + abs(py) > abs(kx) + abs(ky):
+                kx, ky = px, py
+        mx, my = SB.stick_to_sim(kx, ky, director.cam)
+        guard = binds.is_guard_held(keys, "P1")
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
+                running = False
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F1:
+                show_hud = not show_hud
+            elif ev.type == pygame.KEYDOWN:
+                act = binds.action_for_p1_key(ev.key)
+                if act and act != "GUARD":
+                    sim.push_edge("P1", act, mx, my)
+            elif ev.type == pygame.JOYBUTTONDOWN:
+                act = binds.action_for_pad_button(ev.button)
+                if act and act not in ("BACK", "START"):
+                    sim.push_edge("P1", act, mx, my)
+        from sim_style import SIM3D_TIME_SCALE
+        import sim_grapple as _sg
+        acc += min(dt, 0.1) * SIM3D_TIME_SCALE * _sg.presentation_time_scale(sim)
+        while acc >= DT:
+            sim.step_fixed_tick(sim.clock.tick + 1, (mx, my, guard), (0.0, 0.0, False), sfx)
+            sim.clock.tick += 1
+            SB.feed_ropes(r.ropes, sim)
+            r.update(DT)
+            director.update(DT, SB.focus_points(sim))
+            acc -= DT
+        from render3d import feel as _feel
+        r.excite = min(1.0, 0.3 + sum(w.damage for w in sim.wrestlers[:2]) / 160.0 + 0.5 * _feel.crowd_excite())
+        cage, props = SB.scene_props(sim)
+        acts, spr = SB.scene(sim, director.cam)
+        r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props, sprites=spr,
+                 live=SB.take_live())
+        overlay.fill((0, 0, 0, 0))
+        drew = SB.draw_count_overlay(overlay, sim, director.cam)
+        drew = SB.draw_result_overlay(overlay, sim) or drew
+        if show_hud:
+            SB.draw_hud_bars(overlay, sim)
+            drew = True
+        if drew:
+            r.draw_overlay(overlay, target=ctx.screen)
+        pygame.display.flip()
+        frames += 1
+        if max_frames:
+            max_frames -= 1
+            running = running and max_frames > 0
+        now = time.perf_counter()
+        if now - fps_t >= 0.5:
+            w1, w2 = sim.wrestlers[:2]
+            pygame.display.set_caption(
+                f"FPS:PW 3D   {w1.name} vs {w2.name}   {frames / (now - fps_t):.0f} fps   (F1: HUD)"
+                + ("   |  A punch  B kick  X lock-up (then A: body slam, B: suplex)  X on a downed man: cover"
+                   if "prototype" in sys.modules else "")
+                + ("   MATCH OVER" if sim.match.is_victory else ""))
+            fps_t, frames = now, 0
+    pygame.quit()
+
+
+def main():
+    w, h = (int(v) for v in _parse("--size", "1280x720").split("x"))
+    p1, p2 = _parse("--p1", "hogan"), _parse("--p2", "warrior")
+    seed = int(_parse("--seed", "7"))
+    shots, bench = _parse("--shots"), _parse("--bench")
+    mode = _parse("--mode", "singles")
+    if "--proto" in sys.argv:
+        import prototype
+        prototype.install()
+        p1, p2, mode = "hogan", "warrior", "singles"
+    if "--proto" in sys.argv and "--sprites" in sys.argv:
+        from render3d import choreo
+        choreo.BODY_SLAM_STYLE = ""          # the baked sprite frames use the original slam
+        choreo._CACHE.clear()
+    if "--proto" in sys.argv and "--sprites" not in sys.argv:
+        # the prototype draws Hogan and Warrior as live skinned models (--sprites: pre-rendered frames)
+        from render3d import sim_bridge as SB
+        from render3d.live_rig import LIVE_DIR
+        SB.LIVE_LEGENDS = {lg for lg in ("hogan", "warrior") if (LIVE_DIR / f"{lg}.npz").exists()}
+    rsize = int(_parse("--rumble-size", "20"))
+    if shots or bench:
+        run_headless([int(s) for s in shots.split(",")] if shots else [], _parse("--out", "screenshots/3d/play"),
+                     (w, h), int(bench or 0), p1, p2, seed, mode=mode, rumble_size=rsize, cpu_p1="--cpu" in sys.argv)
+    else:
+        run_window((w, h), p1, p2, seed, int(_parse("--frames", "0")), mode=mode, rumble_size=rsize,
+                   cpu_p1="--cpu" in sys.argv)
+
+
+if __name__ == "__main__":
+    main()

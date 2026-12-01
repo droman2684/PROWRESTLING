@@ -1,4 +1,4 @@
-"""Playable 25-Wrestler Golden, New Generation, Attitude, Ruthless Aggression & Striker Era roster definitions."""
+"""Playable 48-Wrestler Golden, New Generation, Attitude, Ruthless Aggression & Modern Era roster definitions."""
 
 ROSTER = [
     {
@@ -64,6 +64,7 @@ ROSTER = [
         "fluid_sheet": None,
         "fluid_strip_grid": False,
         "grapple_r2c4": False,
+        "preserve_bright_green": True,
     },
     {
         "id": "flair",
@@ -403,6 +404,378 @@ ROSTER = [
         "fluid_strip_grid": False,
         "grapple_r2c4": False,
     },
+    {
+        "id": "honky",
+        "name": "HONKY TONK MAN",
+        "nickname": "GREATEST IC CHAMP",
+        "finisher": "SHAKE RATTLE & ROLL",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (236, 178, 52),
+        "speed": 1.01,
+        "power": 1.00,
+        "height": 184,
+        "sheet": "honky_tonk_man_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "jarrett",
+        "name": "JEFF JARRETT",
+        "nickname": "DOUBLE J",
+        "finisher": "THE STROKE",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (246, 206, 62),
+        "speed": 1.04,
+        "power": 1.02,
+        "height": 184,
+        "sheet": "jeff_jarrett_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "irs",
+        "name": "I.R.S.",
+        "nickname": "IRWIN R. SCHYSTER",
+        "finisher": "THE WRITE-OFF",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (214, 54, 58),
+        "speed": 1.00,
+        "power": 1.06,
+        "height": 186,
+        "sheet": "irs_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "xpac",
+        "name": "X-PAC",
+        "nickname": "D-GENERATION X",
+        "finisher": "X-FACTOR",
+        "finisher_type": "impact",
+        "ai_style": "highflyer",
+        "color": (96, 232, 72),
+        "speed": 1.13,
+        "power": 0.94,
+        "height": 178,
+        "sheet": "xpac_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+        "preserve_bright_green": True,
+    },
+    {
+        "id": "anvil",
+        "name": "JIM NEIDHART",
+        "nickname": "THE ANVIL",
+        "finisher": "ANVIL FLATTENER",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (232, 68, 158),
+        "speed": 0.96,
+        "power": 1.18,
+        "height": 188,
+        "sheet": "jim_neidhart_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "nailz",
+        "name": "NAILZ",
+        "nickname": "EX-CONVICT",
+        "finisher": "CONVICT CHOKEHOLD",
+        "finisher_type": "submission",
+        "ai_style": "brawler",
+        "color": (244, 126, 36),
+        "speed": 0.94,
+        "power": 1.16,
+        "height": 194,
+        "sheet": "nailz_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "goldust",
+        "name": "GOLDUST",
+        "nickname": "THE BIZARRE ONE",
+        "finisher": "SHATTERED DREAMS",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (242, 198, 46),
+        "speed": 1.00,
+        "power": 1.08,
+        "height": 196,
+        "sheet": "goldust_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "bossman",
+        "name": "BIG BOSS MAN",
+        "nickname": "COBB COUNTY LAW",
+        "finisher": "BOSS MAN SLAM",
+        "finisher_type": "impact",
+        "ai_style": "brawler",
+        "color": (72, 148, 232),
+        "speed": 0.97,
+        "power": 1.18,
+        "height": 198,
+        "sheet": "big_boss_man_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "diesel",
+        "name": "DIESEL",
+        "nickname": "BIG DADDY COOL",
+        "finisher": "JACKKNIFE POWERBOMB",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (196, 66, 78),
+        "speed": 0.91,
+        "power": 1.22,
+        "height": 208,
+        "sheet": "diesel_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "razor",
+        "name": "RAZOR RAMON",
+        "nickname": "THE BAD GUY",
+        "finisher": "RAZOR'S EDGE",
+        "finisher_type": "impact",
+        "ai_style": "brawler",
+        "color": (162, 76, 232),
+        "speed": 0.99,
+        "power": 1.14,
+        "height": 196,
+        "sheet": "razor_ramon_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "shango",
+        "name": "PAPA SHANGO",
+        "nickname": "VOODOO SHAMAN",
+        "finisher": "VOODOO SHOULDERBREAKER",
+        "finisher_type": "impact",
+        "ai_style": "brawler",
+        "color": (212, 52, 56),
+        "speed": 0.96,
+        "power": 1.14,
+        "height": 194,
+        "sheet": "papa_shango_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "hollywood_hogan",
+        "name": "HOLLYWOOD HOGAN",
+        "nickname": "nWo FOR LIFE",
+        "finisher": "HOLLYWOOD LEG DROP",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (228, 232, 240),
+        "speed": 0.93,
+        "power": 1.16,
+        "height": 198,
+        "sheet": "hollywood_hogan_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "cmpunk",
+        "name": "CM PUNK",
+        "nickname": "BEST IN THE WORLD",
+        "finisher": "GO TO SLEEP",
+        "finisher_type": "impact",
+        "ai_style": "technical",
+        "color": (244, 214, 46),
+        "speed": 1.07,
+        "power": 1.04,
+        "height": 184,
+        "sheet": "cm_punk_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+        "preserve_bright_green": True,
+    },
+    {
+        "id": "doink",
+        "name": "DOINK THE CLOWN",
+        "nickname": "EVIL JESTER",
+        "finisher": "WHOOPIE CUSHION",
+        "finisher_type": "impact",
+        "ai_style": "dirty_tech",
+        "color": (72, 224, 96),
+        "speed": 1.04,
+        "power": 1.02,
+        "height": 184,
+        "sheet": "doink_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+        "preserve_bright_green": True,
+    },
+    {
+        "id": "angle",
+        "name": "KURT ANGLE",
+        "nickname": "OLYMPIC HERO",
+        "finisher": "ANKLE LOCK",
+        "finisher_type": "submission",
+        "ai_style": "technical",
+        "color": (56, 132, 244),
+        "speed": 1.07,
+        "power": 1.10,
+        "height": 182,
+        "sheet": "kurt_angle_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "lesnar",
+        "name": "BROCK LESNAR",
+        "nickname": "THE BEAST INCARNATE",
+        "finisher": "F5",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (236, 184, 62),
+        "speed": 1.04,
+        "power": 1.26,
+        "height": 194,
+        "sheet": "brock_lesnar_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "bulldog",
+        "name": "BRITISH BULLDOG",
+        "nickname": "DAVEY BOY SMITH",
+        "finisher": "RUNNING POWERSLAM",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (228, 56, 68),
+        "speed": 1.01,
+        "power": 1.18,
+        "height": 186,
+        "sheet": "british_bulldog_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "goldberg",
+        "name": "GOLDBERG",
+        "nickname": "WHO'S NEXT?!",
+        "finisher": "JACKHAMMER",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (234, 174, 48),
+        "speed": 1.03,
+        "power": 1.26,
+        "height": 194,
+        "sheet": "goldberg_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "mankind",
+        "name": "MANKIND",
+        "nickname": "HARDCORE LEGEND",
+        "finisher": "MANDIBLE CLAW",
+        "finisher_type": "submission",
+        "ai_style": "brawler",
+        "color": (212, 188, 152),
+        "speed": 0.96,
+        "power": 1.12,
+        "height": 190,
+        "sheet": "mankind_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "triple_h",
+        "name": "TRIPLE H",
+        "nickname": "THE GAME",
+        "finisher": "PEDIGREE",
+        "finisher_type": "impact",
+        "ai_style": "brawler",
+        "color": (106, 224, 78),
+        "speed": 1.01,
+        "power": 1.16,
+        "height": 192,
+        "sheet": "triple_h_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+        "preserve_bright_green": True,
+    },
+    {
+        "id": "kane",
+        "name": "KANE",
+        "nickname": "BIG RED MACHINE",
+        "finisher": "CHOKESLAM",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (228, 42, 46),
+        "speed": 0.91,
+        "power": 1.26,
+        "height": 208,
+        "sheet": "kane_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "slaughter",
+        "name": "SGT. SLAUGHTER",
+        "nickname": "COBRA COMMANDER",
+        "finisher": "COBRA CLUTCH",
+        "finisher_type": "submission",
+        "ai_style": "brawler",
+        "color": (196, 166, 108),
+        "speed": 0.95,
+        "power": 1.16,
+        "height": 194,
+        "sheet": "sgt_slaughter_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
+    {
+        "id": "andre",
+        "name": "ANDRE THE GIANT",
+        "nickname": "8TH WONDER",
+        "finisher": "GIANT ELBOW DROP",
+        "finisher_type": "impact",
+        "ai_style": "powerhouse",
+        "color": (182, 192, 212),
+        "speed": 0.80,
+        "power": 1.32,
+        "height": 214,
+        "sheet": "andre_the_giant_firepro.png",
+        "fluid_sheet": None,
+        "fluid_strip_grid": False,
+        "grapple_r2c4": False,
+    },
 ]
 
 ROSTER_BY_ID = {entry["id"]: entry for entry in ROSTER}
@@ -411,8 +784,8 @@ ROSTER_BY_ID = {entry["id"]: entry for entry in ROSTER}
 #  RC2: WEIGHT CLASSES, SIGNATURE LEGEND TRAITS & PER-LEGEND GRAPPLE LOADOUTS
 # =============================================================================
 
-_CRUISER_IDS = frozenset({"bret", "owen", "flair", "hbk", "piper", "macho", "isabel"})
-_SUPER_HEAVY_IDS = frozenset({"nash", "earthquake", "yokozuna", "sid"})
+_CRUISER_IDS = frozenset({"bret", "owen", "flair", "hbk", "piper", "macho", "isabel", "xpac", "cmpunk", "angle", "doink", "honky", "jarrett"})
+_SUPER_HEAVY_IDS = frozenset({"nash", "earthquake", "yokozuna", "sid", "diesel", "kane", "andre", "bossman"})
 
 _LEGEND_TRAIT_BY_ID: dict[str, str] = {
     "hogan": "hulk_up",
@@ -440,6 +813,29 @@ _LEGEND_TRAIT_BY_ID: dict[str, str] = {
     "ddp": "brawler_grit",
     "sting": "brawler_grit",
     "isabel": "brawler_grit",
+    "honky": "dirty_heel",
+    "jarrett": "dirty_heel",
+    "irs": "dirty_heel",
+    "xpac": "highflyer_ace",
+    "anvil": "powerhouse_armor",
+    "nailz": "brawler_grit",
+    "goldust": "dirty_heel",
+    "bossman": "brawler_grit",
+    "diesel": "powerhouse_armor",
+    "razor": "brawler_grit",
+    "shango": "dirty_heel",
+    "hollywood_hogan": "dirty_heel",
+    "cmpunk": "technical_master",
+    "doink": "dirty_heel",
+    "angle": "technical_master",
+    "lesnar": "powerhouse_armor",
+    "bulldog": "powerhouse_armor",
+    "goldberg": "hulk_up",
+    "mankind": "brawler_grit",
+    "triple_h": "brawler_grit",
+    "kane": "powerhouse_armor",
+    "slaughter": "brawler_grit",
+    "andre": "powerhouse_armor",
 }
 
 _TRAIT_LABELS: dict[str, str] = {
@@ -478,6 +874,29 @@ _ALIGNMENT_BY_ID: dict[str, str] = {
     "perfect": "heel",
     "rude": "heel",
     "isabel": "tweener",
+    "honky": "heel",
+    "jarrett": "heel",
+    "irs": "heel",
+    "xpac": "tweener",
+    "anvil": "face",
+    "nailz": "heel",
+    "goldust": "tweener",
+    "bossman": "face",
+    "diesel": "face",
+    "razor": "tweener",
+    "shango": "heel",
+    "hollywood_hogan": "heel",
+    "cmpunk": "tweener",
+    "doink": "heel",
+    "angle": "face",
+    "lesnar": "heel",
+    "bulldog": "face",
+    "goldberg": "face",
+    "mankind": "face",
+    "triple_h": "heel",
+    "kane": "tweener",
+    "slaughter": "face",
+    "andre": "face",
 }
 
 _ALIGNMENT_LABELS: dict[str, str] = {
@@ -514,6 +933,29 @@ _TAUNT_BY_ID: dict[str, tuple[str, str]] = {
     "perfect":    ("ABSOLUTELY PERFECT!",      "heel_heat"),
     "rude":       ("SWEAT HOGS!!",             "heel_heat"),
     "isabel":     ("LET'S GO!!",               "focus"),
+    "honky":      ("SHAKE RATTLE & ROLL!!",    "heel_heat"),
+    "jarrett":    ("SLAP NUTS!!",              "heel_heat"),
+    "irs":        ("PAY YOUR TAXES!!",         "heel_heat"),
+    "xpac":       ("SUCK IT!!",                "swagger"),
+    "anvil":      ("WHOA HAHAHA!!",            "surge"),
+    "nailz":      ("SERVING HARD TIME!!",      "intimidate"),
+    "goldust":    ("SHATTERED DREAMS...",      "heel_heat"),
+    "bossman":    ("SERVING HARD TIME!!",      "intimidate"),
+    "diesel":     ("BIG DADDY COOL!!",         "swagger"),
+    "razor":      ("SAY HELLO TO THE BAD GUY!", "swagger"),
+    "shango":     ("FEEL THE VOODOO CURSE!!",  "intimidate"),
+    "hollywood_hogan": ("nWo 4-LIFE, BROTHER!!", "heel_heat"),
+    "cmpunk":     ("IT'S CLOBBERIN' TIME!!",   "focus"),
+    "doink":      ("HAHAHA!! JOKE'S ON YOU!",  "heel_heat"),
+    "angle":      ("OH IT'S TRUE!!",           "focus"),
+    "lesnar":     ("SUPLEX CITY!!",            "intimidate"),
+    "bulldog":    ("RULE BRITANNIA!!",         "surge"),
+    "goldberg":   ("WHO'S NEXT?!",             "surge"),
+    "mankind":    ("HAVE A NICE DAY!!",        "surge"),
+    "triple_h":   ("TIME TO PLAY THE GAME!!",  "swagger"),
+    "kane":       ("FIRE & BRIMSTONE!!",       "intimidate"),
+    "slaughter":  ("AT EASE, MAGGOT!!",        "intimidate"),
+    "andre":      ("FEAR THE GIANT!!",         "intimidate"),
 }
 
 # Sprint 2: Signature Strike Flavor Callouts (expands Ric Flair's chop pattern across legends!)
@@ -544,6 +986,29 @@ _STRIKE_FLAVOR_BY_ID: dict[str, dict[str, str]] = {
     "perfect":    {"haymaker": "PERFECT CHOP!!", "sfx_punch": "chop"},
     "rude":       {"haymaker": "RAVISHING UPPERCUT!!"},
     "isabel":     {"haymaker": "KNOCKOUT CROSS!!", "kick": "ROUNDHOUSE KICK!!"},
+    "honky":      {"haymaker": "JUKEBOX JAB!!"},
+    "jarrett":    {"haymaker": "DOUBLE J STRUT PUNCH!!"},
+    "irs":        {"running_punch": "TAX AUDIT LARIAT!!"},
+    "xpac":       {"kick": "SPINNING HEEL KICK!!", "running_punch": "BRONCO BUSTER!!"},
+    "anvil":      {"running_punch": "ANVIL SHOULDER BLOCK!!"},
+    "nailz":      {"haymaker": "CELLBLOCK CLUB!!"},
+    "goldust":    {"haymaker": "GOLDEN UPPERCUT!!"},
+    "bossman":    {"haymaker": "COBB COUNTY UPPERCUT!!", "running_punch": "SIDEWALK SLAM!!"},
+    "diesel":     {"kick": "BIG BOOT!!", "haymaker": "SNAKE EYES!!"},
+    "razor":      {"haymaker": "BAD GUY CHOP!!", "sfx_punch": "chop"},
+    "shango":     {"haymaker": "VOODOO THRUST!!"},
+    "hollywood_hogan": {"kick": "HOLLYWOOD BIG BOOT!!", "haymaker": "WEIGHT BELT WHIP!!"},
+    "cmpunk":     {"kick": "ROUNDHOUSE KICK!!", "running_punch": "SHINING WIZARD!!"},
+    "doink":      {"haymaker": "PRANKSTER POKE!!"},
+    "angle":      {"haymaker": "OLYMPIC UPPERCUT!!"},
+    "lesnar":     {"haymaker": "BEAST CLUB!!", "running_punch": "SHOULDER SPEAR!!"},
+    "bulldog":    {"running_punch": "BULLDOG CLOTHESLINE!!"},
+    "goldberg":   {"running_punch": "GOLDBERG SPEAR!!", "kick": "SUPERKICK!!"},
+    "mankind":    {"haymaker": "DOUBLE-ARM KNUCKLE!!", "running_punch": "CACTUS CLOTHESLINE!!"},
+    "triple_h":   {"running_punch": "HIGH KNEE!!", "haymaker": "SPINEBUSTER THRUST!!"},
+    "kane":       {"haymaker": "BIG RED UPPERCUT!!", "kick": "BIG BOOT!!"},
+    "slaughter":  {"running_punch": "SLAUGHTER CANNON!!"},
+    "andre":      {"haymaker": "GIANT CHOP!!", "sfx_punch": "chop", "running_punch": "GIANT BOOT!!"},
 }
 
 
@@ -599,6 +1064,30 @@ _SIGNATURE_LOADOUTS: dict[str, dict[str, dict[str, str]]] = {
     "yokozuna":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),      ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "F5", "CHOKESLAM")),
     "luger":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),  ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("F5", "POWERBOMB", "SPEAR")),
     "sid":        _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SCOOP POWERSLAM", "SIDEWALK SLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "CHOKESLAM", "TOMBSTONE PILEDRIVER")),
+    # Expanded 23 Legends (Golden -> Attitude -> Ruthless Aggression -> Modern!)
+    "honky":      _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("VERTICAL SUPLEX", "ATOMIC DROP", "EYE RAKE"),            ("SWINGING NECKBREAKER", "PILEDRIVER", "DDT"),             ("SWINGING NECKBREAKER", "PILEDRIVER", "DDT")),
+    "jarrett":    _mk_sig(("SNAPMARE", "BACKBREAKER", "EYE RAKE"),       ("RUSSIAN LEG SWEEP", "VERTICAL SUPLEX", "EYE RAKE"),      ("PILEDRIVER", "SWINGING NECKBREAKER", "DDT"),             ("PILEDRIVER", "DDT", "SWINGING NECKBREAKER")),
+    "irs":        _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("VERTICAL SUPLEX", "ATOMIC DROP", "RUSSIAN LEG SWEEP"),   ("SPINEBUSTER", "PILEDRIVER", "CHOKEHOLD"),                ("PILEDRIVER", "POWERBOMB", "CHOKEHOLD")),
+    "xpac":       _mk_sig(("ARM DRAG", "SNAPMARE", "DDT"),               ("SNAP SUPLEX", "ATOMIC DROP", "DDT"),                     ("SWINGING NECKBREAKER", "DDT", "SPINEBUSTER"),            ("SPEAR", "DDT", "SWINGING NECKBREAKER")),
+    "anvil":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "HEADBUTT"),  ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "F5", "SPINEBUSTER")),
+    "nailz":      _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SIDEWALK SLAM", "HEADBUTT", "CHOKEHOLD"),                ("POWERBOMB", "CHOKEHOLD", "SPINEBUSTER"),                 ("POWERBOMB", "CHOKESLAM", "CHOKEHOLD")),
+    "goldust":    _mk_sig(("HIP TOSS", "BACKBREAKER", "EYE RAKE"),       ("SNAP SUPLEX", "SIDEWALK SLAM", "DDT"),                   ("SWINGING NECKBREAKER", "DDT", "SPINEBUSTER"),            ("DDT", "SWINGING NECKBREAKER", "PILEDRIVER")),
+    "bossman":    _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SIDEWALK SLAM", "SCOOP POWERSLAM", "HEADBUTT"),          ("SPINEBUSTER", "POWERBOMB", "BACKBREAKER"),               ("POWERBOMB", "SPINEBUSTER", "CHOKESLAM")),
+    "diesel":     _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SIDEWALK SLAM", "VERTICAL SUPLEX", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "BACKBREAKER"),               ("POWERBOMB", "CHOKESLAM", "F5")),
+    "razor":      _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("SIDEWALK SLAM", "BACK DROP", "HEADBUTT"),                ("POWERBOMB", "SPINEBUSTER", "SWINGING NECKBREAKER"),      ("RAZOR'S EDGE", "POWERBOMB", "SPINEBUSTER")),
+    "shango":     _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SCOOP POWERSLAM", "SIDEWALK SLAM", "CHOKEHOLD"),         ("BACKBREAKER", "POWERBOMB", "CHOKEHOLD"),                 ("POWERBOMB", "CHOKESLAM", "PILEDRIVER")),
+    "hollywood_hogan": _mk_sig(("BODY SLAM", "BACK DROP", "EYE RAKE"),   ("BODY SLAM", "ATOMIC DROP", "EYE RAKE"),                  ("POWERBOMB", "CHOKEHOLD", "SPINEBUSTER"),                 ("POWERBOMB", "SPEAR", "CHOKEHOLD")),
+    "cmpunk":     _mk_sig(("ARM DRAG", "SNAPMARE", "DDT"),               ("SNAP SUPLEX", "RUSSIAN LEG SWEEP", "DDT"),               ("SWINGING NECKBREAKER", "PILEDRIVER", "SPINEBUSTER"),     ("F5", "PILEDRIVER", "SWINGING NECKBREAKER")),
+    "doink":      _mk_sig(("ARM DRAG", "SNAPMARE", "EYE RAKE"),          ("SNAP SUPLEX", "ATOMIC DROP", "EYE RAKE"),                ("PILEDRIVER", "DDT", "SWINGING NECKBREAKER"),             ("PILEDRIVER", "SWINGING NECKBREAKER", "DDT")),
+    "angle":      _mk_sig(("ARM DRAG", "SNAPMARE", "HIP TOSS"),          ("BELLY-TO-BELLY SUPLEX", "SNAP SUPLEX", "RUSSIAN LEG SWEEP"), ("VERTICAL SUPLEX", "SPINEBUSTER", "PILEDRIVER"),      ("F5", "VERTICAL SUPLEX", "SPINEBUSTER")),
+    "lesnar":     _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("BELLY-TO-BELLY SUPLEX", "SCOOP POWERSLAM", "HEADBUTT"),  ("POWERBOMB", "SPINEBUSTER", "VERTICAL SUPLEX"),           ("F5", "POWERBOMB", "SPEAR")),
+    "bulldog":    _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "VERTICAL SUPLEX", "HEADBUTT"),        ("POWERBOMB", "SPINEBUSTER", "VERTICAL SUPLEX"),           ("F5", "POWERBOMB", "SPINEBUSTER")),
+    "goldberg":   _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SCOOP POWERSLAM", "VERTICAL SUPLEX", "HEADBUTT"),        ("POWERBOMB", "SPINEBUSTER", "VERTICAL SUPLEX"),           ("SPEAR", "POWERBOMB", "F5")),
+    "mankind":    _mk_sig(("BODY SLAM", "BACKBREAKER", "DDT"),           ("PILEDRIVER", "DDT", "HEADBUTT"),                         ("DDT", "PILEDRIVER", "CHOKEHOLD"),                        ("PILEDRIVER", "DDT", "CHOKEHOLD")),
+    "triple_h":   _mk_sig(("BODY SLAM", "BACKBREAKER", "EYE RAKE"),      ("VERTICAL SUPLEX", "SPINEBUSTER", "DDT"),                 ("SPINEBUSTER", "PILEDRIVER", "SWINGING NECKBREAKER"),     ("PILEDRIVER", "SPINEBUSTER", "POWERBOMB")),
+    "kane":       _mk_sig(("BODY SLAM", "BACKBREAKER", "CHOKEHOLD"),     ("SIDEWALK SLAM", "SCOOP POWERSLAM", "CHOKEHOLD"),         ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("CHOKESLAM", "TOMBSTONE PILEDRIVER", "POWERBOMB")),
+    "slaughter":  _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("BACKBREAKER", "ATOMIC DROP", "HEADBUTT"),                ("POWERBOMB", "SPINEBUSTER", "CHOKEHOLD"),                 ("POWERBOMB", "PILEDRIVER", "CHOKEHOLD")),
+    "andre":      _mk_sig(("BODY SLAM", "BACKBREAKER", "HEADBUTT"),      ("SAMOAN DROP", "SIDEWALK SLAM", "HEADBUTT"),              ("POWERBOMB", "CHOKEHOLD", "SPINEBUSTER"),                 ("POWERBOMB", "CHOKESLAM", "F5")),
 }
 
 # Authentic Rear Waistlock Grapple Loadouts per legend (Pack 04 German Suplex & Full Nelson Slam in HIGH/CRIT; LOW/MED locked slots preserved!)
@@ -628,6 +1117,29 @@ _REAR_LOADOUTS: dict[str, dict[str, dict[str, str]]] = {
     "sid":        _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("GERMAN SUPLEX", "POWERBOMB", "FULL NELSON SLAM")),
     "cena":       _mk_rear(("BACK DROP", "ATOMIC DROP", "SUPLEX"),               ("GERMAN SUPLEX", "SPINEBUSTER", "F5")),
     "isabel":     _mk_rear(("SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER"),    ("GERMAN SUPLEX", "SPINEBUSTER", "SWINGING NECKBREAKER")),
+    "honky":      _mk_rear(("BACK DROP", "ATOMIC DROP", "SWINGING NECKBREAKER"), ("BACK DROP", "EYE RAKE", "SWINGING NECKBREAKER")),
+    "jarrett":    _mk_rear(("BACK DROP", "ATOMIC DROP", "CHOKEHOLD"),            ("BACK DROP", "EYE RAKE", "SWINGING NECKBREAKER")),
+    "irs":        _mk_rear(("BACK DROP", "ATOMIC DROP", "CHOKEHOLD"),            ("SUPLEX", "ATOMIC DROP", "CHOKEHOLD")),
+    "xpac":       _mk_rear(("SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER"),    ("GERMAN SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER")),
+    "anvil":      _mk_rear(("BACK DROP", "BACKBREAKER", "SUPLEX"),               ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "nailz":      _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "goldust":    _mk_rear(("BACK DROP", "ATOMIC DROP", "SWINGING NECKBREAKER"), ("SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER")),
+    "bossman":    _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "diesel":     _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "razor":      _mk_rear(("BACK DROP", "ATOMIC DROP", "BACKBREAKER"),          ("BACK DROP", "POWERBOMB", "RAZOR'S EDGE")),
+    "shango":     _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "hollywood_hogan": _mk_rear(("BACK DROP", "ATOMIC DROP", "CHOKEHOLD"),       ("BACK DROP", "EYE RAKE", "POWERBOMB")),
+    "cmpunk":     _mk_rear(("SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER"),    ("GERMAN SUPLEX", "ATOMIC DROP", "SWINGING NECKBREAKER")),
+    "doink":      _mk_rear(("BACK DROP", "ATOMIC DROP", "CHOKEHOLD"),            ("GERMAN SUPLEX", "EYE RAKE", "SWINGING NECKBREAKER")),
+    "angle":      _mk_rear(("SUPLEX", "ATOMIC DROP", "BACKBREAKER"),             ("GERMAN SUPLEX", "ATOMIC DROP", "FULL NELSON SLAM")),
+    "lesnar":     _mk_rear(("SUPLEX", "BACKBREAKER", "BACK DROP"),               ("GERMAN SUPLEX", "POWERBOMB", "F5")),
+    "bulldog":    _mk_rear(("BACK DROP", "BACKBREAKER", "SUPLEX"),               ("GERMAN SUPLEX", "POWERBOMB", "FULL NELSON SLAM")),
+    "goldberg":   _mk_rear(("BACK DROP", "BACKBREAKER", "SUPLEX"),               ("GERMAN SUPLEX", "POWERBOMB", "FULL NELSON SLAM")),
+    "mankind":    _mk_rear(("BACK DROP", "ATOMIC DROP", "CHOKEHOLD"),            ("BACK DROP", "DDT", "CHOKEHOLD")),
+    "triple_h":   _mk_rear(("BACK DROP", "ATOMIC DROP", "BACKBREAKER"),          ("SUPLEX", "SPINEBUSTER", "SWINGING NECKBREAKER")),
+    "kane":       _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "slaughter":  _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
+    "andre":      _mk_rear(("BACK DROP", "BACKBREAKER", "CHOKEHOLD"),            ("BACK DROP", "POWERBOMB", "FULL NELSON SLAM")),
 }
 
 for _entry in ROSTER:
@@ -649,3 +1161,73 @@ for _entry in ROSTER:
         _entry["signature_grapple_loadout"] = _SIGNATURE_LOADOUTS[_wid]
     if _wid in _REAR_LOADOUTS:
         _entry["rear_grapple_loadout"] = _REAR_LOADOUTS[_wid]
+
+
+# ---- Active roster ---------------------------------------------------------------------------
+# All legends stay defined above (FULL_ROSTER / ROSTER_BY_ID, so old saves and art keep resolving),
+# but only the ids listed in assets/roster_active.json are playable: ROSTER is that subset, in that
+# order. Set FPSPW_FULL_ROSTER=1 to play / test with every stored legend.
+FULL_ROSTER = list(ROSTER)
+DEFAULT_ACTIVE_IDS = ("hogan", "austin", "rock", "flair", "hbk", "bret", "macho", "warrior", "cena", "andre")
+
+
+def _load_active_ids() -> list[str]:
+    import json
+    import os
+    from pathlib import Path
+    if os.environ.get("FPSPW_FULL_ROSTER"):
+        return [r["id"] for r in FULL_ROSTER]
+    try:
+        from app_paths import get_resource_root  # frozen-safe
+        path = Path(get_resource_root()) / "assets" / "roster_active.json"
+    except Exception:
+        path = Path(__file__).resolve().parents[1] / "assets" / "roster_active.json"
+    ids: list[str] = list(DEFAULT_ACTIVE_IDS)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("active", ids)
+        ids = [str(i) for i in raw if str(i) in ROSTER_BY_ID] or ids
+    except Exception:
+        pass
+    seen: set[str] = set()
+    return [i for i in ids if not (i in seen or seen.add(i))]
+
+
+ACTIVE_ROSTER_IDS = tuple(_load_active_ids())
+ROSTER[:] = [ROSTER_BY_ID[i] for i in ACTIVE_ROSTER_IDS]
+STORED_ROSTER = [r for r in FULL_ROSTER if r["id"] not in set(ACTIVE_ROSTER_IDS)]
+
+
+def is_playable(wid: str) -> bool:
+    """Active legends and anything that is not a stored legend (Create-a-Legend ids etc.)."""
+    return wid in _ACTIVE_SET or wid not in ROSTER_BY_ID
+
+
+def playable_id(wid: str, taken=()) -> str:
+    """`wid` if it is playable, else a deterministic active stand-in (same weight class first) that
+    is not in `taken`. Lets career ladders, booking seeds etc. written for the full roster run with
+    the active roster without ever putting a stored legend into a match."""
+    if is_playable(wid):
+        return wid
+    import zlib
+    taken = set(taken)
+    pool = [r for r in ROSTER if r["id"] not in taken] or list(ROSTER)
+    wc = ROSTER_BY_ID[wid].get("weight_class")
+    same = [r for r in pool if r.get("weight_class") == wc] or pool
+    return same[zlib.crc32(wid.encode("utf-8")) % len(same)]["id"]
+
+
+def playable_ids(ids) -> list[str]:
+    """Map a list of ids, keeping them unique (a stand-in never duplicates someone already listed)."""
+    out: list[str] = []
+    fixed = {i for i in ids if is_playable(i)}
+    for i in ids:
+        out.append(i if is_playable(i) else playable_id(i, taken=fixed | set(out)))
+    return out
+
+
+def active_only(ids) -> list[str]:
+    """Drop stored legends from a list (rosters / seed lists), keeping order."""
+    return [i for i in ids if is_playable(i)]
+
+
+_ACTIVE_SET = frozenset(ACTIVE_ROSTER_IDS)

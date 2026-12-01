@@ -319,7 +319,7 @@ def test_4_shoulder_block_armor_clash_and_symmetry() -> None:
 
 def test_5_running_catch_grapples_gating_and_invariants() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert DEFAULT_TIER_GRAPPLE_LOADOUTS["LOW"] == {"A": "BODY SLAM", "B": "BACKBREAKER", "X": "DDT", "Y": "IRISH WHIP"}
     assert DEFAULT_TIER_GRAPPLE_LOADOUTS["MEDIUM"] == {"A": "VERTICAL SUPLEX", "B": "PILEDRIVER", "X": "HEADBUTT", "Y": "IRISH WHIP"}
     assert DEFAULT_TIER_GRAPPLE_LOADOUTS["HIGH"] == {"A": "POWERBOMB", "B": "SPINEBUSTER", "X": "SWINGING NECKBREAKER", "Y": "IRISH WHIP"}

@@ -213,7 +213,7 @@ def test_4_training_ring_presets_and_pin_drill(portraits) -> None:
 
 def test_5_rear_waistlock_and_24_legend_signature_loadouts(pilot_anims, ref_anims) -> None:
     valid_moves = set(MOVE_DEFS.keys()) | {"IRISH WHIP"}
-    assert len(ROSTER) == 25 and "isabel" in ROSTER_BY_ID
+    assert len(ROSTER) == 48 and "isabel" in ROSTER_BY_ID
     for ent in ROSTER:
         assert ent.get("weight_class") in ("cruiser", "heavy", "super_heavy"), f"{ent['id']} missing weight_class"
         assert ent.get("trait"), f"{ent['id']} missing trait"

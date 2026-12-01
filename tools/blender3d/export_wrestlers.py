@@ -15,6 +15,7 @@ skin are coloured per wrestler at run time by the shader.
 Mesh, rig and weights come from the Baseball Pro pipeline (mh_athlete.py / garments.py, copied
 from E:\\FrontPageSportsBaseballPro\\tools\\blender). Every asset is CC0 or our own geometry.
 """
+import math
 import sys
 import time
 from pathlib import Path
@@ -56,10 +57,131 @@ BUILDS = {
         "muscle": 0.62, "weight": 1.00, "detail": dict(_BASE_DETAIL, **{
             "measure-shoulder-dist-incr": 0.70, "measure-neck-circ-incr": 0.80,
             "measure-thigh-circ-incr": 0.80, "measure-calf-circ-incr": 0.60})}},
+    # Phase 7 silhouettes
+    "cruiser_tall": {"height_in": 73.0, "recipe": {
+        "age": "young", "race": {"caucasian": 0.45, "african": 0.30, "asian": 0.25},
+        "muscle": 0.80, "weight": 0.36, "detail": dict(_BASE_DETAIL, **{
+            "measure-shoulder-dist-incr": 0.25, "measure-thigh-circ-incr": 0.30})}},
+    "heavy_round": {"height_in": 74.5, "recipe": {
+        "age": "young", "race": {"caucasian": 0.45, "african": 0.30, "asian": 0.25},
+        "muscle": 0.62, "weight": 0.88, "detail": dict(_BASE_DETAIL, **{
+            "measure-neck-circ-incr": 0.70, "measure-thigh-circ-incr": 0.70})}},
+    "heavy_muscle": {"height_in": 76.0, "recipe": {
+        "age": "young", "race": {"caucasian": 0.45, "african": 0.30, "asian": 0.25},
+        "muscle": 1.00, "weight": 0.74, "detail": dict(_BASE_DETAIL, **{
+            "measure-shoulder-dist-incr": 0.90, "measure-upperarm-circ-incr": 1.00,
+            "upperarm-shoulder-muscle-incr": 1.00, "lowerarm-scale-horiz-incr": 0.60,
+            "measure-neck-circ-incr": 0.85, "measure-thigh-circ-incr": 0.75})}},
+    "giant": {"height_in": 84.0, "recipe": {
+        "age": "young", "race": {"caucasian": 0.45, "african": 0.30, "asian": 0.25},
+        "muscle": 0.58, "weight": 0.95, "detail": dict(_BASE_DETAIL, **{
+            "measure-shoulder-dist-incr": 0.80, "measure-neck-circ-incr": 0.90,
+            "measure-thigh-circ-incr": 0.85, "measure-calf-circ-incr": 0.70})}},
     "referee": {"height_in": 69.0, "recipe": {
         "age": "young", "race": {"caucasian": 0.45, "african": 0.30, "asian": 0.25},
         "muscle": 0.45, "weight": 0.52, "detail": {}}},
 }
+
+
+# Per-legend bodies (look-and-animation step 2): each active legend gets their own silhouette and
+# head shape at their real height. Identity at broadcast distance comes from build, head, hair
+# and gear, so these lean on proportions rather than facial likeness. Exported as
+# wrestler_legend_<id>.npz; render3d.appearance.LEGEND_LOOKS points each legend at theirs.
+def _legend(height_in, muscle, weight, race, **detail):
+    return {"height_in": height_in, "recipe": {"age": "young", "race": race, "muscle": muscle,
+                                                "weight": weight, "detail": dict(_BASE_DETAIL, **detail)}}
+
+
+_CAU = {"caucasian": 0.85, "african": 0.05, "asian": 0.10}
+_POLY = {"caucasian": 0.35, "african": 0.40, "asian": 0.25}
+LEGENDS = {
+    # Towering, thick-armed, broad and a little thick through the middle; big jaw and nose.
+    "hogan": _legend(78.0, 1.0, 0.80, _CAU, **{
+        "measure-shoulder-dist-incr": 1.0, "measure-upperarm-circ-incr": 0.60, "upperarm-muscle-incr": 1.0,
+        "upperarm-shoulder-muscle-incr": 1.0, "torso-muscle-pectoral-incr": 0.8, "stomach-pregnant-incr": 0.25,
+        "measure-waist-circ-incr": 0.45, "measure-neck-circ-incr": 0.9, "chin-prominent-incr": 0.6,
+        "chin-width-incr": 0.5, "nose-scale-vert-incr": 0.5, "nose-hump-incr": 0.5, "head-square": 0.5,
+        "lowerarm-muscle-incr": 0.8, "measure-thigh-circ-incr": 0.20}),
+    # Compact and thick: bull neck, round shaved head, barrel chest.
+    "austin": _legend(73.5, 0.95, 0.70, _CAU, **{
+        "measure-shoulder-dist-incr": 0.6, "measure-upperarm-circ-incr": 0.45, "measure-neck-circ-incr": 1.0,
+        "neck-scale-horiz-incr": 0.6, "torso-scale-depth-incr": 0.5, "torso-muscle-pectoral-incr": 0.6,
+        "head-round": 0.6, "head-fat-incr": 0.3, "chin-width-incr": 0.4, "stomach-pregnant-incr": 0.1,
+        "measure-thigh-circ-incr": 0.24}),
+    # Big V-taper: wide lats and shoulders, big pecs and arms, tight waist.
+    "rock": _legend(76.0, 1.0, 0.66, _POLY, **{
+        "measure-shoulder-dist-incr": 1.0, "torso-vshape-incr": 1.0, "torso-muscle-dorsi-incr": 0.9,
+        "torso-muscle-pectoral-incr": 1.0, "measure-upperarm-circ-incr": 0.57, "upperarm-muscle-incr": 0.9,
+        "upperarm-shoulder-muscle-incr": 1.0, "measure-waist-circ-decr": 0.3, "stomach-tone-incr": 0.8,
+        "measure-neck-circ-incr": 0.8, "head-oval": 0.5, "chin-prominent-incr": 0.4, "eyebrows-angle-up": 0.4}),
+    # Average athletic build, softer chest, long face.
+    "flair": _legend(72.5, 0.62, 0.52, _CAU, **{
+        "measure-shoulder-dist-incr": 0.3, "torso-muscle-pectoral-incr": 0.2, "stomach-tone-decr": 0.2,
+        "head-oval": 0.7, "head-scale-vert-incr": 0.3, "nose-scale-vert-incr": 0.4, "chin-height-incr": 0.3,
+        "mouth-scale-horiz-incr": 0.2}),
+    # Lean, toned showman.
+    "hbk": _legend(72.0, 0.86, 0.38, _CAU, **{
+        "measure-shoulder-dist-incr": 0.45, "torso-vshape-incr": 0.6, "stomach-tone-incr": 1.0,
+        "measure-waist-circ-decr": 0.4, "upperarm-muscle-incr": 0.5, "head-oval": 0.5,
+        "chin-prominent-incr": 0.3, "cheek-bones-incr": 0.4}),
+    # Solid technician: square jaw, thick thighs, long torso.
+    "bret": _legend(72.5, 0.84, 0.48, _CAU, **{
+        "measure-shoulder-dist-incr": 0.45, "measure-thigh-circ-incr": 0.24, "torso-scale-vert-incr": 0.3,
+        "head-square": 0.7, "chin-width-incr": 0.6, "chin-bones-incr": 0.5, "nose-scale-vert-incr": 0.3}),
+    # Stocky power: thick neck and chest, strong jaw under a beard.
+    "macho": _legend(73.0, 0.95, 0.62, _CAU, **{
+        "measure-shoulder-dist-incr": 0.7, "torso-muscle-pectoral-incr": 0.9, "torso-scale-depth-incr": 0.4,
+        "measure-upperarm-circ-incr": 0.48, "measure-neck-circ-incr": 1.0, "neck-scale-horiz-incr": 0.5,
+        "chin-prominent-incr": 0.5, "nose-hump-incr": 0.6, "nose-scale-vert-incr": 0.3, "head-rectangular": 0.5}),
+    # Bodybuilder: maxed shoulders, traps, arms and lats.
+    "warrior": _legend(75.0, 1.0, 0.72, _CAU, **{
+        "measure-shoulder-dist-incr": 1.0, "torso-vshape-incr": 1.0, "torso-muscle-dorsi-incr": 1.0,
+        "torso-muscle-pectoral-incr": 1.0, "measure-upperarm-circ-incr": 0.60, "upperarm-muscle-incr": 1.0,
+        "upperarm-shoulder-muscle-incr": 1.0, "lowerarm-muscle-incr": 1.0, "measure-neck-circ-incr": 1.0,
+        "stomach-tone-incr": 1.0, "measure-waist-circ-decr": 0.2, "measure-thigh-circ-incr": 0.32,
+        "upperleg-muscle-incr": 0.8, "head-square": 0.4}),
+    # Thick, blocky muscle: chest and arms, square head, short neck.
+    "cena": _legend(73.0, 1.0, 0.66, _CAU, **{
+        "measure-shoulder-dist-incr": 0.8, "torso-muscle-pectoral-incr": 1.0, "torso-scale-depth-incr": 0.4,
+        "measure-upperarm-circ-incr": 0.54, "upperarm-muscle-incr": 0.9, "measure-neck-circ-incr": 0.9,
+        "measure-neck-height-decr": 0.4, "head-square": 0.8, "chin-width-incr": 0.6, "measure-thigh-circ-incr": 0.24}),
+    # The giant: huge frame, big belly, very large head and hands, long jaw.
+    "andre": _legend(86.0, 0.55, 1.0, _CAU, **{
+        "measure-shoulder-dist-incr": 1.0, "torso-scale-depth-incr": 1.0, "torso-scale-horiz-incr": 0.6,
+        "stomach-pregnant-incr": 0.9, "measure-waist-circ-incr": 1.0, "measure-neck-circ-incr": 1.0,
+        "neck-double-incr": 0.4, "head-scale-horiz-incr": 0.6, "head-scale-vert-incr": 0.6,
+        "head-fat-incr": 0.6, "chin-height-incr": 0.6, "chin-prognathism-incr": 0.4, "nose-scale-horiz-incr": 0.8,
+        "nose-scale-vert-incr": 0.6, "nose-flaring-incr": 0.6, "forehead-nubian-incr": 0.4,
+        "measure-thigh-circ-incr": 0.40, "measure-calf-circ-incr": 0.8, "lowerarm-scale-horiz-incr": 0.8}),
+}
+# Muscle pass: the macro "muscle" slider tops out at 1.0, so wrestler-grade size and definition
+# come from pushing the individual muscle targets past 1 (they are linear morphs). Scale per legend:
+# bodybuilders highest, Flair and Andre lowest.
+MUSCLE_BOOST = {"warrior": 1.0, "rock": 0.95, "hogan": 0.9, "cena": 0.9, "macho": 0.8, "austin": 0.75,
+                "bret": 0.6, "hbk": 0.6, "flair": 0.3, "andre": 0.25}
+_MUSCLE_TARGETS = {
+    "torso-muscle-pectoral-incr": 1.6, "torso-muscle-dorsi-incr": 1.5, "upperarm-shoulder-muscle-incr": 1.6,
+    "upperarm-muscle-incr": 1.4, "lowerarm-muscle-incr": 1.2, "upperleg-muscle-incr": 0.7,
+    "lowerleg-muscle-incr": 0.9, "stomach-tone-incr": 1.6, "torso-vshape-incr": 1.2,
+    "measure-neck-circ-incr": 1.1,
+}
+# RC8 per-legend face sculpts (MakeHuman face morphs)
+LEGEND_FACES = {'hogan': {'nose-scale-vert-incr': 1.0, 'nose-hump-incr': 1.0, 'nose-width2-incr': 0.72, 'eyebrows-trans-down': 0.72, 'chin-height-incr': 0.54, 'forehead-nubian-incr': 0.54, 'mouth-scale-horiz-incr': 0.36}, 'austin': {'eyebrows-trans-down': 0.9, 'nose-volume-incr': 0.54, 'mouth-lowerlip-volume-incr': 0.54, 'chin-prominent-incr': 0.72, 'head-round': 0.54, 'head-scale-horiz-incr': 0.72, 'nose-scale-vert-decr': 0.54, 'mouth-scale-horiz-decr': 0.54, 'chin-height-decr': 0.54}, 'rock': {'eyebrows-angle-up': 1.0, 'cheek-bones-incr': 1.0, 'nose-flaring-incr': 0.9, 'nose-scale-horiz-incr': 0.72, 'mouth-lowerlip-volume-incr': 0.9, 'mouth-upperlip-volume-incr': 0.54, 'chin-width-incr': 0.9}, 'flair': {'nose-scale-vert-incr': 0.9, 'nose-point-down': 0.72, 'chin-prominent-incr': 0.54, 'cheek-volume-decr': 0.54, 'head-scale-horiz-decr': 0.36, 'mouth-scale-horiz-incr': 0.54}, 'hbk': {'cheek-bones-incr': 0.9, 'chin-cleft-incr': 0.9, 'nose-scale-horiz-decr': 0.36, 'eyebrows-trans-down': 0.36, 'cheek-volume-decr': 0.36}, 'bret': {'chin-width-incr': 1.0, 'nose-hump-incr': 0.54, 'eyebrows-trans-down': 0.54, 'cheek-bones-incr': 0.54}, 'macho': {'nose-hump-incr': 1.0, 'nose-scale-vert-incr': 0.72, 'chin-prominent-incr': 0.72, 'eyebrows-trans-down': 0.72, 'cheek-volume-decr': 0.36}, 'warrior': {'chin-prominent-incr': 0.9, 'nose-scale-horiz-incr': 0.54, 'eyebrows-trans-down': 0.54, 'cheek-bones-incr': 0.72}, 'cena': {'chin-width-incr': 1.0, 'chin-cleft-incr': 1.0, 'mouth-scale-horiz-incr': 0.54, 'ear-scale-incr': 0.54, 'ear-flap-incr': 0.54}, 'andre': {'nose-volume-incr': 1.0, 'nose-scale-horiz-incr': 1.0, 'chin-prognathism-incr': 0.9, 'mouth-lowerlip-volume-incr': 0.9, 'forehead-nubian-incr': 0.72, 'ear-scale-incr': 0.72}}
+for _lid, _spec in LEGENDS.items():
+    _spec["recipe"]["detail"].update(LEGEND_FACES.get(_lid, {}))
+    _b = MUSCLE_BOOST.get(_lid, 0.6)
+    _det = _spec["recipe"]["detail"]
+    for _t, _peak in _MUSCLE_TARGETS.items():
+        _det[_t] = max(float(_det.get(_t, 0.0)), _b * _peak)
+    if _lid in ("hogan", "andre", "austin"):
+        _det["stomach-tone-incr"] = _b * 0.6          # thicker through the middle
+    # Squarer, video-game silhouettes: blocky heads and jaws, broad square shoulders and torso.
+    for _t, _v in (("head-square", 0.85), ("chin-width-incr", 0.6), ("chin-bones-incr", 0.5),
+                   ("measure-shoulder-dist-incr", 0.55 if _lid in ("hbk", "flair") else 1.0),
+                   ("torso-scale-horiz-incr", 0.15 if _lid in ("hbk", "flair") else (0.6 if _lid == "andre" else 0.35)),
+                   ("neck-scale-horiz-incr", 0.5)):
+        _det[_t] = max(float(_det.get(_t, 0.0)), _v)
+    BUILDS[f"legend_{_lid}"] = _spec
 
 
 # ---------------------------------------------------------------------------------------------
@@ -323,6 +445,213 @@ def lift_hair(objs, amount=0.10):
             me.update()
 
 
+def build_long_hair(mh_data, arm, root):
+    """Shoulder-length hair: the cropped scalp cap plus a curtain falling from the back of the head to
+    the shoulder blades. Strand texture comes from a per-vertex tint ripple; weights blend head ->
+    neck -> upper spine down the curtain so it follows the head and settles on the back."""
+    j = mh_data["joints"]
+    V = mh_data["body_verts"]
+    head = j["head"]
+    eye_z = float(j["l-eye"][2])
+    neck_z = float(j["neck"][2])
+    # Skull radius from the body mesh around the head joint
+    near = V[(V[:, 2] > eye_z) & (V[:, 2] < eye_z + 3.0)]
+    rad = float(np.percentile(np.hypot(near[:, 0] - head[0], near[:, 1] - head[1]), 92)) + 0.55
+    n_a, n_z = 26, 14
+    z_top = eye_z + 3.6
+    z_bot = neck_z - 6.0
+    verts, tints, wts = [], [], []
+    bi = {b: i for i, b in enumerate(mh_athlete.ALL_BONES)}
+    for iz in range(n_z + 1):
+        tz = iz / n_z
+        z = z_top + (z_bot - z_top) * tz
+        r = rad * (1.0 + 0.04 * tz)
+        cy = head[1] - 0.4 - 1.9 * tz                                  # drapes down the back
+        for ia in range(n_a + 1):
+            u = ia / n_a
+            a = math.radians(-96.0 + 192.0 * u)                        # wraps the back of the head
+            narrow = 1.0 - 0.30 * tz * abs(2.0 * u - 1.0)              # tapers toward the ends
+            x = head[0] + math.sin(a) * r * narrow
+            y = cy - math.cos(a) * r * (0.95 - 0.30 * tz)
+            # uneven strand ends on the last rows
+            zz = z - (0.0 if tz < 0.8 else (0.6 + 0.6 * math.sin(ia * 2.7)) * (tz - 0.8) * 9.0)
+            verts.append((x, y, zz))
+            tints.append(0.70 + 0.30 * (0.5 + 0.5 * math.sin(a * 41.0 + tz * 3.0)))
+            w = np.zeros(len(mh_athlete.ALL_BONES), dtype=np.float32)
+            w_head = max(0.0, 1.0 - tz * 1.7)
+            w_spine = max(0.0, tz * 1.6 - 0.6)
+            w_neck = max(0.0, 1.0 - w_head - w_spine)
+            w[bi["head"]], w[bi["neck_01"]], w[bi["spine_03"]] = w_head, w_neck, w_spine
+            wts.append(w / max(1e-6, w.sum()))
+    faces = []
+    for iz in range(n_z):
+        for ia in range(n_a):
+            v0 = iz * (n_a + 1) + ia
+            faces.append((v0, v0 + 1, v0 + n_a + 2, v0 + n_a + 1))
+    ob = garments._new_mesh_obj("HairLong", np.asarray(verts), faces, M["hair"], parent=root,
+                                tint=np.asarray(tints, dtype=np.float32), smooth=True)
+    garments._assign_weights(ob, mh_athlete.ALL_BONES, np.asarray(wts), arm)
+    return ob
+
+
+def _head_frame(mh_data):
+    j = mh_data["joints"]
+    V = mh_data["body_verts"]
+    head = j["head"]
+    eye_z = float(j["l-eye"][2])
+    neck_z = float(j["neck"][2])
+    near = V[(V[:, 2] > eye_z) & (V[:, 2] < eye_z + 3.0)]
+    rad = float(np.percentile(np.hypot(near[:, 0] - head[0], near[:, 1] - head[1]), 92)) + 0.55
+    top = float(V[np.hypot(V[:, 0] - head[0], V[:, 1] - head[1]) < rad + 1.0][:, 2].max())
+    return head, eye_z, neck_z, rad, top
+
+
+def _hair_surface(name, mh_data, arm, root, n_u, n_v, point, keep=None):
+    """Generic hair shell: point(u, v) -> (x, y, z, tint, drape) over a (n_u x n_v) grid; drape in
+    0..1 moves the skin weights from the head down to the neck / upper spine. keep(u, v) drops
+    quads (face openings)."""
+    bi = {b: i for i, b in enumerate(mh_athlete.ALL_BONES)}
+    verts, tints, wts = [], [], []
+    for iv in range(n_v + 1):
+        for iu in range(n_u + 1):
+            x, y, z, t, drape = point(iu / n_u, iv / n_v)
+            verts.append((x, y, z))
+            tints.append(t)
+            w = np.zeros(len(mh_athlete.ALL_BONES), dtype=np.float32)
+            w_head = max(0.0, 1.0 - drape * 1.7)
+            w_spine = max(0.0, drape * 1.6 - 0.6)
+            w[bi["head"]], w[bi["neck_01"]], w[bi["spine_03"]] = w_head, max(0.0, 1.0 - w_head - w_spine), w_spine
+            wts.append(w / max(1e-6, w.sum()))
+    faces = []
+    for iv in range(n_v):
+        for iu in range(n_u):
+            if keep is not None and not keep((iu + 0.5) / n_u, (iv + 0.5) / n_v):
+                continue
+            v0 = iv * (n_u + 1) + iu
+            faces.append((v0, v0 + 1, v0 + n_u + 2, v0 + n_u + 1))
+    used = sorted({i for f in faces for i in f})
+    remap = {o: n for n, o in enumerate(used)}
+    verts = np.asarray(verts)[used]
+    faces = [tuple(remap[i] for i in f) for f in faces]
+    ob = garments._new_mesh_obj(name, verts, faces, M["hair"], parent=root,
+                                tint=np.asarray(tints, dtype=np.float32)[used], smooth=True)
+    garments._assign_weights(ob, mh_athlete.ALL_BONES, np.asarray(wts)[used], arm)
+    return ob
+
+
+def _strands(a, z, k=1.0):
+    return 0.72 + 0.28 * (0.5 + 0.5 * math.sin(a * 37.0 * k + z * 1.7)) * (0.8 + 0.2 * math.sin(a * 11.0))
+
+
+def _skull(mh_data):
+    """Ellipsoid fitted to the cranium: centre (x, y, z) and radii (rx, ry, rz)."""
+    head, eye_z, neck_z, rad, top = _head_frame(mh_data)
+    V = mh_data["body_verts"]
+    band = V[(V[:, 2] > eye_z + 0.4) & (V[:, 2] < eye_z + 2.6) & (np.hypot(V[:, 0] - head[0], V[:, 1] - head[1]) < rad + 2.0)]
+    y0, y1 = float(np.percentile(band[:, 1], 1)), float(np.percentile(band[:, 1], 99))
+    x0, x1 = float(np.percentile(band[:, 0], 2)), float(np.percentile(band[:, 0], 98))
+    cz = eye_z + 0.6
+    return (0.5 * (x0 + x1), 0.5 * (y0 + y1), cz), (0.5 * (x1 - x0), 0.5 * (y1 - y0), top - cz), eye_z, neck_z
+
+
+def _on_skull(sk, a, ph, off):
+    """Point on the skull ellipsoid at azimuth a (0 = back of the head, +x side positive) and polar
+    angle ph from the crown, pushed out by `off` inches."""
+    (cx, cy, cz), (rx, ry, rz) = sk[0], sk[1]
+    dx, dy, dz = math.sin(ph) * math.sin(a), -math.sin(ph) * math.cos(a), math.cos(ph)
+    x, y, z = cx + rx * dx, cy + ry * dy, cz + rz * dz
+    n = np.array((dx / rx, dy / ry, dz / rz))
+    n /= np.linalg.norm(n)
+    return x + n[0] * off, y + n[1] * off, z + n[2] * off
+
+
+def _hanging(sk, a, base, t, length, flare, back):
+    """Continue a strand below the skull's equator: straight down with a little flare and drape."""
+    (cx, cy, cz) = sk[0]
+    x, y, z = base
+    ox, oy = x - cx, y - cy
+    m = math.hypot(ox, oy) or 1.0
+    return (x + ox / m * flare * t, y + oy / m * flare * t - back * t * t, z - length * t)
+
+
+def _shell_style(name, mh_data, arm, root, a_span, ph_top, ph_end, off, hang, flare=0.6, back=1.6,
+                 n_u=34, n_v=18, ragged=1.0, tint_k=1.0, hang_span=100.0):
+    """Skull-hugging hair: rows from the hairline (ph_top(a)) to ph_end on the skull, then `hang`
+    inches of hanging hair. off(t) is the volume over the scalp along the shell (t 0..1)."""
+    sk = _skull(mh_data)
+    v_skull = 0.62 if hang > 0 else 1.0
+
+    def pt(u, v):
+        # Wide at the hairline (wraps toward the temples), narrowing to behind the ears where the
+        # hair hangs, so nothing falls across the face.
+        k = min(1.0, v / v_skull) if v_skull > 0 else 1.0
+        k = k * k * (3.0 - 2.0 * k)
+        span = a_span + (min(a_span, hang_span) - a_span) * k
+        a = math.radians(-span + 2.0 * span * u)
+        p0 = math.radians(ph_top(-a_span + 2.0 * a_span * u))
+        if v <= v_skull:
+            t = v / v_skull
+            ph = p0 + (math.radians(ph_end) - p0) * t
+            x, y, z = _on_skull(sk, a, ph, off(t))
+            drape = 0.0
+        else:
+            t = (v - v_skull) / (1.0 - v_skull)
+            base = _on_skull(sk, a, math.radians(ph_end), off(1.0))
+            x, y, z = _hanging(sk, a, base, t, hang, flare, back)
+            z -= ragged * (0.5 + 0.7 * abs(math.sin(u * 53.0))) * max(0.0, t - 0.65) * 4.0
+            drape = t
+        return x, y, z, _strands(a, z, tint_k), drape
+    return _hair_surface(name, mh_data, arm, root, n_u, n_v, pt)
+
+
+def build_horseshoe_hair(mh_data, arm, root):
+    """Bald crown; hair from the temples around the back of the head, falling to the shoulders."""
+    return _shell_style("HairHorseshoe", mh_data, arm, root, a_span=122.0,
+                        ph_top=lambda a: 62.0 + 26.0 * (abs(a) / 122.0) ** 1.5, ph_end=98.0,
+                        off=lambda t: 0.18 + 0.55 * t, hang=9.0, flare=0.9, back=1.4, hang_span=96.0)
+
+
+def build_mane_hair(mh_data, arm, root):
+    """Full mane parted in the middle, volume over the sides, layered ends past the shoulders."""
+    return _shell_style("HairMane", mh_data, arm, root, a_span=158.0,
+                        ph_top=lambda a: 0.0 if abs(a) < 120.0 else 6.0 + 30.0 * (abs(a) - 120.0) / 38.0,
+                        ph_end=100.0, off=lambda t: 0.30 + 0.75 * math.sin(math.pi * 0.5 * t), hang=10.0,
+                        flare=1.0, back=2.0, n_u=40, tint_k=1.3, hang_span=102.0)
+
+
+def build_feathered_hair(mh_data, arm, root):
+    """Feathered and swept back: lift over the forehead, full on top, ending at the nape."""
+    def ph_top(a):
+        return 0.0 if abs(a) < 110.0 else 4.0 + 46.0 * (abs(a) - 110.0) / 62.0
+
+    return _shell_style("HairFeathered", mh_data, arm, root, a_span=172.0, ph_top=ph_top, ph_end=104.0,
+                        off=lambda t: 1.05 - 0.55 * t, hang=2.8, flare=0.5, back=0.6, n_u=42, tint_k=0.8,
+                        hang_span=112.0)
+
+
+def build_afro_hair(mh_data, arm, root):
+    """Big curly puff around the head with the face left open."""
+    head, eye_z, neck_z, rad, top = _head_frame(mh_data)
+    c = (head[0], head[1] - 0.5, eye_z + 1.6)
+
+    def pt(u, v):
+        th = math.radians(360.0 * u)
+        ph = math.radians(8.0 + 132.0 * v)        # from the crown down past the ears
+        curl = 1.0 + 0.07 * math.sin(th * 9.0) * math.sin(ph * 7.0) + 0.05 * math.sin(th * 23.0 + ph * 13.0)
+        rx, ry, rz = rad * 1.42 * curl, rad * 1.36 * curl, rad * 1.30 * curl
+        x = c[0] + rx * math.sin(ph) * math.sin(th)
+        y = c[1] - ry * math.sin(ph) * math.cos(th)
+        z = c[2] + rz * math.cos(ph)
+        t = 0.62 + 0.38 * (0.5 + 0.5 * math.sin(th * 31.0) * math.sin(ph * 29.0))
+        return x, y, z, t, max(0.0, (ph - 1.6) * 0.4)
+
+    def keep(u, v):
+        th = 360.0 * u
+        face = abs(((th + 180.0) % 360.0) - 180.0) > 128.0      # front of the head is +y
+        return not (face and v > 0.36)
+    return _hair_surface("HairAfro", mh_data, arm, root, 40, 18, pt, keep)
+
+
 def export_build(build, spec):
     t0 = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -343,9 +672,23 @@ def export_build(build, spec):
     parts["boots"] = extract_mesh_buffers(build_boots(mh_data, arm, root, boot_top))
     head_obs = garments.build_head_details(mh_data, mh_athlete.ALL_BONES, arm, root, headgear="none")
     lift_hair(head_obs)
-    parts["head_details"] = merge_buffers([extract_mesh_buffers(o) for o in head_obs])
+    face_obs = [o for o in head_obs if not o.name.startswith("Hair")]
+    hair_obs = [o for o in head_obs if o.name.startswith("Hair")]
+    parts["head_details"] = merge_buffers([extract_mesh_buffers(o) for o in face_obs])   # eyes, brows
+    if hair_obs:
+        parts["hair_short"] = merge_buffers([extract_mesh_buffers(o) for o in hair_obs])
+    parts["hair_long"] = extract_mesh_buffers(build_long_hair(mh_data, arm, root))
+    parts["hair_horseshoe"] = extract_mesh_buffers(build_horseshoe_hair(mh_data, arm, root))
+    parts["hair_mane"] = extract_mesh_buffers(build_mane_hair(mh_data, arm, root))
+    parts["hair_afro"] = extract_mesh_buffers(build_afro_hair(mh_data, arm, root))
+    parts["hair_feathered"] = extract_mesh_buffers(build_feathered_hair(mh_data, arm, root))
 
     joints = mh_data["joints"]
+    # Phase 7 attire / face paint parameters (rest-pose inches)
+    paint["paint_boot_top"] = np.array(boot_top, dtype=np.float32)
+    paint["paint_chest_z"] = np.array(float(j["spine-2"][2]), dtype=np.float32)
+    paint["paint_face"] = np.array((float(j["jaw"][2]), float(j["l-eye"][2]), float(j["head"][1]),
+                                    float(abs(j["l-eye"][0]))), dtype=np.float32)
     save = {
         "build": np.array(build),
         "height_in": np.array(spec["height_in"], dtype=np.float32),
@@ -363,6 +706,12 @@ def export_build(build, spec):
             save[f"{pname}__{k}"] = arr
     out = OUT_DIR / f"wrestler_{build}.npz"
     np.savez_compressed(out, **save)
+    # Muscle-definition / cavity shading baked into the vertex tint (tools/bake_body_shading.py).
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("bake_body_shading", str(Path(__file__).resolve().parents[1] / "bake_body_shading.py"))
+    _bake = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_bake)
+    _bake.bake_file(Path(out), force=True)
     print(f"[export-wrestlers] {out.name}: {out.stat().st_size / 1048576:.2f} MB, {tris:,} tris, "
           f"{time.time() - t0:.1f}s")
 

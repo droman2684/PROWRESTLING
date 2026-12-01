@@ -213,6 +213,7 @@ def test_2_royal_rumble_full_ruleset_and_24man_soak(all_anims: dict[str, dict], 
             "match_mode": "ROYAL RUMBLE",
             "rumble_entry": "#1 IRONMAN",
             "rumble_interval": "12s TURBO",
+            "rumble_size": 30,  # Royal Rumbles are 10 / 20 / 30-man: soak the largest
             "ai_difficulty": "HARD",
         },
         sfx,
@@ -224,7 +225,7 @@ def test_2_royal_rumble_full_ruleset_and_24man_soak(all_anims: dict[str, dict], 
 
     max_active_seen = 0
     saw_ring_full = False
-    max_ticks = 60 * 540  # Up to 9 simulated minutes at 60 Hz
+    max_ticks = 60 * 1080  # Up to 18 simulated minutes at 60 Hz for 48-Legend Royal Rumble
     for t in range(1, max_ticks + 1):
         # Ensure any newly entered P1 slot stays CPU in autonomous soak
         for w in sim2.wrestlers:
@@ -240,7 +241,8 @@ def test_2_royal_rumble_full_ruleset_and_24man_soak(all_anims: dict[str, dict], 
             break
 
     assert sim2.match.is_victory, f"25-Man Rumble did not finish! rem={sim2.rumble.remaining_total(sim2.wrestlers)} active={len(sim2.rumble.active_fighters(sim2.wrestlers))}"
-    assert sim2.rumble.entrants_entered == len(ROSTER) and sim2.rumble.eliminations_total == len(ROSTER) - 1
+    assert sim2.rumble.size == 30
+    assert sim2.rumble.entrants_entered == sim2.rumble.size and sim2.rumble.eliminations_total == sim2.rumble.size - 1
     assert len(sim2.rumble.active_fighters(sim2.wrestlers)) == 1
     assert len(sim2.rumble.active_elims) == 0 and len(sim2.match.interactions) == 0
     for w in sim2.wrestlers:

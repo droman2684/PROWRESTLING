@@ -24,6 +24,8 @@ from match_rules import MatchRules
 from menu_system import read_menu_pad_dir
 from ring import RING_THEME_SPECS
 from roster import ROSTER, ROSTER_BY_ID
+from broadcast_ui import headline_plate, modal_box, option_row, text_plate, tracked
+from ui_kit import INPUT, THEME, display_font, draw_backdrop, draw_prompt_bar, draw_slant, draw_vgrad, font as ui_font
 
 WINDOW_W, WINDOW_H = 1280, 720
 
@@ -121,7 +123,7 @@ MODE_RULES_LINE: dict[str, str] = {
     "TAG TEAM": "2 VS 2 TAG TEAM  •  TAG IN YOUR CORNER  •  PIN OR SUBMIT THE LEGAL COMPETITOR",
     "STEEL CAGE": "18-FT BLUE STEEL CAGE  •  PINFALL OR SUBMISSION ONLY (DOOR PADLOCKED)",
     "LADDER": "LADDER MATCH  •  CLIMB THE LADDER & UNHOOK THE SUSPENDED CHAMPIONSHIP GOLD",
-    "ROYAL RUMBLE": f"{len(ROSTER)} LEGENDS  •  MAX 6 IN RING  •  OVER-THE-TOP-ROPE ELIMINATION  •  LAST LEGEND WINS",
+    "ROYAL RUMBLE": "10, 20 OR 30 LEGENDS  •  MAX 6 IN RING  •  OVER-THE-TOP-ROPE ELIMINATION  •  LAST LEGEND WINS",
     "TRIPLE THREAT": "3-WAY FREE-FOR-ALL  •  NO DQ  •  FIRST PINFALL OR SUBMISSION WINS",
     "FATAL 4-WAY": "4-WAY FREE-FOR-ALL  •  NO DQ  •  FIRST PINFALL OR SUBMISSION WINS",
     "6-MAN BRAWL": "6-LEGEND ARENA CHAOS  •  FIRST PINFALL OR SUBMISSION WINS",
@@ -186,6 +188,53 @@ class EventContext:
     participants: list[dict[str, Any]] = field(default_factory=list)
 
 
+
+def _prompt_pairs(pairs: list[tuple[str, str, str]]) -> list[tuple[str, str]]:
+    """(pad_glyph, kb_glyph, label) -> device-aware (glyph, label) for ui_kit.draw_prompt_bar."""
+    pad = INPUT.device == "pad"
+    return [((pg if pad else kg), lbl) for pg, kg, lbl in pairs]
+
+
+def _portrait_tile(surf: pygame.Surface, rect: pygame.Rect, color, portrait: pygame.Surface | None, p_size: int, top_pad: int = 18) -> None:
+    """Tall broadcast tile: colour-tinted gradient, stripe texture, portrait, dark footer plate, colour base bar."""
+    r = pygame.Rect(rect)
+    top = tuple(min(255, int(c * 0.45) + 12) for c in color[:3])
+    draw_vgrad(surf, r, top, (10, 10, 14))
+    tex = pygame.Surface(r.size, pygame.SRCALPHA)
+    for x in range(-r.h, r.w, 12):
+        pygame.draw.line(tex, (255, 255, 255, 8), (x, r.h), (x + r.h, 0), 2)
+    pygame.draw.polygon(tex, (*color[:3], 40), [(r.w * 0.5, 0), (r.w, 0), (r.w, r.h * 0.5)])
+    surf.blit(tex, r.topleft)
+    if portrait is not None:
+        ps = pygame.transform.scale(portrait, (p_size, p_size))
+        surf.blit(ps, (r.centerx - p_size // 2, r.y + top_pad))
+    foot_h = max(60, r.h // 2)
+    foot = pygame.Surface((r.w, foot_h), pygame.SRCALPHA)
+    draw_vgrad(foot, foot.get_rect(), (0, 0, 0), (0, 0, 0), 0, 240)
+    surf.blit(foot, (r.x, r.bottom - foot_h))
+    pygame.draw.rect(surf, color, (r.x, r.bottom - 6, r.w, 6))
+    pygame.draw.rect(surf, (60, 62, 76), r, 1)
+
+
+def _role_tag(surf: pygame.Surface, text: str, x: int, y: int, bg, centered: bool = False) -> pygame.Rect:
+    fg = (12, 12, 16) if sum(bg[:3]) > 420 else (255, 255, 255)
+    t = tracked(text.upper(), 10, fg, 2)
+    r = pygame.Rect(x, y, t.get_width() + 26, 20)
+    if centered:
+        r.centerx = x
+    draw_slant(surf, r, bg, 8)
+    surf.blit(t, t.get_rect(center=r.center))
+    return r
+
+
+def _vs_emblem(surf: pygame.Surface, cx: int, cy: int, accent) -> None:
+    draw_slant(surf, pygame.Rect(cx - 30, cy - 70, 60, 140), accent, 40, alpha=230)
+    vt = display_font(72).render("VS", True, (0, 0, 0))
+    surf.blit(vt, vt.get_rect(center=(cx + 4, cy + 4)))
+    vt = display_font(72).render("VS", True, (255, 255, 255))
+    surf.blit(vt, vt.get_rect(center=(cx, cy)))
+
+
 def build_event_context(
     sim,
     cfg: dict[str, Any],
@@ -198,6 +247,7 @@ def build_event_context(
     c_meta = cfg.get("career_meta") if isinstance(cfg.get("career_meta"), dict) else getattr(sim, "career_meta", None)
     t_meta = cfg.get("tournament_meta") if isinstance(cfg.get("tournament_meta"), dict) else getattr(sim, "tournament_meta", None)
     p_meta = cfg.get("ppv_meta") if isinstance(cfg.get("ppv_meta"), dict) else getattr(sim, "ppv_meta", None)
+    b_meta = cfg.get("booking_meta") if isinstance(cfg.get("booking_meta"), dict) else getattr(sim, "booking_meta", None)
     rules = MatchRules.from_dict(cfg.get("match_rules", getattr(sim, "rules", None)))
 
     stakes_title = ""
@@ -236,12 +286,27 @@ def build_event_context(
         is_title = bool(p_meta.get("is_title", False))
         if is_title:
             belt_kind = str(p_meta.get("belt_kind", "WORLD"))
+    elif b_meta is not None:
+        slot_lbl = str(b_meta.get("slot_label", "FEATURED BOUT"))
+        show_nm = str(b_meta.get("show_name", brand_spec["brand"]))
+        is_title = bool(b_meta.get("is_title", False))
+        if b_meta.get("is_rumble") or mode == "ROYAL RUMBLE":
+            stakes_title = f"{show_nm}  •  30-LEGEND ROYAL RUMBLE (WRESTLEMANIA TITLE SHOT!)"
+        elif is_title and b_meta.get("is_rumble_payoff"):
+            belt_kind = str(b_meta.get("belt_kind", "WORLD"))
+            stakes_title = f"{show_nm}  •  WRESTLEMANIA MAIN EVENT  •  {belt_kind} CHAMPIONSHIP!"
+        elif is_title:
+            belt_kind = str(b_meta.get("belt_kind", "WORLD"))
+            stakes_title = f"{show_nm}  •  {slot_lbl}  •  {belt_kind} CHAMPIONSHIP!"
+        else:
+            stakes_title = f"{show_nm}  •  {slot_lbl}"
+        short_tag = slot_lbl
     elif mode == "LADDER":
         stakes_title = "LADDER MATCH FOR CHAMPIONSHIP GOLD!"
         belt_kind = "IC"
         is_title = True
     elif mode == "ROYAL RUMBLE":
-        stakes_title = f"{len(ROSTER)}-LEGEND ROYAL RUMBLE MAIN EVENT"
+        stakes_title = "ROYAL RUMBLE MAIN EVENT"
     elif mode == "STEEL CAGE":
         stakes_title = "BLUE STEEL CAGE ESCAPE MATCH" if rules.win_cage_escape else "BLUE STEEL CAGE GRUDGE MATCH"
     elif mode == "TAG TEAM":
@@ -310,12 +375,12 @@ class EntranceSequence:
 
     def __init__(self) -> None:
         self.reset()
-        self.hero_font = pygame.font.SysFont("impact", 40)
-        self.title_font = pygame.font.SysFont("segoeui", 22, bold=True)
-        self.name_font = pygame.font.SysFont("segoeui", 20, bold=True)
-        self.sub_font = pygame.font.SysFont("segoeui", 14, bold=True)
-        self.small_font = pygame.font.SysFont("segoeui", 12, bold=True)
-        self.badge_font = pygame.font.SysFont("segoeui", 11, bold=True)
+        self.hero_font = display_font(44)
+        self.title_font = display_font(30)
+        self.name_font = display_font(24)
+        self.sub_font = ui_font(14)
+        self.small_font = ui_font(12)
+        self.badge_font = ui_font(11)
 
     def reset(self) -> None:
         self.active: bool = False
@@ -571,40 +636,36 @@ class EntranceSequence:
     def _draw_match_card(self, surf: pygame.Surface, portraits: dict[str, pygame.Surface]) -> None:
         assert self.ctx is not None
         ctx = self.ctx
-        surf.fill((9, 12, 20))
+        draw_backdrop(surf, ctx.accent, self.total_timer, self.reduced_motion)
 
-        # Dramatic PPV arena spotlight cones behind match card
+        # Arena spotlight cones behind the card
         beam = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
         sway = 0.0 if self.reduced_motion else math.sin(self.total_timer * 2.2) * 32.0
-        for cx0, c in ((260, (*ctx.secondary, 30)), (640, (*ctx.accent, 34)), (1020, (*ctx.spotlight, 28))):
+        for cx0, c in ((260, (*ctx.secondary, 16)), (640, (*ctx.accent, 20)), (1020, (*ctx.spotlight, 16))):
             pygame.draw.polygon(beam, c, [(int(cx0 + sway), 0), (int(cx0 - 220), WINDOW_H), (int(cx0 + 220), WINDOW_H)])
         surf.blit(beam, (0, 0))
 
-        # Top PPV Show Branding Header
-        pygame.draw.rect(surf, (8, 10, 18), (0, 0, WINDOW_W, 114))
-        pygame.draw.line(surf, ctx.accent, (0, 114), (WINDOW_W, 114), 4)
-        pygame.draw.line(surf, ctx.secondary, (0, 119), (WINDOW_W, 119), 2)
+        # Show branding header: tracked tagline over a big italic brand
+        tg = tracked(f"{ctx.tagline}   /   ARENA: {ctx.ring_theme}".upper(), 11, (200, 202, 214), 3)
+        surf.blit(tg, (WINDOW_W // 2 - tg.get_width() // 2, 14))
+        bt = _render_fit(display_font(56), ctx.brand.upper(), (255, 255, 255), WINDOW_W - 200)
+        surf.blit(bt, (WINDOW_W // 2 - bt.get_width() // 2, 30))
+        ul = pygame.Rect(WINDOW_W // 2 - min(bt.get_width(), 600) // 2, 30 + bt.get_height() + 2, min(bt.get_width(), 600), 5)
+        draw_slant(surf, ul, ctx.accent, 3)
 
-        b_sh = self.hero_font.render(ctx.brand, True, (14, 12, 8))
-        b_fg = self.hero_font.render(ctx.brand, True, ctx.accent)
-        surf.blit(b_sh, (WINDOW_W // 2 - b_fg.get_width() // 2 + 3, 14 + 3))
-        surf.blit(b_fg, (WINDOW_W // 2 - b_fg.get_width() // 2, 14))
-        tag_s = self.sub_font.render(f"{ctx.tagline}   •   ARENA: {ctx.ring_theme}", True, (212, 226, 244))
-        surf.blit(tag_s, (WINDOW_W // 2 - tag_s.get_width() // 2, 68))
-
-        # Championship Stakes / Stipulation Banner (with custom Winged Eagle / IC Belt art!)
-        st_bar = pygame.Rect(140, 134, WINDOW_W - 280, 62 if ctx.belt_kind else 44)
-        pygame.draw.rect(surf, (16, 20, 34), st_bar, border_radius=8)
-        pygame.draw.rect(surf, ctx.accent, st_bar, 2, border_radius=8)
+        # Championship stakes / stipulation bar with belts
+        st_bar = pygame.Rect(140, 120, WINDOW_W - 280, 62 if ctx.belt_kind else 46)
+        draw_slant(surf, st_bar, (8, 8, 12), 18, alpha=225)
+        draw_slant(surf, pygame.Rect(st_bar.x, st_bar.bottom - 4, st_bar.w - 4, 4), THEME["gold"] if ctx.belt_kind else ctx.accent, 2)
         if ctx.belt_kind:
-            draw_championship_belt(surf, pygame.Rect(st_bar.x + 18, st_bar.y + 7, 116, 48), ctx.belt_kind, unlocked=True)
-            draw_championship_belt(surf, pygame.Rect(st_bar.right - 134, st_bar.y + 7, 116, 48), ctx.belt_kind, unlocked=True)
-        st_lbl = _render_fit(self.title_font, ctx.stakes_title, (255, 240, 128), st_bar.w - (290 if ctx.belt_kind else 40))
-        surf.blit(st_lbl, (st_bar.centerx - st_lbl.get_width() // 2, st_bar.centery - st_lbl.get_height() // 2))
+            draw_championship_belt(surf, pygame.Rect(st_bar.x + 26, st_bar.y + 6, 116, 48), ctx.belt_kind, unlocked=True)
+            draw_championship_belt(surf, pygame.Rect(st_bar.right - 142, st_bar.y + 6, 116, 48), ctx.belt_kind, unlocked=True)
+        st_lbl = _render_fit(self.title_font, ctx.stakes_title.upper(), THEME["gold"] if ctx.belt_kind else (255, 255, 255), st_bar.w - (310 if ctx.belt_kind else 60))
+        surf.blit(st_lbl, (st_bar.centerx - st_lbl.get_width() // 2, st_bar.centery - st_lbl.get_height() // 2 - 1))
 
-        # Matchup Portrait Showcase
+        # Matchup showcase
         parts = ctx.participants
-        card_y = st_bar.bottom + 24
+        card_y = st_bar.bottom + 22
         if ctx.match_mode == "TAG TEAM" and len(parts) >= 4:
             self._draw_tag_matchup_cards(surf, portraits, parts, card_y)
         elif len(parts) <= 2:
@@ -612,122 +673,84 @@ class EntranceSequence:
         else:
             self._draw_multiman_matchup_cards(surf, portraits, parts, card_y)
 
-        # Official Rules Strip + Skip Prompt
-        rules_r = pygame.Rect(110, WINDOW_H - 96, WINDOW_W - 220, 38)
-        pygame.draw.rect(surf, (14, 18, 30), rules_r, border_radius=6)
-        pygame.draw.rect(surf, (68, 82, 114), rules_r, 1, border_radius=6)
-        rt = _render_fit(self.sub_font, ctx.rules_summary, (226, 236, 248), rules_r.w - 24)
-        surf.blit(rt, (rules_r.centerx - rt.get_width() // 2, rules_r.centery - rt.get_height() // 2))
-
-        sk = self.small_font.render("A / ENTER: ADVANCE   |   START / ESC: SKIP DIRECTLY TO BELL", True, (255, 232, 98))
-        surf.blit(sk, (WINDOW_W // 2 - sk.get_width() // 2, WINDOW_H - 38))
+        # Official rules strip
+        text_plate(surf, ctx.rules_summary.upper(), self.small_font, WINDOW_W // 2, WINDOW_H - 92, (236, 236, 242), ctx.accent, tag="RULES", height=30)
+        draw_prompt_bar(surf, _prompt_pairs([("A", "ENTER", "ADVANCE"), ("START", "ESC", "SKIP TO BELL")]))
 
     def _draw_1v1_matchup_cards(self, surf, portraits, parts, y0: int, is_rumble: bool = False) -> None:
-        cw, ch = 410, 338
-        left_x, right_x = 128, WINDOW_W - 128 - cw
+        cw, ch = 400, 360
+        left_x, right_x = 140, WINDOW_W - 140 - cw
         for idx, (p, bx) in enumerate(zip(parts[:2], (left_x, right_x))):
             rect = pygame.Rect(bx, y0, cw, ch)
-            pygame.draw.rect(surf, (18, 22, 36), rect, border_radius=10)
-            pygame.draw.rect(surf, p["color"], rect, 3, border_radius=10)
-            p_raw = portraits.get(p["roster_id"])
-            if p_raw is not None:
-                ps = pygame.transform.scale(p_raw, (186, 186))
-                pbox = pygame.Rect(rect.centerx - 93, rect.y + 22, 186, 186)
-                pygame.draw.rect(surf, (10, 12, 20), pbox.inflate(6, 6), border_radius=8)
-                surf.blit(ps, pbox.topleft)
-                pygame.draw.rect(surf, p["color"], pbox.inflate(6, 6), 2, border_radius=8)
-
+            _portrait_tile(surf, rect, p["color"], portraits.get(p["roster_id"]), 196, 14)
             role_s = (
                 f"ENTRANT #{p['entry_no'] or (idx + 1)}" if is_rumble
                 else ("CHAMPION" if p["is_champion"] else ("PLAYER 1" if p["control"] == "P1" else ("PLAYER 2" if p["control"] == "P2" else "CHALLENGER")))
             )
-            rb = self.badge_font.render(role_s, True, (14, 14, 20))
-            rp = pygame.Rect(rect.centerx - rb.get_width() // 2 - 10, rect.y + 218, rb.get_width() + 20, 20)
-            pygame.draw.rect(surf, (252, 214, 58) if (p["is_champion"] or p["control"] == "P1") else p["color"], rp, border_radius=4)
-            surf.blit(rb, (rp.x + 10, rp.y + 2))
+            tag_bg = THEME["gold"] if p["is_champion"] else (THEME["accent"] if p["control"] in ("P1", "P2") else (70, 72, 86))
+            _role_tag(surf, role_s, rect.x + 18, rect.y + 226, tag_bg)
+            nt = _render_fit(self.hero_font, p["name"].upper(), (255, 255, 255), cw - 36)
+            surf.blit(nt, (rect.x + 18, rect.y + 248))
+            st = _render_fit(self.sub_font, p["nickname"].upper(), p["color"], cw - 36)
+            surf.blit(st, (rect.x + 20, rect.y + 300))
+            ft = _render_fit(self.small_font, f"FINISHER  /  {p['finisher']}".upper(), (196, 198, 210), cw - 36)
+            surf.blit(ft, (rect.x + 20, rect.y + 324))
 
-            nt = _render_fit(self.title_font, p["name"], (252, 252, 255), cw - 28)
-            surf.blit(nt, (rect.centerx - nt.get_width() // 2, rect.y + 246))
-            st = _render_fit(self.sub_font, p["nickname"], p["color"], cw - 28)
-            surf.blit(st, (rect.centerx - st.get_width() // 2, rect.y + 278))
-            ft = _render_fit(self.small_font, f"FINISHER: {p['finisher']}", (202, 216, 236), cw - 28)
-            surf.blit(ft, (rect.centerx - ft.get_width() // 2, rect.y + 304))
-
-        # Bold VS emblem dead-center
-        vs_r = pygame.Rect(WINDOW_W // 2 - 48, y0 + ch // 2 - 42, 96, 84)
-        pygame.draw.ellipse(surf, (14, 16, 28), vs_r)
-        pygame.draw.ellipse(surf, self.ctx.accent if self.ctx else (255, 214, 58), vs_r, 3)
-        vt = self.hero_font.render("VS", True, (255, 236, 108))
-        surf.blit(vt, (vs_r.centerx - vt.get_width() // 2, vs_r.centery - vt.get_height() // 2 - 2))
+        _vs_emblem(surf, WINDOW_W // 2, y0 + ch // 2 - 10, self.ctx.accent if self.ctx else THEME["accent"])
         if is_rumble:
-            rt = self.badge_font.render(f"+ {max(0, len(ROSTER) - 2)} MORE LEGENDS!", True, (255, 224, 96))
-            surf.blit(rt, (WINDOW_W // 2 - rt.get_width() // 2, vs_r.bottom + 14))
+            rt = tracked("+ THE REST OF THE FIELD", 12, THEME["gold"], 2)
+            surf.blit(rt, (WINDOW_W // 2 - rt.get_width() // 2, y0 + ch // 2 + 70))
 
     def _draw_tag_matchup_cards(self, surf, portraits, parts, y0: int) -> None:
         teams = ([p for p in parts if p["team_id"] == 0], [p for p in parts if p["team_id"] == 1])
-        tw, th = 490, 344
+        tw, th = 490, 360
         for ti, (members, bx) in enumerate(zip(teams, (72, WINDOW_W - 72 - tw))):
-            box = pygame.Rect(bx, y0, tw, th)
             tcol = (244, 198, 48) if ti == 0 else (72, 168, 246)
-            pygame.draw.rect(surf, (18, 22, 36), box, border_radius=10)
-            pygame.draw.rect(surf, tcol, box, 3, border_radius=10)
-            hdr = self.title_font.render("TEAM 1 (CORNER A)" if ti == 0 else "TEAM 2 (CORNER B)", True, tcol)
-            surf.blit(hdr, (box.centerx - hdr.get_width() // 2, box.y + 12))
+            box = pygame.Rect(bx, y0, tw, th)
+            _role_tag(surf, "TEAM 1  /  CORNER A" if ti == 0 else "TEAM 2  /  CORNER B", box.x, box.y, tcol)
             for mi, p in enumerate(members[:2]):
-                mx = box.x + 22 + mi * 230
-                my = box.y + 52
-                p_raw = portraits.get(p["roster_id"])
-                if p_raw is not None:
-                    ps = pygame.transform.scale(p_raw, (156, 156))
-                    pbox = pygame.Rect(mx + 30, my, 156, 156)
-                    pygame.draw.rect(surf, (10, 12, 20), pbox.inflate(4, 4), border_radius=6)
-                    surf.blit(ps, pbox.topleft)
-                    pygame.draw.rect(surf, p["color"], pbox.inflate(4, 4), 2, border_radius=6)
-                role_s = "LEGAL START" if mi == 0 else "APRON PARTNER"
-                surf.blit(self.badge_font.render(role_s, True, (118, 238, 162) if mi == 0 else (164, 182, 208)), (mx + 56, my + 166))
-                nt = _render_fit(self.name_font, p["name"], (252, 252, 255), 216)
-                surf.blit(nt, (mx + 108 - nt.get_width() // 2, my + 186))
-                ft = _render_fit(self.small_font, p["finisher"], p["color"], 216)
-                surf.blit(ft, (mx + 108 - ft.get_width() // 2, my + 216))
-        vs_r = pygame.Rect(WINDOW_W // 2 - 42, y0 + th // 2 - 38, 84, 76)
-        pygame.draw.ellipse(surf, (14, 16, 28), vs_r)
-        pygame.draw.ellipse(surf, self.ctx.accent if self.ctx else (255, 214, 58), vs_r, 3)
-        vt = self.hero_font.render("VS", True, (255, 236, 108))
-        surf.blit(vt, (vs_r.centerx - vt.get_width() // 2, vs_r.centery - vt.get_height() // 2 - 2))
+                tr = pygame.Rect(box.x + mi * (tw // 2 + 4), box.y + 28, tw // 2 - 4, th - 28)
+                _portrait_tile(surf, tr, p["color"], portraits.get(p["roster_id"]), 150, 12)
+                _role_tag(surf, "LEGAL START" if mi == 0 else "APRON", tr.x + 12, tr.y + 172, THEME["live"] if mi == 0 else (70, 72, 86))
+                nt = _render_fit(self.name_font, p["name"].upper(), (255, 255, 255), tr.w - 24)
+                surf.blit(nt, (tr.x + 12, tr.y + 198))
+                ft = _render_fit(self.small_font, p["finisher"].upper(), p["color"], tr.w - 24)
+                surf.blit(ft, (tr.x + 14, tr.y + 236))
+        _vs_emblem(surf, WINDOW_W // 2, y0 + th // 2, self.ctx.accent if self.ctx else THEME["accent"])
 
     def _draw_multiman_matchup_cards(self, surf, portraits, parts, y0: int) -> None:
         n = len(parts)
         cols = min(3, n)
         rows = math.ceil(n / cols)
         cw = 310 if cols <= 3 else 240
-        ch = 158 if rows >= 2 else 310
-        gap_x, gap_y = 22, 18
+        ch = 160 if rows >= 2 else 320
+        gap_x, gap_y = 22, 16
         total_w = cols * cw + (cols - 1) * gap_x
         x0 = WINDOW_W // 2 - total_w // 2
         for idx, p in enumerate(parts):
             r, c = divmod(idx, cols)
-            bx = x0 + c * (cw + gap_x)
-            by = y0 + r * (ch + gap_y)
-            rect = pygame.Rect(bx, by, cw, ch)
-            pygame.draw.rect(surf, (18, 22, 36), rect, border_radius=8)
-            pygame.draw.rect(surf, (255, 218, 68) if p["control"] == "P1" else p["color"], rect, 2, border_radius=8)
+            rect = pygame.Rect(x0 + c * (cw + gap_x), y0 + r * (ch + gap_y), cw, ch)
             h_sz = 112 if rows >= 2 else 168
             p_raw = portraits.get(p["roster_id"])
-            if p_raw is not None:
-                ps = pygame.transform.scale(p_raw, (h_sz, h_sz))
-                if rows >= 2:
-                    surf.blit(ps, (rect.x + 12, rect.centery - h_sz // 2))
-                    tx = rect.x + h_sz + 24
-                    surf.blit(self.badge_font.render(p["control"], True, (255, 224, 68) if p["control"] != "CPU" else (164, 182, 206)), (tx, rect.y + 24))
-                    surf.blit(_render_fit(self.name_font, p["name"], (252, 252, 255), rect.right - tx - 10), (tx, rect.y + 46))
-                    surf.blit(_render_fit(self.small_font, p["nickname"], p["color"], rect.right - tx - 10), (tx, rect.y + 78))
-                    surf.blit(_render_fit(self.small_font, p["finisher"], (198, 214, 234), rect.right - tx - 10), (tx, rect.y + 102))
-                else:
-                    surf.blit(ps, (rect.centerx - h_sz // 2, rect.y + 16))
-                    nt = _render_fit(self.name_font, p["name"], (252, 252, 255), cw - 20)
-                    surf.blit(nt, (rect.centerx - nt.get_width() // 2, rect.y + 196))
-                    ft = _render_fit(self.small_font, p["finisher"], p["color"], cw - 20)
-                    surf.blit(ft, (rect.centerx - ft.get_width() // 2, rect.y + 228))
+            if rows >= 2:
+                draw_vgrad(surf, rect, tuple(min(255, int(v * 0.4) + 12) for v in p["color"][:3]), (10, 10, 14))
+                pygame.draw.rect(surf, p["color"], (rect.x, rect.bottom - 5, rect.w, 5))
+                pygame.draw.rect(surf, (60, 62, 76), rect, 1)
+                if p_raw is not None:
+                    surf.blit(pygame.transform.scale(p_raw, (h_sz, h_sz)), (rect.x + 10, rect.centery - h_sz // 2 - 2))
+                tx = rect.x + h_sz + 22
+                _role_tag(surf, p["control"], tx, rect.y + 20, THEME["accent"] if p["control"] != "CPU" else (70, 72, 86))
+                surf.blit(_render_fit(self.name_font, p["name"].upper(), (255, 255, 255), rect.right - tx - 10), (tx, rect.y + 46))
+                surf.blit(_render_fit(self.small_font, p["nickname"].upper(), p["color"], rect.right - tx - 10), (tx, rect.y + 82))
+                surf.blit(_render_fit(self.small_font, p["finisher"].upper(), (196, 198, 210), rect.right - tx - 10), (tx, rect.y + 104))
+            else:
+                _portrait_tile(surf, rect, p["color"], p_raw, h_sz, 16)
+                nt = _render_fit(self.name_font, p["name"].upper(), (255, 255, 255), cw - 28)
+                surf.blit(nt, (rect.x + 14, rect.y + 220))
+                ft = _render_fit(self.small_font, p["finisher"].upper(), p["color"], cw - 28)
+                surf.blit(ft, (rect.x + 15, rect.y + 260))
+            if p["control"] == "P1":
+                pygame.draw.rect(surf, (255, 255, 255), rect, 2)
 
     def _draw_walkout_stage(self, surf: pygame.Surface, fb32: pygame.Surface, sim, portraits: dict[str, pygame.Surface]) -> None:
         """Render live 32-bit arena + sweeping PPV spotlights + animated wrestler walkout/taunt + nameplate."""
@@ -800,49 +823,40 @@ class EntranceSequence:
         pygame.draw.polygon(spot, sp_c, [(int(640 + sway * 0.4), 0), (int(440 + sway), WINDOW_H), (int(840 + sway), WINDOW_H)])
         surf.blit(spot, (0, 0))
 
-        # Top-Left Broadcast Bug
-        bug = pygame.Rect(20, 16, 360, 44)
-        bg_b = pygame.Surface((bug.w, bug.h), pygame.SRCALPHA)
-        pygame.draw.rect(bg_b, (10, 14, 24, 224), (0, 0, bug.w, bug.h), border_radius=6)
-        surf.blit(bg_b, bug.topleft)
-        pygame.draw.rect(surf, ctx.accent, bug, 2, border_radius=6)
-        surf.blit(_render_fit(self.sub_font, ctx.brand, ctx.accent, bug.w - 20), (bug.x + 12, bug.y + 4))
-        surf.blit(_render_fit(self.small_font, ctx.stakes_title, (232, 240, 250), bug.w - 20), (bug.x + 12, bug.y + 23))
+        # Top-left broadcast bug: accent slab + tracked brand over stakes
+        bug = pygame.Rect(22, 16, 380, 46)
+        draw_slant(surf, bug, (8, 8, 12), 14, alpha=226)
+        draw_slant(surf, pygame.Rect(bug.x, bug.y, 24, bug.h), ctx.accent, 14)
+        surf.blit(tracked(ctx.brand.upper()[:40], 11, ctx.accent if sum(ctx.accent) > 200 else (230, 230, 236), 2), (bug.x + 34, bug.y + 6))
+        surf.blit(_render_fit(self.sub_font, ctx.stakes_title.upper(), (244, 244, 248), bug.w - 52), (bug.x + 32, bug.y + 22))
 
-        # Lower-Third PPV Wrestler Nameplate Graphic (Walkout) OR "RING THE BELL!" Sting
+        # Lower-third wrestler nameplate (walkout) or RING THE BELL sting
         if self.phase == "walkout" and wave is not None:
-            np_w, np_h = 680, 96
+            np_w, np_h = 700, 100
             nx = WINDOW_W // 2 - np_w // 2
-            ny = WINDOW_H - 134
-            plate = pygame.Surface((np_w, np_h), pygame.SRCALPHA)
-            pygame.draw.rect(plate, (10, 14, 24, 232), (0, 0, np_w, np_h), border_radius=9)
-            surf.blit(plate, (nx, ny))
+            ny = WINDOW_H - 160
             wcol = wave["color"]
-            pygame.draw.rect(surf, wcol, (nx, ny, np_w, np_h), 3, border_radius=9)
-            pygame.draw.rect(surf, wcol, (nx + 5, ny + 6, 8, np_h - 12), border_radius=4)
+            draw_slant(surf, pygame.Rect(nx + 6, ny + 6, np_w, np_h), (0, 0, 0), 22, alpha=110)
+            draw_slant(surf, pygame.Rect(nx, ny, np_w, np_h), (8, 8, 12), 22, alpha=232)
+            draw_slant(surf, pygame.Rect(nx, ny, 36, np_h), wcol, 22)
+            draw_slant(surf, pygame.Rect(nx + 26, ny + np_h - 5, np_w - 30, 5), ctx.accent, 2)
 
             lead_id = wave["entries"][0]["roster_id"] if wave["entries"] else ""
             p_raw = portraits.get(lead_id)
-            tx = nx + 24
+            tx = nx + 50
             if p_raw is not None:
-                ps = pygame.transform.scale(p_raw, (76, 76))
-                surf.blit(ps, (nx + 22, ny + 10))
-                pygame.draw.rect(surf, wcol, (nx + 22, ny + 10, 76, 76), 2, border_radius=5)
-                tx = nx + 112
+                ps = pygame.transform.scale(p_raw, (82, 82))
+                surf.blit(ps, (nx + 40, ny + 9))
+                tx = nx + 136
 
-            badge = wave.get("badge", ctx.brand)
-            surf.blit(self.badge_font.render(badge, True, ctx.accent), (tx, ny + 10))
-            surf.blit(_render_fit(self.title_font, wave["title"], (252, 252, 255), np_w - (tx - nx) - 20), (tx, ny + 26))
-            surf.blit(_render_fit(self.sub_font, wave["subtitle"], (208, 224, 244), np_w - (tx - nx) - 20), (tx, ny + 58))
+            badge = str(wave.get("badge", ctx.brand)).upper()
+            surf.blit(tracked(badge, 11, wcol if sum(wcol[:3]) > 200 else (230, 230, 236), 3), (tx, ny + 10))
+            surf.blit(_render_fit(self.hero_font, str(wave["title"]).upper(), (255, 255, 255), np_w - (tx - nx) - 30), (tx, ny + 24))
+            surf.blit(_render_fit(self.sub_font, str(wave["subtitle"]).upper(), (196, 198, 210), np_w - (tx - nx) - 30), (tx, ny + 72))
         elif self.phase == "bell_ready":
-            box = pygame.Rect(WINDOW_W // 2 - 220, WINDOW_H // 2 - 46, 440, 92)
-            pygame.draw.rect(surf, (12, 16, 28), box, border_radius=12)
-            pygame.draw.rect(surf, ctx.accent, box, 3, border_radius=12)
-            bt = self.hero_font.render("RING THE BELL!!", True, (255, 238, 108))
-            surf.blit(bt, (box.centerx - bt.get_width() // 2, box.centery - bt.get_height() // 2))
+            headline_plate(surf, "RING THE BELL!", WINDOW_W // 2, WINDOW_H // 2 - 36, 52, ctx.accent)
 
-        sk = self.small_font.render("A / ENTER: NEXT ENTRANCE   |   START / ESC: SKIP TO BELL", True, (255, 232, 98))
-        surf.blit(sk, (WINDOW_W // 2 - sk.get_width() // 2, WINDOW_H - 26))
+        draw_prompt_bar(surf, _prompt_pairs([("A", "ENTER", "NEXT ENTRANCE"), ("START", "ESC", "SKIP TO BELL")]))
 
     def draw(self, surf: pygame.Surface, fb32: pygame.Surface, sim, portraits, font, small_font, big_font) -> None:
         if self.ctx is None:
@@ -862,11 +876,11 @@ class MatchResultsOverlay:
 
     def __init__(self) -> None:
         self.reset()
-        self.hero_font = pygame.font.SysFont("impact", 34)
-        self.title_font = pygame.font.SysFont("segoeui", 20, bold=True)
-        self.row_font = pygame.font.SysFont("segoeui", 15, bold=True)
-        self.small_font = pygame.font.SysFont("segoeui", 12, bold=True)
-        self.badge_font = pygame.font.SysFont("segoeui", 11, bold=True)
+        self.hero_font = display_font(36)
+        self.title_font = display_font(28)
+        self.row_font = ui_font(15)
+        self.small_font = ui_font(12)
+        self.badge_font = ui_font(11)
 
     def reset(self) -> None:
         self.armed: bool = False
@@ -903,6 +917,12 @@ class MatchResultsOverlay:
         if getattr(sim, "tournament_meta", None) is not None:
             self.actions = [
                 ("tournament", "CONTINUE TO KOTR BRACKET"),
+                ("home", "RETURN TO HOME"),
+            ]
+        elif getattr(sim, "booking_meta", None) is not None:
+            self.actions = [
+                ("booking", "CONTINUE TO BOOKING DESK"),
+                ("rematch", "REMATCH (EXHIBITION)"),
                 ("home", "RETURN TO HOME"),
             ]
         elif getattr(sim, "ppv_meta", None) is not None:
@@ -974,7 +994,7 @@ class MatchResultsOverlay:
         if key == pygame.K_r:
             return "rematch"
         if key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
-            for pref in ("tournament", "ppv_show", "career"):
+            for pref in ("tournament", "booking", "ppv_show", "career"):
                 if any(a[0] == pref for a in self.actions):
                     return pref
             return "setup"
@@ -986,7 +1006,7 @@ class MatchResultsOverlay:
         if act_pad in ("A", "START"):
             return self.actions[self.cursor][0]
         if act_pad in ("B", "BACK"):
-            for pref in ("tournament", "ppv_show", "career"):
+            for pref in ("tournament", "booking", "ppv_show", "career"):
                 if any(a[0] == pref for a in self.actions):
                     return pref
             return "setup"
@@ -1006,90 +1026,73 @@ class MatchResultsOverlay:
         winner = sim.match.winner
         ctx = self.ctx or build_event_context(sim, {"match_mode": sim.match_mode, "ring_theme": sim.ring_theme}, career_state=career_state)
 
-        # Keep celebrating wrestler partially visible behind a sleek dark translucent vignette!
+        # Keep the celebrating wrestler visible behind a dark broadcast vignette
         dim = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
-        dim.fill((6, 9, 18, 152))
+        dim.fill((0, 0, 0, 150))
         surf.blit(dim, (0, 0))
 
-        pw, ph = 840, 504
-        panel = pygame.Rect(WINDOW_W // 2 - pw // 2, WINDOW_H // 2 - ph // 2 + 8, pw, ph)
-        pygame.draw.rect(surf, (14, 18, 30), panel, border_radius=12)
-        pygame.draw.rect(surf, ctx.accent, panel, 3, border_radius=12)
+        pw, ph = 900, 520
+        panel = pygame.Rect(WINDOW_W // 2 - pw // 2, WINDOW_H // 2 - ph // 2 - 6, pw, ph)
+        modal_box(surf, panel, ctx.accent, alpha=238)
 
-        # Header Ribbon
-        hdr_r = pygame.Rect(panel.x + 2, panel.y + 2, pw - 4, 62)
-        pygame.draw.rect(surf, (20, 26, 42), hdr_r, border_top_left_radius=10, border_top_right_radius=10)
-        pygame.draw.line(surf, ctx.accent, (panel.x, hdr_r.bottom), (panel.right, hdr_r.bottom), 2)
-
-        headline = f"{ctx.brand}  —  OFFICIAL MATCH RESULT"
+        headline = "MATCH RESULT"
         if career_outcome is not None:
             if career_outcome.get("triple_crown"):
-                headline = "TRIPLE CROWN WWF CHAMPION!!"
+                headline = "TRIPLE CROWN WWF CHAMPION!"
             elif career_outcome.get("double_champion"):
-                headline = "DOUBLE CHAMPION CROWNED!!"
+                headline = "DOUBLE CHAMPION CROWNED!"
             elif career_outcome.get("crowned_champion"):
-                headline = "NEW WWF CHAMPION CROWNED!!"
+                headline = "AND NEW WWF CHAMPION!"
             elif career_outcome.get("defense_won"):
-                headline = "CHAMPIONSHIP SUCCESSFULLY RETAINED!!"
+                headline = "AND STILL CHAMPION!"
             elif career_outcome.get("title_lost"):
-                headline = "CHAMPIONSHIP CHANGED HANDS!"
+                headline = "THE TITLE HAS CHANGED HANDS!"
         elif winner is None and "draw" in (sim.telemetry.finish_reason or "").lower():
-            headline = "BROADWAY TIME-LIMIT DRAW!!"
+            headline = "TIME-LIMIT DRAW"
         elif sim.match_mode == "ROYAL RUMBLE":
-            headline = "ROYAL RUMBLE WINNER!!"
+            headline = "ROYAL RUMBLE WINNER"
         elif sim.match_mode == "LADDER":
-            headline = "LADDER MATCH CHAMPION!!"
+            headline = "LADDER MATCH WINNER"
 
-        ht = _render_fit(self.hero_font, headline, ctx.accent, pw - 44)
-        surf.blit(ht, (panel.centerx - ht.get_width() // 2, panel.y + 10))
+        surf.blit(tracked(f"{ctx.brand}  /  OFFICIAL RESULT".upper(), 11, (190, 192, 204), 3), (panel.x + 26, panel.y + 16))
+        ht = _render_fit(self.hero_font, headline, (255, 255, 255), pw - 52)
+        surf.blit(ht, (panel.x + 24, panel.y + 30))
 
-        # Winner Card (Left) + Match Stats Card (Right)
-        body_y = hdr_r.bottom + 14
-        w_card = pygame.Rect(panel.x + 22, body_y, 366, 224)
-        s_card = pygame.Rect(w_card.right + 18, body_y, pw - w_card.w - 62, 224)
-        pygame.draw.rect(surf, (20, 25, 40), w_card, border_radius=8)
-        pygame.draw.rect(surf, winner.color if winner else ctx.accent, w_card, 2, border_radius=8)
-        pygame.draw.rect(surf, (20, 25, 40), s_card, border_radius=8)
-        pygame.draw.rect(surf, (64, 78, 108), s_card, 1, border_radius=8)
-
-        # Winner portrait & identity
+        # Winner plate (left): tall portrait tile with WINNER tag
+        body_y = panel.y + 84
+        w_card = pygame.Rect(panel.x + 24, body_y, 380, 236)
+        s_card = pygame.Rect(w_card.right + 20, body_y, pw - w_card.w - 68, 236)
+        wcol = winner.color if winner else ctx.accent
+        _portrait_tile(surf, pygame.Rect(w_card.x, w_card.y, 150, w_card.h), wcol, portraits.get(winner.roster_id) if winner else None, 136, 12)
+        tx = w_card.x + 166
+        finish_s = _format_finish_method(sim.telemetry.finish_reason, sim.match_mode)
         if winner is not None:
             ent = ROSTER_BY_ID.get(winner.roster_id, ROSTER[0])
-            p_raw = portraits.get(winner.roster_id)
-            if p_raw is not None:
-                ps = pygame.transform.scale(p_raw, (112, 112))
-                pb = pygame.Rect(w_card.x + 14, w_card.y + 16, 112, 112)
-                pygame.draw.rect(surf, (10, 12, 20), pb.inflate(4, 4), border_radius=6)
-                surf.blit(ps, pb.topleft)
-                pygame.draw.rect(surf, winner.color, pb.inflate(4, 4), 2, border_radius=6)
-            tx = w_card.x + 140
-            surf.blit(self.badge_font.render("OFFICIAL WINNER", True, ctx.accent), (tx, w_card.y + 18))
+            _role_tag(surf, "WINNER", tx, w_card.y + 4, THEME["gold"])
             w_label = winner.name
             if sim.match_mode == "TAG TEAM":
                 mates = [w.name for w in sim.wrestlers if w.team_id == winner.team_id]
                 w_label = " & ".join(mates)
-            surf.blit(_render_fit(self.title_font, w_label, (252, 252, 255), w_card.right - tx - 12), (tx, w_card.y + 36))
-            surf.blit(_render_fit(self.small_font, ent["nickname"], winner.color, w_card.right - tx - 12), (tx, w_card.y + 68))
-            finish_s = _format_finish_method(sim.telemetry.finish_reason, sim.match_mode)
-            surf.blit(self.badge_font.render("FINISH:", True, (162, 178, 204)), (tx, w_card.y + 92))
-            surf.blit(_render_fit(self.small_font, finish_s, (124, 242, 168), w_card.right - tx - 12), (tx, w_card.y + 108))
+            surf.blit(_render_fit(self.title_font, w_label.upper(), (255, 255, 255), w_card.right - tx), (tx, w_card.y + 30))
+            surf.blit(_render_fit(self.small_font, ent["nickname"].upper(), wcol, w_card.right - tx), (tx, w_card.y + 68))
+            surf.blit(tracked("METHOD", 10, (150, 152, 166), 2), (tx, w_card.y + 96))
+            surf.blit(_render_fit(self.row_font, finish_s.upper(), THEME["live"], w_card.right - tx), (tx, w_card.y + 110))
         else:
-            finish_s = _format_finish_method(sim.telemetry.finish_reason, sim.match_mode)
-            surf.blit(self.title_font.render("OFFICIAL DRAW", True, (255, 224, 96)), (w_card.x + 24, w_card.y + 38))
-            surf.blit(_render_fit(self.small_font, finish_s, (196, 214, 238), w_card.w - 48), (w_card.x + 24, w_card.y + 74))
+            _role_tag(surf, "NO CONTEST", tx, w_card.y + 4, (70, 72, 86))
+            surf.blit(self.title_font.render("DRAW", True, (255, 255, 255)), (tx, w_card.y + 30))
+            surf.blit(_render_fit(self.small_font, finish_s.upper(), (196, 198, 210), w_card.right - tx), (tx, w_card.y + 72))
 
-        # Championship belt ceremony visual inside winner card when title/ladder is on the line
         if ctx.belt_kind:
             belt_ok = True
             if career_outcome is not None and not career_outcome.get("won", True):
                 belt_ok = False
-            draw_championship_belt(surf, pygame.Rect(w_card.centerx - 88, w_card.bottom - 72, 176, 56), ctx.belt_kind, unlocked=belt_ok)
+            draw_championship_belt(surf, pygame.Rect(tx - 6, w_card.bottom - 76, 210, 60), ctx.belt_kind, unlocked=belt_ok)
         else:
-            st_l = _render_fit(self.small_font, f"{sim.match_mode}  •  {sim.ring_theme}", (192, 208, 232), w_card.w - 28)
-            surf.blit(st_l, (w_card.centerx - st_l.get_width() // 2, w_card.bottom - 42))
+            st_l = _render_fit(self.small_font, f"{sim.match_mode}  /  {sim.ring_theme}".upper(), (176, 178, 192), w_card.right - tx)
+            surf.blit(st_l, (tx, w_card.bottom - 30))
 
-        # Authoritative Match Statistics Panel
-        surf.blit(self.row_font.render("OFFICIAL MATCH TELEMETRY", True, ctx.accent), (s_card.x + 16, s_card.y + 12))
+        # Match statistics (right): tracked header + zebra rows
+        surf.blit(tracked("MATCH STATS", 11, ctx.accent if sum(ctx.accent) > 200 else (230, 230, 236), 3), (s_card.x, s_card.y + 4))
         telem = sim.telemetry.summary()
         mins = int(sim.match_elapsed // 60)
         secs = int(sim.match_elapsed % 60)
@@ -1105,7 +1108,7 @@ class MatchResultsOverlay:
                 ("WINNER ENTRY #", f"#{rst.get('entry_no', 1)}   (SURVIVED {surv // 60:02d}:{surv % 60:02d})"),
                 ("WINNER ELIMINATIONS", f"{rst.get('eliminations', 0)}"),
                 ("MOST ELIMINATIONS", f"{top_n} ({top_k})"),
-                ("TOTAL ELIMINATED", f"{sim.rumble.eliminations_total} / 23"),
+                ("TOTAL ELIMINATED", f"{sim.rumble.eliminations_total} / {max(1, sim.rumble.size - 1)}"),
             ])
         else:
             hit_pct = int(round(telem["hit_rate"] * 100.0))
@@ -1116,14 +1119,20 @@ class MatchResultsOverlay:
                 ("ROPE BREAKS", f"{telem['rope_breaks']}"),
             ])
 
-        sy = s_card.y + 42
-        for k_s, v_s in stat_rows:
-            surf.blit(self.small_font.render(k_s, True, (158, 174, 200)), (s_card.x + 16, sy))
-            vt = _render_fit(self.small_font, v_s, (244, 248, 255), s_card.w - 178)
-            surf.blit(vt, (s_card.x + 168, sy))
-            sy += 28
+        sy = s_card.y + 26
+        row_h = 34
+        for ri, (k_s, v_s) in enumerate(stat_rows):
+            rr = pygame.Rect(s_card.x, sy, s_card.w, row_h - 4)
+            zebra = pygame.Surface(rr.size, pygame.SRCALPHA)
+            zebra.fill((255, 255, 255, 12 if ri % 2 == 0 else 5))
+            surf.blit(zebra, rr.topleft)
+            kt = self.small_font.render(k_s, True, (150, 152, 166))
+            surf.blit(kt, (rr.x + 10, rr.centery - kt.get_height() // 2))
+            vt = _render_fit(self.row_font, v_s.upper(), (246, 246, 250), rr.w - 190)
+            surf.blit(vt, (rr.right - 10 - vt.get_width(), rr.centery - vt.get_height() // 2))
+            sy += row_h
 
-        # RC3 5-Star Classic Match Rating & Moment of the Match Ribbon
+        # Star rating & moment of the match
         rating = self.rating or compute_match_rating(
             sim.telemetry,
             sim.match_elapsed,
@@ -1132,57 +1141,43 @@ class MatchResultsOverlay:
             is_title_match=ctx.is_title_match,
             participants=max(2, len(getattr(sim, "wrestlers", []))),
         )
-        rate_r = pygame.Rect(panel.x + 22, w_card.bottom + 12, pw - 44, 58)
-        pygame.draw.rect(surf, (24, 26, 42), rate_r, border_radius=8)
+        rate_r = pygame.Rect(panel.x + 24, w_card.bottom + 14, pw - 48, 60)
         is_classic = rating.stars >= 4.0
-        pygame.draw.rect(surf, (255, 214, 58) if is_classic else (92, 114, 152), rate_r, 2, border_radius=8)
+        draw_slant(surf, rate_r, (0, 0, 0), 14, alpha=150)
+        draw_slant(surf, pygame.Rect(rate_r.x, rate_r.bottom - 3, rate_r.w - 2, 3), THEME["gold"] if is_classic else (70, 72, 86), 1)
+        surf.blit(tracked("MATCH RATING", 10, (150, 152, 166), 2), (rate_r.x + 24, rate_r.y + 6))
+        star_w = draw_star_rating(surf, rate_r.x + 24, rate_r.y + 24, rating.stars, star_sz=24, gap=5)
+        grade_s = f"{rating.stars_text}   {rating.grade}  ({rating.score_pct}%)".upper()
+        gt = _render_fit(self.title_font, grade_s, THEME["gold"] if is_classic else (246, 246, 250), 330)
+        surf.blit(gt, (rate_r.x + 40 + star_w, rate_r.y + 14))
+        mx = rate_r.x + 40 + star_w + gt.get_width() + 24
+        surf.blit(tracked("MOMENT OF THE MATCH", 10, (150, 152, 166), 2), (mx, rate_r.y + 8))
+        mom_t = _render_fit(self.small_font, str(rating.moment_of_match).upper(), (236, 236, 242), max(40, rate_r.right - mx - 20))
+        surf.blit(mom_t, (mx, rate_r.y + 28))
 
-        star_w = draw_star_rating(surf, rate_r.x + 14, rate_r.y + 9, rating.stars, star_sz=18, gap=4)
-        grade_s = f"{rating.stars_text} / 5.00   —   {rating.grade}  ({rating.score_pct}%)"
-        gt = _render_fit(self.row_font, grade_s, (255, 236, 118) if is_classic else (232, 240, 252), rate_r.w - star_w - 36)
-        surf.blit(gt, (rate_r.x + 24 + star_w, rate_r.y + 8))
-
-        mom_s = f"MOMENT OF THE MATCH:  {rating.moment_of_match}"
-        mom_t = _render_fit(self.small_font, mom_s, (148, 224, 252), rate_r.w - 28)
-        surf.blit(mom_t, (rate_r.x + 14, rate_r.y + 34))
-
-        # Career Progression / Save Error Strip cleanly above action buttons
-        strip_y = rate_r.bottom + 10
-        strip_r = pygame.Rect(panel.x + 22, strip_y, pw - 44, 32)
+        # Career progression / save-error strip
+        strip_r = pygame.Rect(panel.x + 24, rate_r.bottom + 10, pw - 48, 30)
         save_err = getattr(career_state, "last_save_error", "") if career_state is not None else ""
         if save_err and sim.career_meta is not None:
-            pygame.draw.rect(surf, (62, 18, 22), strip_r, border_radius=6)
-            pygame.draw.rect(surf, (244, 88, 76), strip_r, 2, border_radius=6)
-            msg = f"CAREER SAVE ERROR: {save_err}"
-            mc = (255, 212, 198)
+            sc, msg, mc = THEME["danger"], f"CAREER SAVE ERROR: {save_err}", (255, 212, 198)
         elif career_outcome is not None and career_state is not None:
-            pygame.draw.rect(surf, (22, 30, 46), strip_r, border_radius=6)
-            pygame.draw.rect(surf, ctx.accent, strip_r, 1, border_radius=6)
-            msg = f"{career_outcome.get('message', '')}   |   RECORD: {career_state.wins}W-{career_state.losses}L"
-            mc = (255, 236, 118)
+            sc, msg, mc = THEME["gold"], f"{career_outcome.get('message', '')}   |   RECORD: {career_state.wins}W-{career_state.losses}L", (255, 255, 255)
         else:
-            pygame.draw.rect(surf, (18, 24, 36), strip_r, border_radius=6)
-            pygame.draw.rect(surf, (56, 68, 96), strip_r, 1, border_radius=6)
-            msg = f"{ctx.stakes_title}  •  THANK YOU FOR WATCHING {ctx.brand}!"
-            mc = (206, 220, 240)
-        mt = _render_fit(self.small_font, msg, mc, strip_r.w - 24)
-        surf.blit(mt, (strip_r.centerx - mt.get_width() // 2, strip_r.centery - mt.get_height() // 2))
+            sc, msg, mc = ctx.accent, f"{ctx.stakes_title}  •  THANK YOU FOR WATCHING {ctx.brand}!", (206, 208, 220)
+        draw_slant(surf, pygame.Rect(strip_r.x, strip_r.y, 10, strip_r.h), sc, 6)
+        mt = _render_fit(self.small_font, msg.upper(), mc, strip_r.w - 30)
+        surf.blit(mt, (strip_r.x + 22, strip_r.centery - mt.get_height() // 2))
 
-        # Horizontal Next-Action Buttons
+        # Next-action buttons
         n_act = len(self.actions)
-        btn_y = strip_r.bottom + 16
+        btn_y = strip_r.bottom + 12
         gap = 14
-        btn_w = (pw - 44 - (n_act - 1) * gap) // max(1, n_act)
+        btn_w = (pw - 48 - (n_act - 1) * gap) // max(1, n_act)
         for idx, (aid, label) in enumerate(self.actions):
-            sel = (idx == self.cursor)
-            br = pygame.Rect(panel.x + 22 + idx * (btn_w + gap), btn_y, btn_w, 44)
-            bg = (52, 46, 22) if (sel and idx == 0) else ((36, 50, 82) if sel else (22, 26, 40))
-            bd = (255, 224, 68) if sel else (56, 68, 96)
-            pygame.draw.rect(surf, bg, br, border_radius=7)
-            pygame.draw.rect(surf, bd, br, 3 if sel else 1, border_radius=7)
-            prefix = "> " if sel else ""
-            bt = _render_fit(self.row_font, prefix + label, (255, 242, 138) if sel else (220, 230, 244), btn_w - 18)
-            surf.blit(bt, (br.centerx - bt.get_width() // 2, br.centery - bt.get_height() // 2))
+            br = pygame.Rect(panel.x + 24 + idx * (btn_w + gap), btn_y, btn_w, 42)
+            option_row(surf, br, label, idx == self.cursor, ctx.accent, self.row_font)
 
-        foot = self.small_font.render("LEFT/RIGHT: Choose Next Action   |   A / ENTER: Confirm   |   R: Rematch", True, (162, 178, 202))
-        surf.blit(foot, (panel.centerx - foot.get_width() // 2, panel.bottom - 22))
+        if INPUT.device == "pad":
+            draw_prompt_bar(surf, [("D-PAD", "CHOOSE"), ("A", "CONFIRM"), ("B", "BACK")])
+        else:
+            draw_prompt_bar(surf, [("LEFT / RIGHT", "CHOOSE"), ("ENTER", "CONFIRM"), ("R", "REMATCH")])

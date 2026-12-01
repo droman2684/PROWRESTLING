@@ -1,4 +1,4 @@
-"""Run all 25 verification gate scripts sequentially and fail-fast on any non-zero exit."""
+"""Run all 49 verification gate scripts sequentially and fail-fast on any non-zero exit."""
 
 from __future__ import annotations
 
@@ -33,9 +33,57 @@ SUITES = (
     "test_phase5_modes_ai_gate.py",
     "test_royal_rumble_moves_gate.py",
     "test_career_mode_gate.py",
+    "test_sprint1_unlocks_gate.py",
+    "test_sprint2_personality_ai_gate.py",
+    "test_sprint3_season_animation_gate.py",
+    "test_pack01_basics_gate.py",
+    "test_pack02_running_gate.py",
+    "test_pack03_grapples_gate.py",
+    "test_pack04_rear_gate.py",
+    "test_pack05_ground_gate.py",
+    "test_pack06_aerial_gate.py",
+    "test_pack07_heel_tag_gate.py",
+    "test_pack08_finishers_gate.py",
+    "test_opponent_facing_lock_gate.py",
+    "test_3d_depth_phases12_gate.py",
+    "test_weapon_parity_gate.py",
+    "test_booking_mode_gate.py",
+    "test_universe2_foundation_gate.py",
+    "test_universe2_steps4_7_gate.py",
     "test_render3d_phase1_gate.py",
     "test_render3d_phase2_gate.py",
+    "test_render3d_phase3_gate.py",
+    "test_render3d_phase45_gate.py",
+    "test_render3d_phase67_gate.py",
+    "test_render3d_phase8_gate.py",
+    "test_render3d_phase9_gate.py",
+    "test_render3d_phase10_gate.py",
+    "test_active_roster_gate.py",
+    "test_render3d_rc1_rc2_gate.py",
+    "test_render3d_rc3_rc4_gate.py",
+    "test_render3d_rc5_rc6_gate.py",
+    "test_render3d_rc7_gate.py",
+    "test_render3d_rc8_rc9_gate.py",
+    "test_render3d_rc10_gate.py",
+    "test_render3d_rc11_gate.py",
+    "test_render3d_rc12_gate.py",
 )
+
+
+# The game plays with the active roster (assets/roster_active.json, 10 legends for now). The legacy
+# content gates verify every *stored* legend's sprites, moves and data, so they run against the
+# full stored roster; the 3D gates and the active-roster gate run as the game does.
+ACTIVE_ROSTER_GATES = ("test_render3d_", "test_active_roster_gate")
+
+
+def gate_env(script: str) -> dict:
+    env = dict(os.environ)
+    env.setdefault("SDL_AUDIODRIVER", "dummy")      # always test on mute
+    if not script.startswith(ACTIVE_ROSTER_GATES):
+        env["FPSPW_FULL_ROSTER"] = "1"
+    else:
+        env.pop("FPSPW_FULL_ROSTER", None)
+    return env
 
 
 def main() -> None:
@@ -43,7 +91,7 @@ def main() -> None:
     for script in SUITES:
         path = os.path.join(TESTS_DIR, script)
         print(f"\n================ RUNNING {script} ================", flush=True)
-        res = subprocess.run([sys.executable, path], cwd=ROOT)
+        res = subprocess.run([sys.executable, path], cwd=ROOT, env=gate_env(script))
         if res.returncode != 0:
             print(f"\nFAILED: {script} exited with code {res.returncode}", flush=True)
             sys.exit(res.returncode)

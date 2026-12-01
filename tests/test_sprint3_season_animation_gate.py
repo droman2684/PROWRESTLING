@@ -261,7 +261,7 @@ def test_4_interlocking_submissions_live_plates_and_magenta_prop_loader() -> Non
 
 def test_5_global_invariants_preserved() -> None:
     assert CACHE_VERSION == 26, f"CACHE_VERSION changed: {CACHE_VERSION}"
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert len(SEASON_CALENDAR) == 12
     assert len(CAREER_MANAGERS_BY_ID) == 5
     assert len(CAREER_PROMO_ACTIONS) == 4

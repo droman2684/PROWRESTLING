@@ -136,7 +136,7 @@ def _build_synthetic_pack07_sheet(path: str) -> None:
 def test_1_pack07_magenta_sidecar_loader_and_fallbacks() -> None:
     assert CACHE_VERSION == 26
     assert PACK07_V2_CACHE_VERSION == 1
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert len(PACK07_ACTIVE_KEYS) == 44
     assert len(PACK07_RESERVED_KEYS) == 4
     assert PACK07_RESERVED_KEYS == {"p07_pad_r5c4", "p07_pad_r5c5", "p07_pad_r5c6", "p07_pad_r5c7"}
@@ -345,7 +345,7 @@ def test_4_tag_team_3_actor_double_clothesline_and_hart_attack() -> None:
 
 def test_5_global_invariants_and_locked_slots() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
 
     assert "POWERSLAM" not in MOVE_DEFS and "NECKBREAKER" not in MOVE_DEFS and "BELLY-TO-BELLY" not in MOVE_DEFS
     assert "BELLY-TO-BELLY" not in ROYAL_RUMBLE_STANDARD_MOVES

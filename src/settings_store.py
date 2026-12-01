@@ -13,6 +13,7 @@ HUD_MODES: tuple[str, ...] = ("CLASSIC", "ALL")
 AI_DIFF_OPTIONS: tuple[str, ...] = ("EASY", "NORMAL", "HARD")
 DISPLAY_MODES: tuple[str, ...] = ("WINDOWED", "BORDERLESS", "FULLSCREEN")
 GRAPPLE_LOADOUT_MODES: tuple[str, ...] = ("CLASSIC", "SIGNATURE")
+MATCH_VIEWS: tuple[str, ...] = ("CLASSIC 2D", "SIM 3D")
 
 
 def _clamp_vol(val: Any, default: float) -> float:
@@ -68,6 +69,7 @@ class GameSettings:
     integer_scale: bool = False
     grapple_loadout_mode: str = "CLASSIC"  # "CLASSIC" (4-tier master) or "SIGNATURE" (24 legend kits)
     instant_replay: bool = True       # RC3: Slow-mo highlight replay on finishers & table crashes
+    match_view: str = "CLASSIC 2D"    # "CLASSIC 2D" (arcade sprites) or "SIM 3D" (3D sim style)
 
     def reset_defaults(self) -> None:
         fresh = GameSettings()
@@ -94,6 +96,7 @@ class GameSettings:
         self.integer_scale = _coerce_bool(data.get("integer_scale"), self.integer_scale)
         self.grapple_loadout_mode = _coerce_choice(data.get("grapple_loadout_mode"), GRAPPLE_LOADOUT_MODES, self.grapple_loadout_mode)
         self.instant_replay = _coerce_bool(data.get("instant_replay"), self.instant_replay)
+        self.match_view = _coerce_choice(data.get("match_view"), MATCH_VIEWS, self.match_view)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

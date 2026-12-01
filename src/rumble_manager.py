@@ -16,6 +16,9 @@ import math
 import random
 import pygame
 
+from broadcast_ui import modal_box, modal_title, option_row, slant_meter, text_plate, tracked
+from ui_kit import THEME, display_font, draw_slant, render_fit
+
 from animator import FloatingCallout
 from ai_brain import get_ai_profile
 from combat_rules import MASH_MIN_TAP_INTERVAL
@@ -24,6 +27,25 @@ from roster import ROSTER, ROSTER_BY_ID
 WINDOW_W, WINDOW_H = 1280, 720
 RUMBLE_ENTRY_SLOTS = ("#1 IRONMAN", "#10 MID", "#18 LATE", "RANDOM")
 RUMBLE_INTERVALS = ("20s FAST", "25s CLASSIC", "12s TURBO")
+RUMBLE_SIZES = (10, 20, 30)            # the only Royal Rumble sizes offered
+DEFAULT_RUMBLE_SIZE = 20
+
+
+def coerce_rumble_size(value) -> int:
+    """Snap any requested size to an allowed one (10, 20 or 30), capped by the roster size."""
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        v = DEFAULT_RUMBLE_SIZE
+    size = min(RUMBLE_SIZES, key=lambda s: (abs(s - v), s))
+    while size > len(ROSTER) and size > RUMBLE_SIZES[0]:
+        size = RUMBLE_SIZES[RUMBLE_SIZES.index(size) - 1]
+    return size
+
+
+def available_rumble_sizes() -> tuple[int, ...]:
+    """Sizes the active roster can fill (10 / 20 / 30); always at least the 10-man."""
+    return tuple(s for s in RUMBLE_SIZES if s <= len(ROSTER)) or RUMBLE_SIZES[:1]
 
 
 def parse_rumble_interval(label: str) -> float:
@@ -123,12 +145,18 @@ class RopeElimination:
         elif self.side == "right":
             self.victim.x = max_x - 4.0
             self.attacker.x = max_x - 56.0
+        elif self.side == "bottom":
+            self.victim.y = ring.max_y - 2.0
+            self.attacker.y = ring.max_y - 28.0
         else:
             self.victim.y = ring.min_y + 2.0
             self.attacker.y = ring.min_y + 28.0
         wobble = math.sin(self.timer * 24.0) * 4.0
         self.victim.z = 34.0 + self.meter * 24.0 + wobble
-        self.attacker.y = self.victim.y + 4.0 if self.side != "top" else ring.min_y + 28.0
+        if self.side == "bottom":
+            self.attacker.y = ring.max_y - 28.0
+        else:
+            self.attacker.y = self.victim.y + 4.0 if self.side != "top" else ring.min_y + 28.0
 
         # CPU mashing calibrated to active AIDifficultyProfile
         if self.attacker.control == "CPU":
@@ -161,6 +189,8 @@ class RopeElimination:
             self.victim.z = 0.0
             self.victim.x += push * 44.0
             self.victim.y = max(ring.min_y + (64.0 if self.side == "top" else 24.0), self.victim.y)
+            if self.side == "bottom":
+                self.victim.y = min(ring.max_y - 64.0, self.victim.y)
             self.victim.damage = min(100.0, self.victim.damage + 2.0)
             self.victim.start_state("idle")
             self.victim.wakeup_guard = 0.55
@@ -180,19 +210,12 @@ class RopeElimination:
         sx, sy = camera.world_to_screen(self.anchor_x, self.anchor_y - 165.0) if camera is not None else (self.anchor_x, self.anchor_y - 165.0)
         cx = max(175, min(WINDOW_W - 175, int(sx)))
         by = max(104, int(sy))
-        lbl = font.render("OVER THE TOP ROPE!! — MASH A / X!", True, (255, 224, 72))
-        tp = pygame.Rect(cx - lbl.get_width() // 2 - 8, by - 24, lbl.get_width() + 16, 20)
-        pygame.draw.rect(screen, (14, 18, 26), tp, border_radius=4)
-        pygame.draw.rect(screen, (238, 72, 64), tp, 1, border_radius=4)
-        screen.blit(lbl, (tp.x + 8, tp.y + 2))
-
-        bw, bh = 196, 16
+        text_plate(screen, "OVER THE TOP ROPE!!  MASH A / X!", font, cx, by - 28, (255, 255, 255), tag="ELIM")
+        bw, bh = 196, 14
         bx = cx - bw // 2
-        pygame.draw.rect(screen, (14, 16, 22), (bx - 3, by - 3, bw + 6, bh + 6), border_radius=5)
-        pygame.draw.rect(screen, (48, 178, 96), (bx, by, bw, bh), border_radius=3)
+        slant_meter(screen, pygame.Rect(bx, by, bw, bh), self.meter, THEME["danger"], back=(48, 178, 96))
         danger_w = int(bw * self.meter)
-        pygame.draw.rect(screen, (232, 54, 58), (bx, by, danger_w, bh), border_radius=3)
-        pygame.draw.line(screen, (255, 255, 255), (bx + danger_w, by - 2), (bx + danger_w, by + bh + 2), 3)
+        pygame.draw.line(screen, (255, 255, 255), (bx + danger_w, by - 3), (bx + danger_w, by + bh + 2), 3)
 
 
 class RumbleManager:
@@ -204,6 +227,7 @@ class RumbleManager:
         self.reset()
 
     def reset(self) -> None:
+        self.size = getattr(self, "size", DEFAULT_RUMBLE_SIZE)
         self.active = False
         self.queue: list[tuple[int, str]] = []
         self.stats: dict[str, dict] = {}
@@ -227,9 +251,11 @@ class RumbleManager:
         self.elim_banner = ""
         self.elim_banner_timer = 0.0
 
-    def setup(self, player_id: str, entry_slot_label: str, interval_label: str) -> list[tuple[int, str, str]]:
-        """Build 24-Legend shuffled queue & return the opening 2 entrants [(entry_no, wid, ctrl), ...]."""
+    def setup(self, player_id: str, entry_slot_label: str, interval_label: str,
+              size: int = DEFAULT_RUMBLE_SIZE) -> list[tuple[int, str, str]]:
+        """Build a 10 / 20 / 30-man shuffled queue & return the opening 2 entrants [(entry_no, wid, ctrl), ...]."""
         self.reset()
+        self.size = coerce_rumble_size(size)
         self.active = True
         self.player_id = player_id
         self.interval = parse_rumble_interval(interval_label)
@@ -238,18 +264,19 @@ class RumbleManager:
         if entry_slot_label.startswith("#1 "):
             p_slot = 1
         elif entry_slot_label.startswith("#10"):
-            p_slot = 10
+            p_slot = min(10, self.size)
         elif entry_slot_label.startswith("#18"):
-            p_slot = 18
+            p_slot = min(18, self.size)
         else:
-            p_slot = self.rng.randint(1, 20)
+            p_slot = self.rng.randint(1, self.size)
         self.player_entry_no = p_slot
 
         others = [r["id"] for r in ROSTER if r["id"] != player_id]
         self.rng.shuffle(others)
+        others = others[: self.size - 1]
         order: list[str] = []
         idx_o = 0
-        for slot in range(1, len(ROSTER) + 1):
+        for slot in range(1, self.size + 1):
             if slot == p_slot:
                 order.append(player_id)
             else:
@@ -305,6 +332,8 @@ class RumbleManager:
             return "right"
         if w.y <= ring.min_y + 42.0:
             return "top"
+        if getattr(ring, "sim_style", "") == "sim3d" and w.y >= ring.max_y - 42.0:
+            return "bottom"           # the camera-side ropes exist in the 3D ring
         return None
 
     def try_start_rope_elim(self, attacker, victim, ring, sfx, match=None) -> bool:
@@ -378,6 +407,9 @@ class RumbleManager:
         elif side == "right":
             victim.vx, victim.vy = 340.0, 95.0
             ring.trigger_rope_bounce("right", 58.0)
+        elif side == "bottom":
+            victim.vx, victim.vy = self.rng.choice((-180.0, 180.0)), 160.0
+            ring.trigger_rope_bounce("bottom", 58.0)
         else:
             victim.vx, victim.vy = self.rng.choice((-180.0, 180.0)), -160.0
             ring.trigger_rope_bounce("top", 58.0)
@@ -525,23 +557,20 @@ class RumbleManager:
             cd_str = f"NEXT ENTRANT #{self.queue[0][0]} IN:  {sec:02d}s"
             cd_col = (255, 88, 72) if sec <= 5 else (255, 228, 86)
         else:
-            cd_str = f"ALL {len(ROSTER)} LEGENDS ENTERED!"
+            cd_str = f"ALL {self.size} LEGENDS ENTERED!"
             cd_col = (112, 236, 152)
 
-        info_s = f"ROYAL RUMBLE   |   IN RING: {act_n}/6   |   REMAINING: {rem}/{len(ROSTER)}   |   {cd_str}"
-        itxt = small_font.render(info_s, True, cd_col)
-        ipill = pygame.Rect(WINDOW_W // 2 - itxt.get_width() // 2 - 14, 58, itxt.get_width() + 28, 22)
-        pygame.draw.rect(screen, (12, 16, 26), ipill, border_radius=5)
-        pygame.draw.rect(screen, (232, 62, 152), ipill, 1, border_radius=5)
-        screen.blit(itxt, (ipill.x + 14, ipill.y + 4))
+        info_s = f"ROYAL RUMBLE   |   IN RING: {act_n}/6   |   REMAINING: {rem}/{self.size}   |   {cd_str}"
+        info_s = info_s.replace("ROYAL RUMBLE   |   ", "")
+        text_plate(screen, info_s, small_font, WINDOW_W // 2, 58, cd_col, tag="ROYAL RUMBLE", height=22)
 
         # Big Dramatic 10..9..8..3..2..1 Countdown Box (cleanly below status bar!)
         if self.queue and not self.ring_full_paused and 0.0 < self.countdown <= 10.0:
             sec = max(1, int(math.ceil(self.countdown)))
             cbox = pygame.Rect(WINDOW_W // 2 - 42, 86, 84, 40)
-            pygame.draw.rect(screen, (22, 12, 16), cbox, border_radius=8)
-            pygame.draw.rect(screen, (255, 82, 68) if sec <= 3 else (255, 224, 68), cbox, 3, border_radius=8)
-            ct = big_font.render(str(sec), True, (255, 242, 124))
+            draw_slant(screen, cbox, (8, 8, 12), 12, alpha=230)
+            draw_slant(screen, pygame.Rect(cbox.x, cbox.bottom - 4, cbox.w - 2, 4), THEME["danger"] if sec <= 3 else THEME["gold"], 2)
+            ct = display_font(30).render(str(sec), True, (255, 255, 255))
             screen.blit(ct, (cbox.centerx - ct.get_width() // 2, cbox.centery - ct.get_height() // 2))
 
         # Compact Non-Blocking PPV Entrant Nameplate Lower-Third (does NOT cover live ring action!)
@@ -552,65 +581,52 @@ class RumbleManager:
             plate_w, plate_h = 420, 48
             px = WINDOW_W // 2 - plate_w // 2
             py = WINDOW_H - 108
-            bg_p = pygame.Surface((plate_w, plate_h), pygame.SRCALPHA)
-            pygame.draw.rect(bg_p, (12, 16, 28, 226), (0, 0, plate_w, plate_h), border_radius=7)
-            screen.blit(bg_p, (px, py))
-            pygame.draw.rect(screen, e_col, (px, py, plate_w, plate_h), 2, border_radius=7)
-            pygame.draw.rect(screen, e_col, (px + 4, py + 4, 6, plate_h - 8), border_radius=3)
-            bt = font.render(self.banner_entrant, True, (255, 238, 108))
-            st_e = small_font.render(e_nick, True, (214, 226, 244))
-            screen.blit(bt, (px + 18, py + 6))
-            screen.blit(st_e, (px + 18, py + 26))
+            draw_slant(screen, pygame.Rect(px, py, plate_w, plate_h), (8, 8, 12), 14, alpha=228)
+            draw_slant(screen, pygame.Rect(px, py, 26, plate_h), e_col, 14)
+            draw_slant(screen, pygame.Rect(px + 20, py + plate_h - 3, plate_w - 22, 3), THEME["accent"], 1)
+            bt = render_fit(display_font(22), self.banner_entrant.upper(), (255, 255, 255), plate_w - 60)
+            st_e = render_fit(small_font, e_nick.upper(), (200, 202, 214), plate_w - 60)
+            screen.blit(bt, (px + 38, py + 3))
+            screen.blit(st_e, (px + 38, py + 28))
 
         # Elimination Banner (sits cleanly below status bar / countdown without overlap!)
         if self.elim_banner_timer > 0.0 and self.elim_banner:
             ey = 132 if (self.queue and not self.ring_full_paused and 0.0 < self.countdown <= 10.0) else 86
-            et = font.render(self.elim_banner, True, (255, 138, 122))
-            ep = pygame.Rect(WINDOW_W // 2 - et.get_width() // 2 - 14, ey, et.get_width() + 28, 24)
-            pygame.draw.rect(screen, (26, 12, 16), ep, border_radius=5)
-            pygame.draw.rect(screen, (238, 72, 68), ep, 1, border_radius=5)
-            screen.blit(et, (ep.x + 14, ep.y + 4))
+            text_plate(screen, self.elim_banner, font, WINDOW_W // 2, ey, (255, 255, 255), tag="ELIMINATED", height=24)
 
         # Skip-to-my-entry hint if player picked a late slot (#10 / #18 / Random)
         if not self.player_entered and not self.spectating and not self.p1_eliminated_menu:
-            sk = font.render(f"YOUR ENTRY IS #{self.player_entry_no} ({ROSTER_BY_ID[self.player_id]['name']}) — PRESS F / RB TO FAST-FORWARD TO YOUR ENTRY!", True, (255, 232, 96))
-            sp = pygame.Rect(WINDOW_W // 2 - sk.get_width() // 2 - 14, WINDOW_H - 56, sk.get_width() + 28, 24)
-            pygame.draw.rect(screen, (14, 18, 28), sp, border_radius=5)
-            pygame.draw.rect(screen, (255, 214, 64), sp, 1, border_radius=5)
-            screen.blit(sk, (sp.x + 14, sp.y + 4))
+            text_plate(
+                screen, f"YOUR ENTRY IS #{self.player_entry_no} ({ROSTER_BY_ID[self.player_id]['name']}) — PRESS F / RB TO FAST-FORWARD",
+                font, WINDOW_W // 2, WINDOW_H - 56, (255, 255, 255), accent=THEME["gold"], tag="ON DECK", height=24,
+            )
 
         # Player Early-Elimination Arcade Choice Menu!
         if self.p1_eliminated_menu:
             box = pygame.Rect(WINDOW_W // 2 - 220, WINDOW_H // 2 - 104, 440, 208)
-            pygame.draw.rect(screen, (14, 18, 28), box, border_radius=10)
-            pygame.draw.rect(screen, (238, 72, 68), box, 3, border_radius=10)
-            hdr = big_font.render("YOU WERE ELIMINATED!!", True, (255, 112, 92))
-            screen.blit(hdr, (box.centerx - hdr.get_width() // 2, box.y + 16))
+            modal_box(screen, box, THEME["danger"], dim_screen=True)
+            modal_title(screen, box, "YOU WERE ELIMINATED!", 28)
             opts = ("TAKE OVER NEXT / ACTIVE LEGEND", "SPECTATE THE FINISH", "RESTART ROYAL RUMBLE")
             for idx, opt in enumerate(opts):
                 orct = pygame.Rect(box.x + 28, box.y + 64 + idx * 42, box.w - 56, 34)
-                is_sel = (idx == self.menu_cursor)
-                pygame.draw.rect(screen, (46, 56, 84) if is_sel else (24, 28, 40), orct, border_radius=6)
-                pygame.draw.rect(screen, (255, 218, 68) if is_sel else (58, 68, 86), orct, 2 if is_sel else 1, border_radius=6)
-                ot = font.render((">  " if is_sel else "   ") + opt, True, (255, 236, 112) if is_sel else (210, 220, 232))
-                screen.blit(ot, (orct.x + 14, orct.y + 8))
+                option_row(screen, orct, opt, idx == self.menu_cursor, THEME["danger"], font)
 
         # End-of-Rumble Winner & Stats Scoreboard (suppressed once unified M4 PPV Results Panel is visible!)
         if winner is not None and not suppress_winner_box:
             st = self.stats.get(winner.roster_id, {})
             top_name, top_elims = self.top_eliminator()
             surv = int(max(0.0, elapsed - (st.get("enter_time") or 0.0)))
-            box = pygame.Rect(WINDOW_W // 2 - 260, 148, 520, 162)
-            pygame.draw.rect(screen, (14, 18, 28), box, border_radius=10)
-            pygame.draw.rect(screen, (255, 214, 64), box, 3, border_radius=10)
-            t1 = big_font.render(f"ROYAL RUMBLE WINNER: {winner.name}!!", True, (255, 232, 86))
-            screen.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 14))
+            box = pygame.Rect(WINDOW_W // 2 - 280, 148, 560, 172)
+            modal_box(screen, box, THEME["gold"])
+            screen.blit(tracked("ROYAL RUMBLE WINNER", 11, THEME["gold"], 3), (box.x + 24, box.y + 12))
+            t1 = render_fit(display_font(30), winner.name.upper(), (255, 255, 255), box.w - 48)
+            screen.blit(t1, (box.x + 24, box.y + 24))
             lines = [
                 f"ENTRY NUMBER: #{st.get('entry_no', 1)}   |   ELIMINATIONS: {st.get('eliminations', 0)}   |   SURVIVED: {surv // 60:02d}:{surv % 60:02d}",
-                f"MOST ELIMINATIONS: {top_name} ({top_elims})   |   TOTAL ELIMINATED: {self.eliminations_total} / {max(1, len(ROSTER) - 1)}",
+                f"MOST ELIMINATIONS: {top_name} ({top_elims})   |   TOTAL ELIMINATED: {self.eliminations_total} / {max(1, self.size - 1)}",
                 "PRESS START / R: NEW ROYAL RUMBLE   |   BACK / ESC: MATCH SETUP",
             ]
             for li, line in enumerate(lines):
                 col = (232, 240, 248) if li < 2 else (178, 224, 184)
-                lt = font.render(line, True, col)
-                screen.blit(lt, (box.centerx - lt.get_width() // 2, box.y + 56 + li * 30))
+                lt = render_fit(font, line, col, box.w - 32)
+                screen.blit(lt, (box.centerx - lt.get_width() // 2, box.y + 72 + li * 30))

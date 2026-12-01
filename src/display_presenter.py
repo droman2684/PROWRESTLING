@@ -53,6 +53,7 @@ class DisplayPresenter:
         caption: str = "Front Page Sports: Pro Wrestling — 32-Bit Arcade",
     ) -> None:
         self.display_mode: str = display_mode if display_mode in DISPLAY_MODES else "WINDOWED"
+        self.mode = self.display_mode
         self.integer_scale: bool = bool(integer_scale)
         self.caption: str = caption
         self.windowed_size: tuple[int, int] = (LOGICAL_W, LOGICAL_H)

@@ -78,7 +78,7 @@ class SpySFX:
 
 def test_1_roster_alignment_taunts_and_archetype_kits() -> None:
     valid_moves = set(MOVE_DEFS.keys()) | {"IRISH WHIP"}
-    assert len(ROSTER) == 25
+    assert len(ROSTER) == 48
     crit_sets = set()
     align_counts = {"face": 0, "heel": 0, "tweener": 0}
     for ent in ROSTER:

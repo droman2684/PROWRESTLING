@@ -277,21 +277,25 @@ class CustomRulesModal:
     def draw(self, surf: pygame.Surface, match_mode: str = "SINGLES") -> None:
         if not self.active:
             return
+        from ui_kit import THEME, display_font, draw_panel, draw_select_bar, draw_slant, font, render_fit
+
+        acc = THEME["accent"]
+        t_now = pygame.time.get_ticks() / 1000.0
         dim = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
-        dim.fill((6, 9, 18, 192))
+        dim.fill((4, 4, 7, 205))
         surf.blit(dim, (0, 0))
 
         pw, ph = 820, 540
         panel = pygame.Rect(WINDOW_W // 2 - pw // 2, WINDOW_H // 2 - ph // 2, pw, ph)
-        pygame.draw.rect(surf, (15, 19, 32), panel, border_radius=12)
-        pygame.draw.rect(surf, (248, 214, 58), panel, 3, border_radius=12)
+        draw_panel(surf, panel, accent=acc)
 
-        ht = self.title_font.render(f"CUSTOM MATCH RULES  —  {match_mode}", True, (255, 236, 128))
-        surf.blit(ht, (panel.x + 22, panel.y + 14))
+        draw_slant(surf, pygame.Rect(panel.x + 18, panel.y + 16, 10, 32), acc, 6)
+        ht = render_fit(display_font(28), f"CUSTOM MATCH RULES  —  {match_mode}".upper(), THEME["text"], pw - 60)
+        surf.blit(ht, (panel.x + 36, panel.y + 10))
         tag_s = self.rules.summary_tag(match_mode)
-        st = self.small_font.render(f"ACTIVE: {tag_s}", True, (118, 242, 168))
-        surf.blit(st, (panel.x + 22, panel.y + 44))
-        pygame.draw.line(surf, (56, 70, 102), (panel.x + 18, panel.y + 66), (panel.right - 18, panel.y + 66), 1)
+        st = render_fit(font(11), f"ACTIVE: {tag_s}", THEME["live"], pw - 60)
+        surf.blit(st, (panel.x + 38, panel.y + 48))
+        pygame.draw.line(surf, (52, 54, 66), (panel.x + 18, panel.y + 68), (panel.right - 18, panel.y + 68), 1)
 
         row_h = 34
         y0 = panel.y + 76
@@ -299,27 +303,23 @@ class CustomRulesModal:
             sel = (idx == self.cursor)
             rr = pygame.Rect(panel.x + 20, y0 + idx * row_h, pw - 40, row_h - 4)
             is_act = rk in ("reset", "close")
-            bg = (42, 52, 78) if sel else ((24, 34, 50) if is_act else (20, 24, 38))
-            bd = (255, 224, 68) if sel else (48, 58, 80)
-            pygame.draw.rect(surf, bg, rr, border_radius=6)
-            pygame.draw.rect(surf, bd, rr, 2 if sel else 1, border_radius=6)
-
-            pref = "> " if sel else "  "
-            lcol = (255, 240, 128) if sel else ((144, 214, 252) if is_act else (232, 238, 248))
-            surf.blit(self.row_font.render(pref + label, True, lcol), (rr.x + 10, rr.y + 6))
+            if sel:
+                draw_select_bar(surf, rr, acc, t_now, skew=8)
+            else:
+                draw_slant(surf, rr, (0, 0, 0), 8, alpha=120)
+            tx = rr.x + (24 if sel else 14)
+            lcol = THEME["select_text"] if sel else (THEME["gold"] if is_act else THEME["text"])
+            surf.blit(render_fit(font(13), label.upper(), lcol, 215), (tx, rr.y + 7))
 
             val = self._value_str(rk)
             if val:
-                vd = f"< {val} >" if sel else val
-                vcol = (255, 255, 255) if sel else (188, 224, 246)
-                surf.blit(self.row_font.render(vd, True, vcol), (rr.x + 245, rr.y + 6))
+                vd = f"‹ {val} ›" if sel else val
+                vcol = THEME["select_text"] if sel else THEME["gold"]
+                surf.blit(render_fit(font(13), str(vd).upper(), vcol, 180), (rr.x + 245, rr.y + 7))
 
-            d_surf = self.small_font.render(desc, True, (186, 198, 218) if sel else (132, 146, 168))
-            max_dw = rr.right - (rr.x + 435) - 8
-            if d_surf.get_width() > max_dw > 0:
-                nh = max(8, int(round(d_surf.get_height() * (max_dw / float(d_surf.get_width())))))
-                d_surf = pygame.transform.smoothscale(d_surf, (max_dw, nh))
-            surf.blit(d_surf, (rr.x + 435, rr.y + 8))
+            d_col = (70, 72, 86) if sel else THEME["dim"]
+            max_dw = rr.right - (rr.x + 435) - 14
+            surf.blit(render_fit(font(11, bold=False), desc, d_col, max_dw), (rr.x + 435, rr.y + 8))
 
-        foot = self.small_font.render("UP/DOWN: Select Rule  |  LEFT/RIGHT or A/ENTER: Toggle  |  U / B / ESC: Done", True, (166, 182, 206))
+        foot = render_fit(font(11, bold=False), "UP/DOWN: Select Rule  |  LEFT/RIGHT or A/ENTER: Toggle  |  U / B / ESC: Done", THEME["dim"], pw - 40)
         surf.blit(foot, (panel.centerx - foot.get_width() // 2, panel.bottom - 24))

@@ -128,6 +128,13 @@ class Box3D:
         return (self.z0 + self.z1) * 0.5
 
 
+def _free_fwd(actor) -> tuple[float, float] | None:
+    """Facing vector for free-facing (3D sim style) actors; None keeps the classic L/R mirror."""
+    if getattr(actor, "free_facing", False):
+        return actor.forward()
+    return None
+
+
 @dataclass(frozen=True)
 class LocalBox:
     """Facing-mirrored local box authored relative to actor root (foot origin)."""
@@ -139,8 +146,23 @@ class LocalBox:
     kind: str
     label: str = ""
 
-    def to_world(self, ox: float, oy: float, oz: float, facing: str, invulnerable: bool = False) -> Box3D:
-        """Mirror symmetrically across facing 'R' (+1) and 'L' (-1)."""
+    def to_world(self, ox: float, oy: float, oz: float, facing: str, invulnerable: bool = False,
+                 fwd: tuple[float, float] | None = None) -> Box3D:
+        """Mirror symmetrically across facing 'R' (+1) and 'L' (-1).
+
+        fwd (free-facing 3D sim style): the box is authored along the unit facing vector instead;
+        the result is the axis-aligned bounds of that rotated box (exact for axis-aligned facing)."""
+        if fwd is not None:
+            fx, fy = fwd
+            lo, hi, dh = self.front_lo, self.front_hi, self.depth_half
+            cx = ox + fx * (lo + hi) * 0.5
+            cy = oy + fy * (lo + hi) * 0.5
+            hl = (hi - lo) * 0.5
+            ex = abs(fx) * hl + abs(fy) * dh
+            ey = abs(fy) * hl + abs(fx) * dh
+            return Box3D(x0=cx - ex, x1=cx + ex, y0=cy - ey, y1=cy + ey,
+                         z0=max(0.0, oz + self.z_lo), z1=max(0.0, oz + self.z_hi),
+                         kind=self.kind, label=self.label, invulnerable=invulnerable)
         if facing == "R":
             x0 = ox + self.front_lo
             x1 = ox + self.front_hi
@@ -216,7 +238,7 @@ def get_pushbox(actor, pos_xyz: tuple[float, float, float] | None = None) -> Box
         lb = LocalBox(-34.0, 34.0, 14.0, 0.0, 34.0, kind="push", label="down_push")
     else:
         lb = LocalBox(-actor.body_rx, actor.body_rx, actor.body_ry, 0.0, 110.0 * actor.standing_h, kind="push", label="stand_push")
-    return lb.to_world(ox, oy, oz, actor.facing)
+    return lb.to_world(ox, oy, oz, actor.facing, fwd=_free_fwd(actor))
 
 
 def get_hurtbox(actor, pos_xyz: tuple[float, float, float] | None = None) -> Box3D:
@@ -236,7 +258,7 @@ def get_hurtbox(actor, pos_xyz: tuple[float, float, float] | None = None) -> Box
         lb = LocalBox(-actor.body_rx, actor.body_rx + 5.0, actor.body_ry + 4.0, 0.0, 164.0 * actor.standing_h, kind="hurt", label="atk_hurt")
     else:
         lb = LocalBox(-actor.body_rx, actor.body_rx, actor.body_ry + 4.0, 0.0, 164.0 * actor.standing_h, kind="hurt", label="stand_hurt")
-    return lb.to_world(ox, oy, oz, actor.facing, invulnerable=invuln)
+    return lb.to_world(ox, oy, oz, actor.facing, invulnerable=invuln, fwd=_free_fwd(actor))
 
 
 def strike_interval_info(actor) -> tuple[float, float, float, float]:
@@ -322,7 +344,7 @@ def get_active_strike_hitbox(
     if lb is None:
         return None, False, False, 0
     ox, oy, oz = pos_xyz if pos_xyz is not None else (actor.x, actor.y, actor.z)
-    return lb.to_world(ox, oy, oz, actor.facing), heavy, is_sweep, prio
+    return lb.to_world(ox, oy, oz, actor.facing, fwd=_free_fwd(actor)), heavy, is_sweep, prio
 
 
 def get_grapple_zones(actor) -> tuple[Box3D, Box3D]:
@@ -335,8 +357,8 @@ def get_grapple_zones(actor) -> tuple[Box3D, Box3D]:
     grab_lb = LocalBox(-14.0, 84.0 * sh, 15.0, 10.0, 104.0 * sh, kind="grapple_grab", label="grab")
     approach_lb = LocalBox(-14.0, 114.0 * sh, 18.0, 10.0, 104.0 * sh, kind="grapple_approach", label="approach")
     return (
-        grab_lb.to_world(actor.x, actor.y, actor.z, actor.facing),
-        approach_lb.to_world(actor.x, actor.y, actor.z, actor.facing),
+        grab_lb.to_world(actor.x, actor.y, actor.z, actor.facing, fwd=_free_fwd(actor)),
+        approach_lb.to_world(actor.x, actor.y, actor.z, actor.facing, fwd=_free_fwd(actor)),
     )
 
 
@@ -352,14 +374,19 @@ def evaluate_grapple_contact(initiator, other) -> tuple[bool, bool]:
     vic_hurt = get_hurtbox(other)
     # Test using facing toward opponent when trying explicit grapple so neutral standing grab works either side
     face_to_other = "R" if other.x >= initiator.x else "L"
+    fwd_other = None
+    if getattr(initiator, "free_facing", False):
+        ddx, ddy = other.x - initiator.x, other.y - initiator.y
+        dd = math.hypot(ddx, ddy)
+        fwd_other = (ddx / dd, ddy / dd) if dd > 1e-6 else initiator.forward()
     sh = initiator.standing_h
     grab_box = LocalBox(-14.0, 84.0 * sh, 15.0, 10.0, 104.0 * sh, kind="grapple_grab").to_world(
-        initiator.x, initiator.y, initiator.z, face_to_other
+        initiator.x, initiator.y, initiator.z, face_to_other, fwd=fwd_other
     )
     if box3d_overlaps(grab_box, vic_hurt):
         return True, False
     approach_box = LocalBox(-14.0, 114.0 * sh, 18.0, 10.0, 104.0 * sh, kind="grapple_approach").to_world(
-        initiator.x, initiator.y, initiator.z, face_to_other
+        initiator.x, initiator.y, initiator.z, face_to_other, fwd=fwd_other
     )
     if box3d_overlaps(approach_box, vic_hurt):
         return True, True
@@ -369,7 +396,7 @@ def evaluate_grapple_contact(initiator, other) -> tuple[bool, bool]:
 def get_ground_interaction_zone(actor) -> Box3D:
     """Authored world-space interaction zone for Hair Pull-Up, Stomp, Pin & Chokehold vs downed foe."""
     lb = LocalBox(-44.0, 68.0, 22.0, 0.0, 42.0, kind="ground_zone", label="ground")
-    return lb.to_world(actor.x, actor.y, actor.z, actor.facing)
+    return lb.to_world(actor.x, actor.y, actor.z, actor.facing, fwd=_free_fwd(actor))
 
 
 def check_ground_interaction_overlap(actor, other) -> bool:

@@ -16,11 +16,11 @@ from dataclasses import dataclass
 from render3d import ring_spec as RS
 from render3d.renderer import Camera
 
-MIN_HALF_H = 118.0       # tightest framing (inches of half-height)
-MAX_HALF_H = 230.0       # widest framing
+MIN_HALF_H = 86.0        # tightest framing (inches of half-height): wrestlers ~1/3 of the screen
+MAX_HALF_H = 220.0       # widest framing
 OUTSIDE_EXTRA = 26.0     # extra half-height when any focus point is outside the ring
-MARGIN = 58.0            # inches kept around the focus points
-CENTER_PULL_IN = 0.28    # pull toward ring centre while everyone is in the ring
+MARGIN = 40.0            # inches kept around the focus points
+CENTER_PULL_IN = 0.10    # pull toward ring centre while everyone is in the ring
 FOLLOW_HZ = 1.6          # pan spring natural frequency
 ZOOM_HZ = 0.9            # zoom spring natural frequency
 TARGET_Z = RS.MAT_H + 30.0
@@ -84,8 +84,10 @@ class CameraDirector:
         y = self.sy.step(gy, FOLLOW_HZ, dt)
         z = self.sz.step(gz, ZOOM_HZ, dt)
         h = self.sh.step(gh, FOLLOW_HZ, dt)
-        self.cam.target = (x, y, h)
-        self.cam.half_height = z
+        from render3d import feel
+        sx, sy, sz = feel.shake_offset()
+        self.cam.target = (x + sx, y + sy, h + sz)
+        self.cam.half_height = z * feel.zoom_scale()
         return self.cam
 
     def snap(self, points) -> Camera:

@@ -105,6 +105,112 @@ def stance(breath: float = 0.0) -> Joints:
                 stance_w=7.0, twist=-6.0, head_pitch=4.0)
 
 
+# ---------------------------------------------------------------------------------------------
+# Living wrestling stance (Phase 3 of the animation pass): crouched, guard up, weight shifting.
+# ---------------------------------------------------------------------------------------------
+_PLANTED = ("anL", "anR", "toL", "toR")
+_KNEES = ("knL", "knR")
+
+
+def _upper_shift(j: Joints, dx=0.0, dy=0.0, dz=0.0) -> Joints:
+    """Move the body over planted feet: feet stay, knees follow half way (the rig IK bends them)."""
+    out = {}
+    for k, v in j.items():
+        f = 0.0 if k in _PLANTED else (0.5 if k in _KNEES else 1.0)
+        out[k] = (v[0] + dx * f, v[1] + dy * f, v[2] + dz * f)
+    return out
+
+
+def _move_joints(j: Joints, keys, dx=0.0, dy=0.0, dz=0.0) -> Joints:
+    out = dict(j)
+    for k in keys:
+        x, y, z = out[k]
+        out[k] = (x + dx, y + dy, z + dz)
+    return out
+
+
+def _hunch(j: Joints, amt: float) -> Joints:
+    """Shoulders up and forward, head pushed forward: the grappler's coiled posture."""
+    out = _move_joints(j, ("shL", "shR"), dy=0.9 * amt, dz=1.1 * amt)
+    out = _move_joints(out, ("neck",), dy=0.8 * amt, dz=0.2 * amt)
+    return _move_joints(out, ("head",), dy=1.6 * amt, dz=-0.4 * amt)
+
+
+def stance_style(seed: int) -> tuple[float, float, float]:
+    """Per-wrestler (crouch depth 0..1, guard height 0..1, phase offset) so no two idle alike."""
+    h = (seed * 2654435761) & 0xFFFFFFFF
+    return (0.35 + 0.5 * ((h >> 4) & 255) / 255.0, 0.3 + 0.6 * ((h >> 12) & 255) / 255.0,
+            ((h >> 20) & 1023) / 1023.0 * 6.283)
+
+
+def wrestling_stance(t: float, seed: int = 0, crouch: float | None = None, guard: float | None = None) -> Joints:
+    """Ready stance at time t (seconds): staggered wide base, knees bent, hunched, hands up at
+    chest height with elbows out. Layered motion: breathing, a slow side-to-side weight shift, a
+    small knee bounce and independent hand fidgets, so the body is never frozen."""
+    c0, g0, ph = stance_style(seed)
+    c = c0 if crouch is None else crouch
+    g = g0 if guard is None else guard
+    tt = t + ph
+    j = pose(lean=18 + 10 * c,
+             legs=((26 + 10 * c, 38 + 18 * c), (-2 - 4 * c, 26 + 12 * c)),
+             arms=((34 + 12 * g, 30, 62 + 8 * g, 0.40), (30 + 12 * g, 28, 66 + 8 * g, 0.40)),
+             stance_w=9.0 + 3.0 * c, twist=-8.0, head_pitch=-10.0 - 6 * c)
+    j = _hunch(j, 0.7 + 0.5 * c)
+    shift_x = 1.5 * math.sin(tt * 0.95) + 0.4 * math.sin(tt * 2.3)
+    bounce = -0.55 * (0.5 + 0.5 * math.sin(tt * 2.1))
+    j = _upper_shift(j, dx=shift_x, dy=0.5 * math.sin(tt * 0.6), dz=bounce)
+    j = _move_joints(j, ("haL",), dx=0.6 * math.sin(tt * 1.7), dz=0.9 * math.sin(tt * 1.3 + 1.0))
+    j = _move_joints(j, ("haR",), dx=0.6 * math.sin(tt * 1.5 + 2.0), dz=0.9 * math.sin(tt * 1.1 + 2.5))
+    j = _move_joints(j, ("head",), dx=-0.5 * shift_x)          # head stays on the opponent
+    return breathe(j, tt * 0.32, 0.45)
+
+
+SHUFFLE_STRIDE_IN = 8.0
+
+
+def side_shuffle(phase: float, direction: int, t: float = 0.0, seed: int = 0) -> Joints:
+    """Crouched circling step (feet never cross). The body glides sideways at a steady rate (root
+    motion); in its frame the lead foot reaches out and plants during the first half of the cycle,
+    the trail foot closes during the second. direction +1 = toward the wrestler's right.
+    phase in [0,1) advances by one per SHUFFLE_STRIDE_IN of travel."""
+    p = phase % 1.0
+    s = 1.0 if direction > 0 else -1.0
+    lead, trail = ("R", "L") if direction > 0 else ("L", "R")
+
+    def ease(x):
+        x = max(0.0, min(1.0, x))
+        return x * x * (3.0 - 2.0 * x)
+    L = SHUFFLE_STRIDE_IN
+    lead_rel = s * (L * ease(2.0 * p) - L * p)
+    trail_rel = s * (L * ease(2.0 * p - 1.0) - L * p)
+    lift_l = 1.5 * math.sin(math.pi * min(1.0, 2.0 * p))
+    lift_t = 1.3 * math.sin(math.pi * max(0.0, 2.0 * p - 1.0))
+    j = wrestling_stance(t, seed)
+    j = _move_joints(j, ("an" + lead, "to" + lead), dx=lead_rel, dz=lift_l)
+    j = _move_joints(j, ("kn" + lead,), dx=lead_rel * 0.55, dz=lift_l * 0.5)
+    j = _move_joints(j, ("an" + trail, "to" + trail), dx=trail_rel, dz=lift_t)
+    j = _move_joints(j, ("kn" + trail,), dx=trail_rel * 0.55, dz=lift_t * 0.5)
+    return _upper_shift(j, dz=-0.5 * abs(math.sin(2.0 * math.pi * p)))
+
+
+def stalk(phase: float, t: float = 0.0, seed: int = 0, backward: bool = False, guard: float = 1.0) -> Joints:
+    """In-ring walk. guard 1 = closing on the opponent (crouched, hands up, still swinging a
+    little); guard 0 = walking the ring (natural stride and arm swing)."""
+    w = walk(1.0 - phase if backward else phase, speed=0.72)
+    st = wrestling_stance(t, seed)
+    j = {k: w[k] for k in w}
+    for k in ("shL", "shR", "elL", "elR", "haL", "haR", "chest", "neck", "head"):
+        j[k] = st[k]
+    j = lerp_pose(w, j, 0.62 * max(0.0, min(1.0, guard)))
+    j = _hunch(j, 0.15 + 0.3 * guard)
+    # counter-rotating shoulders and a heavier step bounce
+    p2 = 2.0 * math.pi * phase
+    sw = math.sin(p2) * (1.6 - 0.6 * guard)
+    j = _move_joints(j, ("shL", "elL"), dy=sw)
+    j = _move_joints(j, ("shR", "elR"), dy=-sw)
+    return _upper_shift(j, dz=-0.9 * abs(math.cos(p2)))
+
+
 def walk(phase: float, speed: float = 1.0) -> Joints:
     """Slow, deliberate walk cycle. phase in [0,1). speed scales stride (0.4 = stalking)."""
     p = phase * 2.0 * math.pi
@@ -163,3 +269,584 @@ def ref_idle(breath: float = 0.0) -> Joints:
     b = math.sin(breath * 2.0 * math.pi)
     return pose(lean=6 + b, legs=((6, 10), (-2, 8)),
                 arms=((12, 12, 30, 0.2), (12, 12, 30, 0.2)), stance_w=6.0, head_pitch=6.0)
+
+
+# ---------------------------------------------------------------------------------------------
+# Match-state poses (Phase 3 bridge: one representative pose per sim state; the full move
+# library arrives in Phase 8)
+# ---------------------------------------------------------------------------------------------
+def tilt(j: Joints, deg: float, lift: float = 0.0) -> Joints:
+    """Tip a whole pose forward about the pelvis by `deg` (90 = face down, -90 = face up, head
+    toward +y / -y), then rest it on the mat (plus `lift`)."""
+    a = -deg * R2D
+    ca, sa = math.cos(a), math.sin(a)
+    px, py, pz = j["pelvis"]
+    out = {}
+    for k, (x, y, z) in j.items():
+        y, z = y - py, z - pz
+        out[k] = (x, y * ca - z * sa, y * sa + z * ca)
+    low = min(v[2] for v in out.values())
+    return {k: (v[0], v[1], v[2] - low + 3.5 + lift) for k, v in out.items()}
+
+
+def run(phase: float) -> Joints:
+    """Running stride (rope runs, charges)."""
+    p = phase * 2.0 * math.pi
+    hl, hr = 38.0 * math.sin(p), -38.0 * math.sin(p)
+    kl = 20 + 60 * max(0.0, math.sin(p + 1.9))
+    kr = 20 + 60 * max(0.0, math.sin(p + 1.9 + math.pi))
+    j = pose(lean=18, legs=((hl, kl), (hr, kr)),
+             arms=((-30 * math.sin(p) + 20, 14, 90, 0.2), (30 * math.sin(p) + 20, 14, 90, 0.2)),
+             stance_w=1.0, twist=8.0 * math.sin(p))
+    return shift(j, dz=1.5 * abs(math.sin(p)))
+
+
+def down_face_up(breath: float = 0.0) -> Joints:
+    b = math.sin(breath * 2.0 * math.pi)
+    j = pose(lean=0, legs=((4, 10), (-2, 22)), arms=((10, 30 + 3 * b, 20), (6, 26, 30)), stance_w=4.0,
+             head_pitch=-6.0, ground=False)
+    return tilt(j, -90.0)
+
+
+def down_face_down() -> Joints:
+    j = pose(lean=0, legs=((-4, 12), (2, 6)), arms=((150, 40, 30), (40, 20, 20)), stance_w=5.0,
+             head_pitch=20.0, ground=False)
+    return tilt(j, 90.0)
+
+
+def getup(t: float) -> Joints:
+    """Rising from the mat: face-up -> seated -> kneeling -> standing, t in [0, 1]."""
+    sit = pose(lean=20, legs=((88, 30), (80, 120)), arms=((20, 30, 10), (-20, 20, 10)), ground=True)
+    kneel = pose(lean=25, legs=((70, 130), (60, 60)), arms=((40, 10, 40), (60, 10, 20)), stance_w=4.0)
+    if t < 0.33:
+        return lerp_pose(down_face_up(), sit, t / 0.33)
+    if t < 0.66:
+        return lerp_pose(sit, kneel, (t - 0.33) / 0.33)
+    return lerp_pose(kneel, stance(), (t - 0.66) / 0.34)
+
+
+def punch(t: float) -> Joints:
+    """Forearm/punch: wind-up, extend at t~0.45, recover."""
+    ext = math.sin(min(1.0, t / 0.9) * math.pi)
+    return pose(lean=14 + 8 * ext, legs=((22, 30), (0, 18)),
+                arms=((42, 26, 88, 0.35), (40 + 50 * ext, 10, 92 - 80 * ext, 0.15)),
+                stance_w=7.0, twist=-6.0 - 22.0 * ext, head_pitch=4.0)
+
+
+def kick(t: float) -> Joints:
+    """Front kick: chamber, extend at t~0.5, recover."""
+    ext = math.sin(min(1.0, t / 0.9) * math.pi)
+    return pose(lean=6 - 10 * ext, legs=((10, 20), (20 + 70 * ext, 90 - 80 * ext)),
+                arms=((30, 30, 80, 0.3), (30, 30, 80, 0.3)), stance_w=4.0)
+
+
+def hit_recoil(t: float) -> Joints:
+    k = math.sin(min(1.0, t) * math.pi)
+    return pose(lean=14 - 22 * k, legs=((10, 26), (-14, 20)), arms=((20, 30, 60), (25, 35, 50)),
+                stance_w=6.0, twist=10 * k, head_pitch=-20 * k)
+
+
+def dizzy(phase: float) -> Joints:
+    s = math.sin(phase * 2.0 * math.pi)
+    return pose(lean=22, legs=((20, 40), (10, 34)), arms=((10, 20 + 6 * s, 30), (14, 22, 30)),
+                stance_w=8.0, twist=12 * s, head_pitch=24.0)
+
+
+# ---------------------------------------------------------------------------------------------
+# Selling (Phase 6): damage shown by the body instead of a health bar
+# ---------------------------------------------------------------------------------------------
+def breathe(j: Joints, phase: float, amp: float) -> Joints:
+    """Heaving chest: shoulders, chest, neck and head rise and fall (amp in inches)."""
+    lift = amp * (0.5 + 0.5 * math.sin(phase * 2.0 * math.pi))
+    out = dict(j)
+    for k, share in (("chest", 0.7), ("neck", 0.9), ("head", 1.0), ("shL", 0.9), ("shR", 0.9),
+                     ("elL", 0.6), ("elR", 0.6), ("haL", 0.4), ("haR", 0.4)):
+        x, y, z = out[k]
+        out[k] = (x, y, z + lift * share)
+    return out
+
+
+def hurt_stance(k: float, t: float, seed: int = 0) -> Joints:
+    """Ready stance that degrades with wear k (0 fresh .. 1 spent): hunched, guard dropping, one hand
+    holding the midsection, a slow stagger when badly hurt."""
+    k = max(0.0, min(1.0, k))
+    breath_rate = 0.30 + 0.55 * k
+    fresh = wrestling_stance(t, seed)
+    sway = math.sin(t * 1.35) * max(0.0, k - 0.55) * 2.2
+    hurt = pose(lean=30, legs=((26, 44), (6, 30)),
+                arms=((22, 18, 54, 0.3), (36, 6, 110, 0.85)),       # left arm hangs, right hand to the gut
+                stance_w=9.0, twist=-10.0 + 10.0 * sway, head_pitch=22.0)
+    j = lerp_pose(fresh, hurt, min(1.0, k * 1.15))
+    j = breathe(j, t * breath_rate, 0.4 + 1.8 * k)
+    return shift(j, dx=sway * 1.6)
+
+
+def hurt_walk(phase: float, k: float, t: float) -> Joints:
+    """Walk that gets heavier and limping with wear."""
+    k = max(0.0, min(1.0, k))
+    j = walk(phase, speed=0.55 * (1.0 - 0.35 * k))
+    if k > 0.05:
+        hunch = pose(lean=26, legs=((14, 30), (-8, 22)), arms=((18, 18, 50, 0.3), (34, 8, 100, 0.8)),
+                     stance_w=3.0, head_pitch=18.0)
+        j = lerp_pose(j, hunch, 0.45 * k)
+        j = shift(j, dz=-1.4 * k * abs(math.sin(phase * 2.0 * math.pi)))      # limp dip
+    return breathe(j, t * (0.3 + 0.5 * k), 0.3 + 1.2 * k)
+
+
+# ---------------------------------------------------------------------------------------------
+# Motion capture (look-and-animation step 4): CMU clips retargeted by tools/mocap_import.py.
+# The procedural versions above stay as the fallback (and for anything mocap does not cover).
+# ---------------------------------------------------------------------------------------------
+from render3d import mocap as _mc  # noqa: E402
+
+_proc_walk, _proc_run, _proc_getup = walk, run, getup
+_proc_punch, _proc_kick, _proc_dizzy, _proc_hurt_walk = punch, kick, dizzy, hurt_walk
+
+WALK_CYCLE_IN = _mc.stride_in("walk", 44.0) if _mc.available("walk") else 44.0
+RUN_CYCLE_IN = _mc.stride_in("run", 70.0) if _mc.available("run") else 70.0
+
+
+def walk(phase: float, speed: float = 1.0) -> Joints:  # noqa: F811
+    if not _mc.available("walk"):
+        return _proc_walk(phase, speed)
+    return _mc.sample("walk", phase)
+
+
+def run(phase: float) -> Joints:  # noqa: F811
+    return _mc.sample("run", phase) if _mc.available("run") else _proc_run(phase)
+
+
+def hurt_walk(phase: float, k: float, t: float) -> Joints:  # noqa: F811
+    if not _mc.available("hurt_walk"):
+        return _proc_hurt_walk(phase, k, t)
+    k = max(0.0, min(1.0, k))
+    j = lerp_pose(_mc.sample("walk", phase), _mc.sample("hurt_walk", phase), min(1.0, k * 1.3))
+    return breathe(j, t * (0.3 + 0.5 * k), 0.3 + 1.2 * k)
+
+
+GETUP_SEATED = 0.33
+
+
+def getup(t: float) -> Joints:  # noqa: F811
+    """0 lying face up, 0.33 sitting up, ~0.55 crouched, 1 standing (mocap after sitting up)."""
+    if not _mc.available("getup_back"):
+        return _proc_getup(t)
+    if t <= GETUP_SEATED:
+        k = t / GETUP_SEATED
+        return lerp_pose(down_face_up(), _mc.sample("getup_back", 0.0), k * k * (3.0 - 2.0 * k))
+    return _mc.sample("getup_back", (t - GETUP_SEATED) / (1.0 - GETUP_SEATED))
+
+
+def getup_prone(t: float) -> Joints:
+    """Push up from face down to standing."""
+    if not _mc.available("getup_front"):
+        return getup(t)
+    return _mc.sample("getup_front", t)
+
+
+def punch(t: float) -> Joints:  # noqa: F811
+    return _mc.sample("punch", t) if _mc.available("punch") else _proc_punch(t)
+
+
+def kick(t: float) -> Joints:  # noqa: F811
+    return _mc.sample("kick", t) if _mc.available("kick") else _proc_kick(t)
+
+
+def dizzy(phase: float) -> Joints:  # noqa: F811
+    return _mc.sample("drunk_walk", phase) if _mc.available("drunk_walk") else _proc_dizzy(phase)
+
+
+# ---------------------------------------------------------------------------------------------
+# Living grapple & selling layers (polish pass on the active ten)
+# ---------------------------------------------------------------------------------------------
+def tie_struggle(t: float, dist: float, seed: int = 0, role: float = 1.0) -> Joints:
+    """Collar-and-elbow tie-up that never freezes: the two bodies push and give in turn (role +1 /
+    -1 keeps them in sync), sway, re-grip and shuffle their feet for position."""
+    j = tie_up(1.0, dist)
+    ph = (seed % 13) * 0.37
+    push = math.sin(t * 2.3) * 0.7 + math.sin(t * 4.1 + 1.3) * 0.3
+    sway = math.sin(t * 1.4 + ph)
+    j = _upper_shift(j, dx=1.6 * sway, dy=2.2 * push * role, dz=-0.6 * abs(push))
+    # straining: shoulders forward, head driving in
+    j = _move_joints(j, ("head", "neck"), dy=0.8 + 0.6 * max(0.0, push * role))
+    # re-gripping hands
+    j = _move_joints(j, ("haL",), dx=0.6 * math.sin(t * 3.1 + ph), dz=0.7 * math.sin(t * 2.7))
+    j = _move_joints(j, ("haR",), dx=0.6 * math.sin(t * 2.9 + 2.0), dz=0.7 * math.sin(t * 3.3 + 1.0))
+    # foot shuffles: one foot at a time, every ~0.8 s
+    step_t = (t * 1.25 + ph) % 2.0
+    for side, start in (("L", 0.0), ("R", 1.0)):
+        u = step_t - start
+        if 0.0 <= u < 0.45:
+            k = math.sin(math.pi * u / 0.45)
+            j = _move_joints(j, ("an" + side, "to" + side), dx=0.8 * sway, dy=1.6 * k * role, dz=1.2 * k)
+            j = _move_joints(j, ("kn" + side,), dy=0.8 * k * role, dz=0.6 * k)
+    return breathe(j, t * 0.55, 0.6)
+
+
+def _window(x: float, a: float, b: float) -> float:
+    """0 outside [a, b], smooth bump inside."""
+    if x <= a or x >= b:
+        return 0.0
+    return math.sin(math.pi * (x - a) / (b - a)) ** 2
+
+
+def sell_down(t: float, k: float = 0.5, seed: int = 0, prone: bool = False) -> Joints:
+    """Down on the mat but alive: heavy breathing, a knee drawn up, a hand to the head or the
+    back, a half roll to the side. Busier when fresh, slower and heavier when spent."""
+    ph = (seed % 17) * 0.53
+    rate = 0.30 + 0.25 * (1.0 - k)
+    c = (t * rate + ph) % 3.0
+    knee = _window(c, 0.1, 1.2)
+    hand = _window(c, 0.9, 2.1)
+    roll = _window(c, 1.8, 2.95)
+    if prone:
+        j = pose(lean=0, legs=((-4, 12 + 40 * knee), (2, 6)), arms=((150 - 60 * hand, 40, 30 + 50 * hand), (40, 20, 20)),
+                 stance_w=5.0, ground=False)
+        j = tilt(j, 90.0)
+    else:
+        j = pose(lean=0, legs=((4 + 55 * knee, 10 + 75 * knee), (-2, 22)),
+                 arms=((10 + 120 * hand, 30, 20 + 90 * hand), (6 + 20 * roll, 26 + 20 * roll, 30)),
+                 stance_w=4.0, head_pitch=-6.0 + 14.0 * hand, ground=False)
+        j = tilt(j, -90.0)
+    if roll > 0.0:
+        px, py, pz = j["pelvis"]
+        a = math.radians(24.0 * roll * (1 if seed % 2 else -1))
+        ca, sa = math.cos(a), math.sin(a)
+        j = {n: (px + (x - px) * ca - (z - pz) * sa, y, pz + (x - px) * sa + (z - pz) * ca) for n, (x, y, z) in j.items()}
+    low = min(p[2] for p in j.values())
+    j = {n: (p[0], p[1], p[2] - low + 3.0) for n, p in j.items()}
+    lift = 0.5 + 1.1 * k
+    b = 0.5 + 0.5 * math.sin(t * (1.6 + 1.6 * k) * math.pi)
+    out = dict(j)
+    for name, share in (("chest", 1.0), ("belly", 0.6), ("neck", 0.8), ("shL", 0.7), ("shR", 0.7)):
+        x, y, z = out[name]
+        out[name] = (x, y, z + lift * b * share)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Strikes with weight: wind-up, whip, contact, follow-through (punch impact at p ~ 0.28, the
+# moment the sim registers the hit) and a matching hit reaction.
+# ---------------------------------------------------------------------------------------------
+def _lerp_params(a: dict, b: dict, k: float) -> dict:
+    out = {}
+    for key, va in a.items():
+        vb = b[key]
+        if isinstance(va, tuple):
+            out[key] = tuple(_lerp_params({"v": x}, {"v": y}, k)["v"] if isinstance(x, tuple) else x + (y - x) * k
+                             for x, y in zip(va, vb))
+        else:
+            out[key] = va + (vb - va) * k
+    return out
+
+
+def _keyed(keys, p):
+    """keys: [(p, params, ease)] -> pose() params at p (smooth / snappy segments)."""
+    if p <= keys[0][0]:
+        return keys[0][1]
+    for (p0, a, _), (p1, b, ease) in zip(keys, keys[1:]):
+        if p <= p1:
+            k = (p - p0) / max(1e-6, p1 - p0)
+            if ease == "snap":
+                k = 1.0 - (1.0 - k) ** 3
+            elif ease == "in":
+                k = k * k
+            else:
+                k = k * k * (3.0 - 2.0 * k)
+            return _lerp_params(a, b, k)
+    return keys[-1][1]
+
+
+def _strike_params(lean, legs, strike_arm, guard_arm, twist, head, hand="R", stance_w=9.0):
+    arms = (guard_arm, strike_arm) if hand == "R" else (strike_arm, guard_arm)
+    twist = -twist if hand == "R" else twist        # + = the striking shoulder drives forward
+    return {"lean": lean, "legs": legs, "arms": arms, "twist": twist, "head_pitch": head, "stance_w": stance_w}
+
+
+def wrestling_punch(p: float, hand: str = "R", power: float = 1.0) -> Joints:
+    """Snap punch: a short chamber, a fast straight shot that lands at the sim's contact frame
+    (p ~0.27), then the fist snaps straight back to the guard. Little body wind-up."""
+    s = 0.7 + 0.3 * power
+    guard = (52, 26, 80, 0.4)
+    keys = [
+        (0.00, _strike_params(18, ((22, 34), (2, 24)), (56, 26, 80, 0.4), guard, -6, -10, hand), "smooth"),
+        (0.12, _strike_params(16, ((24, 36), (0, 26)), (50, 30, 104, 0.35), guard, 8 * s, -10, hand), "smooth"),
+        (0.27, _strike_params(24, ((30, 40), (-6, 20)), (92, 6, 6, 0.12), (54, 28, 88, 0.45),
+                              -16 * s, -12, hand), "snap"),
+        (0.42, _strike_params(20, ((26, 36), (-2, 22)), (60, 24, 86, 0.4), guard, -6, -10, hand), "snap"),
+        (1.00, _strike_params(18, ((22, 34), (2, 24)), (56, 26, 80, 0.4), guard, -6, -10, hand), "smooth"),
+    ]
+    return pose(**_keyed(keys, p))
+
+
+def lariat(p: float, hand: str = "R") -> Joints:
+    """Running clothesline: arm out straight at neck height, body turning through."""
+    keys = [
+        (0.00, _strike_params(14, ((30, 40), (-10, 30)), (60, 40, 60, 0.0), (40, 26, 70, 0.4), 10, -8, hand), "smooth"),
+        (0.30, _strike_params(10, ((26, 30), (-14, 22)), (90, 82, 6, 0.0), (36, 26, 70, 0.4), -30, -12, hand), "snap"),
+        (0.60, _strike_params(14, ((26, 30), (-14, 22)), (92, 70, 10, 0.0), (36, 26, 70, 0.4), -55, -10, hand), "smooth"),
+        (1.00, _strike_params(18, ((22, 34), (2, 24)), (56, 26, 78, 0.4), (52, 26, 80, 0.4), -6, -10, hand), "smooth"),
+    ]
+    return pose(**_keyed(keys, p))
+
+
+def hit_react(p: float, side: float = 1.0, power: float = 1.0) -> Joints:
+    """Rocked by a blow: head snaps back and away, chest twists, a stagger step back, recover."""
+    s = 0.6 + 0.4 * power
+    keys = [
+        (0.00, {"lean": 14, "legs": ((22, 34), (2, 24)), "arms": ((52, 26, 80, 0.4), (52, 26, 80, 0.4)),
+                "twist": 0, "head_pitch": -8, "stance_w": 9.0}, "smooth"),
+        (0.12, {"lean": -14 * s, "legs": ((10, 20), (6, 22)), "arms": ((30, 50 * s, 40), (36, 46 * s, 50)),
+                "twist": 26 * side * s, "head_pitch": -34 * s, "stance_w": 9.0}, "snap"),
+        (0.45, {"lean": -6, "legs": ((4, 16), (-26 * s, 30)), "arms": ((24, 40, 50), (30, 38, 60)),
+                "twist": 16 * side * s, "head_pitch": -16, "stance_w": 10.0}, "smooth"),
+        (1.00, {"lean": 16, "legs": ((22, 34), (2, 24)), "arms": ((52, 26, 80, 0.4), (52, 26, 80, 0.4)),
+                "twist": 0, "head_pitch": -8, "stance_w": 9.0}, "smooth"),
+    ]
+    return pose(**_keyed(keys, p))
+
+
+
+def run_hard(phase: float) -> Joints:
+    """Running the ropes: the mocap run with a stronger forward lean, bigger arm pump and bounce."""
+    j = run(phase)
+    out = dict(j)
+    for side in ("L", "R"):
+        sh = out["sh" + side]
+        for k, amp in (("el" + side, 1.18), ("ha" + side, 1.38)):
+            x, y, z = out[k]
+            out[k] = (x, sh[1] + (y - sh[1]) * amp, z + (0.8 if k.startswith("ha") else 0.3))
+    out = _move_joints(out, ("chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"), dy=3.2)
+    out = _move_joints(out, ("head",), dy=1.0, dz=-0.6)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# RC4: post-move flow
+# ---------------------------------------------------------------------------------------------
+def post_move_pose(kind: str, t: float, total: float, seed: int = 0) -> Joints:
+    """Attacker beat after landing a move: a breath with hands on hips (weak/medium), a pump of the
+    fists / flex (strong), a big arms-up pose (finisher). Eases in and back out to the stance."""
+    base = wrestling_stance(t, seed)
+    if kind == "finisher":
+        tgt = pose(lean=-6, legs=((8, 12), (-6, 10)), arms=((168, 30, 18), (166, 34, 22)), stance_w=9, head_pitch=-18)
+    elif kind == "strong":
+        tgt = pose(lean=6, legs=((16, 24), (-4, 18)), arms=((100, 64, 120, 0.0), (100, 64, 120, 0.0)),
+                   stance_w=10, head_pitch=-6)
+    else:
+        tgt = pose(lean=10, legs=((14, 22), (-2, 16)), arms=((14, 40, 110, -0.2), (14, 40, 110, -0.2)),
+                   stance_w=8, head_pitch=6)
+        tgt = breathe(tgt, t * 0.9, 1.4)
+    elapsed = total - max(0.0, t)
+    k = min(1.0, elapsed / 0.25, max(0.0, t) / 0.30)
+    k = k * k * (3.0 - 2.0 * k)
+    return lerp_pose(base, tgt, k)
+
+
+def sell_zone_pose(zone: str, t: float, k: float, seed: int = 0, prone: bool = False) -> Joints:
+    """Down and selling the body part the move hit: back -> arching, rolling to a side with a hand
+    under the lower back; head/neck -> both hands to the head; groin -> curled up on a side."""
+    j = sell_down(t, k, seed, prone)
+    if prone:
+        return j
+    if zone == "head":
+        for side in ("L", "R"):
+            hx, hy, hz = j["head"]
+            sgn = -1.0 if side == "L" else 1.0
+            j = _move_joints(j, ("ha" + side,), dx=(hx + sgn * 3.6 - j["ha" + side][0]) * 0.85,
+                             dy=(hy - j["ha" + side][1]) * 0.85, dz=(hz + 2.0 - j["ha" + side][2]) * 0.85)
+            ex, ey, ez = j["el" + side]
+            j["el" + side] = (ex + sgn * 2.0, ey, max(ez, hz))
+    elif zone == "back":
+        arch = 1.6 + 0.8 * math.sin(t * 1.3 + seed)
+        j = _move_joints(j, ("belly", "pelvis"), dz=arch)
+        hx, hy, hz = j["pelvis"]
+        j = _move_joints(j, ("haR",), dx=(hx + 4.0 - j["haR"][0]) * 0.8, dy=(hy - j["haR"][1]) * 0.8,
+                         dz=(hz - 1.0 - j["haR"][2]) * 0.8)
+    elif zone == "groin":
+        hx, hy, hz = j["pelvis"]
+        for side in ("L", "R"):
+            j = _move_joints(j, ("ha" + side,), dx=(hx - j["ha" + side][0]) * 0.8, dy=(hy + 3.0 - j["ha" + side][1]) * 0.8,
+                             dz=(hz + 2.0 - j["ha" + side][2]) * 0.8)
+        j = _move_joints(j, ("knL", "knR"), dz=6.0)
+    return j
+
+
+# ---------------------------------------------------------------------------------------------
+# RC5 strike suite. All keyed with contact at p ~0.28-0.32 (the sim's hit frame) and a recovery.
+# ---------------------------------------------------------------------------------------------
+_GUARD = (52, 26, 80, 0.4)
+_READY = dict(lean=18, legs=((22, 34), (2, 24)), arms=(_GUARD, _GUARD), twist=-6, head_pitch=-10, stance_w=9.0)
+
+
+def _k(**kw):
+    d = dict(_READY)
+    d.update(kw)
+    return d
+
+
+def chop(p: float) -> Joints:
+    """Knife-edge chop: open right hand wound back high across the body, whipped flat across the
+    opponent's chest."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.16, _k(lean=10, arms=(_GUARD, (110, 70, 60, -0.6)), twist=34, head_pitch=-14), "in"),
+            (0.30, _k(lean=26, legs=((32, 42), (-8, 18)), arms=((40, 30, 90, 0.5), (86, -10, 10, 0.0)), twist=-34,
+                      head_pitch=-12), "snap"),
+            (0.50, _k(lean=24, arms=((40, 30, 90, 0.5), (70, -24, 30, 0.3)), twist=-44), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def forearm(p: float) -> Joints:
+    """Forearm smash / European uppercut: elbow up, forearm driven up through the jaw."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.15, _k(lean=10, legs=((16, 40), (-6, 30)), arms=(_GUARD, (20, 30, 140, 0.2)), twist=18), "in"),
+            (0.30, _k(lean=-4, legs=((26, 30), (-12, 16)), arms=(_GUARD, (130, 10, 110, 0.5)), twist=-24,
+                      head_pitch=-20), "snap"),
+            (0.52, _k(lean=4, arms=(_GUARD, (120, 14, 100, 0.4)), twist=-18), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def haymaker(p: float) -> Joints:
+    """Wide looping right hand from the hip (brawler's haymaker)."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.16, _k(lean=8, arms=(_GUARD, (40, 80, 60, -0.3)), twist=40, head_pitch=-8), "in"),
+            (0.30, _k(lean=30, legs=((38, 44), (-14, 16)), arms=((40, 30, 90, 0.5), (92, 26, 20, 0.4)), twist=-46,
+                      head_pitch=-14), "snap"),
+            (0.50, _k(lean=32, arms=((40, 30, 90, 0.5), (70, -10, 50, 0.7)), twist=-56), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def big_boot(p: float) -> Joints:
+    """Big boot: knee chambered high, sole driven straight into the face, leaning back."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.15, _k(lean=4, legs=((-2, 10), (70, 110)), arms=((60, 40, 40), (60, 40, 40))), "in"),
+            (0.30, _k(lean=-22, legs=((-6, 14), (120, 4)), arms=((70, 60, 30), (50, 50, 40)), head_pitch=-6), "snap"),
+            (0.55, _k(lean=-18, legs=((-6, 14), (100, 20)), arms=((70, 60, 30), (50, 50, 40))), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def front_kick(p: float) -> Joints:
+    """Snap front kick to the midsection: quick chamber, the sole driven out at the sim's contact
+    (p ~0.25, KICK_STAND_DUR active from 0.22), a short hold, re-chamber and plant back into stance."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.12, _k(lean=12, legs=((24, 36), (84, 104)), twist=-4), "in"),
+            (0.25, _k(lean=-12, legs=((26, 32), (92, 6)), arms=((60, 42, 60, 0.3), (48, 30, 76, 0.4)),
+                      twist=-10, head_pitch=-6), "snap"),
+            (0.42, _k(lean=-8, legs=((26, 32), (84, 22)), arms=((58, 40, 62, 0.3), (48, 30, 76, 0.4))), "smooth"),
+            (0.66, _k(lean=10, legs=((24, 36), (40, 70))), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def fall_back(p: float) -> Joints:
+    """Knocked off the feet: rocked back, knees give, the body pivots over the heels and lands flat on
+    the back, ending on down_face_up() so the 'down' pose follows without a pop."""
+    e = p * p * (3.0 - 2.0 * p)
+    rocked = pose(lean=-16, legs=((10, 22), (4, 26)), arms=((34, 54, 40), (40, 50, 50)), stance_w=7.0,
+                  twist=10, head_pitch=-30, ground=False)
+    buckle = pose(lean=-6, legs=((36, 70), (30, 64)), arms=((60, 70, 30), (64, 66, 30)), stance_w=6.0,
+                  head_pitch=-20, ground=False)
+    flat = pose(lean=0, legs=((4, 10), (-2, 22)), arms=((10, 30, 20), (6, 26, 30)), stance_w=4.0,
+                head_pitch=-6.0, ground=False)
+    body = lerp_pose(rocked, buckle, min(1.0, e * 2.0)) if e < 0.5 else lerp_pose(buckle, flat, (e - 0.5) * 2.0)
+    return tilt(body, -90.0 * e)
+
+
+def superkick(p: float) -> Joints:
+    """Superkick: side-on, hips turned over, the sole snapped up to the chin."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.15, _k(lean=6, legs=((-4, 10), (40, 120)), twist=40, arms=((70, 40, 40), (40, 50, 40))), "in"),
+            (0.30, _k(lean=-30, legs=((-10, 16), (152, 2)), twist=70, arms=((90, 70, 20), (30, 60, 30)),
+                      head_pitch=-4), "snap"),
+            (0.55, _k(lean=-20, legs=((-8, 16), (90, 40)), twist=50), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def axe_handle(p: float) -> Joints:
+    """Double axe handle: both fists clasped overhead, clubbed down."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.18, _k(lean=-8, arms=((172, 8, 20, 0.6), (172, 8, 20, 0.6))), "in"),
+            (0.32, _k(lean=36, legs=((36, 44), (-10, 18)), arms=((96, 6, 10, 0.7), (96, 6, 10, 0.7)), head_pitch=-6), "snap"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def shoulder_tackle(p: float) -> Joints:
+    """Running shoulder tackle: dropped low, shoulder leading."""
+    keys = [(0.00, _k(lean=30, legs=((30, 40), (-14, 30))), "smooth"),
+            (0.30, _k(lean=44, legs=((40, 50), (-24, 20)), arms=((30, 50, 90), (60, 30, 100)), twist=-30), "snap"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def body_hit(p: float, side: float = 1.0, power: float = 1.0) -> Joints:
+    """Blow to the body: doubles over, hands to the gut, a step back, straightens up."""
+    s = 0.6 + 0.4 * power
+    keys = [(0.00, _k(), "smooth"),
+            (0.14, _k(lean=46 * s, legs=((34, 52), (-6, 28)), arms=((30, 10, 110, 0.9), (34, 10, 110, 0.9)),
+                      twist=10 * side, head_pitch=24), "snap"),
+            (0.50, _k(lean=38, legs=((28, 44), (-20 * s, 30)), arms=((26, 14, 100, 0.8), (30, 14, 100, 0.8)),
+                      twist=6 * side, head_pitch=18), "smooth"),
+            (1.00, _k(lean=16), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def chop_sell(p: float, side: float = 1.0) -> Joints:
+    """Chopped: chest arches back, a hand clutches the chest, the face winces."""
+    keys = [(0.00, _k(), "smooth"),
+            (0.14, _k(lean=-18, legs=((8, 18), (8, 20)), arms=((60, 30, 120, 0.9), (20, 40, 40)),
+                      twist=14 * side, head_pitch=-26), "snap"),
+            (0.55, _k(lean=6, legs=((10, 18), (-18, 28)), arms=((50, 20, 120, 0.9), (24, 34, 50)),
+                      twist=8 * side, head_pitch=4), "smooth"),
+            (1.00, _k(), "smooth")]
+    return pose(**_keyed(keys, p))
+
+
+def corner_slump(t: float, k: float = 0.5) -> Joints:
+    """Stunned in the corner: back against the turnbuckle, arms draped along the top ropes."""
+    b = math.sin(t * 2.2) * 0.8
+    j = pose(lean=-6 - 6 * k, legs=((14, 30 + 10 * k), (10, 26 + 10 * k)),
+             arms=((40, 80, 40), (40, 80, 40)), stance_w=11.0, head_pitch=14 + 10 * k + 4 * b)
+    return breathe(j, t * 0.6, 0.8 + 1.0 * k)
+
+
+# ---------------------------------------------------------------------------------------------
+# RC10 ring interaction: referee and apron
+# ---------------------------------------------------------------------------------------------
+def ref_count(t_since_slap: float, slapping: bool = True) -> Joints:
+    """Referee down on one knee beside the cover, counting: the arm rises and slaps the mat."""
+    base = pose(lean=38, legs=((88, 96), (-20, 100)), arms=((30, 30, 40), (150, 20, 10)), stance_w=7.0,
+                head_pitch=30.0)
+    if not slapping:
+        return base
+    k = max(0.0, min(1.0, t_since_slap / 0.55))
+    # arm comes down fast (slap at k=0), rises slowly for the next count
+    lift = 1.0 - math.exp(-k * 4.0)
+    arm = pose(lean=38, legs=((88, 96), (-20, 100)), arms=((30, 30, 40), (40 + 120 * lift, 20, 10 + 20 * (1 - lift))),
+               stance_w=7.0, head_pitch=30.0)
+    return arm
+
+
+def ref_check(t: float) -> Joints:
+    """Referee crouched by a submission, asking if he gives up."""
+    b = math.sin(t * 3.0)
+    return pose(lean=42, legs=((60, 90), (40, 80)), arms=((40, 30, 60), (70 + 10 * b, 30, 80)), stance_w=10.0,
+                head_pitch=34.0)
+
+
+def ref_walk(phase: float) -> Joints:
+    j = walk(phase, speed=0.8)
+    return j
+
+
+def apron_hold(t: float, reach: float = 0.0) -> Joints:
+    """Waiting on the apron: both hands on the top rope; reach (0..1) stretches a hand for the tag."""
+    b = math.sin(t * 1.6)
+    j = pose(lean=10 + 2 * b, legs=((8, 14), (-4, 10)), arms=((96, 18, 40, 0.2), (96 + 60 * reach, 18, 40 - 30 * reach, 0.2)),
+             stance_w=7.0, head_pitch=-4.0)
+    return breathe(j, t * 0.3, 0.4)

@@ -15,6 +15,11 @@ import math
 import random
 import pygame
 
+from broadcast_ui import build_text_plate, headline_plate, text_plate, tracked
+from ui_kit import THEME, slant_points
+from sim_style import in_reach
+import sim_grapple
+
 from ai_brain import choose_ai_grapple_button, get_ai_profile
 from animator import FloatingCallout, MotionTrail
 from collision import check_throw_domino_hits, clamp_interaction_anchor
@@ -134,6 +139,21 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
     "EARTHQUAKE SPLASH": (205.0, 155.0),
     "BANZAI DROP": (205.0, 145.0),
     "ISABEL'S EDGE": (245.0, 355.0),
+    "SHAKE RATTLE & ROLL": (225.0, 265.0),
+    "THE STROKE": (220.0, 260.0),
+    "THE WRITE-OFF": (225.0, 285.0),
+    "X-FACTOR": (235.0, 305.0),
+    "ANVIL FLATTENER": (245.0, 325.0),
+    "SHATTERED DREAMS": (225.0, 275.0),
+    "BOSS MAN SLAM": (245.0, 330.0),
+    "VOODOO SHOULDERBREAKER": (250.0, 345.0),
+    "HOLLYWOOD LEG DROP": (195.0, 165.0),
+    "GO TO SLEEP": (245.0, 340.0),
+    "WHOOPIE CUSHION": (200.0, 160.0),
+    "RUNNING POWERSLAM": (260.0, 370.0),
+    "JACKHAMMER": (265.0, 380.0),
+    "PEDIGREE": (235.0, 290.0),
+    "GIANT ELBOW DROP": (210.0, 155.0),
 }
 DEFAULT_THROW_BOUNCE: tuple[float, float] = (225.0, 240.0)
 
@@ -335,7 +355,7 @@ class Interaction:
             self.actor.vz = 0.0
             self.actor.start_state("hit")
             self.actor.vx = push_dir * 260.0
-            self.actor.damage = min(100.0, self.actor.damage + 2.5)
+            self.actor.damage = min(100.0, self.actor.damage + self.actor.sim_dmg_scale * (2.5))
             was_elevated = self.victim.z > 12.0
             if was_elevated:
                 self.victim.start_state("fall")
@@ -511,7 +531,7 @@ class Interaction:
             self.actor.y = self.anchor_y
             self.victim.x = self.anchor_x - fdir * 12.0
             self.victim.y = self.anchor_y
-            self.actor.damage = min(100.0, self.actor.damage + 2.4)
+            self.actor.damage = min(100.0, self.actor.damage + self.actor.sim_dmg_scale * (2.4))
             self.actor.start_state("fall")
             self.actor.vx = fdir * 260.0
             self.actor.vz = 220.0
@@ -574,6 +594,9 @@ class Interaction:
         self.done = True
 
     def attempt_timed_escape(self, sfx, manager: "MatchManager", was_sub: bool, callouts: list[FloatingCallout] | None = None) -> None:
+        if self.grapple_mode == sim_grapple.SIM_MODE:
+            sim_grapple.escape_attempt(self, sfx, manager, was_sub, callouts)
+            return
         if self.pin_lockout > 0.0 or self.victim is None or self.done:
             return
         in_gold = self.pin_gold_lo <= self.pin_cursor <= self.pin_gold_hi
@@ -814,7 +837,7 @@ class Interaction:
         self.softener_anim_t = 0.20
         self.softener_actor = actor
         dmg = 2.4 * actor.power_mult * getattr(other, "damage_taken_mult", 1.0)
-        other.damage = min(100.0, other.damage + dmg)
+        other.damage = min(100.0, other.damage + other.sim_dmg_scale * (dmg))
         other.since_hit_timer = 0.0
         other.hit_flash = 0.10
         other.stamina = max(0.0, other.stamina - 8.0)
@@ -945,6 +968,10 @@ class Interaction:
         if self.phase == "throw" and who is self.winner and btn == "X":
             if can_chain_tombstone_pin(self.move_name, self.move_tick, True):
                 self.tombstone_pin_armed = True
+            return
+
+        if self.phase == "tie":
+            sim_grapple.press(self, who, btn, stick_x, stick_y)
             return
 
         if self.phase == "mash":
@@ -1144,7 +1171,7 @@ class Interaction:
                 )
                 d_step = min(max(0.0, dmg_cap - self.sub_damage_accum), dps * p5_mult * drain_mult * dt)
                 self.sub_damage_accum += d_step
-                self.victim.damage = min(100.0, self.victim.damage + d_step)
+                self.victim.damage = min(100.0, self.victim.damage + self.victim.sim_dmg_scale * (d_step))
                 if hasattr(self.victim, "apply_limb_wear"):
                     if sub_mv == "BOSTON CRAB":
                         self.victim.apply_limb_wear("legs", 4.2 * p5_mult * dt)
@@ -1159,7 +1186,7 @@ class Interaction:
                     self.sub_grunt_timer = 0.0
                     sfx.play("impact_grunt", x=self.victim.x)
             else:
-                self.victim.damage = min(100.0, self.victim.damage + 2.4 * drain_mult * dt)
+                self.victim.damage = min(100.0, self.victim.damage + self.victim.sim_dmg_scale * (2.4 * drain_mult * dt))
                 if hasattr(self.victim, "apply_limb_wear"):
                     self.victim.apply_limb_wear(sub_zone, 5.0 * dt)
             if self.pin_lockout > 0.0:
@@ -1219,6 +1246,11 @@ class Interaction:
                 self._kickout(sfx, manager, was_sub=True, callouts=callouts)
                 return 0.0, 0.0
 
+            if self.grapple_mode == sim_grapple.SIM_MODE and self.victim.damage < sim_grapple.SIM_TAP_DAMAGE:
+                allow_tapout_now = False          # 3D sim style: only a worn-down wrestler taps
+            if self.is_midmatch_sub and not allow_tapout_now and self.timer >= 4.2:
+                self._kickout(sfx, manager, was_sub=True, callouts=callouts)
+                return 0.0, 0.0
             if allow_tapout_now and (self.timer >= 5.6 or (self.sub_misses >= 3 and self.timer >= 2.2)):
                 sfx.play_bell_finish()
                 if getattr(self.actor, "alignment", "face") == "heel":
@@ -1450,6 +1482,9 @@ class Interaction:
                         b_idx = max(0, min(14, int(round(7 - (rebound - 1.0) * 28.0))))
                         left_w.tug_idx = b_idx
                         right_w.tug_idx = b_idx
+                    if u >= 1.0 and self.grapple_mode == sim_grapple.SIM_MODE:
+                        sim_grapple.begin_tie(self, manager)
+                        return sh_t, sh_m
                     if u >= 1.0:
                         self.phase = "mash"
                         self.timer = 2.20 if self.grapple_mode == "MASH" else TIMING_CONTEST_DURATION
@@ -1475,6 +1510,10 @@ class Interaction:
                         if crowd_fx is not None and hasattr(crowd_fx, "trigger_commentator"):
                             crowd_fx.trigger_commentator("point", 1.10)
                     return sh_t, sh_m
+
+            if self.phase == "tie":
+                sim_grapple.update_tie(self, dt, sfx, manager, callouts)
+                return 0.0, 0.0
 
             if self.phase == "mash":
                 self.timer -= dt
@@ -1566,7 +1605,7 @@ class Interaction:
                     corner_hit = ring.nearest_corner(trail_x, clamped_ay)
                     if corner_hit is not None:
                         self.corner_slammed_in_clinch = True
-                        trail_w.damage = min(100.0, trail_w.damage + 3.5)
+                        trail_w.damage = min(100.0, trail_w.damage + trail_w.sim_dmg_scale * (3.5))
                         trail_w.hit_flash = 0.14
                         sgn_l = 1.0 if lead_w is self.p1 else -1.0
                         self.meter = max(-1.0, min(1.0, self.meter + 0.22 * sgn_l))
@@ -1838,7 +1877,7 @@ class Interaction:
                         and cur_tick >= int(tick_spec.end_tick * 0.45)
                     ):
                         self.cage_wall_slammed = True
-                        v.damage = min(100.0, v.damage + 4.5)
+                        v.damage = min(100.0, v.damage + v.sim_dmg_scale * (4.5))
                         ring.trigger_cage_shake(38.0)
                         sfx.play("cage_clang", x=v.x)
                         sfx.play("crowd_ooh")
@@ -1926,7 +1965,7 @@ class Interaction:
                             elif self.move_name == "STINGER SPLASH" and get_corner_splash_branch(w) == "CORNER AVALANCHE":
                                 stat_mult *= 1.12
                             eff_dmg = base_mv_dmg * stat_mult * getattr(v, "damage_taken_mult", 1.0)
-                            v.damage = min(100.0, v.damage + eff_dmg)
+                            v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_dmg))
                             if self.move_name == "SUPERPLEX":
                                 apply_superplex_self_sell(w, 2.2)
                             if hasattr(v, "apply_limb_wear"):
@@ -2064,7 +2103,7 @@ class Interaction:
                             sfx.play("table_break", x=imp_x)
                             sfx.play("crowd_ooh")
                             sfx.play_crowd_pop(1.0)
-                            v.damage = min(100.0, v.damage + 8.5)
+                            v.damage = min(100.0, v.damage + v.sim_dmg_scale * (8.5))
                             v.since_hit_timer = 0.0
                             manager.flash_banner("THROUGH THE ANNOUNCE TABLE!!", 1.45)
                             if manager.telemetry is not None:
@@ -2081,7 +2120,7 @@ class Interaction:
                             sfx.play("cage_clang", x=imp_x)
                             sfx.play("crowd_ooh")
                             sfx.play_crowd_pop(0.95)
-                            v.damage = min(100.0, v.damage + 6.5)
+                            v.damage = min(100.0, v.damage + v.sim_dmg_scale * (6.5))
                             v.since_hit_timer = 0.0
                             manager.flash_banner("CRASH INTO THE STEEL RING STEPS!!", 1.35)
                             if manager.telemetry is not None:
@@ -2275,7 +2314,7 @@ class Interaction:
                                 self.fired_multi_impacts.add(m_idx)
                                 mi_scale = (0.50 * getattr(w, "speed_mult", 1.0) + 0.50 * w.power_mult) if is_c10 else w.power_mult
                                 eff_m = float(m_dmg) * mi_scale * getattr(v, "damage_taken_mult", 1.0)
-                                v.damage = min(100.0, v.damage + eff_m)
+                                v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_m))
                                 v.since_hit_timer = 0.0
                                 v.hit_flash = 0.12
                                 if hasattr(v, "apply_limb_wear"):
@@ -2430,7 +2469,7 @@ class Interaction:
                 # Environmental Steel Cage Wall Slam bonus when a throw drives victim into the blue steel bars!
                 if ring.steel_cage and hit_wall in ("left", "right", "top", "bottom") and not self.cage_wall_slammed and p >= 0.45:
                     self.cage_wall_slammed = True
-                    v.damage = min(100.0, v.damage + 4.5)
+                    v.damage = min(100.0, v.damage + v.sim_dmg_scale * (4.5))
                     ring.trigger_cage_shake(38.0)
                     sfx.play("cage_clang", x=v.x)
                     sfx.play("crowd_ooh")
@@ -2481,7 +2520,7 @@ class Interaction:
                     if not self.damage_applied:
                         self.damage_applied = True
                         eff_dmg = mdef["dmg"] * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
-                        v.damage = min(100.0, v.damage + eff_dmg)
+                        v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_dmg))
                         if hasattr(v, "apply_limb_wear"):
                             z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
                             crossed = v.apply_limb_wear(z_mv, eff_dmg * 2.4)
@@ -2503,7 +2542,7 @@ class Interaction:
                         sfx.play("table_break", x=imp_x)
                         sfx.play("crowd_ooh")
                         sfx.play_crowd_pop(1.0)
-                        v.damage = min(100.0, v.damage + 8.5)
+                        v.damage = min(100.0, v.damage + v.sim_dmg_scale * (8.5))
                         v.since_hit_timer = 0.0
                         manager.flash_banner("THROUGH THE ANNOUNCE TABLE!!", 1.45)
                         if manager.telemetry is not None:
@@ -2564,7 +2603,7 @@ class Interaction:
                     if not self.damage_applied:
                         self.damage_applied = True
                         eff_dmg = mdef["dmg"] * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
-                        v.damage = min(100.0, v.damage + eff_dmg)
+                        v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_dmg))
                         if hasattr(v, "apply_limb_wear"):
                             z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
                             v.apply_limb_wear(z_mv, eff_dmg * 2.4)
@@ -2636,30 +2675,25 @@ class Interaction:
                     bx, by = 18, 84
                 else:
                     # Centered directly beneath the Top-Center PPV Match Bug (zero overlap with clock/stakes!)
-                    bw, bh = 216, 32
-                    bx, by = WINDOW_W // 2 - bw // 2, 54
+                    bw, bh = 216, 26
+                    bx, by = WINDOW_W // 2 - bw // 2, 60
 
-                rad = bh // 2
-                # Outer crisp black arcade outline + brushed silver-steel beveled capsule frame
-                pygame.draw.rect(surf, (10, 12, 16), (bx - 4, by - 4, bw + 8, bh + 8), border_radius=rad + 4)
-                pygame.draw.rect(surf, (148, 156, 170), (bx - 2, by - 2, bw + 4, bh + 4), border_radius=rad + 2)
-                pygame.draw.rect(surf, (232, 238, 246), (bx - 2, by - 2, bw + 4, bh // 2 + 2), border_radius=rad + 2)
-                pygame.draw.rect(surf, (78, 84, 98), (bx - 2, by + bh // 2, bw + 4, bh // 2 + 2), border_radius=rad + 2)
-                pygame.draw.rect(surf, (18, 20, 26), (bx, by, bw, bh), border_radius=rad)
-                # Dark brushed-slate recessed interior well
-                inner_x, inner_y, inner_w, inner_h = bx + 3, by + 3, bw - 6, bh - 6
-                pygame.draw.rect(surf, (92, 96, 108), (inner_x, inner_y, inner_w, inner_h), border_radius=max(4, rad - 3))
-                pygame.draw.rect(surf, (112, 118, 130), (inner_x + 2, inner_y + 1, inner_w - 4, max(3, inner_h // 3)), border_radius=max(3, rad - 4))
+                # Modern angled tug-of-war meter: black frame, dark well, red accent base
+                sk = 10
+                pygame.draw.polygon(surf, (0, 0, 0), slant_points(pygame.Rect(bx - 4, by - 4, bw + 8, bh + 8), sk))
+                pygame.draw.polygon(surf, (24, 24, 30), slant_points(pygame.Rect(bx, by, bw, bh), sk))
+                pygame.draw.polygon(surf, THEME["accent"], slant_points(pygame.Rect(bx - 2, by + bh + 1, bw + 2, 3), 2))
+                inner_x, inner_y, inner_w, inner_h = bx + 6, by + 3, bw - 12, bh - 6
+                pygame.draw.rect(surf, (40, 40, 48), (inner_x, inner_y, inner_w, max(2, inner_h // 3)))
 
                 if self.grapple_mode == "TIMING":
                     gx0 = inner_x + int(inner_w * 0.38)
-                    pygame.draw.rect(surf, (58, 198, 96), (gx0, inner_y + 1, int(inner_w * 0.24), inner_h - 2), border_radius=3)
+                    pygame.draw.rect(surf, THEME["live"], (gx0, inner_y + 1, int(inner_w * 0.24), inner_h - 2))
                     gold0 = inner_x + int(inner_w * 0.46)
-                    pygame.draw.rect(surf, (255, 224, 68), (gold0, inner_y + 1, int(inner_w * 0.08), inner_h - 2), border_radius=2)
+                    pygame.draw.rect(surf, THEME["gold"], (gold0, inner_y + 1, int(inner_w * 0.08), inner_h - 2))
                     nx = inner_x + int(inner_w * self.timing_cursor)
-                    pygame.draw.rect(surf, (14, 16, 20), (nx - 4, by - 2, 8, bh + 4), border_radius=2)
-                    pygame.draw.rect(surf, (238, 36, 44), (nx - 3, by - 1, 6, bh + 2), border_radius=2)
-                    pygame.draw.rect(surf, (255, 168, 168), (nx - 1, by + 1, 2, bh - 2))
+                    pygame.draw.rect(surf, (0, 0, 0), (nx - 4, by - 4, 8, bh + 8))
+                    pygame.draw.rect(surf, (255, 255, 255), (nx - 2, by - 3, 4, bh + 6))
                 else:
                     # Subtle team-colored advantage tint inside leading half (keeps authentic metallic capsule look!)
                     mid_x = inner_x + inner_w // 2
@@ -2676,16 +2710,15 @@ class Interaction:
                     # 8 Crisp Vertical Capsule Tick Grooves (4 left, 4 right matching live threshold notches!)
                     for frac in (-0.84, -0.66, -0.46, -0.24, 0.24, 0.46, 0.66, 0.84):
                         tx = inner_x + int(inner_w * (0.5 + 0.5 * frac))
-                        pygame.draw.line(surf, (46, 50, 60), (tx, inner_y + 2), (tx, inner_y + inner_h - 3), 2)
-                        pygame.draw.line(surf, (152, 158, 172), (tx + 1, inner_y + 2), (tx + 1, inner_y + inner_h - 3), 1)
-                    # Center divider notch
-                    pygame.draw.line(surf, (32, 36, 44), (mid_x, inner_y), (mid_x, inner_y + inner_h - 1), 2)
+                        pygame.draw.line(surf, (70, 72, 84), (tx, inner_y + inner_h - 6), (tx, inner_y + inner_h - 1), 1)
+                    # Center divider
+                    pygame.draw.line(surf, (150, 152, 164), (mid_x, inner_y), (mid_x, inner_y + inner_h - 1), 1)
 
-                    # Iconic Glowing Crimson Vertical Needle!
+                    # Needle: white blade with red core
                     nx = max(inner_x + 4, min(inner_x + inner_w - 4, nx))
-                    pygame.draw.rect(surf, (16, 12, 14), (nx - 5, by + 1, 10, bh - 2), border_radius=2)
-                    pygame.draw.rect(surf, (236, 30, 38), (nx - 3, by + 2, 6, bh - 4), border_radius=1)
-                    pygame.draw.rect(surf, (255, 148, 148), (nx - 1, by + 3, 2, bh - 6))
+                    pygame.draw.rect(surf, (0, 0, 0), (nx - 5, by - 4, 10, bh + 8))
+                    pygame.draw.rect(surf, (255, 255, 255), (nx - 3, by - 3, 6, bh + 6))
+                    pygame.draw.rect(surf, THEME["accent"], (nx - 1, by - 1, 2, bh + 2))
 
                 # Compact non-intrusive status tag directly below capsule (zero giant text walls!)
                 lead_p1 = self.meter
@@ -2731,20 +2764,15 @@ class Interaction:
                     tag_s, tag_c = "SHIFT/LT: SHOVE FREE!", (255, 118, 92)
                 else:
                     tag_s, tag_c = "MASH! • STEER • SHIFT:KNEE/BREAK", (236, 240, 248)
-                lbl = font.render(tag_s, True, tag_c)
-                sh_lbl = font.render(tag_s, True, (10, 12, 18))
-                lx = (bx + bw // 2 - lbl.get_width() // 2) if not multi_man else bx
-                ly = by + bh + 5
-                for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
-                    surf.blit(sh_lbl, (lx + ox, ly + oy))
-                surf.blit(lbl, (lx, ly))
+                plate = build_text_plate(tag_s, font, tag_c, tag_c, height=20, pad_x=10)
+                lx = (bx + bw // 2 - plate.get_width() // 2) if not multi_man else bx
+                surf.blit(plate, (lx, by + bh + 7))
 
             elif self.phase == "choose" and self.winner is not None:
                 if multi_man and not self.is_human(self.winner):
                     return
                 by = max(92, top_y - 8)
-                title = big_font.render(f"{self.winner.name} CONTROL!", True, (255, 232, 86))
-                surf.blit(title, (cx - title.get_width() // 2, by - 28))
+                headline_plate(surf, f"{self.winner.name} IN CONTROL", cx, by - 40, 22, self.winner.color)
                 tgt_dmg = self.loser.damage if self.loser is not None else 0.0
                 r_ent = ROSTER_BY_ID.get(self.winner.roster_id)
                 use_sig = (grapple_loadout_mode == "SIGNATURE")
@@ -2753,11 +2781,9 @@ class Interaction:
                 mv_x = resolve_grapple_move("X", wrestler_id=self.winner.roster_id, target_damage=tgt_dmg, roster_entry=r_ent, stance=self.grapple_stance, use_signature_loadout=use_sig)
                 mv_y = resolve_grapple_move("Y", wrestler_id=self.winner.roster_id, target_damage=tgt_dmg, roster_entry=r_ent, stance=self.grapple_stance, use_signature_loadout=use_sig)
                 prompt = f"A: {mv_a}   •   B: {mv_b}   •   X: {mv_x}   •   Y: {mv_y}"
-                ptxt = font.render(prompt, True, (245, 248, 246))
-                pill = pygame.Rect(max(12, min(WINDOW_W - ptxt.get_width() - 36, cx - ptxt.get_width() // 2 - 12)), by, ptxt.get_width() + 24, 26)
-                pygame.draw.rect(surf, (18, 22, 26), pill, border_radius=5)
-                pygame.draw.rect(surf, self.winner.color, pill, 2, border_radius=5)
-                surf.blit(ptxt, (pill.x + 12, pill.y + 4))
+                plate = build_text_plate(prompt, font, (246, 246, 250), self.winner.color, height=26, pad_x=12)
+                px = max(12, min(WINDOW_W - plate.get_width() - 12, cx - plate.get_width() // 2))
+                surf.blit(plate, (px, by))
 
         elif self.kind in ("pin", "submission"):
             sx, sy = camera.world_to_screen(self.anchor_x, self.anchor_y - 166.0) if camera is not None else (self.anchor_x, self.anchor_y - 166.0)
@@ -2767,43 +2793,31 @@ class Interaction:
                 title = f"TIMED ESCAPE ({self.sub_hits}/{self.sub_hits_needed}) — PRESS A / SPACE IN GREEN!"
             else:
                 title = "TIMED KICK-OUT! — PRESS A / SPACE IN GREEN!"
-            lbl = font.render(title, True, (255, 232, 86))
-            tpill = pygame.Rect(cx - lbl.get_width() // 2 - 10, by - 27, lbl.get_width() + 20, 21)
-            pygame.draw.rect(surf, (14, 16, 22), tpill, border_radius=4)
-            pygame.draw.rect(surf, (80, 92, 110), tpill, 1, border_radius=4)
-            surf.blit(lbl, (tpill.x + 10, tpill.y + 2))
+            tpill = text_plate(surf, title, font, cx, by - 30, (255, 255, 255), tag="SUB" if self.kind == "submission" else "PIN", height=22)
 
             if self.dirty_pin:
-                dt_lbl = font.render(f"DIRTY PIN! ({self.dirty_pin_label})", True, (255, 128, 86))
-                dpill = pygame.Rect(cx - dt_lbl.get_width() // 2 - 8, tpill.top - 22, dt_lbl.get_width() + 16, 19)
-                pygame.draw.rect(surf, (46, 14, 18), dpill, border_radius=4)
-                pygame.draw.rect(surf, (255, 92, 68), dpill, 1, border_radius=4)
-                surf.blit(dt_lbl, (dpill.x + 8, dpill.y + 1))
+                text_plate(surf, f"DIRTY PIN! ({self.dirty_pin_label})", font, cx, tpill.top - 24, (255, 150, 120), THEME["danger"], height=20)
             elif self.victim is not None and self.victim.finisher_stun_timer > 0.0:
-                ft = font.render("FINISHER STUN!", True, (255, 118, 76))
-                fpill = pygame.Rect(cx - ft.get_width() // 2 - 8, tpill.top - 22, ft.get_width() + 16, 19)
-                pygame.draw.rect(surf, (38, 12, 12), fpill, border_radius=4)
-                pygame.draw.rect(surf, (238, 86, 62), fpill, 1, border_radius=4)
-                surf.blit(ft, (fpill.x + 8, fpill.y + 1))
+                text_plate(surf, "FINISHER STUN!", font, cx, tpill.top - 24, (255, 150, 120), THEME["danger"], height=20)
 
             bw, bh = 248, 22
             bx = cx - bw // 2
-            border_col = (255, 76, 68) if self.pin_lockout > 0.0 else (216, 226, 238)
-            pygame.draw.rect(surf, (14, 16, 22), (bx - 3, by - 3, bw + 6, bh + 6), border_radius=6)
-            pygame.draw.rect(surf, border_col, (bx - 3, by - 3, bw + 6, bh + 6), 2, border_radius=6)
-            pygame.draw.rect(surf, (30, 34, 44), (bx, by, bw, bh), border_radius=4)
+            border_col = THEME["danger"] if self.pin_lockout > 0.0 else (0, 0, 0)
+            pygame.draw.rect(surf, border_col, (bx - 3, by - 3, bw + 6, bh + 6))
+            pygame.draw.rect(surf, (28, 28, 34), (bx, by, bw, bh))
+            pygame.draw.rect(surf, THEME["accent"], (bx - 3, by + bh + 3, bw + 6, 3))
 
             gx0 = bx + int(bw * self.pin_zone_lo)
             gw = max(6, int(bw * (self.pin_zone_hi - self.pin_zone_lo)))
-            pygame.draw.rect(surf, (58, 198, 96), (gx0, by + 1, gw, bh - 2), border_radius=3)
+            pygame.draw.rect(surf, THEME["live"], (gx0, by + 1, gw, bh - 2))
             gold_x0 = bx + int(bw * self.pin_gold_lo)
             gold_w = max(4, int(bw * (self.pin_gold_hi - self.pin_gold_lo)))
-            pygame.draw.rect(surf, (255, 224, 68), (gold_x0, by + 1, gold_w, bh - 2), border_radius=2)
+            pygame.draw.rect(surf, THEME["gold"], (gold_x0, by + 1, gold_w, bh - 2))
 
             nx = bx + int(bw * self.pin_cursor)
-            needle_col = (255, 84, 72) if self.pin_lockout > 0.0 else (255, 255, 255)
-            pygame.draw.rect(surf, (12, 14, 18), (nx - 4, by - 5, 8, bh + 10), border_radius=2)
-            pygame.draw.rect(surf, needle_col, (nx - 2, by - 4, 4, bh + 8), border_radius=2)
+            needle_col = THEME["danger"] if self.pin_lockout > 0.0 else (255, 255, 255)
+            pygame.draw.rect(surf, (0, 0, 0), (nx - 4, by - 6, 8, bh + 12))
+            pygame.draw.rect(surf, needle_col, (nx - 2, by - 5, 4, bh + 10))
 
 
 class MatchManager:
@@ -2832,6 +2846,7 @@ class MatchManager:
         self.banner_timer = 0.0
         self.ringout_timer = 0.0
         self.ringout_count = 0
+        self.ringout_limit = 10
         self.falls_score: dict[int, int] = {}
         self.falls_history: list[dict] = []
         self.iron_man_overtime: bool = False
@@ -2873,7 +2888,7 @@ class MatchManager:
             return False
         if (
             it.kind in ("pin", "submission", "pullup")
-            or (it.kind == "grapple" and it.phase in ("approach", "mash", "choose"))
+            or (it.kind == "grapple" and it.phase in ("approach", "mash", "choose", "tie"))
             or (it.kind == "grapple" and it.phase == "throw" and not it.impact_fired)
         ):
             it.interrupt(breaker, sfx, callouts, self)
@@ -2887,7 +2902,7 @@ class MatchManager:
             return False
         if not defender.can_act() or runner.state not in ("rope_run", "rope_rebound", "run"):
             return False
-        if abs(runner.x - defender.x) > 136.0 or abs(runner.y - defender.y) > 40.0:
+        if not in_reach(defender, runner, 136.0, 40.0):
             return False
         it = Interaction("grapple", self.paired_anims, self.grapple_mode, rng=self.rng)
         it.winner = defender
@@ -2947,7 +2962,7 @@ class MatchManager:
             return False
         if runner.state not in ("rope_run", "rope_rebound") or not target.is_standing():
             return False
-        if abs(target.x - runner.x) > 136.0 or abs(target.y - runner.y) > 44.0:
+        if not in_reach(runner, target, 136.0, 44.0):
             return False
         r_wc = getattr(runner, "weight_class", "heavy")
         r_style = getattr(runner, "ai_style", "")
@@ -3035,7 +3050,7 @@ class MatchManager:
         """Pack 07 Tag Team Corner Double-Team (`DOUBLE CLOTHESLINE` <75% mom; `HART ATTACK` >=75% mom!)."""
         if self.is_busy(legal_attacker) or self.is_busy(defender) or legal_attacker.outside_ring or defender.outside_ring:
             return False
-        if abs(defender.x - legal_attacker.x) > 140.0 or abs(defender.y - legal_attacker.y) > 56.0:
+        if not in_reach(legal_attacker, defender, 140.0, 56.0):
             return False
         mv = try_corner_double_team(legal_attacker, partner, defender, ring, self.match_mode)
         if mv is None:
@@ -3079,7 +3094,7 @@ class MatchManager:
         if getattr(victim, "state", "") != "corner_stun":
             return False
         max_dx = 172.0 if kind == "splash" else 132.0
-        if abs(victim.x - attacker.x) > max_dx or abs(victim.y - attacker.y) > 54.0:
+        if not in_reach(attacker, victim, max_dx, 54.0):
             return False
 
         mv = ""
@@ -3126,7 +3141,7 @@ class MatchManager:
             return False
         if not attacker.can_act():
             return False
-        if abs(victim.x - attacker.x) > 120.0 or abs(victim.y - attacker.y) > 48.0:
+        if not in_reach(attacker, victim, 120.0, 48.0):
             return False
         mv = (force_move or get_available_midmatch_submission(attacker, victim, ring) or "").upper()
         if mv not in PACK05_MIDMATCH_SUBMISSIONS:
@@ -3175,7 +3190,7 @@ class MatchManager:
             return False
         if not attacker.can_act():
             return False
-        if abs(victim.x - attacker.x) > 148.0 or abs(victim.y - attacker.y) > 54.0:
+        if not in_reach(attacker, victim, 148.0, 54.0):
             return False
 
         attacker.momentum = 0.0
@@ -3586,15 +3601,19 @@ class MatchManager:
             it.draw_ui(surf, font, big_font, multi_man=multi_man, camera=camera, grapple_loadout_mode=self.grapple_loadout_mode)
 
         if self.banner_timer > 0.0 and self.banner_text:
-            btxt = big_font.render(self.banner_text, True, (255, 242, 124))
             has_capsule = any(not it.done and it.kind == "grapple" and it.phase in ("approach", "mash") for it in self.interactions)
-            # Keep clear vertical separation from Top-Center Match Bug (y=8..48) and Grapple Capsule (y=54..106)!
-            by = 112 if (has_capsule and not multi_man) else (84 if multi_man else 54)
-            pill = pygame.Rect(WINDOW_W // 2 - btxt.get_width() // 2 - 18, by, btxt.get_width() + 36, 34)
-            pygame.draw.rect(surf, (14, 18, 28), pill, border_radius=6)
-            accent = self.winner.color if self.winner is not None else (232, 62, 152)
-            pygame.draw.rect(surf, accent, pill, 2, border_radius=6)
-            surf.blit(btxt, (pill.x + 18, pill.y + 4))
+            # Keep clear vertical separation from the top-center scorebug and the grapple meter + status plate (y=56..118)!
+            by = 124 if (has_capsule and not multi_man) else (84 if multi_man else 60)
+            accent = self.winner.color if self.winner is not None else THEME["accent"]
+            pill = headline_plate(surf, self.banner_text, WINDOW_W // 2, by, 26, accent)
             if self.mode == "victory" and not hide_victory_sub:
-                sub = font.render("START / ENTER: Results   |   R: Rematch   |   ESC: Menu", True, (210, 220, 214))
+                sub = tracked("START / ENTER: RESULTS     R: REMATCH     ESC: MENU", 11, (220, 220, 228), 2)
                 surf.blit(sub, (WINDOW_W // 2 - sub.get_width() // 2, pill.bottom + 6))
+
+
+# 3D sim style: run every interaction's classic x-axis rules inside a per-pair rotated frame.
+import pair_frame  # noqa: E402
+
+pair_frame.install(Interaction, MatchManager)
+sim_grapple.install_logging(Interaction)
+sim_grapple.install_throw_pacing(Interaction)

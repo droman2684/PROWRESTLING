@@ -134,7 +134,7 @@ def _build_synthetic_pack05_sheet(path: str) -> None:
 def test_1_pack05_magenta_sidecar_loader_and_fallbacks() -> None:
     assert CACHE_VERSION == 26
     assert PACK05_V2_CACHE_VERSION == 1
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert len(PACK05_ACTIVE_KEYS) == 44
     assert len(PACK05_RESERVED_KEYS) == 4
     assert PACK05_RESERVED_KEYS == {"p05_pad_r5c4", "p05_pad_r5c5", "p05_pad_r5c6", "p05_pad_r5c7"}
@@ -372,7 +372,7 @@ def test_4_abdominal_stretch_rope_cheat_ref_catch_and_hip_toss_counter() -> None
 
 def test_5_global_and_finisher_submission_invariants() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
 
     # Exact Move ID invariants
     assert "ATOMIC LEG DROP" in MOVE_DEFS

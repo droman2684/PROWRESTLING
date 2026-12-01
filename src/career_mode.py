@@ -23,7 +23,7 @@ from typing import Any
 
 import pygame
 
-from roster import ROSTER, ROSTER_BY_ID
+from roster import ROSTER, ROSTER_BY_ID, active_only, playable_id, playable_ids
 
 WINDOW_W, WINDOW_H = 1280, 720
 
@@ -90,6 +90,29 @@ DEFAULT_TAG_PARTNERS: dict[str, str] = {
     "sid": "flair",
     "cena": "rock",
     "isabel": "hbk",
+    "honky": "jarrett",
+    "jarrett": "honky",
+    "irs": "dibiase",
+    "xpac": "triple_h",
+    "anvil": "bret",
+    "nailz": "bossman",
+    "goldust": "booker",
+    "bossman": "slaughter",
+    "diesel": "hbk",
+    "razor": "diesel",
+    "shango": "kane",
+    "hollywood_hogan": "nash",
+    "cmpunk": "austin",
+    "doink": "honky",
+    "angle": "lesnar",
+    "lesnar": "angle",
+    "bulldog": "owen",
+    "goldberg": "sting",
+    "mankind": "kane",
+    "triple_h": "xpac",
+    "kane": "mankind",
+    "slaughter": "bossman",
+    "andre": "dibiase",
 }
 
 CAREER_LADDERS: dict[str, dict[str, Any]] = {
@@ -176,6 +199,14 @@ DIFF_BADGE_COLORS: dict[str, tuple[int, int, int]] = {
 }
 
 
+
+def _glyph_safe(text: str) -> str:
+    """Modern UI faces lack ★/►: render star ratings as '4.00 STARS' and drop arrow glyphs."""
+    import re as _re
+    s = _re.sub(r"(\d)\s*★", lambda m: m.group(1) + " STARS", str(text))
+    return s.replace("★", "").replace("►", "").replace("▶", "")
+
+
 def _render_fit(font: pygame.font.Font, text: str, color: tuple[int, int, int], max_w: int) -> pygame.Surface:
     surf = font.render(text, True, color)
     if surf.get_width() > max_w > 0:
@@ -183,6 +214,26 @@ def _render_fit(font: pygame.font.Font, text: str, color: tuple[int, int, int], 
         surf = pygame.transform.smoothscale(surf, (max_w, nh))
     return surf
 
+
+
+def _fit_ladders_to_active_roster() -> None:
+    """Ladders are written for the full legend roster; stand in active legends for stored ones."""
+    for k, v in list(DEFAULT_TAG_PARTNERS.items()):
+        DEFAULT_TAG_PARTNERS[k] = playable_id(v, taken={k})
+    for spec in CAREER_LADDERS.values():
+        rungs = spec["rungs"]
+        opps = playable_ids([r["opp"] for r in rungs])
+        for r, o in zip(rungs, opps):
+            r["opp"] = o
+            if "partner" in r:
+                r["partner"] = playable_id(r["partner"], taken={o})
+        for key in ("reserves", "defense_pool"):
+            if key in spec:
+                kept = active_only(spec[key])
+                spec[key] = tuple(kept) if kept else tuple(e["id"] for e in ROSTER)
+
+
+_fit_ladders_to_active_roster()
 
 def _default_partner_for(player_id: str) -> str:
     cand = DEFAULT_TAG_PARTNERS.get(player_id, "")
@@ -1063,8 +1114,116 @@ class CareerState:
 
 
 # =============================================================================
-#  CUSTOM 32-BIT ARCADE CHAMPIONSHIP BELT ART (WINGED EAGLE & INTERCONTINENTAL)
+#  CHAMPIONSHIP BELT ART: drop-in images from assets/belts/, procedural fallback
 # =============================================================================
+
+# Belt key -> image file in assets/belts/ (see docs/asset_dropin_prompts/batch_06_championship_belts/).
+BELT_IMAGE_FILES: dict[str, str] = {
+    "WORLD": "belt_wwf_heavyweight.png",
+    "IC": "belt_wwf_intercontinental.png",
+    "TAG": "belt_wwf_tag_team.png",
+    "WCW": "belt_wcw_heavyweight.png",
+    "NWO": "belt_nwo_heavyweight.png",
+}
+BELT_DISPLAY_NAMES: dict[str, str] = {
+    "WORLD": "WWF HEAVYWEIGHT",
+    "IC": "WWF INTERCONTINENTAL",
+    "TAG": "WWF TAG TEAM",
+    "WCW": "WCW WORLD HEAVYWEIGHT",
+    "NWO": "nWo WORLD HEAVYWEIGHT",
+}
+_BELT_SRC_MAX_W = 1024  # downscale huge generator output once on load to keep memory small
+_BELT_SCALED_CACHE_MAX = 96
+_belt_src_cache: dict[str, pygame.Surface | None] = {}
+_belt_scaled_cache: dict[tuple[str, int, int, bool], pygame.Surface] = {}
+_belt_font_cache: dict[int, pygame.font.Font] = {}
+
+
+def _belts_dir() -> str:
+    try:
+        from app_paths import get_resource_root
+        root = get_resource_root()
+    except Exception:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, "assets", "belts")
+
+
+def _key_out_magenta(img: pygame.Surface) -> pygame.Surface:
+    """Make the #FF00FF background transparent (tolerant of JPG noise), crop to the belt, despill edges."""
+    src = img.convert_alpha() if pygame.display.get_surface() is not None else img.copy()
+    if src.get_flags() & pygame.SRCALPHA == 0:
+        tmp = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+        tmp.blit(src, (0, 0))
+        src = tmp
+    bg = pygame.mask.from_threshold(src, (255, 0, 255, 255), (96, 96, 96, 255))
+    # Grow the background by 1px so the belt's outer edge pixels (pink compression fringe) are dropped too.
+    bg_grown = bg.convolve(pygame.mask.Mask((3, 3), fill=True), None, (-1, -1))
+    # Also drop darker pink/purple blend pixels (magenta mixed into dark leather edges) near the background.
+    near_bg = bg.convolve(pygame.mask.Mask((9, 9), fill=True), None, (-4, -4))
+    fringe = pygame.mask.from_threshold(src, (150, 30, 150, 255), (110, 40, 110, 255))
+    fringe_near = near_bg.overlap_mask(fringe, (0, 0))
+    bg_grown.draw(fringe_near, (0, 0))
+    fg = pygame.mask.Mask(src.get_size())
+    fg.draw(bg_grown, (0, 0))
+    fg.invert()
+    alpha = fg.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
+    src.blit(alpha, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    rects = fg.get_bounding_rects()
+    if rects:
+        box = rects[0].unionall(rects[1:])
+        if box.w > 8 and box.h > 8:
+            src = src.subsurface(box).copy()
+    return src
+
+
+def _load_belt_image(belt_kind: str) -> pygame.Surface | None:
+    if belt_kind in _belt_src_cache:
+        return _belt_src_cache[belt_kind]
+    surf: pygame.Surface | None = None
+    fname = BELT_IMAGE_FILES.get(belt_kind)
+    if fname:
+        path = os.path.join(_belts_dir(), fname)
+        if os.path.isfile(path):
+            try:
+                surf = _key_out_magenta(pygame.image.load(path))
+                if surf.get_width() > _BELT_SRC_MAX_W:
+                    k = _BELT_SRC_MAX_W / surf.get_width()
+                    surf = pygame.transform.smoothscale(surf, (_BELT_SRC_MAX_W, max(1, int(surf.get_height() * k))))
+            except (pygame.error, OSError, ValueError):
+                surf = None
+    _belt_src_cache[belt_kind] = surf
+    return surf
+
+
+def reload_belt_images() -> None:
+    """Forget cached belt art so newly dropped-in files are picked up."""
+    _belt_src_cache.clear()
+    _belt_scaled_cache.clear()
+
+
+def has_belt_image(belt_kind: str) -> bool:
+    return _load_belt_image(belt_kind) is not None
+
+
+def _draw_belt_image(surf: pygame.Surface, rect: pygame.Rect, belt_kind: str, unlocked: bool) -> bool:
+    src = _load_belt_image(belt_kind)
+    if src is None or rect.w < 4 or rect.h < 4:
+        return False
+    key = (belt_kind, rect.w, rect.h, bool(unlocked))
+    img = _belt_scaled_cache.get(key)
+    if img is None:
+        sw, sh = src.get_size()
+        k = min(rect.w / sw, rect.h / sh)
+        img = pygame.transform.smoothscale(src, (max(1, int(sw * k)), max(1, int(sh * k))))
+        if not unlocked:
+            img = pygame.transform.grayscale(img)
+            img.fill((110, 110, 120, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if len(_belt_scaled_cache) >= _BELT_SCALED_CACHE_MAX:
+            _belt_scaled_cache.clear()
+        _belt_scaled_cache[key] = img
+    surf.blit(img, img.get_rect(center=rect.center))
+    return True
+
 
 def draw_championship_belt(
     surf: pygame.Surface,
@@ -1072,7 +1231,13 @@ def draw_championship_belt(
     belt_kind: str,
     unlocked: bool = True,
 ) -> None:
-    """Render an iconic Golden-Era WWF Championship Belt (WORLD = Winged Eagle, IC = Classic Oval IC)."""
+    """Draw a championship belt: the drop-in image from assets/belts/ when present, else procedural art.
+
+    Belt kinds: WORLD (WWF Winged Eagle), IC, TAG, WCW (Big Gold), NWO (spray-painted Big Gold).
+    `unlocked=False` renders a dimmed greyscale silhouette (title not yet won).
+    """
+    if _draw_belt_image(surf, rect, belt_kind, unlocked):
+        return
     cx, cy = rect.centerx, rect.centery
     bw, bh = rect.w, rect.h
 
@@ -1088,7 +1253,7 @@ def draw_championship_belt(
         g_out = (128, 76, 12)
         g_main = (238, 192, 38)
         g_hi = (255, 242, 148)
-        accent = (34, 92, 212) if belt_kind == "IC" else (196, 28, 38)
+        accent = (34, 92, 212) if belt_kind in ("IC", "TAG") else ((18, 18, 20) if belt_kind == "NWO" else (196, 28, 38))
     else:
         g_out = (26, 28, 36)
         g_main = (74, 72, 66)
@@ -1155,6 +1320,29 @@ def draw_championship_belt(
         pygame.draw.circle(surf, g_hi, (cx + gr + 2, cy - 2), gr, 1)
         pygame.draw.rect(surf, (198, 34, 46) if unlocked else (52, 46, 52), (cx - cp_w // 2 + 2, cy + gr - 1, cp_w - 4, 4), border_radius=1)
         pygame.draw.line(surf, g_hi, (cx - cp_w // 3, cy - cp_h // 2 + 2), (cx + cp_w // 3, cy - cp_h // 2 + 2), 1)
+    elif belt_kind in ("WCW", "NWO"):
+        # BIG GOLD: large engraved oval, beaded rim, raised gold globe and small crown; nWo adds black/white spray
+        oval_r = pygame.Rect(cx - cp_w // 2 - 6, cy - cp_h // 2 - 1, cp_w + 12, cp_h + 2)
+        pygame.draw.ellipse(surf, (12, 12, 16), oval_r.inflate(4, 4))
+        pygame.draw.ellipse(surf, g_main, oval_r)
+        pygame.draw.ellipse(surf, g_out, oval_r, 2)
+        pygame.draw.ellipse(surf, g_out, oval_r.inflate(-oval_r.w // 3, -oval_r.h // 3), 1)
+        gr = max(3, cp_h // 5)
+        pygame.draw.circle(surf, g_hi, (cx, cy + 1), gr)
+        pygame.draw.circle(surf, g_out, (cx, cy + 1), gr, 1)
+        crown = [(cx - 5, cy - cp_h // 2 + 1), (cx - 4, cy - cp_h // 2 - 4), (cx, cy - cp_h // 2 - 1),
+                 (cx + 4, cy - cp_h // 2 - 4), (cx + 5, cy - cp_h // 2 + 1)]
+        pygame.draw.polygon(surf, g_main, crown)
+        if belt_kind == "NWO" and unlocked:
+            pygame.draw.line(surf, (14, 14, 14), (oval_r.x + 3, cy - 2), (oval_r.right - 3, cy - 5), max(3, cp_h // 3))
+            f_sz = max(8, int(cp_h * 0.55))
+            f_n = _belt_font_cache.get(f_sz)
+            if f_n is None:
+                f_n = _belt_font_cache[f_sz] = pygame.font.SysFont("impact", f_sz)
+            t_n = f_n.render("nWo", True, (246, 246, 246))
+            surf.blit(t_n, t_n.get_rect(center=(cx, cy - 2)))
+        else:
+            pygame.draw.rect(surf, (196, 28, 38) if unlocked else accent, (cx - cp_w // 3, cy + gr + 1, (cp_w * 2) // 3, 3), border_radius=1)
     else:
         # CLASSIC INTERCONTINENTAL: iconic oval gold plate + twin globe hemispheres + royal-blue IC sash!
         oval_r = pygame.Rect(cx - cp_w // 2 - 2, cy - cp_h // 2, cp_w + 4, cp_h)
@@ -1256,105 +1444,106 @@ class CareerHubScreen:
         return self.career.apply_promo_action(act["key"])
 
     def draw(self, surf: pygame.Surface) -> None:
-        surf.fill((12, 14, 22))
+        from ui_kit import (
+            THEME, draw_backdrop, draw_panel, draw_prompt_bar, draw_section_label, draw_select_bar,
+            draw_slant, display_font, font as ui_font, render_spaced,
+        )
+
         spec = CAREER_LADDERS[self.career.active_ladder]
         ls = self.career.ladder_state()
         p_ent = self.career.player_entry
         next_info = self.career.next_match_info()
         cal = self.career.current_calendar_event
         accent = spec["accent"]
+        gold = THEME["gold"]
+        draw_backdrop(surf, accent, self.anim_time)
 
-        # ---- TOP HEADER BAR ----
-        pygame.draw.rect(surf, (8, 10, 16), (0, 0, WINDOW_W, 58))
-        pygame.draw.line(surf, accent, (0, 58), (WINDOW_W, 58), 3)
-        title_s = f"WWF CHAMPIONSHIP CAREER  —  {spec['title']}"
-        surf.blit(_render_fit(self.title_font, title_s, (250, 244, 212), WINDOW_W - 310), (22, 6))
-        cal_s = f"SLOT {self.career.slot_idx + 1}/3  •  S{self.career.season_year} WK {self.career.season_week}/12: {cal['show']}  •  {spec['subtitle']}"
-        surf.blit(_render_fit(self.row_font, cal_s, (255, 224, 96) if cal["is_ppv"] else accent, WINDOW_W - 280), (22, 35))
+        # ---- TOP HEADER ----
+        band = pygame.Surface((WINDOW_W, 62), pygame.SRCALPHA)
+        band.fill((0, 0, 0, 160))
+        surf.blit(band, (0, 0))
+        pygame.draw.rect(surf, accent, (0, 61, WINDOW_W, 2))
+        draw_slant(surf, pygame.Rect(16, 10, 14, 44), accent, 8)
+        cal_s = f"CAREER  /  SLOT {self.career.slot_idx + 1}/3  /  S{self.career.season_year} WK {self.career.season_week}/12: {cal['show']}  /  {spec['subtitle']}"
+        surf.blit(_render_fit(ui_font(11), cal_s.upper(), gold if cal["is_ppv"] else THEME["dim"], WINDOW_W - 330), (40, 8))
+        surf.blit(_render_fit(display_font(30), spec["title"].upper(), THEME["text"], WINDOW_W - 330), (38, 22))
 
-        if self.career.is_triple_crown_champion:
-            dc_r = pygame.Rect(WINDOW_W - 252, 14, 232, 30)
-            pygame.draw.rect(surf, (248, 212, 48), dc_r, border_radius=5)
-            dt = self.row_font.render("TRIPLE CROWN CHAMPION!!", True, (14, 14, 20))
-            surf.blit(dt, (dc_r.centerx - dt.get_width() // 2, dc_r.centery - dt.get_height() // 2))
-        elif self.career.is_double_champion:
-            dc_r = pygame.Rect(WINDOW_W - 224, 14, 204, 30)
-            pygame.draw.rect(surf, (238, 192, 38), dc_r, border_radius=5)
-            dt = self.row_font.render("DOUBLE CHAMPION!", True, (14, 14, 20))
-            surf.blit(dt, (dc_r.centerx - dt.get_width() // 2, dc_r.centery - dt.get_height() // 2))
+        if self.career.is_triple_crown_champion or self.career.is_double_champion:
+            lbl = "TRIPLE CROWN CHAMPION" if self.career.is_triple_crown_champion else "DOUBLE CHAMPION"
+            dt = ui_font(13).render(lbl, True, THEME["select_text"])
+            dc_r = pygame.Rect(WINDOW_W - dt.get_width() - 64, 16, dt.get_width() + 40, 30)
+            draw_slant(surf, dc_r, gold, 10)
+            surf.blit(dt, dt.get_rect(center=dc_r.center))
 
-        # ---- LEFT PANEL: SUPERSTAR PROFILE, BELT TROPHY CASE & ACTIONS ----
-        lp = pygame.Rect(18, 70, 418, 608)
-        pygame.draw.rect(surf, (18, 22, 32), lp, border_radius=8)
-        pygame.draw.rect(surf, (56, 68, 92), lp, 2, border_radius=8)
+        # ---- LEFT PANEL: SUPERSTAR PROFILE, TROPHY CASE & ACTIONS ----
+        lp = pygame.Rect(18, 72, 418, 596)
+        draw_panel(surf, lp, accent=p_ent["color"])
 
-        # Superstar Card
         p_card = pygame.Rect(lp.x + 12, lp.y + 10, lp.w - 24, 118)
-        pygame.draw.rect(surf, (24, 28, 42), p_card, border_radius=7)
-        pygame.draw.rect(surf, p_ent["color"], p_card, 2, border_radius=7)
-        hbox = pygame.Rect(p_card.x + 10, p_card.y + 11, 96, 96)
-        pygame.draw.rect(surf, (12, 14, 22), hbox, border_radius=5)
+        hbox = pygame.Rect(p_card.x + 4, p_card.y + 11, 96, 96)
+        draw_slant(surf, hbox.inflate(16, 0), p_ent["color"], 12, alpha=90)
         if p_ent["id"] in self._big_heads:
             surf.blit(self._big_heads[p_ent["id"]], hbox.topleft)
-        pygame.draw.rect(surf, p_ent["color"], hbox, 2, border_radius=5)
+        pygame.draw.rect(surf, p_ent["color"], (hbox.x, hbox.bottom - 3, hbox.w, 3))
 
         tx = hbox.right + 14
-        surf.blit(self.badge_font.render("YOUR SUPERSTAR", True, (162, 178, 204)), (tx, p_card.y + 8))
-        surf.blit(_render_fit(self.hdr_font, p_ent["name"], (250, 250, 252), p_card.right - tx - 10), (tx, p_card.y + 21))
-        surf.blit(_render_fit(self.sub_font, f"{p_ent['nickname']}  •  {p_ent['finisher']}", p_ent["color"], p_card.right - tx - 10), (tx, p_card.y + 44))
-
+        tw = p_card.right - tx - 4
+        surf.blit(render_spaced(ui_font(9), "YOUR SUPERSTAR", THEME["dim"], 2), (tx, p_card.y + 6))
+        surf.blit(_render_fit(display_font(22), p_ent["name"].upper(), THEME["text"], tw), (tx, p_card.y + 16))
+        surf.blit(_render_fit(self.sub_font, f"{p_ent['nickname']}  •  {p_ent['finisher']}".upper(), p_ent["color"], tw), (tx, p_card.y + 45))
         rec_s = f"{self.career.wins}W-{self.career.losses}L  |  OVR {self.career.overness}  |  ${self.career.purse:,}  |  WEAR {self.career.wear_and_tear}"
-        surf.blit(_render_fit(self.row_font, rec_s, (248, 232, 118), p_card.right - tx - 10), (tx, p_card.y + 60))
+        surf.blit(_render_fit(self.row_font, rec_s, gold, tw), (tx, p_card.y + 60))
         nem_id = self.career.nemesis_id
         prt_n = ROSTER_BY_ID.get(self.career.tag_partner_id, ROSTER[0])["name"]
         if nem_id:
             nem_n = ROSTER_BY_ID[nem_id]["name"]
             nem_act = self.career.feud_act_for(nem_id)
             nem_h = int(self.career.rival_heat.get(nem_id, 0))
-            surf.blit(_render_fit(self.badge_font, f"NEMESIS ACT {nem_act}: {nem_n} (H:{nem_h}) • TAG: {prt_n}", (255, 138, 102), p_card.right - tx - 10), (tx, p_card.y + 80))
+            surf.blit(_render_fit(self.badge_font, f"NEMESIS ACT {nem_act}: {nem_n} (H:{nem_h}) • TAG: {prt_n}", (255, 118, 92), tw), (tx, p_card.y + 80))
         else:
-            surf.blit(_render_fit(self.sub_font, f"MGR: {self.career.manager_label} [M] • TAG: {prt_n}", (132, 232, 176), p_card.right - tx - 10), (tx, p_card.y + 80))
+            surf.blit(_render_fit(self.sub_font, f"MGR: {self.career.manager_label} [M] • TAG: {prt_n}", THEME["live"], tw), (tx, p_card.y + 80))
         promo_now = CAREER_PROMO_ACTIONS[self.promo_cursor % len(CAREER_PROMO_ACTIONS)]
         promo_s = (
             f"PROMO DONE: {self.career.pending_promo}  •  MGR: {self.career.manager_label} [M]"
             if self.career.promo_used_this_week
             else f"BACKSTAGE [Q/E]: {promo_now['label']}  •  MGR [M]"
         )
-        surf.blit(_render_fit(self.badge_font, promo_s, (166, 224, 255) if not self.career.promo_used_this_week else (136, 214, 152), p_card.right - tx - 10), (tx, p_card.y + 98))
+        surf.blit(_render_fit(self.badge_font, promo_s, (166, 224, 255) if not self.career.promo_used_this_week else (136, 214, 152), tw), (tx, p_card.y + 98))
 
-        # Championship Trophy Case (WWF World Winged Eagle, Intercontinental & Tag Team!)
+        # Championship Trophy Case
         tc_y = p_card.bottom + 8
-        surf.blit(self.sec_font.render("WWF CHAMPIONSHIP TROPHY CASE", True, (248, 224, 88)), (lp.x + 14, tc_y))
+        draw_section_label(surf, lp.x + 14, tc_y + 2, "CHAMPIONSHIP TROPHY CASE", gold)
         tc_y += 22
         for bk, b_label in (("WORLD", "WWF WORLD HEAVYWEIGHT"), ("IC", "WWF INTERCONTINENTAL"), ("TAG", "WWF TAG TEAM TITLES")):
             bl = self.career.ladders[bk]
             is_sel = (bk == self.career.active_ladder)
             won = bool(bl["champion"])
             brow = pygame.Rect(lp.x + 12, tc_y, lp.w - 24, 58)
-            pygame.draw.rect(surf, (32, 38, 56) if is_sel else (22, 26, 38), brow, border_radius=6)
-            pygame.draw.rect(surf, (248, 214, 58) if (won or is_sel) else (48, 56, 74), brow, 2 if is_sel else 1, border_radius=6)
+            row_bg = pygame.Surface(brow.size, pygame.SRCALPHA)
+            row_bg.fill((255, 255, 255, 18) if is_sel else (0, 0, 0, 110))
+            surf.blit(row_bg, brow.topleft)
+            pygame.draw.rect(surf, gold if won else (accent if is_sel else (52, 54, 66)), (brow.x, brow.y, 4, brow.h))
 
-            belt_rect = pygame.Rect(brow.x + 8, brow.y + 8, 108, 42)
+            belt_rect = pygame.Rect(brow.x + 10, brow.y + 8, 108, 42)
             draw_championship_belt(surf, belt_rect, bk, unlocked=won)
 
             bx_t = belt_rect.right + 10
-            surf.blit(_render_fit(self.row_font, b_label, (252, 244, 210) if won else (218, 226, 238), brow.right - bx_t - 8), (bx_t, brow.y + 6))
+            surf.blit(_render_fit(self.row_font, b_label, THEME["text"] if (won or is_sel) else THEME["dim"], brow.right - bx_t - 8), (bx_t, brow.y + 6))
             if won:
-                st_s = f"CHAMPION! ({bl['defenses']} DEF)"
-                st_c = (248, 224, 72)
+                st_s, st_c = f"CHAMPION! ({bl['defenses']} DEF)", gold
             else:
                 st_s = f"RUNG {bl['rung'] + 1} OF 6" + (" • ACTIVE" if is_sel else "")
-                st_c = (128, 206, 248) if is_sel else (152, 164, 184)
+                st_c = accent if is_sel else THEME["faint"]
             surf.blit(self.sub_font.render(st_s, True, st_c), (bx_t, brow.y + 25))
             if bk == "TAG":
                 prt_nm = ROSTER_BY_ID.get(self.career.tag_partner_id, ROSTER[0])["name"]
-                surf.blit(_render_fit(self.badge_font, f"PARTNER: {prt_nm} ({self.career.tag_coop_mode})", (118, 238, 162), brow.right - bx_t - 8), (bx_t, brow.y + 41))
+                surf.blit(_render_fit(self.badge_font, f"PARTNER: {prt_nm} ({self.career.tag_coop_mode})", THEME["live"], brow.right - bx_t - 8), (bx_t, brow.y + 41))
             else:
                 act_tag = "ACTIVE LADDER" if is_sel else "SWITCH TO CHALLENGE"
-                surf.blit(self.badge_font.render(act_tag, True, (112, 236, 152) if is_sel else (112, 124, 144)), (bx_t, brow.y + 41))
+                surf.blit(self.badge_font.render(act_tag, True, THEME["live"] if is_sel else THEME["faint"]), (bx_t, brow.y + 41))
             tc_y += 63
 
-        # Action Menu (4 clean arcade buttons)
+        # Action Menu
         cur_li = CAREER_LADDER_ORDER.index(self.career.active_ladder) if self.career.active_ladder in CAREER_LADDER_ORDER else 0
         other_k = CAREER_LADDER_ORDER[(cur_li + 1) % len(CAREER_LADDER_ORDER)]
         other_short = CAREER_LADDERS[other_k]["short"]
@@ -1379,47 +1568,50 @@ class CareerHubScreen:
             (f"GRAPPLE MODE:  < {self.career.grapple_mode} >", "Left/Right or Enter to toggle MASH / TIMING"),
             ("RETURN TO HOME", "Career, Rivalries & Hall of Fame auto-save!"),
         ]
-        my = tc_y + 8
+        my = tc_y + 6
         for idx, (m_title, m_sub) in enumerate(menu_items):
             is_cur = (idx == self.menu_cursor)
-            mrect = pygame.Rect(lp.x + 12, my, lp.w - 24, 52)
-            bg = (52, 46, 22) if (is_cur and idx == 0) else ((36, 48, 72) if is_cur else (22, 26, 38))
-            bd = (255, 222, 68) if is_cur else ((128, 108, 36) if idx == 0 else (46, 54, 72))
-            pygame.draw.rect(surf, bg, mrect, border_radius=6)
-            pygame.draw.rect(surf, bd, mrect, 2 if is_cur else 1, border_radius=6)
-            prefix = "> " if is_cur else "  "
-            tcol = (255, 240, 120) if is_cur else (232, 238, 246)
-            surf.blit(_render_fit(self.sec_font, prefix + m_title, tcol, mrect.w - 20), (mrect.x + 10, mrect.y + 6))
-            surf.blit(_render_fit(self.sub_font, m_sub, (186, 198, 216) if is_cur else (136, 148, 168), mrect.w - 28), (mrect.x + 22, mrect.y + 29))
-            my += 58
+            mrect = pygame.Rect(lp.x + 12, my, lp.w - 24, 50)
+            if is_cur:
+                draw_select_bar(surf, mrect, accent, self.anim_time)
+            else:
+                draw_slant(surf, mrect, (0, 0, 0), 12, alpha=120)
+                if idx == 0:
+                    draw_slant(surf, pygame.Rect(mrect.x, mrect.y, 18, mrect.h), accent, 12)
+            tx0 = mrect.x + 30
+            tcol = THEME["select_text"] if is_cur else THEME["text"]
+            scol = (70, 72, 84) if is_cur else THEME["dim"]
+            surf.blit(_render_fit(ui_font(15), m_title.upper(), tcol, mrect.right - tx0 - 16), (tx0, mrect.y + 6))
+            surf.blit(_render_fit(self.sub_font, m_sub.upper(), scol, mrect.right - tx0 - 20), (tx0, mrect.y + 29))
+            my += 55
 
         # ---- RIGHT PANEL: 6-RUNG CHAMPIONSHIP LADDER TOWER ----
-        rp = pygame.Rect(452, 70, WINDOW_W - 470, 608)
-        pygame.draw.rect(surf, (18, 22, 32), rp, border_radius=8)
-        pygame.draw.rect(surf, accent, rp, 2, border_radius=8)
+        rp = pygame.Rect(452, 72, WINDOW_W - 470, 596)
+        draw_panel(surf, rp, accent=accent)
 
-        # Ladder Header Banner with Belt Art
         rhdr = pygame.Rect(rp.x + 12, rp.y + 10, rp.w - 24, 62)
-        pygame.draw.rect(surf, (24, 28, 44), rhdr, border_radius=6)
-        pygame.draw.rect(surf, spec["secondary"], rhdr, 2, border_radius=6)
+        hdr_bg = pygame.Surface(rhdr.size, pygame.SRCALPHA)
+        hdr_bg.fill((0, 0, 0, 120))
+        surf.blit(hdr_bg, rhdr.topleft)
+        pygame.draw.rect(surf, spec["secondary"], (rhdr.x, rhdr.bottom - 2, rhdr.w, 2))
         draw_championship_belt(surf, pygame.Rect(rhdr.x + 12, rhdr.y + 7, 118, 48), self.career.active_ladder, unlocked=True)
-        surf.blit(_render_fit(self.hdr_font, spec["title"], (252, 238, 144), rhdr.w - 160), (rhdr.x + 144, rhdr.y + 10))
+        surf.blit(_render_fit(display_font(24), spec["title"].upper(), gold, rhdr.w - 160), (rhdr.x + 144, rhdr.y + 4))
         sub_hdr = (
             f"REIGNING CHAMPION!  NEXT CHALLENGER: {opp_next_name} ({next_info['mode']} @ {next_info['arena']})"
             if ls["champion"]
             else f"CLIMB FROM RUNG 1 TO WRESTLEMANIA TO CLAIM THE {spec['short']}!"
         )
-        surf.blit(_render_fit(self.sub_font, sub_hdr, (186, 214, 244), rhdr.w - 160), (rhdr.x + 144, rhdr.y + 36))
+        surf.blit(_render_fit(self.sub_font, sub_hdr.upper(), THEME["dim"], rhdr.w - 160), (rhdr.x + 144, rhdr.y + 40))
 
-        # Vertical Ladder Spine Rails connecting Rung 6 (Top) down to Rung 1 (Bottom)
         rail_x = rp.x + 42
-        pygame.draw.line(surf, (78, 86, 108), (rail_x - 8, rhdr.bottom + 24), (rail_x - 8, rp.bottom - 58), 4)
-        pygame.draw.line(surf, (78, 86, 108), (rail_x + 8, rhdr.bottom + 24), (rail_x + 8, rp.bottom - 58), 4)
+        row_h = 72
+        top_y0 = rhdr.bottom + 12
+        spine_bot = top_y0 + 6 * (row_h + 6) - 6
+        pygame.draw.line(surf, (70, 72, 86), (rail_x - 8, top_y0 + 10), (rail_x - 8, spine_bot - 10), 4)
+        pygame.draw.line(surf, (70, 72, 86), (rail_x + 8, top_y0 + 10), (rail_x + 8, spine_bot - 10), 4)
 
-        # Render Rungs 6 -> 1 top-to-bottom so you physically climb UP to the Championship Throne!
-        row_h = 74
-        top_y0 = rhdr.bottom + 14
         cur_rung = int(ls["rung"])
+        pulse = 0.5 + 0.5 * math.sin(self.anim_time * 6.0)
         for disp_i, r_idx in enumerate(range(5, -1, -1)):
             ry = top_y0 + disp_i * (row_h + 6)
             r_def = spec["rungs"][r_idx]
@@ -1429,46 +1621,40 @@ class CareerHubScreen:
             is_next = (not ls["champion"]) and (r_idx == cur_rung)
             is_champ_rung = (r_idx == 5)
 
-            # Horizontal ladder step bar & high-contrast rung badge on spine rail
-            step_col = (248, 214, 58) if is_next else ((64, 198, 114) if is_done else (88, 96, 118))
-            pygame.draw.rect(surf, step_col, (rail_x - 14, ry + row_h // 2 - 4, 28, 8), border_radius=2)
-            pygame.draw.circle(surf, (14, 18, 28), (rail_x, ry + row_h // 2), 12)
-            pygame.draw.circle(surf, step_col, (rail_x, ry + row_h // 2), 12, 2)
-            num_col = (255, 236, 108) if is_next else ((118, 238, 162) if is_done else (218, 226, 238))
-            num_t = self.row_font.render(str(r_idx + 1), True, num_col)
-            surf.blit(num_t, (rail_x - num_t.get_width() // 2, ry + row_h // 2 - num_t.get_height() // 2))
+            step_col = gold if is_next else (THEME["live"] if is_done else (88, 90, 104))
+            pygame.draw.rect(surf, step_col, (rail_x - 14, ry + row_h // 2 - 4, 28, 8))
+            rb = pygame.Rect(rail_x - 13, ry + row_h // 2 - 12, 26, 24)
+            draw_slant(surf, rb, (12, 12, 16), 6)
+            draw_slant(surf, rb, step_col, 6, width=2)
+            num_t = self.row_font.render(str(r_idx + 1), True, step_col if not is_next else THEME["text"])
+            surf.blit(num_t, num_t.get_rect(center=rb.center))
 
             card = pygame.Rect(rp.x + 74, ry, rp.w - 88, row_h)
-            pulse = 0.5 + 0.5 * math.sin(self.anim_time * 6.0)
+            cbg = pygame.Surface(card.size, pygame.SRCALPHA)
             if is_next:
-                bg_c = (44, 42, 24) if is_champ_rung else (34, 46, 72)
-                bd_c = (255, int(204 + 42 * pulse), 58)
-                bd_w = 3
+                cbg.fill((255, 255, 255, 26))
             elif is_done:
-                bg_c = (20, 34, 28)
-                bd_c = (56, 168, 96)
-                bd_w = 2
+                cbg.fill((40, 160, 90, 30))
             else:
-                bg_c = (28, 24, 22) if is_champ_rung else (22, 25, 35)
-                bd_c = (158, 126, 36) if is_champ_rung else (46, 54, 72)
-                bd_w = 2 if is_champ_rung else 1
-            pygame.draw.rect(surf, bg_c, card, border_radius=7)
-            pygame.draw.rect(surf, bd_c, card, bd_w, border_radius=7)
+                cbg.fill((0, 0, 0, 120) if not is_champ_rung else (90, 70, 10, 60))
+            surf.blit(cbg, card.topleft)
+            edge = (255, int(180 + 60 * pulse), 40) if is_next else (THEME["live"] if is_done else (gold if is_champ_rung else (52, 54, 66)))
+            pygame.draw.rect(surf, edge, (card.x, card.y, 4, card.h))
+            if is_next:
+                pygame.draw.rect(surf, edge, card, 2)
 
-            # Opponent Portrait
-            ohx, ohy = card.x + 10, card.centery - 25
-            pygame.draw.rect(surf, (12, 14, 20), (ohx, ohy, 50, 50), border_radius=4)
+            ohx, ohy = card.x + 12, card.centery - 25
+            pygame.draw.rect(surf, (10, 10, 14), (ohx, ohy, 50, 50))
             if opp_id in self._rung_heads:
                 surf.blit(self._rung_heads[opp_id], (ohx, ohy))
-            pygame.draw.rect(surf, opp_ent["color"] if (is_next or is_champ_rung) else (62, 70, 88), (ohx, ohy, 50, 50), 2, border_radius=4)
+            pygame.draw.rect(surf, opp_ent["color"] if (is_next or is_champ_rung) else (62, 64, 76), (ohx, ohy + 47, 50, 3))
 
-            # Rung Label + Opponent Name(s) & Finisher
             nx = ohx + 62
-            lbl_col = (248, 214, 58) if is_champ_rung else ((136, 224, 156) if is_done else (152, 178, 214))
+            lbl_col = gold if is_champ_rung else (THEME["live"] if is_done else THEME["dim"])
             lbl_prefix = "TITLE MATCH - " if is_champ_rung else ""
             is_nem_card = bool(self.career.nemesis_id and opp_id == self.career.nemesis_id)
             nem_flag = "  •  NEMESIS!" if is_nem_card else ""
-            surf.blit(self.badge_font.render(f"RUNG {r_idx + 1}  •  {lbl_prefix}{r_def['label']}{nem_flag}", True, (255, 118, 92) if is_nem_card else lbl_col), (nx, card.y + 8))
+            surf.blit(self.badge_font.render(f"RUNG {r_idx + 1}  •  {lbl_prefix}{r_def['label']}{nem_flag}".upper(), True, (255, 118, 92) if is_nem_card else lbl_col), (nx, card.y + 7))
             opp_disp_name = opp_ent["name"]
             if self.career.active_ladder == "TAG":
                 res_tag = self.career._resolve_tag_match_roster(opp_id, str(r_def.get("partner", "")))
@@ -1476,58 +1662,63 @@ class CareerHubScreen:
                 p2_ent = ROSTER_BY_ID.get(res_tag[3])
                 if p2_ent is not None:
                     opp_disp_name = f"{opp_ent['name']} & {p2_ent['name']}"
-            surf.blit(_render_fit(self.hdr_font, opp_disp_name, (250, 250, 252) if (is_next or is_champ_rung) else (206, 214, 226), 220), (nx, card.y + 23))
-            surf.blit(_render_fit(self.sub_font, f"{opp_ent['nickname']}  •  {opp_ent['finisher']}", opp_ent["color"], 240), (nx, card.y + 47))
+            surf.blit(_render_fit(display_font(20), opp_disp_name.upper(), THEME["text"] if (is_next or is_champ_rung) else (196, 198, 210), 240), (nx, card.y + 19))
+            surf.blit(_render_fit(self.sub_font, f"{opp_ent['nickname']}  •  {opp_ent['finisher']}".upper(), opp_ent["color"], 240), (nx, card.y + 48))
 
-            # Arena Pill + Match Type Pill + Difficulty Pill
             px_p = card.x + 332
             a_col = ARENA_BADGE_COLORS.get(r_def["arena"], (58, 92, 168))
-            a_rect = pygame.Rect(px_p, card.y + 12, 148, 22)
-            pygame.draw.rect(surf, a_col, a_rect, border_radius=4)
-            atxt = self.badge_font.render(r_def["arena"], True, (14, 14, 18) if sum(a_col) > 420 else (248, 248, 252))
-            surf.blit(atxt, (a_rect.centerx - atxt.get_width() // 2, a_rect.centery - atxt.get_height() // 2))
+            a_rect = pygame.Rect(px_p, card.y + 12, 150, 22)
+            draw_slant(surf, a_rect, a_col, 8)
+            atxt = _render_fit(self.badge_font, r_def["arena"], (14, 14, 18) if sum(a_col) > 420 else (248, 248, 252), a_rect.w - 20)
+            surf.blit(atxt, atxt.get_rect(center=a_rect.center))
 
-            m_rect = pygame.Rect(px_p, card.y + 40, 86, 20)
-            pygame.draw.rect(surf, (36, 42, 58), m_rect, border_radius=4)
-            pygame.draw.rect(surf, (96, 110, 138), m_rect, 1, border_radius=4)
-            mtxt = self.badge_font.render(r_def["mode"], True, (232, 238, 246))
-            surf.blit(mtxt, (m_rect.centerx - mtxt.get_width() // 2, m_rect.centery - mtxt.get_height() // 2))
+            m_rect = pygame.Rect(px_p, card.y + 40, 88, 20)
+            draw_slant(surf, m_rect, (20, 20, 26), 7)
+            draw_slant(surf, m_rect, (110, 112, 128), 7, width=1)
+            mtxt = _render_fit(self.badge_font, r_def["mode"], THEME["text"], m_rect.w - 14)
+            surf.blit(mtxt, mtxt.get_rect(center=m_rect.center))
 
             d_col = DIFF_BADGE_COLORS.get(r_def["diff"], (72, 168, 236))
-            d_rect = pygame.Rect(m_rect.right + 6, card.y + 40, 56, 20)
-            pygame.draw.rect(surf, d_col, d_rect, border_radius=4)
+            d_rect = pygame.Rect(m_rect.right + 4, card.y + 40, 58, 20)
+            draw_slant(surf, d_rect, d_col, 7)
             dtxt = self.badge_font.render(r_def["diff"], True, (12, 14, 18))
-            surf.blit(dtxt, (d_rect.centerx - dtxt.get_width() // 2, d_rect.centery - dtxt.get_height() // 2))
+            surf.blit(dtxt, dtxt.get_rect(center=d_rect.center))
 
-            # Right-Edge Status Badge
-            st_rect = pygame.Rect(card.right - 118, card.centery - 15, 106, 30)
+            st_rect = pygame.Rect(card.right - 122, card.centery - 15, 110, 30)
             if is_done:
-                pygame.draw.rect(surf, (44, 148, 82), st_rect, border_radius=5)
+                draw_slant(surf, st_rect, (40, 150, 84), 10)
                 st_txt = self.row_font.render("DEFEATED", True, (248, 252, 248))
             elif is_next:
-                pygame.draw.rect(surf, (242, 196, 38), st_rect, border_radius=5)
-                st_txt = self.row_font.render("NEXT UP >>", True, (14, 14, 20))
+                draw_slant(surf, st_rect, THEME["select"], 10)
+                pygame.draw.polygon(surf, accent, [(st_rect.x + 10, st_rect.y), (st_rect.x + 18, st_rect.y), (st_rect.x + 8, st_rect.bottom - 1), (st_rect.x, st_rect.bottom - 1)])
+                st_txt = self.row_font.render("NEXT UP", True, THEME["select_text"])
             else:
-                pygame.draw.rect(surf, (34, 38, 52), st_rect, border_radius=5)
-                pygame.draw.rect(surf, (66, 74, 96), st_rect, 1, border_radius=5)
-                st_txt = self.row_font.render("CHAMPION" if is_champ_rung else "LOCKED", True, (226, 194, 72) if is_champ_rung else (126, 136, 156))
-            surf.blit(st_txt, (st_rect.centerx - st_txt.get_width() // 2, st_rect.centery - st_txt.get_height() // 2))
+                draw_slant(surf, st_rect, (16, 16, 20), 10)
+                draw_slant(surf, st_rect, (62, 64, 76), 10, width=1)
+                st_txt = self.row_font.render("CHAMPION" if is_champ_rung else "LOCKED", True, gold if is_champ_rung else THEME["faint"])
+            surf.blit(st_txt, st_txt.get_rect(center=st_rect.center))
 
-        # Bottom Result Ticker inside Right Panel (prominently surfaces save errors if write failed!)
+        # Result ticker (surfaces save errors prominently)
         res_rect = pygame.Rect(rp.x + 12, rp.bottom - 38, rp.w - 24, 28)
         save_err = getattr(self.career, "last_save_error", "")
+        tick = pygame.Surface(res_rect.size, pygame.SRCALPHA)
+        tick.fill((70, 12, 18, 220) if save_err else (0, 0, 0, 170))
+        surf.blit(tick, res_rect.topleft)
+        lab_col = THEME["danger"] if save_err else accent
+        lab = pygame.Rect(res_rect.x, res_rect.y, 92, res_rect.h)
+        draw_slant(surf, lab, lab_col, 8)
+        lt = self.badge_font.render("SAVE ERROR" if save_err else "LATEST", True, THEME["text"])
+        surf.blit(lt, lt.get_rect(center=lab.center))
         if save_err:
-            pygame.draw.rect(surf, (62, 18, 22), res_rect, border_radius=5)
-            pygame.draw.rect(surf, (248, 92, 82), res_rect, 2, border_radius=5)
-            surf.blit(_render_fit(self.row_font, f"SAVE ERROR: {save_err}", (255, 214, 198), res_rect.w - 20), (res_rect.x + 10, res_rect.y + 5))
+            surf.blit(_render_fit(self.row_font, f"SAVE ERROR: {save_err}", (255, 214, 198), res_rect.w - 112), (lab.right + 10, res_rect.y + 6))
         else:
-            pygame.draw.rect(surf, (14, 18, 28), res_rect, border_radius=5)
-            pygame.draw.rect(surf, (64, 78, 108), res_rect, 1, border_radius=5)
             res_s = self.career.last_result or "SELECT 'FIGHT' TO BEGIN YOUR CHAMPIONSHIP CLIMB!"
-            surf.blit(_render_fit(self.row_font, res_s, (248, 228, 108), res_rect.w - 20), (res_rect.x + 10, res_rect.y + 5))
+            surf.blit(_render_fit(self.row_font, _glyph_safe(res_s).upper(), gold, res_rect.w - 112), (lab.right + 10, res_rect.y + 6))
 
-        # Footer Controls Hint
-        bak_hint = " | R:.bak" if self.career.has_backup() else ""
-        hint = f"A/ENTER: Fight | L/R: Ladder | Q/E: Promo | M: Manager | 1-3: Save Slots | H: Hall of Fame | P/T: Tag{bak_hint} | ESC: Home"
-        ht = _render_fit(self.sub_font, hint, (166, 178, 194), WINDOW_W - 28)
-        surf.blit(ht, (WINDOW_W // 2 - ht.get_width() // 2, 690))
+        # Footer prompts
+        bak_hint = "   R .BAK" if self.career.has_backup() else ""
+        draw_prompt_bar(
+            surf,
+            [("confirm", "Fight"), ("back", "Home")],
+            right_text=f"L/R LADDER   Q/E PROMO   M MANAGER   1-3 SAVE SLOTS   H HALL OF FAME   P/T TAG{bak_hint}",
+        )

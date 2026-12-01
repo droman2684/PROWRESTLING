@@ -83,9 +83,10 @@ def test_1_navigation_parity_and_all_12_modes(portraits) -> None:
         assert shell.app_mode == "home"
         _clear_guard(shell)
 
-        # Keyboard: Home -> Training (row 2) -> Select preconfigured to TRAINING
-        shell.handle_event(_key(pygame.K_DOWN))  # career
-        shell.handle_event(_key(pygame.K_DOWN))  # training
+        # Keyboard: PLAY tab carousel EXHIBITION -> QUICK MATCH -> TRAINING -> Select preconfigured to TRAINING
+        shell.handle_event(_key(pygame.K_RIGHT))
+        shell.handle_event(_key(pygame.K_RIGHT))
+        assert shell.home_ui.current_action() == "training"
         shell.handle_event(_key(pygame.K_RETURN))
         assert shell.app_mode == "select" and shell.select_ui.match_mode == "TRAINING"
         _clear_guard(shell)
@@ -95,8 +96,8 @@ def test_1_navigation_parity_and_all_12_modes(portraits) -> None:
             _clear_guard(shell)
         assert shell.app_mode == "home"
 
-        # Controller: Home -> Options (row 3) -> Controls -> Back -> Options -> Back -> Home
-        shell.home_ui.cursor = 3
+        # Controller: Home -> Options -> Controls -> Back -> Options -> Back -> Home
+        assert shell.home_ui.select_action("options")
         shell.handle_event(_pad_btn(0))  # A confirm
         assert shell.app_mode == "options"
         _clear_guard(shell)
@@ -120,8 +121,8 @@ def test_1_navigation_parity_and_all_12_modes(portraits) -> None:
         assert shell.app_mode == "home"
         _clear_guard(shell)
 
-        # Home -> Quit (row 4)
-        shell.home_ui.cursor = 4
+        # Home -> Quit
+        assert shell.home_ui.select_action("quit")
         shell.handle_event(_pad_btn(0))
         assert shell.running is False
     print("[M1 1/5] Complete Keyboard & Controller Navigation Parity across All Screens & 12 Modes: PASS!")

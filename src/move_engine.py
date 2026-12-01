@@ -784,6 +784,32 @@ MOVE_TIMELINES: dict[str, list[tuple[float, dict]]] = {
     ],
 }
 
+# Alias expanded-roster signature impact finishers onto their exact matching choreography family
+_FINISHER_TIMELINE_ALIASES: dict[str, str] = {
+    "SHAKE RATTLE & ROLL": "RUDE AWAKENING",
+    "THE STROKE": "SCORPION DEATH DROP",
+    "THE WRITE-OFF": "DIAMOND CUTTER",
+    "X-FACTOR": "STONE COLD STUNNER",
+    "ANVIL FLATTENER": "ROCK BOTTOM",
+    "SHATTERED DREAMS": "RUDE AWAKENING",
+    "BOSS MAN SLAM": "ROCK BOTTOM",
+    "VOODOO SHOULDERBREAKER": "GORILLA PRESS",
+    "HOLLYWOOD LEG DROP": "ATOMIC LEG DROP",
+    "GO TO SLEEP": "ATTITUDE ADJUSTMENT",
+    "WHOOPIE CUSHION": "EARTHQUAKE SPLASH",
+    "RUNNING POWERSLAM": "GORILLA PRESS",
+    "JACKHAMMER": "PERFECT-PLEX",
+    "PEDIGREE": "SNAKE DDT",
+    "GIANT ELBOW DROP": "EARTHQUAKE SPLASH",
+}
+for _alias_fin, _base_fin in _FINISHER_TIMELINE_ALIASES.items():
+    if _base_fin in MOVE_TIMELINES and _alias_fin not in MOVE_TIMELINES:
+        MOVE_TIMELINES[_alias_fin] = MOVE_TIMELINES[_base_fin]
+    if _base_fin in MOVE_RR_CADENCE and _alias_fin not in MOVE_RR_CADENCE:
+        MOVE_RR_CADENCE[_alias_fin] = MOVE_RR_CADENCE[_base_fin]
+    if _base_fin in MOVE_SFX_CUES and _alias_fin not in MOVE_SFX_CUES:
+        MOVE_SFX_CUES[_alias_fin] = MOVE_SFX_CUES[_base_fin]
+
 
 def evaluate_move_frame(
     move_name: str,
@@ -944,12 +970,12 @@ def evaluate_submission_frame(
                 (0.80, dict(ap="fin_07", aa=0, ax=-4, az=0, vp="vic_cradled", va=90, vx=0, vz=96, ease="out", front=False, grip="overhead")),
                 (1.00, dict(ap="fin_08", aa=0, ax=-4, az=0, vp="vic_overhead_flat", va=0, vx=0, vz=106, no_lerp_va=True, front=False, grip="overhead")),
             ], p, atk_h_scale=atk_h_scale, vic_h_scale=vic_h_scale, rr_cels=5)
-        if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM"):
+        if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM", "COBRA CLUTCH", "MANDIBLE CLAW", "CONVICT CHOKEHOLD"):
             return _eval_keyframes([
                 (0.00, dict(ap="fin_01", aa=0, ax=-34, az=0, vp="hit", va=0, vx=16, vz=0, same=True, front=False, grip="collar")),
                 (1.00, dict(ap="fin_06", aa=0, ax=-14, az=0, vp="gut_hit", va=0, vx=10, vz=0, same=True, front=False, grip="collar")),
             ], p, atk_h_scale=atk_h_scale, vic_h_scale=vic_h_scale, rr_cels=4)
-        if move_name == "FIGURE-FOUR":
+        if move_name in ("FIGURE-FOUR", "ANKLE LOCK"):
             return _eval_keyframes([
                 (0.00, dict(ap="fin_01", aa=0, ax=-42, az=0, vp="down", va=0, vx=14, vz=0, front=True, grip="waist")),
                 (0.55, dict(ap="fin_05", aa=0, ax=-34, az=0, vp="vic_mat_bounce", va=0, vx=14, vz=10, front=True, grip="waist")),
@@ -967,7 +993,7 @@ def evaluate_submission_frame(
     pair_hs = 0.55 * ahs + 0.45 * vhs
 
     # Discrete RR cel-stepped wrench beat + subtle rope-crawl struggle tension!
-    cel_s = 0.150 if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM") else (7.0 / 60.0)
+    cel_s = 0.150 if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM", "COBRA CLUTCH", "MANDIBLE CLAW", "CONVICT CHOKEHOLD") else (7.0 / 60.0)
     beat_idx = int((timer - 0.45) / cel_s) % 4
     wrench = (0.0, 0.85, 1.0, -0.35)[beat_idx]
     crawl_osc = math.sin((timer - 0.45) * 3.8) * 3.5
@@ -988,7 +1014,7 @@ def evaluate_submission_frame(
             grip="overhead", grip_dx=(atk_dx + vic_dx) * 0.5, grip_z=vic_z + 18.0,
         )
 
-    if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM"):
+    if move_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM", "COBRA CLUTCH", "MANDIBLE CLAW", "CONVICT CHOKEHOLD"):
         atk_ang = 0
         vic_ang = _snap_angle_360(-15.0 + wrench * 15.0, step=15)
         atk_dx = (-12.0 - wrench * 4.5 + crawl_osc * 0.5) * ahs
@@ -1004,7 +1030,7 @@ def evaluate_submission_frame(
             grip="collar", grip_dx=(atk_dx + vic_dx) * 0.5, grip_z=102.0 * ahs,
         )
 
-    if move_name == "FIGURE-FOUR":
+    if move_name in ("FIGURE-FOUR", "ANKLE LOCK"):
         atk_dx = (-25.0 - wrench * 4.5 + crawl_osc * 0.6) * ahs
         vic_dx = atk_dx + (38.0 + wrench * 5.0) * pair_hs
         return MoveFrameState(

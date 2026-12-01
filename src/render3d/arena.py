@@ -208,3 +208,59 @@ def build_arena(seed: int = 7) -> MeshBuilder:
                 mb.box((x, y, base_z + h + 4.5), (7.5, 8.0, 9.0), skin, top_col=rng.choice(
                     [(0.08, 0.06, 0.05), (0.30, 0.20, 0.10), (0.55, 0.45, 0.25), skin]))
     return mb
+
+
+# ---------------------------------------------------------------------------------------------
+# Match-type props (Phase 10): steel cage, ladder, title belt
+# ---------------------------------------------------------------------------------------------
+CAGE_HEIGHT = 150.0
+CAGE_COL = (0.16, 0.30, 0.68)
+CAGE_FRAME = (0.30, 0.32, 0.36)
+
+
+def build_cage() -> MeshBuilder:
+    """Blue steel cage standing on the apron edge around all four sides."""
+    from render3d import ring_spec as RS
+    mb = MeshBuilder()
+    A = RS.RING_HALF + 8.0            # just outside the ropes and posts (the sim's cage walls)
+    z0, z1 = RS.MAT_H, RS.MAT_H + CAGE_HEIGHT
+    corners = [(-A, -A), (A, -A), (A, A), (-A, A)]
+    for i in range(4):
+        (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
+        L = math.hypot(x1 - x0, y1 - y0)
+        n = int(L // 9.0)
+        for k in range(n + 1):
+            t = k / n
+            x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            mb.cylinder((x, y, z0), (x, y, z1), 0.55, CAGE_COL, segs=5)
+        for zz in (z0 + 2.0, z0 + CAGE_HEIGHT * 0.5, z1):
+            mb.cylinder((x0, y0, zz), (x1, y1, zz), 1.3, CAGE_FRAME, segs=6)
+        mb.cylinder((x0, y0, z0), (x0, y0, z1), 2.2, CAGE_FRAME, segs=8)
+    return mb
+
+
+def build_ladder(x: float, y: float, z: float, yaw: float, tilt: float = 0.0, height: float = 120.0) -> MeshBuilder:
+    """A steel ladder standing at (x, y, z). tilt 0 = upright, 90 = lying flat along yaw."""
+    mb = MeshBuilder()
+    c, s = math.cos(yaw), math.sin(yaw)
+    ct, st = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
+
+    def P(u, v):  # u across the ladder, v up its length
+        lx, lz = u, v * ct
+        ly = v * st
+        return (x + lx * -s + ly * c, y + lx * c + ly * s, z + lz)
+    half = 10.0
+    mb.cylinder(P(-half, 0), P(-half, height), 1.1, (0.62, 0.64, 0.68), segs=6)
+    mb.cylinder(P(half, 0), P(half, height), 1.1, (0.62, 0.64, 0.68), segs=6)
+    for k in range(1, int(height // 12.0)):
+        mb.cylinder(P(-half, k * 12.0), P(half, k * 12.0), 0.7, (0.55, 0.57, 0.60), segs=5)
+    return mb
+
+
+def build_belt(x: float, y: float, z: float) -> MeshBuilder:
+    """Championship belt hanging on a cable above the ring."""
+    mb = MeshBuilder()
+    mb.cylinder((x, y, z + 2.0), (x, y, z + 200.0), 0.3, (0.2, 0.2, 0.2), segs=4)
+    mb.box((x, y, z), (16.0, 2.0, 7.0), (0.08, 0.06, 0.05))
+    mb.box((x, y - 1.2, z), (8.0, 0.8, 6.0), (0.95, 0.76, 0.22))
+    return mb

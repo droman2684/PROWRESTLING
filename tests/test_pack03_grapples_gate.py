@@ -287,7 +287,7 @@ def test_4_powerhouse_running_counter_powerslam() -> None:
 
 def test_5_move_ids_locked_signatures_and_invariants() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
 
     # Exact Move ID invariant: "SCOOP POWERSLAM" present, bare "POWERSLAM" strictly forbidden!
     assert "SCOOP POWERSLAM" in MOVE_DEFS and "POWERSLAM" not in MOVE_DEFS

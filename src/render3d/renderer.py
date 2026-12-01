@@ -26,24 +26,49 @@ from render3d import ring_spec as RS
 from render3d.ropes import Ropes
 from render3d.rig_solver import N_BONES, RuntimeRigSolver, skin_mats_to_dual_quats
 
-ROOT = Path(__file__).resolve().parents[2]
+def _resource_root() -> Path:
+    """Project root in a source checkout, or the PyInstaller bundle root when frozen."""
+    try:
+        from app_paths import get_resource_root
+        return Path(get_resource_root())
+    except Exception:
+        return Path(__file__).resolve().parents[2]
+
+
+ROOT = _resource_root()
 MODELS_DIR = ROOT / "assets" / "models3d"
-BUILDS = ("cruiser", "heavy", "super", "referee")
+BASE_BUILDS = ("cruiser", "cruiser_tall", "heavy", "heavy_round", "heavy_muscle", "super", "giant", "referee")
+# Per-legend bodies (tools/blender3d/export_wrestlers.py LEGENDS) -> wrestler_legend_<id>.npz
+LEGEND_BUILDS = tuple(sorted(p.stem[len("wrestler_"):] for p in MODELS_DIR.glob("wrestler_legend_*.npz")))
+BUILDS = BASE_BUILDS + LEGEND_BUILDS
+ATTIRES = ("trunks", "tights", "singlet", "singlet_tights")
+HAIR_STYLES = ("short", "long", "bald", "buzz", "horseshoe", "mane", "afro", "feathered")
+FACIAL_HAIR = ("none", "stubble", "mustache", "goatee", "beard", "horseshoe")
+FACE_PAINTS = ("none", "warrior")
+# Mesh parts drawn per hair style (painted scalp hair is separate, see u_hair_on)
+HAIR_PARTS = {"short": ("hair_short",), "long": ("hair_short", "hair_long"), "bald": (), "buzz": (),
+              "horseshoe": ("hair_horseshoe",), "mane": ("hair_mane",),
+              "afro": ("hair_afro",), "feathered": ("hair_feathered",)}
+MESH_PARTS = ("body", "boots", "head_details", "hair_short", "hair_long", "hair_horseshoe", "hair_mane",
+              "hair_afro", "hair_feathered")
 N_MATS = 18
 
 # Material slots (see tools/blender3d/export_wrestlers.py GEAR + head detail remap below)
 MAT_SHIRT, MAT_TRUNKS, MAT_KNEEPADS, MAT_BOOTS, MAT_SKIN = 0, 1, 2, 3, 4
-MAT_TAPE, MAT_SOLE, MAT_HAIR, MAT_SCLERA, MAT_IRIS = 6, 10, 11, 13, 14
+MAT_TAPE, MAT_SOLE, MAT_HAIR, MAT_SCLERA, MAT_IRIS, MAT_TRIM = 6, 10, 11, 13, 14, 15
+MAT_PAINT_A, MAT_PAINT_B = 16, 17
+MAT_BAND, MAT_HEAD_A, MAT_HEAD_B, MAT_GEAR = 7, 8, 9, 12
+OUTLINE_COL = (0.07, 0.045, 0.04)
 
 # (roughness, f0, sheen) per material
 _PBR = {
-    MAT_SHIRT: (0.80, 0.03, 0.6), MAT_TRUNKS: (0.38, 0.06, 0.0), MAT_KNEEPADS: (0.45, 0.05, 0.0),
-    MAT_BOOTS: (0.30, 0.07, 0.0), MAT_SKIN: (0.46, 0.035, 0.0), MAT_TAPE: (0.85, 0.03, 0.3),
+    MAT_SHIRT: (0.80, 0.03, 0.6), MAT_TRUNKS: (0.30, 0.07, 0.85), MAT_KNEEPADS: (0.50, 0.05, 0.3),
+    MAT_BOOTS: (0.26, 0.08, 0.2), MAT_SKIN: (0.40, 0.032, 0.0), MAT_TAPE: (0.85, 0.03, 0.3),
     MAT_SOLE: (0.70, 0.03, 0.0), MAT_HAIR: (0.65, 0.04, 0.0), MAT_SCLERA: (0.25, 0.04, 0.0),
     MAT_IRIS: (0.20, 0.05, 0.0),
 }
 
-SKIN_TONES = ((0.93, 0.76, 0.62), (0.82, 0.62, 0.47), (0.62, 0.43, 0.30), (0.40, 0.27, 0.18))
+SKIN_TONES = ((0.87, 0.65, 0.51), (0.78, 0.55, 0.40), (0.60, 0.40, 0.28), (0.39, 0.26, 0.17))
 
 
 @dataclass
@@ -58,9 +83,25 @@ class Look:
     hair: tuple = (0.07, 0.05, 0.04)
     shirt: tuple = (0.95, 0.95, 0.95)
     sole: tuple = (0.05, 0.05, 0.05)
-    bald: bool = False
+    bald: bool = False                # legacy switch: same as hair_style="bald"
     stripes: bool = True              # referee shirt stripes (fans: plain shirts)
     scale: float = 1.0
+    # Phase 7 appearance
+    hair_style: str = "short"         # short | long | bald
+    facial_hair: str = "none"         # none | stubble | mustache | goatee | beard
+    attire: str = "trunks"            # trunks | tights | singlet
+    trim: tuple = (0.92, 0.92, 0.92)  # waistband / boot-cuff trim colour
+    tape: bool = True                 # wrist tape on/off
+    face_paint: str = "none"          # none | warrior
+    band: tuple | None = None         # wristband colour (None: white tape / bare)
+    headwear: str = "none"            # none | bandana
+    head_a: tuple = (0.80, 0.08, 0.08)
+    head_b: tuple = (0.98, 0.85, 0.15)
+    elbow_pad: tuple | None = None    # right elbow pad colour
+    armbands: tuple | None = None     # upper-arm bands (Warrior tassel bands)
+    tattoo: str = "none"              # none | tribal_l (left shoulder + upper arm)
+    paint_a: tuple = (0.10, 0.10, 0.12)
+    paint_b: tuple = (0.95, 0.78, 0.12)
 
 
 @dataclass
@@ -141,6 +182,48 @@ void main() {
 }
 """
 
+ACTOR_OUTLINE_VERT = """
+#version 330
+in vec3 in_pos; in vec3 in_norm; in vec4 in_joints; in vec4 in_weights;
+uniform mat4 u_vp; uniform mat4 u_model; uniform float u_width;
+""" + _SKIN_FN + """
+void main() {
+    vec3 p, n;
+    skin_dq(in_pos, in_norm, in_joints, in_weights, p, n);
+    vec4 w = u_model * vec4(p + normalize(n) * u_width, 1.0);
+    gl_Position = u_vp * w;
+}
+"""
+
+OUTLINE_FRAG = """
+#version 330
+uniform vec3 u_col;
+out vec4 frag;
+void main() { frag = vec4(u_col, 1.0); }
+"""
+
+SPRITE_VERT = """
+#version 330
+in vec3 in_pos; in vec2 in_uv;
+uniform mat4 u_vp;
+out vec2 v_uv;
+void main() { v_uv = in_uv; gl_Position = u_vp * vec4(in_pos, 1.0); }
+"""
+
+SPRITE_FRAG = """
+#version 330
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec4 u_tint;          // rgb multiplier, a = overall alpha
+uniform float u_cutout;       // alpha test threshold (sprites) / 0 for soft shadows
+out vec4 frag;
+void main() {
+    vec4 c = texture(u_tex, v_uv);
+    if (c.a < u_cutout) discard;
+    frag = vec4(c.rgb * u_tint.rgb, c.a * u_tint.a);
+}
+"""
+
 STATIC_SHADOW_VERT = """
 #version 330
 in vec3 in_pos;
@@ -202,6 +285,20 @@ uniform vec3 u_knee_l;
 uniform vec3 u_knee_r;
 uniform vec3 u_hair;         // hairline z at the front, at the back, head centre y
 uniform int u_hair_on;
+uniform int u_attire;        // 0 trunks, 1 tights, 2 singlet
+uniform float u_boot_top;    // rest z of the boot cuff
+uniform float u_chest_z;     // rest z of the singlet top line
+uniform vec4 u_face;         // jaw z, eye z, head centre y, eye |x|
+uniform int u_facial;        // 0 none, 1 stubble, 2 mustache, 3 goatee, 4 beard, 5 horseshoe
+uniform int u_facepaint;     // 0 none, 1 warrior (base 16 + accents 17)
+uniform int u_headwear;      // 0 none, 1 bandana (8 base, 9 pattern)
+uniform int u_elbow_pad;     // right elbow pad (12)
+uniform int u_armbands;      // upper-arm bands (12)
+uniform vec3 u_elbow_r;      // rest-pose right elbow
+uniform vec3 u_shoulder_r;   // rest-pose right shoulder
+uniform int u_tattoo;        // 0 none, 1 tribal on the left shoulder / upper arm
+uniform float u_toon;        // 0 realistic .. 1 illustrated (banded light, hard highlights)
+uniform float u_facet;       // 0 smooth .. 1 flat polygon facets (squarer, game-like planes)
 uniform vec4 u_ref;          // shirt bottom z, collar z, sleeve end |x|, trousers |x| limit
 uniform vec2 u_shoulder;     // rest-pose shoulder (|x|, z), for sleeve stripes
 uniform int u_stripes;
@@ -210,7 +307,15 @@ float above(float v, float edge) {
     float w = max(fwidth(v), 1e-4);
     return smoothstep(edge - w, edge + w, v);
 }
-vec3 g_alb; float g_rough; float g_f0; float g_sheen; float g_skin;
+vec3 g_alb; float g_rough; float g_f0; float g_sheen; float g_skin; float g_drop;
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float vnoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash3(i), n100 = hash3(i + vec3(1, 0, 0)), n010 = hash3(i + vec3(0, 1, 0)), n110 = hash3(i + vec3(1, 1, 0));
+    float n001 = hash3(i + vec3(0, 0, 1)), n101 = hash3(i + vec3(1, 0, 1)), n011 = hash3(i + vec3(0, 1, 1)), n111 = hash3(i + vec3(1, 1, 1));
+    return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}
 void layer(int m, float cov, float tint) {
     if (cov <= 0.0) return;
     g_alb = mix(g_alb, pow(u_mat_col[m], vec3(2.2)) * tint, cov);
@@ -232,22 +337,128 @@ float ref_stripes() {
 void main() {
     int mid = clamp(int(v_mat + 0.5), 0, 17);
     vec3 N = normalize(v_norm);
+    vec3 Nf = normalize(cross(dFdx(v_world), dFdy(v_world)));
+    if (dot(Nf, N) < 0.0) Nf = -Nf;
+    N = normalize(mix(N, Nf, u_facet));
     vec3 V = normalize(u_cam_dir);
     if (dot(N, V) < -0.2) N = -N;
     vec3 L = normalize(u_key_dir);
-    float tint = clamp(v_tint, 0.05, 1.2);
-    g_alb = pow(u_mat_col[mid], vec3(2.2)) * tint;
+    float occ = clamp(v_tint, 0.05, 1.2);   // baked muscle-definition / cavity shading
+    g_alb = pow(u_mat_col[mid], vec3(2.2));
     g_rough = u_mat_pbr[mid].x; g_f0 = u_mat_pbr[mid].y; g_sheen = u_mat_pbr[mid].z;
     g_skin = (mid == 4) ? 1.0 : 0.0;
+    g_drop = 0.0;
     float sss = 0.0;
+    if (mid == 3 && u_outfit == 0) {
+        // RC9 leather boots: lace bands up the front, a little wear on the toe / creases
+        float front = smoothstep(0.4, 1.6, v_rest.y - 0.0);
+        float lace = step(fract(v_rest.z * 1.35), 0.22) * front * (1.0 - above(v_rest.z, u_boot_top - 0.6));
+        g_alb = mix(g_alb, g_alb * 0.45 + vec3(0.02), lace * 0.9);
+        g_rough = mix(g_rough, 0.55, vnoise(v_rest * 1.7) * 0.5);
+    }
     if (mid == 4) {
         vec4 sd = texture(u_skin_detail, v_uv);
-        g_alb = mix(g_alb, g_alb * vec3(1.16, 0.74, 0.68) + vec3(0.05, 0.008, 0.006), sd.r * 0.55);
+        g_alb = mix(g_alb, g_alb * vec3(1.10, 0.82, 0.76) + vec3(0.02, 0.004, 0.003), sd.r * 0.30);
         g_alb *= clamp(0.70 + sd.g * 0.60, 0.55, 1.10);
+        // RC9 micro texture (pores / fine mottling), tan lines and sweat droplets
+        float micro = vnoise(v_rest * 3.1) * 0.6 + vnoise(v_rest * 7.3) * 0.4;
+        g_alb *= 0.955 + 0.09 * micro;
+        g_rough = clamp(g_rough + (micro - 0.5) * 0.12, 0.12, 0.9);
+        if (u_outfit == 0) {
+            float tan_top = above(v_rest.z, u_trunk.y) * (1.0 - above(v_rest.z, u_trunk.y + 1.1));
+            float tan_bot = above(v_rest.z, u_trunk.x - 1.1) * (1.0 - above(v_rest.z, u_trunk.x));
+            float tanl = max(tan_top, tan_bot) * (1.0 - above(abs(v_rest.x), u_trunk.z)) * (u_attire == 0 ? 1.0 : 0.0);
+            g_alb = mix(g_alb, g_alb * vec3(1.10, 1.07, 1.05), tanl * 0.6);
+        }
+        float drops = step(0.955, hash3(floor(v_rest * 3.4))) * smoothstep(0.25, 0.85, u_sweat);
+        g_drop = drops;
+        // natural skin: gentle large-scale mottling (cheeks, shoulders, knuckles warmer) and redder
+        // creases from the baked occlusion, no blanket saturation boost
+        vec3 rp = v_rest * 0.21;
+        float mot = sin(rp.x * 1.7 + sin(rp.z * 1.3)) * sin(rp.z * 1.1 + rp.y * 0.9) * 0.5 + 0.5;
+        g_alb *= mix(vec3(0.97, 0.985, 1.0), vec3(1.04, 0.985, 0.96), mot);
+        float below_jaw = 1.0 - above(v_rest.z, u_face.x - 1.0);
+        g_alb = mix(g_alb, g_alb * vec3(1.08, 0.86, 0.80), clamp((1.0 - occ) * 1.6, 0.0, 0.55) * below_jaw);
         sss = 0.35 + 0.65 * sd.b;
-        g_rough = mix(g_rough, 0.30, u_sweat);       // sweat sheen builds over a match
+        g_rough = mix(g_rough, 0.28, u_sweat);       // sweat sheen builds over a match
         vec3 r = v_rest;
         float ax = abs(r.x);
+        if (u_facial > 0 && u_outfit == 0) {
+            // Facial hair from the skin-detail beard mask (alpha), shaped by style.
+            float bm = sd.a;
+            float jaw = u_face.x;
+            float m = 0.0;
+            if (u_facial == 1) m = bm * 0.36;
+            else if (u_facial == 2) {
+                float lip = above(r.z, jaw + 1.62) * (1.0 - above(r.z, jaw + 3.0));
+                m = bm * 0.92 * lip * (1.0 - above(ax, 1.5));
+            } else if (u_facial == 3) m = bm * 0.92 * (1.0 - above(ax, 1.62));
+            else if (u_facial == 5) {
+                // horseshoe: thick mustache running past the corners of the mouth down to the jaw
+                float lip = above(r.z, jaw + 1.62) * (1.0 - above(r.z, jaw + 3.1)) * (1.0 - above(ax, 1.7));
+                float drop = above(ax, 0.95) * (1.0 - above(ax, 1.45)) * above(r.z, jaw + 0.25)
+                           * (1.0 - above(r.z, jaw + 2.2)) * above(r.y, u_face.z + 3.0);
+                m = max(bm * 0.95 * lip, 0.95 * drop);
+            }
+            else m = bm * 0.90;
+            if (m > 0.01) {
+                float g = fract(sin(dot(floor(v_uv * 520.0), vec2(12.9898, 78.233))) * 43758.5453);
+                float clump = fract(sin(dot(floor(v_uv * 140.0), vec2(39.3468, 11.135))) * 24634.6345);
+                layer(11, clamp(m * (0.62 + 0.30 * g + 0.25 * clump), 0.0, 0.95), 0.72 + 0.25 * g);
+            }
+        }
+        if (u_facepaint == 1 && u_outfit == 0) {
+            // Warrior-style paint: full face base, a bright band through the eyes, forehead streaks
+            float front = above(r.y, u_face.z + 0.9);
+            float face = front * above(r.z, u_face.x - 0.2) * (1.0 - above(r.z, u_hair.x + 0.6)) * (1.0 - above(ax, 3.4));
+            float band = 1.0 - above(abs(r.z - u_face.y), 0.75);
+            float streak = above(r.z, u_face.y + 0.8) * (1.0 - above(fract(ax * 0.9 - r.z * 0.35), 0.28));
+            layer(16, face, 1.0);
+            layer(17, face * max(band, streak), 1.0);
+        }
+        if (u_headwear == 1 && u_outfit == 0) {
+            // Bandana over the crown, knotted at the back; tiny pattern in the second colour
+            float head = above(r.z, u_face.y + 1.15) * (1.0 - above(ax, 5.0));
+            float pat = step(0.72, fract(sin(dot(floor(v_rest.xz * 1.6), vec2(12.9898, 78.233))) * 43758.5453));
+            layer(8, head, 1.0);
+            layer(9, head * pat, 1.0);
+            float knot = above(-(r.y - u_face.z), 2.8) * above(r.z, u_face.y) * (1.0 - above(r.z, u_face.y + 2.4))
+                       * (1.0 - above(ax, 1.4));
+            layer(8, knot, 0.85);
+        }
+        vec3 ra = vec3(abs(r.x), r.y, r.z);
+        if (u_elbow_pad == 1 && u_outfit == 0 && r.x > 0.0) {
+            float pad = 1.0 - above(length((r - u_elbow_r) / vec3(1.0, 1.0, 1.3)), 2.3);
+            layer(12, pad, 1.0);
+        }
+        if (u_armbands == 1 && u_outfit == 0) {
+            vec3 sh = vec3(abs(u_shoulder_r.x), u_shoulder_r.y, u_shoulder_r.z);
+            vec3 el = vec3(abs(u_elbow_r.x), u_elbow_r.y, u_elbow_r.z);
+            vec3 seg = el - sh;
+            float tt = dot(ra - sh, seg) / dot(seg, seg);
+            float rad = length(ra - (sh + seg * tt));
+            float band = above(tt, 0.50) * (1.0 - above(tt, 0.64)) * (1.0 - above(rad, 5.5));
+            layer(12, band, 1.0);
+        }
+        if (u_tattoo == 1 && u_outfit == 0 && r.x < 0.0) {
+            // RC8 tribal tattoo: interlocking flame bands over the left deltoid down the upper arm
+            vec3 sh = vec3(-abs(u_shoulder_r.x), u_shoulder_r.y, u_shoulder_r.z);
+            vec3 el = vec3(-abs(u_elbow_r.x), u_elbow_r.y, u_elbow_r.z);
+            vec3 seg = el - sh;
+            float tt = dot(r - sh, seg) / dot(seg, seg);
+            vec3 cl = sh + seg * clamp(tt, 0.0, 1.0);
+            float rad = length(r - cl);
+            float ang = atan(r.y - cl.y, r.z - cl.z);
+            float flame = sin(ang * 3.0 + tt * 9.0) * 0.5 + 0.5;
+            float band = smoothstep(0.35, 0.55, flame) * (1.0 - smoothstep(0.78, 0.92, flame));
+            float region = above(tt, -0.15) * (1.0 - above(tt, 0.72)) * (1.0 - above(rad, 3.9));
+            float chest = above(-r.x, 2.0) * (1.0 - above(-r.x, sh.x * -1.0 + 1.0)) * above(r.z, sh.z - 5.0)
+                        * (1.0 - above(r.z, sh.z + 0.5)) * above(r.y, 0.5) * band;
+            float ink = max(region * band, chest * 0.85);
+            if (ink > 0.01) {
+                g_alb = mix(g_alb, vec3(0.035, 0.03, 0.035), ink * 0.85);
+            }
+        }
         if (u_hair_on == 1) {
             float t = smoothstep(u_hair.z - 0.5, u_hair.z + 1.5, r.y);
             float line = mix(u_hair.y, u_hair.x, t);
@@ -257,9 +468,23 @@ void main() {
         }
         if (u_outfit == 0) {
             float in_x = 1.0 - above(ax, u_trunk.z);
-            float tr = above(r.z, u_trunk.x) * (1.0 - above(r.z, u_trunk.y)) * in_x;
-            float band = above(r.z, u_trunk.y - 0.9);
-            layer(1, tr, mix(1.0, 0.70, band));
+            float bot = (u_attire == 1) ? u_boot_top - 0.2 : u_trunk.x;   // tights reach the boots
+            if (u_attire == 3) {
+                // singlet over full tights: legs in the trim colour down to the boots
+                float legs = above(r.z, u_boot_top - 0.2) * (1.0 - above(r.z, u_trunk.x + 0.3)) * (1.0 - above(ax, u_trunk.z));
+                layer(15, legs, 1.0);
+            }
+            float top = (u_attire == 2 || u_attire == 3) ? u_chest_z + 3.2 : u_trunk.y;
+            float tr = above(r.z, bot) * (1.0 - above(r.z, top)) * in_x;
+            if (u_attire == 2 || u_attire == 3) {
+                // singlet straps over the shoulders
+                float strap = above(r.z, u_chest_z - 0.2) * (1.0 - above(r.z, u_chest_z + 9.0))
+                            * (1.0 - above(abs(ax - 4.7), 0.85)) * (1.0 - above(ax, u_trunk.z));
+                tr = max(tr, strap);
+            }
+            float band = above(r.z, u_trunk.y - 0.9) * (1.0 - above(r.z, u_trunk.y));
+            layer(1, tr, 1.0);
+            layer(15, tr * band, 1.0);                                   // waistband trim
             float kl = 1.0 - above(length((r - u_knee_l) / vec3(1.0, 1.3, 0.85)), 3.5);
             float kr = 1.0 - above(length((r - u_knee_r) / vec3(1.0, 1.3, 0.85)), 3.5);
             layer(2, max(kl, kr), 1.0);
@@ -278,16 +503,39 @@ void main() {
     vec3 diff_hard = u_key_col * ndl * mix(0.22, 1.0, sh);
     float wrap = max((ndl_raw + 0.4) / 1.4, 0.0) * mix(0.4, 1.0, sh);
     float term = pow(1.0 - abs(ndl_raw), 2.5) * mix(0.4, 1.0, sh);
-    vec3 diff_skin = u_key_col * mix(ndl * mix(0.22, 1.0, sh), wrap, 0.5) + vec3(0.22, 0.06, 0.03) * term * sss;
+    vec3 diff_skin = u_key_col * mix(ndl * mix(0.22, 1.0, sh), wrap, 0.28) + vec3(0.30, 0.07, 0.03) * term * sss;
     vec3 diff = mix(diff_hard, diff_skin, skin_w);
     float hemi = 0.5 + 0.5 * N.z;
-    vec3 amb = mix(vec3(0.10, 0.12, 0.16), vec3(0.30, 0.31, 0.34), hemi);
+    // Broadcast-arena look: darker fill, hard key, cool back-rim and an oily sweat highlight.
+    vec3 amb = mix(vec3(0.045, 0.05, 0.07), vec3(0.20, 0.205, 0.225), hemi);
     float ndv = max(dot(N, V), 0.0);
-    vec3 rim = vec3(0.30, 0.32, 0.38) * pow(1.0 - ndv, 3.0) * (0.4 + 0.6 * hemi) * mix(0.4, 0.6, skin_w);
+    vec3 back = normalize(vec3(-u_cam_dir.xy, 0.0) * 0.9 + vec3(0.0, 0.0, 0.55));
+    float rim_k = max(dot(N, back), 0.0) * pow(1.0 - ndv, 1.6);
+    vec3 rim = vec3(0.62, 0.68, 0.82) * rim_k * mix(0.35, 0.75, skin_w)
+             + vec3(0.16, 0.17, 0.20) * pow(1.0 - ndv, 3.0) * hemi * 0.5;
+    float occ_l = mix(1.0, occ, 0.85);
     vec3 spec = u_key_col * ggx(N, V, L, g_rough, g_f0) * ndl * sh;
-    vec3 sheen = g_alb * pow(1.0 - ndv, 4.0) * 0.08 * g_sheen;
-    vec3 col = g_alb * (amb + diff * 1.15) + spec + rim + sheen;
-    frag = vec4(tonemap(col), 1.0);
+    spec += u_key_col * ggx(N, V, L, 0.48, 0.028) * ndl * sh * skin_w * (0.25 + 0.6 * u_sweat);  // sweat sheen
+    vec3 sheen = g_alb * pow(1.0 - ndv, 2.0) * 0.55 * g_sheen + u_key_col * pow(1.0 - ndv, 6.0) * 0.12 * g_sheen;
+    spec += u_key_col * ggx(N, V, L, 0.12, 0.05) * ndl * sh * g_drop * 2.2;           // sweat beads glint
+    vec3 col = g_alb * (amb * occ * occ + diff * 1.28 * occ_l) + spec * occ * occ + rim * occ_l + sheen;
+    if (u_toon > 0.0) {
+        // Illustrated look (the 2D originals): three flat light bands with soft-but-tight edges,
+        // warm hue-shifted shadows on skin, a crisp highlight; definition still follows the muscles.
+        float ld = dot(diff * occ_l, vec3(0.3333)) / max(dot(u_key_col, vec3(0.3333)), 1e-3);
+        float band = 0.46 + 0.50 * smoothstep(0.14, 0.30, ld) + 0.16 * smoothstep(0.80, 0.90, ld);
+        band *= mix(0.72, 1.0, smoothstep(0.55, 0.95, occ));
+        vec3 shade = mix(vec3(1.0), mix(vec3(0.74, 0.56, 0.52), vec3(0.62, 0.62, 0.72), 1.0 - skin_w),
+                         1.0 - smoothstep(0.34, 0.60, band));
+        float sp = smoothstep(0.30, 0.38, dot(spec, vec3(0.3333)));
+        vec3 toon = g_alb * u_key_col * band * 1.18 * shade + vec3(sp) * mix(0.28, 0.40, skin_w)
+                  + rim * occ_l * 0.6
+                  + u_key_col * skin_w * smoothstep(0.35, 0.9, u_sweat) * (0.10 * pow(1.0 - ndv, 2.0) + 0.5 * g_drop * ndl);
+        col = mix(col, toon, u_toon * 0.85);
+    }
+    vec3 outc = tonemap(col);
+    outc *= mix(0.42, 1.0, smoothstep(0.03, 0.30, ndv));   // soft contour line, like the sprite outlines
+    frag = vec4(outc, 1.0);
 }
 """
 
@@ -372,6 +620,21 @@ void main() {
 }
 """
 
+OVERLAY_VERT = """
+#version 330
+in vec2 in_pos;
+out vec2 v_uv;
+void main() { v_uv = in_pos * 0.5 + 0.5; v_uv.y = 1.0 - v_uv.y; gl_Position = vec4(in_pos, 0.0, 1.0); }
+"""
+
+OVERLAY_FRAG = """
+#version 330
+in vec2 v_uv;
+out vec4 frag;
+uniform sampler2D u_tex;
+void main() { frag = texture(u_tex, v_uv); }
+"""
+
 CROWD_FRAG = """
 #version 330
 in vec2 v_uv;
@@ -441,7 +704,7 @@ def model_matrix(actor: Actor) -> np.ndarray:
 # Renderer
 # ---------------------------------------------------------------------------------------------
 class _BuildMesh:
-    def __init__(self, ctx, prog, shadow_prog, path: Path):
+    def __init__(self, ctx, prog, shadow_prog, path: Path, outline_prog=None):
         d = np.load(path, allow_pickle=False)
         names = [str(x) for x in d["joint_names"]]
         self.solver = RuntimeRigSolver({n: d["joint_pos"][i] for i, n in enumerate(names)})
@@ -450,6 +713,9 @@ class _BuildMesh:
         self.shoulder = (float(abs(d["joint_pos"][names.index("l-shoulder")][0])) - 0.6,
                          float(d["joint_pos"][names.index("l-shoulder")][2]))
         self.is_ref = str(d["build"]) == "referee"
+        jp = {n: d["joint_pos"][i] for i, n in enumerate(names)}
+        self.elbow_r = tuple(float(v) for v in jp.get("r-elbow", (0.0, 0.0, -99.0)))
+        self.shoulder_r = tuple(float(v) for v in jp.get("r-shoulder", (0.0, 0.0, -99.0)))
         files = set(d.files)
         self.hair = tuple(float(v) for v in d["paint_hair"]) if "paint_hair" in files else (999.0, 999.0, 0.0)
         self.trunk = tuple(float(v) for v in d["paint_trunk"]) if "paint_trunk" in files else (0.0, 0.0, 0.0)
@@ -457,18 +723,26 @@ class _BuildMesh:
         self.knee_r = tuple(float(v) for v in d["paint_knee_r"]) if "paint_knee_r" in files else (0.0, 0.0, -99.0)
         self.ref = tuple(float(v) for v in d["paint_ref"]) if "paint_ref" in files else (0.0, 0.0, 0.0, 0.0)
         part_names = [str(x) for x in d["part_names"]]
-        for part in ("body", "boots", "head_details"):
+        self.ranges = {}
+        cursor = 0
+        for part in MESH_PARTS:
             if part not in part_names:
                 continue
             mat = d[f"{part}__mat"].astype(np.float32)
             if part == "head_details":
                 # Eyes were authored on stripe/belt slots; move them off the tape/sole slots.
                 mat = np.where(mat == 6, MAT_SCLERA, np.where(mat == 10, MAT_IRIS, mat)).astype(np.float32)
+            n_part = len(d[f"{part}__pos"])
+            self.ranges[part] = (cursor, n_part)
+            cursor += n_part
             parts.append(np.hstack([
                 d[f"{part}__pos"], d[f"{part}__norm"], d[f"{part}__uv"], mat[:, None],
                 d[f"{part}__tint"][:, None], d[f"{part}__j_idx"].astype(np.float32), d[f"{part}__j_w"],
             ]).astype("f4"))
         data = np.vstack(parts)
+        self.boot_top = float(d["paint_boot_top"]) if "paint_boot_top" in files else 0.0
+        self.chest_z = float(d["paint_chest_z"]) if "paint_chest_z" in files else 0.0
+        self.face = tuple(float(v) for v in d["paint_face"]) if "paint_face" in files else (0.0, 0.0, 0.0, 1.3)
         self.n_verts = len(data)
         self.vbo = ctx.buffer(data.tobytes())
         fmt = "3f 3f 2f 1f 1f 4f 4f"
@@ -476,6 +750,33 @@ class _BuildMesh:
                                             "in_tint", "in_joints", "in_weights")])
         self.shadow_vao = ctx.vertex_array(shadow_prog, [(self.vbo, "3f 12x 8x 4x 4x 4f 4f", "in_pos",
                                                           "in_joints", "in_weights")])
+        self.outline_vao = None
+        if outline_prog is not None:
+            self.outline_vao = ctx.vertex_array(outline_prog, [(self.vbo, "3f 3f 8x 4x 4x 4f 4f", "in_pos", "in_norm",
+                                                                "in_joints", "in_weights")])
+
+
+class _BuildCache(dict):
+    """Build meshes load on first use (per-legend bodies are only read when that legend appears);
+    an unknown or missing build falls back to the generic heavyweight."""
+
+    def __init__(self, loader):
+        super().__init__()
+        self._loader = loader
+
+    def get_or_load(self, b):
+        path = MODELS_DIR / f"wrestler_{b}.npz"
+        if path.exists():
+            self[b] = self._loader(path)
+            return self[b]
+        return None
+
+    def __missing__(self, b):
+        got = self.get_or_load(b)
+        if got is None:
+            got = self["heavy"]
+            self[b] = got
+        return got
 
 
 class WrestlingRenderer:
@@ -487,10 +788,25 @@ class WrestlingRenderer:
         self.prog_static = ctx.program(vertex_shader=STATIC_VERT, fragment_shader=STATIC_FRAG)
         self.prog_static_sh = ctx.program(vertex_shader=STATIC_SHADOW_VERT, fragment_shader=EMPTY_FRAG)
 
-        self.builds = {b: _BuildMesh(ctx, self.prog_actor, self.prog_actor_sh, MODELS_DIR / f"wrestler_{b}.npz")
-                       for b in BUILDS if (MODELS_DIR / f"wrestler_{b}.npz").exists()}
+        self.prog_outline = ctx.program(vertex_shader=ACTOR_OUTLINE_VERT, fragment_shader=OUTLINE_FRAG)
+        self.prog_sprite = ctx.program(vertex_shader=SPRITE_VERT, fragment_shader=SPRITE_FRAG)
+        self._sprite_vbo = ctx.buffer(reserve=6 * 5 * 4)
+        self._sprite_vao = ctx.vertex_array(self.prog_sprite, [(self._sprite_vbo, "3f 2f", "in_pos", "in_uv")])
+        self._sprite_tex: dict = {}
+        self._shadow_tex = None
+        self.toon = 1.0               # illustrated style (0 = realistic)
+        self.facet = 0.45             # squarer, faceted planes (0 = smooth)
+        self.outline_in = 0.30        # ink line width (inches)
+        self.builds = _BuildCache(lambda path: _BuildMesh(ctx, self.prog_actor, self.prog_actor_sh, path,
+                                                          self.prog_outline))
+        for b in BASE_BUILDS:
+            self.builds.get_or_load(b)
 
         self.prog_crowd = ctx.program(vertex_shader=CROWD_VERT, fragment_shader=CROWD_FRAG)
+        self.prog_overlay = ctx.program(vertex_shader=OVERLAY_VERT, fragment_shader=OVERLAY_FRAG)
+        quad = np.array([(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)], dtype="f4")
+        self._overlay_vao = ctx.vertex_array(self.prog_overlay, [(ctx.buffer(quad.tobytes()), "2f", "in_pos")])
+        self._overlay_tex = None
         self._init_world()
 
         # Skin detail texture
@@ -511,7 +827,7 @@ class WrestlingRenderer:
 
         self.key_dir = np.array((0.30, -0.45, 1.0))
         self.key_dir /= np.linalg.norm(self.key_dir)
-        self.key_col = (1.05, 1.02, 0.97)
+        self.key_col = (1.02, 0.98, 0.92)
         self.clear_col = (0.02, 0.025, 0.03)
 
     def _static_vao(self, arrays, dynamic=False):
@@ -564,6 +880,10 @@ class WrestlingRenderer:
         self.tex_banner = self._load_tex("tex_banner.png")
         self.ropes = Ropes()
         self._ropes = self._static_vao(self.ropes.triangles(), dynamic=True)
+        # Match-type props (cage / ladder / belt): built per frame from `props` passed to render()
+        self._cage = self._static_vao(arena.build_cage().arrays())
+        self._props_vbo_cap = 0
+        self._props = None
         self._ropes_dirty = False
         # Crowd
         self.crowd_meta = crowd.load_meta(MODELS_DIR)
@@ -609,6 +929,21 @@ class WrestlingRenderer:
         half = arena.RING_HALF + arena.APRON_OUT + 60.0
         return ortho(half, half, 100.0, 4000.0) @ view
 
+    def _draw_parts(self, bm, look, shadow: bool = False, outline: bool = False) -> None:
+        wanted = ["body", "boots", "head_details"]
+        if not look.bald:
+            parts = HAIR_PARTS.get(look.hair_style, ("hair_short",))
+            if parts and any(p not in bm.ranges for p in parts):
+                parts = ("hair_short", "hair_long") if look.hair_style != "short" else ("hair_short",)
+            wanted.extend(parts)
+        vao = bm.shadow_vao if shadow else (bm.outline_vao if outline else bm.vao)
+        if outline:
+            wanted = [w for w in wanted if w != "head_details"]
+        for part in wanted:
+            rng = bm.ranges.get(part)
+            if rng and rng[1] > 0:
+                vao.render(moderngl.TRIANGLES, vertices=rng[1], first=rng[0])
+
     def _set_actor_uniforms(self, prog, actor: Actor, dq_r, dq_d):
         prog["u_model"].write(_gl(model_matrix(actor)))
         prog["u_dq_real"].write(dq_r.astype("f4").tobytes())
@@ -619,8 +954,142 @@ class WrestlingRenderer:
         self.ropes.update(dt)
         self.time += dt
 
+    def _props_vao(self, props):
+        """Dynamic triangle buffer for ladders / belts this frame."""
+        if not props:
+            return 0
+        parts = []
+        for pr in props:
+            kind = pr[0]
+            if kind == "ladder":
+                parts.append(arena.build_ladder(*pr[1:]).arrays())
+            elif kind == "belt":
+                parts.append(arena.build_belt(*pr[1:]).arrays())
+        if not parts:
+            return 0
+        arrs = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
+        data = self._static_data(arrs)
+        if self._props is None or data.nbytes > self._props_vbo_cap:
+            self._props_vbo_cap = max(data.nbytes, 65536)
+            vbo = self.ctx.buffer(reserve=self._props_vbo_cap, dynamic=True)
+            vao = self.ctx.vertex_array(self.prog_static, [(vbo, "3f 3f 3f 2f 1f", "in_pos", "in_norm", "in_col",
+                                                            "in_uv", "in_tex")])
+            svao = self.ctx.vertex_array(self.prog_static_sh, [(vbo, "3f 12x 12x 8x 4x", "in_pos")])
+            self._props = (vao, svao, vbo)
+        self._props[2].write(data.tobytes())
+        return len(data)
+
+    def _tex_for(self, surf):
+        """GL texture for a pygame surface (cached; sprite frames are long-lived cached surfaces)."""
+        import pygame
+        key = id(surf)
+        hit = self._sprite_tex.get(key)
+        if hit is not None and hit[0] is surf:
+            return hit[1]
+        img = pygame.transform.flip(surf.convert_alpha() if pygame.display.get_init() and pygame.display.get_surface()
+                                    else surf, False, True)
+        tex = self.ctx.texture(img.get_size(), 4, pygame.image.tobytes(img, "RGBA"))
+        tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        tex.repeat_x = tex.repeat_y = False
+        if len(self._sprite_tex) > 1500:
+            for k in list(self._sprite_tex)[:500]:
+                self._sprite_tex.pop(k)[1].release()
+        self._sprite_tex[key] = (surf, tex)
+        return tex
+
+    def _shadow_texture(self):
+        if self._shadow_tex is None:
+            n = 64
+            yy, xx = np.mgrid[0:n, 0:n]
+            d = np.sqrt(((xx - n / 2 + 0.5) / (n / 2)) ** 2 + ((yy - n / 2 + 0.5) / (n / 2)) ** 2)
+            a = np.clip(1.0 - d, 0.0, 1.0) ** 1.4
+            rgba = np.zeros((n, n, 4), dtype=np.uint8)
+            rgba[..., 3] = (a * 255).astype(np.uint8)
+            self._shadow_tex = self.ctx.texture((n, n), 4, rgba.tobytes())
+        return self._shadow_tex
+
+    def _draw_quad(self, corners, tex, tint=(1.0, 1.0, 1.0, 1.0), cutout=0.5, flip_u=False, v0=0.0, v1=1.0):
+        (p0, p1, p2, p3) = corners          # bottom-left, bottom-right, top-right, top-left
+        u0, u1 = (1.0, 0.0) if flip_u else (0.0, 1.0)
+        data = np.array([*p0, u0, v0, *p1, u1, v0, *p2, u1, v1,
+                         *p0, u0, v0, *p2, u1, v1, *p3, u0, v1], dtype="f4")
+        self._sprite_vbo.write(data.tobytes())
+        tex.use(location=5)
+        ps = self.prog_sprite
+        ps["u_tex"].value = 5
+        ps["u_tint"].value = tuple(float(c) for c in tint)
+        ps["u_cutout"].value = float(cutout)
+        self._sprite_vao.render(moderngl.TRIANGLES, vertices=6)
+
+    def _draw_sprites(self, cam, vp, sprites):
+        """Screen-aligned billboards standing at their feet (depth-tested against the ring) plus a
+        soft contact shadow on the floor under each."""
+        if not sprites:
+            return
+        ctx = self.ctx
+        az = math.radians(cam.azimuth_deg)
+        el = math.radians(cam.elevation_deg)
+        right = np.array((-math.sin(az), math.cos(az), 0.0))
+        back = np.array((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
+        up = np.cross(back, right)
+        up /= np.linalg.norm(up)
+        self.prog_sprite["u_vp"].write(_gl(vp))
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        # shadows first (no depth write), then sprites far-to-near
+        ctx.depth_mask = False
+        st = self._shadow_texture()
+        for sp in sprites:
+            fx, fy, fz = sp["foot"]
+            hw, hd = sp.get("shadow", (14.0, 8.0))
+            z = sp.get("floor_z", fz) + 0.25
+            c = [(fx - hw, fy - hd, z), (fx + hw, fy - hd, z), (fx + hw, fy + hd, z), (fx - hw, fy + hd, z)]
+            self._draw_quad(c, st, (0.0, 0.0, 0.0, 0.42), cutout=0.0)
+        ctx.depth_mask = True
+        order = sorted((s for s in sprites if not s.get("shadow_only")),
+                       key=lambda s: float(np.dot(np.asarray(s["foot"]), back)))
+        # Depth fit (ortho, so moving a point along the view ray never changes where it lands on
+        # screen): above the mat a sprite is a VERTICAL card standing at its feet (the depth of a
+        # standing body, so far ropes / posts stay behind it); whatever would dip below the mat lies
+        # flat on the mat toward the camera (lying bodies and landings no longer vanish into it).
+        ce, se = math.cos(el), max(1e-3, math.sin(el))
+        zup = np.array((0.0, 0.0, 1.0))
+        lift = 1.2
+        for i, sp in enumerate(order):
+            surf = sp["surf"]
+            tex = self._tex_for(surf)
+            w_px, h_px = surf.get_size()
+            ipp = sp["in_per_px"]
+            foot = np.asarray(sp["foot"], dtype=float) + back * (0.8 * i)   # painter order breaks ties
+            ax = sp["anchor_px"]                       # anchor x in pixels from the left (unflipped)
+            if sp.get("flip"):
+                ax = w_px - ax
+            lx, rx = -ax * ipp, (w_px - ax) * ipp
+            u_bot = -sp.get("anchor_drop_px", 0.0) * ipp
+            u_top = u_bot + h_px * ipp
+            floor = float(sp.get("floor_z", foot[2])) + lift
+
+            def pt(x, u):
+                vert = foot + right * x + zup * (u / ce)
+                if vert[2] >= floor - 1e-6:
+                    return vert
+                # same screen point, on the mat plane
+                base = foot + right * x + up * u
+                return base + back * ((floor - base[2]) / se)
+            u_split = min(u_top, max(u_bot, (floor - foot[2]) * ce))
+            tint = sp.get("tint", (1.0, 1.0, 1.0, 1.0))
+            flip = bool(sp.get("flip"))
+            span = max(1e-6, u_top - u_bot)
+            for ua, ub in ((u_bot, u_split), (u_split, u_top)):
+                if ub - ua < 1e-6:
+                    continue
+                c = [tuple(pt(lx, ua)), tuple(pt(rx, ua)), tuple(pt(rx, ub)), tuple(pt(lx, ub))]
+                self._draw_quad(c, tex, tint, cutout=0.5, flip_u=flip,
+                                v0=(ua - u_bot) / span, v1=(ub - u_bot) / span)
+        ctx.disable(moderngl.BLEND)
+
     def render(self, cam: Camera, actors: list[Actor], target=None, draw_world: bool = True,
-               clear=None):
+               clear=None, cage: bool = False, props=None, sprites=None, live=None):
         """Draw a frame. target: a moderngl.Framebuffer (default: the resolved colour texture).
         draw_world=False draws only the actors (used to bake crowd sprites); clear overrides the
         RGBA clear colour (alpha 0 for a transparent background)."""
@@ -648,10 +1117,20 @@ class WrestlingRenderer:
                 self._ropes_dirty = moving   # one more rebuild after settling to land at rest
             self._world[1].render(moderngl.TRIANGLES)
             self._ropes[1].render(moderngl.TRIANGLES)
+            n_props = self._props_vao(props)
+            if n_props:
+                self._props[1].render(moderngl.TRIANGLES, vertices=n_props)
+            if cage:
+                self._cage[1].render(moderngl.TRIANGLES)
+        if live:
+            if getattr(self, "_live", None) is None:
+                from render3d.live_rig import LiveDrawer
+                self._live = LiveDrawer(ctx)
+            self._live.draw_shadow(light_vp, live)
         self.prog_actor_sh["u_light_vp"].write(_gl(light_vp))
         for a, r, d in solved:
             self._set_actor_uniforms(self.prog_actor_sh, a, r, d)
-            self.builds[a.look.build].shadow_vao.render(moderngl.TRIANGLES)
+            self._draw_parts(self.builds[a.look.build], a.look, shadow=True)
 
         # 2. Main pass
         self.msaa_fbo.use()
@@ -678,6 +1157,10 @@ class WrestlingRenderer:
             ps["u_tex_banner"].value = 4
             self._world[0].render(moderngl.TRIANGLES)
             self._ropes[0].render(moderngl.TRIANGLES)
+            if n_props:
+                self._props[0].render(moderngl.TRIANGLES, vertices=n_props)
+            if cage:
+                self._cage[0].render(moderngl.TRIANGLES)
             if self._crowd is not None:
                 self._draw_crowd(cam, vp, to_cam)
 
@@ -697,6 +1180,17 @@ class WrestlingRenderer:
             cols[MAT_HAIR] = look.hair
             cols[MAT_SHIRT] = look.shirt
             cols[MAT_SOLE] = look.sole
+            cols[MAT_TRIM] = look.trim
+            cols[MAT_PAINT_A] = look.paint_a
+            cols[MAT_PAINT_B] = look.paint_b
+            cols[MAT_TAPE] = (0.92, 0.92, 0.90)
+            if look.band is not None:
+                cols[MAT_TAPE] = look.band
+            elif not look.tape:
+                cols[MAT_TAPE] = look.skin
+            cols[MAT_HEAD_A] = look.head_a
+            cols[MAT_HEAD_B] = look.head_b
+            cols[MAT_GEAR] = look.elbow_pad if look.elbow_pad is not None else (look.armbands or (0.1, 0.1, 0.1))
             cols[MAT_SCLERA] = (0.86, 0.84, 0.80)
             cols[MAT_IRIS] = (0.10, 0.07, 0.05)
             pa["u_mat_col"].write(cols.tobytes())
@@ -707,7 +1201,22 @@ class WrestlingRenderer:
             pa["u_shoulder"].value = bm.shoulder
             pa["u_stripes"].value = 1 if look.stripes else 0
             pa["u_hair"].value = bm.hair
-            pa["u_hair_on"].value = 0 if look.bald else 1
+            bald = look.bald or look.hair_style in ("bald", "horseshoe")
+            pa["u_hair_on"].value = 0 if bald else 1
+            pa["u_facepaint"].value = FACE_PAINTS.index(look.face_paint) if look.face_paint in FACE_PAINTS else 0
+            pa["u_attire"].value = {"trunks": 0, "tights": 1, "singlet": 2, "singlet_tights": 3}.get(look.attire, 0)
+            pa["u_headwear"].value = 1 if look.headwear == "bandana" else 0
+            pa["u_elbow_pad"].value = 1 if look.elbow_pad is not None else 0
+            pa["u_armbands"].value = 1 if look.armbands is not None else 0
+            pa["u_elbow_r"].value = bm.elbow_r
+            pa["u_shoulder_r"].value = bm.shoulder_r
+            pa["u_toon"].value = float(self.toon)
+            pa["u_tattoo"].value = 1 if look.tattoo == "tribal_l" else 0
+            pa["u_facet"].value = float(self.facet)
+            pa["u_boot_top"].value = bm.boot_top
+            pa["u_chest_z"].value = bm.chest_z
+            pa["u_face"].value = bm.face
+            pa["u_facial"].value = FACIAL_HAIR.index(look.facial_hair) if look.facial_hair in FACIAL_HAIR else 0
             if bm.is_ref:
                 pa["u_ref"].value = bm.ref
             else:
@@ -715,7 +1224,34 @@ class WrestlingRenderer:
                 pa["u_knee_l"].value = bm.knee_l
                 pa["u_knee_r"].value = bm.knee_r
             self._set_actor_uniforms(pa, a, r, d)
-            self.builds[look.build].vao.render(moderngl.TRIANGLES)
+            self._draw_parts(bm, look)
+
+        # 2a. Live characters (skinned image-to-3D models, render3d.live_rig), then sprite wrestlers
+        #     (billboards in the 3D ring; entries with "shadow_only" just lay a contact shadow)
+        if live:
+            if getattr(self, "_live", None) is None:
+                from render3d.live_rig import LiveDrawer
+                self._live = LiveDrawer(ctx)
+            self._live.draw(vp, cam, live, light_vp=light_vp, shadow_tex=self.shadow_tex, key_dir=self.key_dir)
+        if sprites:
+            self._draw_sprites(cam, vp, sprites)
+
+        # 2b. Ink outlines (inverted hull): back faces pushed out along the normals, drawn dark.
+        if self.outline_in > 0.0 and solved:
+            po = self.prog_outline
+            po["u_vp"].write(_gl(vp))
+            po["u_col"].value = OUTLINE_COL
+            ctx.enable(moderngl.CULL_FACE)
+            ctx.cull_face = "front"
+            for a, r, d in solved:
+                bm = self.builds[a.look.build]
+                if bm.outline_vao is None:
+                    continue
+                po["u_width"].value = float(self.outline_in) / max(0.5, a.look.scale)
+                self._set_actor_uniforms(po, a, r, d)
+                self._draw_parts(bm, a.look, outline=True)
+            ctx.cull_face = "back"
+            ctx.disable(moderngl.CULL_FACE)
 
         # 3. Resolve
         ctx.copy_framebuffer(target or self.resolve_fbo, self.msaa_fbo)
@@ -742,6 +1278,28 @@ class WrestlingRenderer:
         self.crowd_atlas.use(location=5)
         pc["u_atlas"].value = 5
         self._crowd.render(moderngl.TRIANGLES, instances=self.crowd_count)
+
+    def draw_overlay(self, surface, target=None) -> None:
+        """Alpha-blend a pygame RGBA surface (same size as the frame) over the finished frame:
+        broadcast overlays such as count numbers. Call after render()."""
+        import pygame
+        size = surface.get_size()
+        data = pygame.image.tobytes(surface, "RGBA")
+        if self._overlay_tex is None or self._overlay_tex.size != size:
+            self._overlay_tex = self.ctx.texture(size, 4)
+            self._overlay_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self._overlay_tex.write(data)
+        fbo = target or self.resolve_fbo
+        fbo.use()
+        self.ctx.viewport = (0, 0) + tuple(self.size)
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        self._overlay_tex.use(location=6)
+        self.prog_overlay["u_tex"].value = 6
+        self._overlay_vao.render(moderngl.TRIANGLES)
+        self.ctx.disable(moderngl.BLEND)
+        self.ctx.enable(moderngl.DEPTH_TEST)
 
     def read_pixels(self, components: int = 3) -> bytes:
         return self.resolve_fbo.read(components=components)

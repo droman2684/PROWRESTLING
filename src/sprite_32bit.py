@@ -586,14 +586,12 @@ def _make_grapple_arm_wrap_32bit(grapple_pair: tuple[pygame.Surface, int]) -> tu
 
 
 def _make_depth_walk_32bit(raw_clean: pygame.Surface, target_h: int, away: bool = False) -> tuple[pygame.Surface, int]:
-    """Subtle 3/4 turned stride for vertical (up/down) depth walking (exact h32 lock, 0px bounce!)."""
+    """Full-width depth-lit stride for vertical (up/down) walking — zero paper-thin horizontal squish!"""
     norm = _normalize_exact_height(raw_clean, target_h)
-    w, h = norm.get_size()
-    nw = max(8, int(round(w * (0.87 if away else 0.91))))
-    turned = pygame.transform.smoothscale(norm, (nw, h))
+    turned = norm.copy()
     if away:
-        # Subtle back-lit depth shading when walking away toward the back ropes
-        turned.fill((22, 22, 26, 0), special_flags=pygame.BLEND_RGB_SUB)
+        # Subtle cool back-rope shadow tint when stepping away toward the back ropes
+        turned.fill((14, 14, 18, 0), special_flags=pygame.BLEND_RGB_SUB)
     spr = _quantize_32bit_arcade(turned)
     return spr, _compute_waist_anchor_x(spr)
 
@@ -832,6 +830,11 @@ def _discover_loco16_sheet(assets_dir: str, entry: dict) -> str | None:
     return _discover_variant_sheet(assets_dir, entry, "loco16")
 
 
+def _discover_angles16_sheet(assets_dir: str, entry: dict) -> str | None:
+    """Auto-discover optional 4x4 Multi-Angle Sheet (4 Front-3/4 + 4 Rear-3/4 + 4 Backpedal + 2 Pivot + 2 Guard)."""
+    return _discover_variant_sheet(assets_dir, entry, "angles16")
+
+
 def _discover_combat16_sheet(assets_dir: str, entry: dict) -> str | None:
     """Auto-discover dedicated 4x4 16-Frame Combat Sheet (6 Punch + 6 Kick + 4 Stomp)!"""
     return _discover_variant_sheet(assets_dir, entry, "combat16")
@@ -923,6 +926,7 @@ def _wrestler_sig(assets_dir: str, entry: dict) -> dict:
         files.append(os.path.basename(fp))
     for extra in (
         _discover_loco16_sheet(assets_dir, entry),
+        _discover_angles16_sheet(assets_dir, entry),
         _discover_combat16_sheet(assets_dir, entry),
         _discover_grapple16_sheet(assets_dir, entry),
         _discover_aerial_ground16_sheet(assets_dir, entry),
@@ -1327,6 +1331,29 @@ def _build_single_wrestler(assets_dir: str, entry: dict) -> tuple[dict, float]:
     walk_src = [fr for fr, _ in walk_frames]
     walk_toward_frames = [_make_depth_walk_32bit(fr, h32, away=False) for fr in walk_src]
     walk_away_frames = [_make_depth_walk_32bit(fr, h32, away=True) for fr in walk_src]
+    walk_back_frames: list[tuple[pygame.Surface, int]] | None = None
+    turn_pivot_frames: list[tuple[pygame.Surface, int]] | None = None
+    guard_step_frames: list[tuple[pygame.Surface, int]] | None = None
+
+    # AUTO-DISCOVERY: Optional 4x4 Multi-Angle Locomotion Sheet (assets/<id>_angles16.png):
+    #   Row 0: 4 Front-3/4 walk_toward frames   | Row 1: 4 Rear-3/4 walk_away frames
+    #   Row 2: 4 Dedicated Backpedal frames     | Row 3: [0..1] Pivot-Turn, [2..3] Guard-Step
+    angles16_path = _discover_angles16_sheet(assets_dir, entry)
+    if angles16_path is not None:
+        a_grid, _ = _slice_grid_raw(
+            angles16_path,
+            rows_n=4,
+            cols_n=4,
+            target_h_32=h32,
+            fixed_cells=True,
+            stabilize_rows=(0, 1, 2, 3),
+            preserve_bright_green=keep_green,
+        )
+        walk_toward_frames = [_finalize(_normalize_exact_height(s, h32), waist_anchor=True) for s in a_grid[0]]
+        walk_away_frames = [_finalize(_normalize_exact_height(s, h32), waist_anchor=True) for s in a_grid[1]]
+        walk_back_frames = [_finalize(_normalize_exact_height(s, h32), waist_anchor=True) for s in a_grid[2]]
+        turn_pivot_frames = [_finalize(_normalize_exact_height(s, h32), waist_anchor=True) for s in a_grid[3][:2]]
+        guard_step_frames = [_finalize(_normalize_exact_height(s, h32), waist_anchor=True) for s in a_grid[3][2:4]]
 
     w_dict: dict[str, dict] = {
         "idle": _pair_flips(idle_frames),
@@ -1360,6 +1387,12 @@ def _build_single_wrestler(assets_dir: str, entry: dict) -> tuple[dict, float]:
         "down": _pair_flips([_finalize(down_raw)]),
         "getup": _pair_flips(getup_frames),
     }
+    if walk_back_frames:
+        w_dict["walk_back"] = _pair_flips(walk_back_frames)
+    if turn_pivot_frames:
+        w_dict["turn_pivot"] = _pair_flips(turn_pivot_frames)
+    if guard_step_frames:
+        w_dict["guard_step"] = _pair_flips(guard_step_frames)
 
     # Auto-discover dedicated Phase 2-3 Neutral Grapple & Throw 15-pose sheet (or upgrade from 16-frame grapple16!)
     neutral_path = _discover_neutral_sheet(assets_dir, wid)

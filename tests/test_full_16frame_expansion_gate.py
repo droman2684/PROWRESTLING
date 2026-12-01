@@ -190,19 +190,30 @@ def test_3_special_palettes_and_gold_belt(all_anims: dict[str, dict]) -> None:
 
 
 def test_4_live_move_engine_and_celebrate_wiring(all_anims: dict[str, dict], ref_anims: dict) -> None:
-    # 4a. Standard throws16 poses preserved in MOVE_TIMELINES (HEADBUTT upgraded to 60 Hz Medium-tier mg_hb_* in PAIRED_MOVE_SPECS)
+    # 4a. Standard throws16 poses preserved in MOVE_TIMELINES (upgraded moves route to 60 Hz v2 specs in PAIRED_MOVE_SPECS)
     hb_legacy_poses = {kf[1]["ap"] for kf in MOVE_TIMELINES["HEADBUTT"]}
     assert "headbutt_cock" in hb_legacy_poses and "headbutt_smash" in hb_legacy_poses
     assert evaluate_move_frame("HEADBUTT", 0.25).atk_pose == "mg_hb_cock"
     assert evaluate_move_frame("HEADBUTT", 0.38).atk_pose == "mg_hb_contact"
-    assert evaluate_move_frame("EYE RAKE", 0.25).atk_pose == "eye_rake_wind"
-    assert evaluate_move_frame("EYE RAKE", 0.52).atk_pose == "eye_rake_swipe"
+    er_legacy_poses = {kf[1]["ap"] for kf in MOVE_TIMELINES["EYE RAKE"]}
+    assert "eye_rake_wind" in er_legacy_poses and "eye_rake_swipe" in er_legacy_poses
+    assert evaluate_move_frame("EYE RAKE", 0.10).atk_pose == "erake_wind"
+    assert evaluate_move_frame("EYE RAKE", 0.52).atk_pose == "erake_swipe"
     assert evaluate_move_frame("CHOKEHOLD", 0.05).atk_pose == "choke_grab"
-    assert evaluate_move_frame("ATOMIC DROP", 0.70).atk_pose == "atomic_knee_spike"
+    ad_legacy_poses = {kf[1]["ap"] for kf in MOVE_TIMELINES["ATOMIC DROP"]}
+    assert "atomic_knee_spike" in ad_legacy_poses
+    assert evaluate_move_frame("ATOMIC DROP", 0.70).atk_pose.startswith("atom_")
     assert evaluate_move_frame("HIP TOSS", 0.45).atk_pose == "hiptoss_hurl"
-    assert evaluate_move_frame("BACK DROP", 0.45).atk_pose == "backdrop_launch"
+    bd_legacy_poses = {kf[1]["ap"] for kf in MOVE_TIMELINES["BACK DROP"]}
+    assert "backdrop_launch" in bd_legacy_poses
+    assert evaluate_move_frame("BACK DROP", 0.45).atk_pose.startswith("bdrop_")
 
-    # 4b. All 18 impact finishers & 5 submission finishers drive fin_00..fin_13 cleanly!
+    # 4b. All 18 impact finishers & 5 submission finishers drive fin_00..fin_13 (or Pack 08 v2 specs) cleanly!
+    pack08_v2_prefixes = {
+        "STONE COLD STUNNER": "stun_",
+        "SWEET CHIN MUSIC": "scm_",
+        "DIAMOND CUTTER": "cut_",
+    }
     for entry in ROSTER:
         fin = entry["finisher"]
         if entry["finisher_type"] == "submission":
@@ -212,8 +223,15 @@ def test_4_live_move_engine_and_celebrate_wiring(all_anims: dict[str, dict], ref
             assert sf_loop.atk_pose.startswith("fin_"), f"{fin} loop pose={sf_loop.atk_pose}"
         else:
             seen_fin = {evaluate_move_frame(fin, i / 20.0).atk_pose for i in range(21)}
-            fin_keys = [k for k in seen_fin if k.startswith("fin_")]
-            assert len(fin_keys) >= 4, f"{fin} used too few fin_* frames: {seen_fin}"
+            v2_pfx = pack08_v2_prefixes.get(fin)
+            if v2_pfx is not None:
+                legacy_fin = {kf[1]["ap"] for kf in MOVE_TIMELINES[fin] if kf[1]["ap"].startswith("fin_")}
+                v2_keys = [k for k in seen_fin if k.startswith(v2_pfx)]
+                assert len(legacy_fin) >= 4, f"{fin} lost legacy fin_* frames: {legacy_fin}"
+                assert len(v2_keys) >= 4, f"{fin} used too few Pack 08 {v2_pfx}* frames: {seen_fin}"
+            else:
+                fin_keys = [k for k in seen_fin if k.startswith("fin_")]
+                assert len(fin_keys) >= 4, f"{fin} used too few fin_* frames: {seen_fin}"
 
     # 4c. Live celebrate state plays celebrate_belt frame!
     sfx = SoundBank()

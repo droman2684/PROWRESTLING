@@ -1,0 +1,3 @@
+Motion capture: the data used in this project was obtained from mocap.cs.cmu.edu.
+The database was created with funding from NSF EIA-0196217.
+Trials: 140_01, 140_08, 143_23, 143_24, 143_37, 35_01, 35_17, 76_04, 91_09, 91_24, 91_26

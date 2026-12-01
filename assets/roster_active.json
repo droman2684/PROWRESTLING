@@ -1,0 +1,10 @@
+{
+  "_note": "Wrestlers playable in the game. Everyone else stays stored in src/roster.py and is added back batch by batch (move ids from 'stored_batches' into 'active').",
+  "active": ["hogan", "austin", "rock", "flair", "hbk", "bret", "macho", "warrior", "cena", "andre"],
+  "stored_batches": [
+    ["sting", "triple_h", "lesnar", "goldberg", "mankind", "kane", "piper", "nash", "hall", "owen"],
+    ["angle", "cmpunk", "booker", "ddp", "luger", "perfect", "rude", "jake", "dibiase", "bulldog"],
+    ["yokozuna", "razor", "diesel", "sid", "earthquake", "bossman", "goldust", "xpac", "jarrett", "honky"],
+    ["hollywood_hogan", "slaughter", "anvil", "irs", "doink", "shango", "nailz", "isabel"]
+  ]
+}

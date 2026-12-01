@@ -173,7 +173,7 @@ def test_1_entrance_modes_skip_bell_and_focus_safety(portraits, solo_anims, ref_
             shell.entrance_seq.complete_to_bell(sfx)
             assert sfx.start_bells == 1
             if m_cfg["match_mode"] == "ROYAL RUMBLE":
-                assert sim.rumble.active and len(sim.rumble.queue) == len(ROSTER) - 2 and len(sim.wrestlers) == 2
+                assert sim.rumble.active and len(sim.rumble.queue) == sim.rumble.size - 2 and len(sim.wrestlers) == 2
 
         # Missing animation fallback safety (wrestler with ONLY idle key)
         bare_sim = gm.MatchSimulation(str(ASSETS), root_dir=str(ROOT), seed=42, load_assets=False, fixed_seed=42)

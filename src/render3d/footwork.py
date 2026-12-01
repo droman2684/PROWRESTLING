@@ -1,0 +1,328 @@
+"""Phases 3 and 4 for live characters (render3d.live_rig): smooth transitions and real footwork.
+
+Phase 3
+  cross-fade    when a wrestler's animation changes (stance -> punch, a move -> the get-up, walk ->
+                side-step ...) the whole skeleton blends in WORLD space from the last pose shown,
+                so nothing pops; strikes and hits blend fast to keep impacts sharp
+  turning       the body turns toward the sim's facing on a quick spring instead of snapping
+
+Phase 4
+  locomotion    walking is chosen by the direction of travel relative to the facing: forward walk,
+                backpedal (the walk cycle run backwards) or a side-step shuffle (a new procedural
+                cycle); every cycle is driven by the distance actually travelled, so feet don't skate
+  planted feet  in the stance the feet stay where they are in the world; when the body turns or is
+                nudged (spacing, weight shift) and a foot falls too far behind, it takes a quick
+                little step to catch up, one foot at a time (turn-in-place steps fall out of this)
+  walk locking  a walk-cycle foot on the ground stays pinned where it landed
+  leg IK        foot targets are reached by the MODEL's own legs (LiveRig.bone_mats(feet=)), so the
+                model's feet - not the game skeleton's - are what stay planted
+
+Figure space: inches, faces +y, x to the wrestler's right, z up.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+FADE_DEFAULT = 0.14
+FADE = {"punch": 0.05, "kick": 0.05, "hit": 0.05, "body_hit": 0.05, "fall": 0.07, "getup": 0.1}
+TURN_TAU = 0.075                 # seconds: facing spring time constant
+SIDESTEP_IN = 22.0               # body travel per full side-step cycle (both feet)
+STEP_DUR = 0.17                  # seconds for a catch-up step
+STEP_LIFT = 2.2                  # inches
+STEP_TRIGGER_IN = 4.0            # a planted foot this far from where the pose wants it -> step
+STEP_TRIGGER_RAD = math.radians(28.0)
+MOVE_EPS = 6.0                   # inches / second: slower than this counts as standing
+
+
+def _wrap(a: float) -> float:
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+class State:
+    """Per-wrestler presentation state."""
+
+    def __init__(self, t: float, facing: float, foot):
+        self.t = t
+        self.facing = facing
+        self.last_foot = np.asarray(foot, float)
+        self.vel = np.zeros(2)
+        self.s_fwd = 0.0
+        self.s_lat = 0.0
+        self.mode = ""
+        self.last_world = None           # {joint: world xyz} last shown
+        self.fade_from = None
+        self.fade_t0 = 0.0
+        self.fade_dur = 0.0
+        self.planted = {}                # side -> (ankle world, toe world)
+        self.step = None                 # (side, from ankle, from toe, t0)
+
+
+# ---- frames ------------------------------------------------------------------------------------------
+def _rot(facing: float):
+    a = facing - math.pi / 2.0
+    c, s = math.cos(a), math.sin(a)
+    return np.array(((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0)))
+
+
+def to_world(joints: dict, foot, facing: float) -> dict:
+    R = _rot(facing)
+    f = np.asarray(foot, float)
+    return {k: R @ np.asarray(v, float) + f for k, v in joints.items()}
+
+
+def to_figure(world: dict, foot, facing: float) -> dict:
+    Rt = _rot(facing).T
+    f = np.asarray(foot, float)
+    return {k: list(Rt @ (np.asarray(v, float) - f)) for k, v in world.items()}
+
+
+# ---- Phase 3: turning ----------------------------------------------------------------------------------
+def smooth_facing(st: State, target: float, dt: float) -> float:
+    err = _wrap(target - st.facing)
+    if abs(err) > math.radians(150.0) and dt > 0.0:
+        st.facing += err * min(1.0, dt / (TURN_TAU * 1.6))
+    else:
+        st.facing += err * (1.0 - math.exp(-dt / TURN_TAU)) if dt > 0.0 else 0.0
+    st.facing = _wrap(st.facing)
+    return st.facing
+
+
+# ---- Phase 4: locomotion -------------------------------------------------------------------------------
+def track_velocity(st: State, foot, dt: float) -> None:
+    f = np.asarray(foot, float)
+    if dt > 1e-4:
+        v = (f[:2] - st.last_foot[:2]) / dt
+        if np.linalg.norm(v) > 600.0:            # teleport (move end, ring entry): ignore
+            v = np.zeros(2)
+        st.vel += (v - st.vel) * min(1.0, dt / 0.08)
+    st.last_foot = f
+
+
+def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float):
+    """(mode, joints, feet) while walking: forward walk, backpedal or side-step, distance driven.
+    feet: model foot targets (side-step) or None (the walk cycle's own feet)."""
+    a = -(facing - math.pi / 2.0)
+    c, s = math.cos(a), math.sin(a)
+    vx, vy = st.vel
+    lat, fwd = c * vx - s * vy, s * vx + c * vy           # figure frame: x right, y forward
+    st.s_fwd += fwd * dt
+    st.s_lat += lat * dt
+    if abs(lat) > 1.25 * abs(fwd) and abs(lat) > MOVE_EPS:
+        joints, feet = sidestep(rig, (st.s_lat / SIDESTEP_IN) % 1.0)
+        return "sidestep", joints, feet
+    u = (st.s_fwd / walk_cycle_in) % 1.0
+    mode = "backpedal" if fwd < -MOVE_EPS else "walk"
+    joints = rig.clip_joints("walk", u, True)
+    return mode, joints, lock_feet(st, rig, joints, facing)
+
+
+CONTACT_IN = 1.0                 # a walk-cycle foot within this of the lower foot is on the ground
+RELEASE_DUR = 0.07
+
+
+def lock_feet(st: State, rig, joints: dict, facing: float):
+    """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
+    absorbs the cycle's uneven sweep); when it lifts it eases back onto the cycle's path."""
+    foot = st.last_foot
+    t = st.t
+    R, f = _rot(facing), np.asarray(foot, float)
+    Rt = R.T
+    mf = rig.model_feet(joints)
+    zmin = min(mf["L"][0][2], mf["R"][0][2])
+    locks = st.__dict__.setdefault("locks", {})
+    rel = st.__dict__.setdefault("release", {})
+    feet = {}
+    for s_ in ("L", "R"):
+        wa, wt = R @ mf[s_][0] + f, R @ mf[s_][1] + f
+        contact = mf[s_][0][2] <= zmin + CONTACT_IN
+        if contact:
+            if s_ not in locks:
+                locks[s_] = (wa.copy(), wt.copy())
+                rel.pop(s_, None)
+            la, lt = locks[s_]
+            # keep the cycle's height (heel-toe roll), pin the ground position
+            an = np.array((la[0], la[1], wa[2]))
+            to = np.array((lt[0], lt[1], wt[2]))
+        else:
+            if s_ in locks:
+                rel[s_] = (locks.pop(s_), t)
+            an, to = wa, wt
+            if s_ in rel:
+                (la, lt), t0 = rel[s_]
+                k = (t - t0) / RELEASE_DUR
+                if k >= 1.0:
+                    rel.pop(s_)
+                else:
+                    sm = k * k * (3.0 - 2.0 * k)
+                    an = np.array((la[0], la[1], wa[2])) + (wa - np.array((la[0], la[1], wa[2]))) * sm
+                    to = np.array((lt[0], lt[1], wt[2])) + (wt - np.array((lt[0], lt[1], wt[2]))) * sm
+        feet[s_] = (Rt @ (an - f), Rt @ (to - f))
+    return feet
+
+
+def _base_feet(rig):
+    bf = rig.__dict__.get("_stance_feet")
+    if bf is None:
+        base = rig.clip_joints("stance", 0.0, True)
+        bf = rig.__dict__["_stance_feet"] = (base, rig.model_feet(base))
+    return bf
+
+
+def sidestep(rig, ph: float):
+    """Side-step shuffle built from the stance: the body glides along x at a steady speed; each of
+    the MODEL's feet is planted half the cycle (sliding back relative to the body at exactly the
+    body's speed) and swings, lifted, the other half. Returns (joints, feet targets)."""
+    base, bfeet = _base_feet(rig)
+    q = SIDESTEP_IN / 4.0
+    feet = {}
+    for side, off in (("R", 0.0), ("L", 0.5)):
+        p = (ph + off) % 1.0
+        if p < 0.5:                                         # swing: -q -> +q, lifted
+            sw = p / 0.5
+            sm = sw * sw * (3.0 - 2.0 * sw)
+            dx, dz = -q + 2.0 * q * sm, STEP_LIFT * math.sin(math.pi * sw)
+        else:                                               # planted: +q -> -q with the body
+            pl = (p - 0.5) / 0.5
+            dx, dz = q - 2.0 * q * pl, 0.0
+        an, to = bfeet[side]
+        feet[side] = (an + (dx, 0.0, dz), to + (dx, 0.0, dz))
+    j = {k: list(v) for k, v in base.items()}
+    bob = 0.6 * abs(math.sin(2.0 * math.pi * ph))
+    for n in ("pelvis", "belly", "hipL", "hipR", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+        j[n][2] -= bob
+    return j, feet
+
+
+# ---- Phase 4: planted feet in the stance ---------------------------------------------------------------
+def _foot_dir(an, to):
+    d = np.asarray(to, float)[:2] - np.asarray(an, float)[:2]
+    return math.atan2(d[1], d[0])
+
+
+def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float) -> dict:
+    """Model foot targets that keep the stance feet planted in the world; a foot that falls too far
+    behind where the pose wants it takes a quick lifted step to catch up (one foot at a time)."""
+    R, f = _rot(facing), np.asarray(foot, float)
+    Rt = R.T
+    mf = rig.model_feet(joints)
+    want = {s_: (R @ mf[s_][0] + f, R @ mf[s_][1] + f) for s_ in ("L", "R")}
+    for s_ in ("L", "R"):
+        if s_ not in st.planted:
+            st.planted[s_] = want[s_]
+    if st.step is not None and (t - st.step[3]) / STEP_DUR >= 1.0:
+        st.planted[st.step[0]] = want[st.step[0]]
+        st.step = None
+    if st.step is None:
+        worst, side = 1.0, None
+        for s_ in ("L", "R"):
+            pa, pt = st.planted[s_]
+            wa, wt = want[s_]
+            e = float(np.linalg.norm(pa[:2] - wa[:2]))
+            ang = abs(_wrap(_foot_dir(pa, pt) - _foot_dir(wa, wt)))
+            score = max(e / STEP_TRIGGER_IN, ang / STEP_TRIGGER_RAD)
+            if score > worst:
+                worst, side = score, s_
+        if side is not None:
+            pa, pt = st.planted[side]
+            st.step = (side, pa.copy(), pt.copy(), t)
+    feet = {}
+    for s_ in ("L", "R"):
+        if st.step is not None and st.step[0] == s_:
+            _, a0, t0_, s0 = st.step
+            k = max(0.0, min(1.0, (t - s0) / STEP_DUR))
+            sm = k * k * (3.0 - 2.0 * k)
+            wa, wt = want[s_]
+            lift = np.array((0.0, 0.0, STEP_LIFT * math.sin(math.pi * k)))
+            an, to = a0 + (wa - a0) * sm + lift, t0_ + (wt - t0_) * sm + lift
+        else:
+            an, to = st.planted[s_]
+        feet[s_] = (Rt @ (an - f), Rt @ (to - f))
+    return feet
+
+
+# ---- Phase 3: cross-fade ------------------------------------------------------------------------------
+def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float) -> dict:
+    world = to_world(joints, foot, facing)
+    if st.mode and mode != st.mode and st.last_world is not None:
+        st.fade_from = st.last_world
+        st.fade_t0 = t
+        st.fade_dur = FADE.get(mode, FADE_DEFAULT)
+    st.mode = mode
+    out = world
+    if st.fade_from is not None:
+        k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
+        if k >= 1.0:
+            st.fade_from = None
+        else:
+            sm = k * k * (3.0 - 2.0 * k)
+            out = {n: st.fade_from[n] + (world[n] - st.fade_from[n]) * sm for n in world if n in st.fade_from}
+    st.last_world = out
+    return to_figure(out, foot, facing) if out is not world else joints
+
+
+def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float):
+    """During a cross-fade the feet blend too: from where the model's feet were when the change
+    started to wherever the new animation (or its foot targets) puts them."""
+    R, f = _rot(facing), np.asarray(foot, float)
+    if st.__dict__.get("feet_fade_t0") != st.fade_t0 and st.fade_from is not None:
+        st.feet_fade_t0 = st.fade_t0
+        st.feet_from = st.__dict__.get("last_feet_world")
+    out = feet
+    if st.fade_from is not None and st.__dict__.get("feet_from") is not None:
+        k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
+        if k < 1.0:
+            sm = k * k * (3.0 - 2.0 * k)
+            new = feet if feet is not None else rig.model_feet(joints)
+            Rt = R.T
+            out = {}
+            for s_ in ("L", "R"):
+                fa, ft = st.feet_from[s_]
+                na, nt = R @ np.asarray(new[s_][0], float) + f, R @ np.asarray(new[s_][1], float) + f
+                out[s_] = (Rt @ (fa + (na - fa) * sm - f), Rt @ (ft + (nt - ft) * sm - f))
+    return out
+
+
+def remember_feet(st: State, rig, foot, facing: float) -> None:
+    lf = getattr(rig, "last_feet", None)
+    if lf is not None:
+        R, f = _rot(facing), np.asarray(foot, float)
+        st.last_feet_world = {s_: (R @ a + f, R @ b + f) for s_, (a, b) in lf.items()}
+
+
+HAIR_OMEGA = 11.0                # rad/s
+HAIR_ZETA = 0.4                  # a little bounce
+HAIR_MAX_IN = 2.5
+
+
+TASSEL = (13.0, 0.22, 0.30, 2.2)  # omega, zeta, acceleration gain, max inches: lighter and looser than hair
+
+
+def hair_spring(st: State, head_world, dt: float, ch: str = "hair", params=None):
+    """World offset for hanging hair: a damped spring driven by the head's acceleration, so the
+    hair lags when the head snaps, swings through and settles."""
+    om, ze, gain, mx = params or (HAIR_OMEGA, HAIR_ZETA, 0.16, HAIR_MAX_IN)
+    h = np.asarray(head_world, float)
+    d = st.__dict__.setdefault("springs", {})
+    sp = d.get(ch)
+    if sp is None or dt <= 1e-5:
+        d[ch] = {"o": np.zeros(3), "v": np.zeros(3), "hv": np.zeros(3), "hp": h}
+        return d[ch]["o"]
+    hv = (h - sp["hp"]) / dt
+    if float(np.linalg.norm(hv)) > 900.0:          # teleport
+        hv = sp["hv"]
+    acc = (hv - sp["hv"]) / dt
+    sp["hp"], sp["hv"] = h, hv
+    o, v = sp["o"], sp["v"]
+    for _ in range(2):
+        hdt = dt * 0.5
+        a = -om * om * o - 2.0 * ze * om * v - acc * gain
+        v = v + a * hdt
+        o = o + v * hdt
+    n = float(np.linalg.norm(o))
+    if n > mx:
+        o = o * (mx / n)
+        v = v * 0.5
+    sp["o"], sp["v"] = o, v
+    return o

@@ -123,7 +123,7 @@ def test_2_tag_partner_isolation_cal_career_backup_and_navigation(portraits) -> 
         # Create-a-Legend Career without mutating global ROSTER/ROSTER_BY_ID!
         cal_slot = cal.slots[0]
         assert career.new_career(cal_slot["id"], ladder_key="TAG", grapple_mode="MASH") is True
-        assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+        assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
         assert career.player_entry["id"] == cal_slot["id"]
 
         # Tag Career excludes tag_partner_id from opponent team cleanly (zero clones!)

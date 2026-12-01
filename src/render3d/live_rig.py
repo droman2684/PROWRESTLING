@@ -1,0 +1,608 @@
+"""Live (real-time) drawing of a rigged image-to-3D character in the game renderer.
+
+Phase-0 test against the pre-rendered sprites (tools/blender3d/render_sprites_rig.py): the same
+model, skin weights, scale and retarget (game figure joints -> the model's Mixamo bones), drawn
+with GPU linear-blend skinning, base-colour texture and the sprite renderer's three camera-fixed
+lights. Because it is live, poses can be interpolated between key frames and layered (breathing,
+head turns) without rendering more frames.
+
+Data: build/live/<legend>.npz + <legend>_tex0.png from tools/blender3d/export_live_rig.py.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import moderngl
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+LIVE_DIR = ROOT / "build" / "live"
+SPRITE_DIR = ROOT / "build" / "sprites"
+
+HEAD_AO_KEEP = 0.45
+
+TORSO = {
+    "Hips": ("pelvis", "belly", "hipL", "hipR"),
+    "Spine": ("pelvis", "chest", "hipL", "hipR"),
+    "Spine1": ("belly", "chest", "shL", "shR"),
+    "Spine2": ("chest", "neck", "shL", "shR"),
+    "Neck": ("neck", "head", "shL", "shR"),
+    "Head": ("neck", "head", "shL", "shR"),
+}
+LIMB = {
+    "LeftArm": ("shL", "elL"), "LeftForeArm": ("elL", "haL"), "LeftHand": ("elL", "haL"),
+    "RightArm": ("shR", "elR"), "RightForeArm": ("elR", "haR"), "RightHand": ("elR", "haR"),
+    "LeftUpLeg": ("hipL", "knL"), "LeftLeg": ("knL", "anL"), "LeftFoot": ("anL", "toL"), "LeftToeBase": ("anL", "toL"),
+    "RightUpLeg": ("hipR", "knR"), "RightLeg": ("knR", "anR"), "RightFoot": ("anR", "toR"), "RightToeBase": ("anR", "toR"),
+}
+SHOULDERS = {"LeftShoulder": "shL", "RightShoulder": "shR"}
+
+
+def _unit(v):
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-9 else v
+
+
+def _frame(up, right):
+    y = _unit(np.asarray(up, float))
+    x = right - y * float(np.dot(right, y))
+    x = _unit(x) if np.linalg.norm(x) > 1e-6 else np.array((1.0, 0.0, 0.0))
+    z = np.cross(x, y)
+    return np.column_stack((x, y, z))
+
+
+def _rot_between(a, b):
+    """Shortest rotation taking direction a onto b (mathutils rotation_difference)."""
+    a, b = _unit(a), _unit(b)
+    v = np.cross(a, b)
+    c = float(np.dot(a, b))
+    if c < -0.999999:
+        axis = _unit(np.cross(a, (1.0, 0.0, 0.0)) if abs(a[0]) < 0.9 else np.cross(a, (0.0, 1.0, 0.0)))
+        return 2.0 * np.outer(axis, axis) - np.eye(3)
+    vx = np.array(((0, -v[2], v[1]), (v[2], 0, -v[0]), (-v[1], v[0], 0)))
+    return np.eye(3) + vx + vx @ vx * (1.0 / (1.0 + c))
+
+
+class LiveRig:
+    """One character: skeleton retarget + skinning data (CPU side)."""
+
+    def __init__(self, legend: str):
+        d = np.load(LIVE_DIR / f"{legend}.npz")
+        self.legend = legend
+        self.pos, self.nrm, self.uv = d["pos"], d["nrm"], d["uv"]
+        self.bi, self.bw = d["bi"], d["bw"]
+        self.ao = d["ao"] if "ao" in d.files else np.ones(len(self.pos), np.float32)
+        self.names = [str(n) for n in d["names"]]
+        self.parents = d["parents"]
+        self.rest = d["rest"]
+        self.A = d["arm_world"]
+        self.Ainv = np.linalg.inv(self.A)
+        self.idx = {n: i for i, n in enumerate(self.names)}
+        self.rest_inv = np.linalg.inv(self.rest)
+        kids = {i: [] for i in range(len(self.names))}
+        for i, p in enumerate(self.parents):
+            if p >= 0:
+                kids[int(p)].append(i)
+        order, stack = [], [self.idx["Hips"]]
+        while stack:
+            b = stack.pop(0)
+            order.append(b)
+            stack[0:0] = kids[b]
+        self.order = order
+        poses = json.loads((SPRITE_DIR / f"{legend}_poses.json").read_text(encoding="utf-8"))
+        self.clips = poses["joints"]
+        self.noground = set(poses.get("noground", []))
+        self.fig_pelvis_z = float(poses["fig_pelvis_z"])
+        # Baked occlusion inside thick hair meshes comes out near black (Warrior's hair read much
+        # darker than his sprite): on the head and neck keep only 45 % of it.
+        hn = [self.idx[n] for n in ("Head", "Neck", "HeadTop_End") if n in self.idx]
+        wh = np.zeros(len(self.pos))
+        for k in range(4):
+            wh += np.where(np.isin(self.bi[:, k], hn), self.bw[:, k], 0.0)
+        self.ao = np.where(wh > 0.5, 1.0 - (1.0 - self.ao) * HEAD_AO_KEEP, self.ao).astype(np.float32)
+        hair = self._hair_mask()
+        tas, tch = self._tassel_mask()
+        self.dangle = np.maximum(hair, tas).astype(np.float32)
+        self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
+        # sole sample (every 7th vertex, like the sprite renderer's ground())
+        self._sub = np.arange(0, len(self.pos), 47)
+
+    def _hair_mask(self) -> np.ndarray:
+        """0..1 per vertex: hair hanging below and behind the skull (skinned to the head / neck).
+        It swings on a spring driven by the head's motion (secondary motion; the models have no
+        hair bones)."""
+        R, A, idx = self.rest, self.A, self.idx
+        if "Head" not in idx or "LeftArm" not in idx:
+            return np.zeros(len(self.pos), np.float32)
+        head = lambda n: (A @ R[idx[n]])[:3, 3]
+        right = head("RightArm") - head("LeftArm")
+        right[2] = 0.0
+        right /= max(1e-6, float(np.linalg.norm(right)))
+        fwd = np.cross(np.array((0.0, 0.0, 1.0)), right)
+        ids = [idx[n] for n in ("Head", "Neck", "HeadTop_End") if n in idx]
+        wh = np.zeros(len(self.pos))
+        for k in range(4):
+            wh += np.where(np.isin(self.bi[:, k], ids), self.bw[:, k], 0.0)
+        rel = self.pos.astype(float) - head("Head")
+        back = -(rel @ fwd)
+        below = -rel[:, 2]
+        m = np.clip(wh, 0, 1) * np.clip((back + 0.5) / 3.0, 0, 1) * np.clip((below + 2.0) / 6.0, 0, 1)
+        return m.astype(np.float32)
+
+    def _tassel_mask(self):
+        """0..1 per vertex + arm channel: strands hanging off the arms (vivid pink / orange / yellow
+        texture, skinned to an arm bone, standing off the bone line further than the arm's own
+        surface) - Warrior's tassels. Models without any find nothing."""
+        n = len(self.pos)
+        m, ch = np.zeros(n, np.float32), np.zeros(n, np.int32)
+        try:
+            import pygame
+            surf = pygame.image.load(str(LIVE_DIR / f"{self.legend}_tex0.png"))
+        except Exception:
+            return m, ch
+        tw, th = surf.get_size()
+        arr = pygame.surfarray.pixels3d(surf)
+        u = np.clip((self.uv[:, 0] % 1.0) * (tw - 1), 0, tw - 1).astype(int)
+        v = np.clip((1.0 - self.uv[:, 1] % 1.0) * (th - 1), 0, th - 1).astype(int)
+        col = arr[u, v].astype(float) / 255.0
+        del arr
+        mx, mn = col.max(1), col.min(1)
+        sat = (mx - mn) / np.maximum(1e-3, mx)
+        r, g, b = col[:, 0], col[:, 1], col[:, 2]
+        hue = np.degrees(np.arctan2(np.sqrt(3.0) * (g - b), 2.0 * r - g - b)) % 360.0
+        vivid = (sat > 0.62) & (mx > 0.5) & (((hue > 290) & (hue < 345)) | ((hue > 14) & (hue < 42))
+                                             | ((hue > 45) & (hue < 66)))
+        R, A, idx = self.rest, self.A, self.idx
+        head = lambda nm: (A @ R[idx[nm]])[:3, 3]
+        pos = self.pos.astype(float)
+        dom = self.bi[np.arange(n), np.argmax(self.bw, 1)]
+        for side, a, bn in ((1, "LeftArm", "LeftForeArm"), (1, "LeftForeArm", "LeftHand"),
+                            (2, "RightArm", "RightForeArm"), (2, "RightForeArm", "RightHand")):
+            if a not in idx or bn not in idx:
+                continue
+            pa, pb = head(a), head(bn)
+            seg = pb - pa
+            L = float(np.linalg.norm(seg))
+            d = seg / max(1e-6, L)
+            tp = np.clip((pos - pa) @ d, 0.0, L)
+            radial = np.linalg.norm(pos - (pa + np.outer(tp, d)), axis=1)
+            mine = dom == idx[a]
+            if mine.sum() < 10:
+                continue
+            r75 = float(np.percentile(radial[mine], 75))
+            sel = mine & vivid & (radial > r75)
+            m = np.where(sel, np.clip((radial - r75) / 1.2 + 0.4, 0.4, 1.0), m)
+            ch = np.where(sel, side, ch)
+        return m.astype(np.float32), ch
+
+    def bone_world(self, name: str, skin: np.ndarray, M: np.ndarray) -> np.ndarray:
+        b = self.idx[name]
+        return (M @ skin[b] @ (self.A @ self.rest[b])[:, 3])[:3]
+
+    def head_world(self, skin: np.ndarray, M: np.ndarray) -> np.ndarray:
+        h = self.idx["Head"]
+        return (M @ skin[h] @ (self.A @ self.rest[h])[:, 3])[:3]
+
+    # ---- pose ----------------------------------------------------------------------------------
+    def _look_rot(self, J, yaw: float, pitch: float) -> np.ndarray:
+        """Armature-space rotation turning the head by (yaw, pitch) radians in figure space:
+        pitch about the shoulder line (up positive), then yaw about the vertical."""
+        right = np.array(J["shR"], float) - np.array(J["shL"], float)
+        right[2] = 0.0
+        right = _unit(right) if np.linalg.norm(right) > 1e-6 else np.array((1.0, 0.0, 0.0))
+        c, s = math.cos(pitch), math.sin(pitch)
+        kx = np.array(((0, -right[2], right[1]), (right[2], 0, -right[0]), (-right[1], right[0], 0)))
+        Rp = np.eye(3) + s * kx + (1.0 - c) * (kx @ kx)
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        Ry = np.array(((cy, -sy, 0.0), (sy, cy, 0.0), (0.0, 0.0, 1.0)))
+        Ar = self.A[:3, :3] / np.linalg.norm(self.A[:3, 0])
+        return Ar.T @ (Ry @ Rp) @ Ar
+
+    def _prep(self, joint_names):
+        """Per-bone constants of the retarget (computed once)."""
+        R, idx = self.rest, self.idx
+        self._jn = {n: i for i, n in enumerate(joint_names)}
+        jn = self._jn
+        head_of = lambda n: R[idx[n]][:3, 3]
+        plan = []
+        for b in self.order:
+            n = self.names[b]
+            p = int(self.parents[b])
+            R0 = R[b][:3, :3].copy()
+            local = self.rest_inv[p] @ R[b] if p >= 0 else None
+            if n in TORSO:
+                uf, ut, rf, rt = (jn[x] for x in TORSO[n])
+                if n == "Hips":
+                    up0 = head_of("Spine") - head_of("Hips")
+                    right0 = head_of("RightUpLeg") - head_of("LeftUpLeg")
+                else:
+                    up0 = R0[:, 1]
+                    right0 = head_of("RightArm") - head_of("LeftArm")
+                plan.append(("T", b, p, n, local, _frame(up0, right0).T @ R0, (uf, ut, rf, rt)))
+            elif n in LIMB:
+                leg = ("Leg" in n) or ("Foot" in n) or ("Toe" in n)
+                plan.append(("L", b, p, n, local, R0, (jn[LIMB[n][0]], jn[LIMB[n][1]], leg)))
+            elif n in SHOULDERS:
+                plan.append(("S", b, p, n, local, R0, (jn[SHOULDERS[n]], jn["shL"], jn["shR"])))
+            else:
+                plan.append(("F", b, p, n, local, R0, None))
+        self._plan = plan
+        head = lambda n: R[idx[n]][:3, 3]
+        self._legs = {}
+        for side, pre in (("L", "Left"), ("R", "Right")):
+            self._legs[side] = {
+                "names": (pre + "UpLeg", pre + "Leg", pre + "Foot", pre + "ToeBase"),
+                "l1": float(np.linalg.norm(head(pre + "Leg") - head(pre + "UpLeg"))),
+                "l2": float(np.linalg.norm(head(pre + "Foot") - head(pre + "Leg"))),
+                "knee_j": jn["kn" + side], "hip_j": jn["hip" + side],
+            }
+        self._arms = {}
+        for side, pre in (("L", "Left"), ("R", "Right")):
+            self._arms[side] = {
+                "names": (pre + "Arm", pre + "ForeArm", pre + "Hand"),
+                "l1": float(np.linalg.norm(head(pre + "ForeArm") - head(pre + "Arm"))),
+                "l2": float(np.linalg.norm(head(pre + "Hand") - head(pre + "ForeArm"))),
+                "knee_j": jn["el" + side], "hip_j": jn["sh" + side],
+            }
+        hips = idx["Hips"]
+        self._hip_s = (self.A @ np.append(R[hips][:3, 3], 1.0))[2] / max(1e-6, self.fig_pelvis_z)
+
+    def bone_mats(self, joints: dict, look=None, feet=None, hands=None) -> np.ndarray:
+        """Armature-space posed matrices (n, 4, 4), port of render_sprites_rig.pose_to.
+        look: (yaw, pitch) head turn in radians relative to the chest (the neck takes 35 %).
+        feet: {"L"/"R": (ankle, toe)} figure-space targets for the MODEL's own feet (leg IK with the
+        model's thigh / shin lengths, knee toward the figure's knee) - planted feet, exact strides."""
+        if getattr(self, "_plan", None) is None:
+            self._prep(list(joints.keys()))
+        jn = self._jn
+        Jw = np.array([joints[n] for n in jn], float)            # figure space
+        Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
+        hip_head = (self.Ainv @ np.append(Jw[jn["pelvis"]] * self._hip_s, 1.0))[:3]
+        posed = np.empty_like(self.rest)
+        base = {}
+        ik = {}
+        eye3 = np.eye(3)
+        for kind, b, p, n, local, C, ref in self._plan:
+            follow = posed[p] @ local if p >= 0 else self.rest[b]
+            if kind == "F":
+                posed[b] = follow
+                continue
+            if kind == "T":
+                uf, ut, rf, rt = ref
+                Rot = _frame(Ja[ut] - Ja[uf], Ja[rt] - Ja[rf])
+                Rd = Rot @ C
+                base[n] = Rot @ (C @ self.rest[b][:3, :3].T)
+                if look is not None and (n == "Neck" or n == "Head"):
+                    share = 0.35 if n == "Neck" else 1.0
+                    Rd = self._look_rot(joints, look[0] * share, look[1] * share) @ Rd
+            elif kind == "L":
+                a, t, leg = ref
+                R1 = base.get("Hips" if leg else "Spine2", eye3) @ C
+                dirv = Ja[t] - Ja[a]
+                if feet and leg:
+                    if n.endswith("UpLeg"):
+                        self._leg_ik(n, follow[:3, 3], Ja, feet, ik)
+                elif hands and not leg and n in ("LeftArm", "RightArm"):
+                    self._chain_ik(self._arms["L" if n.startswith("Left") else "R"], follow[:3, 3], Ja,
+                                   hands.get("L" if n.startswith("Left") else "R"), ik)
+                if n in ik:
+                    dirv = ik[n]
+                Rd = _rot_between(R1[:, 1], dirv) @ R1
+            else:
+                sh, l, r = ref
+                R1 = base.get("Spine2", eye3) @ C
+                Rd = _rot_between(R1[:, 1], Ja[sh] - (Ja[l] + Ja[r]) * 0.5) @ R1
+            M = np.eye(4)
+            M[:3, :3] = Rd
+            M[:3, 3] = hip_head if n == "Hips" else follow[:3, 3]
+            posed[b] = M
+        return posed
+
+    def _chain_ik(self, L: dict, root_arm, Ja, tgt, out: dict) -> None:
+        """Two-bone IK (armature space) for an arm: root -> elbow -> hand target; the hand keeps
+        the forearm's line. tgt: figure-space hand point or None."""
+        if tgt is None:
+            return
+        hand = (self.Ainv @ np.append(np.asarray(tgt, float), 1.0))[:3]
+        d_vec = hand - root_arm
+        d = float(np.linalg.norm(d_vec))
+        l1, l2 = L["l1"], L["l2"]
+        reach = (l1 + l2) * 0.995
+        if d > reach:
+            hand = root_arm + d_vec / d * reach
+            d = reach
+        d = max(d, abs(l1 - l2) + 1e-3)
+        u = (hand - root_arm) / max(1e-9, float(np.linalg.norm(hand - root_arm)))
+        pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
+        pole = pole - u * float(np.dot(pole, u))
+        pn = float(np.linalg.norm(pole))
+        pole = pole / pn if pn > 1e-9 else np.array((0.0, 0.0, -1.0))
+        a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+        h = math.sqrt(max(0.0, l1 * l1 - a * a))
+        elbow = root_arm + u * a + pole * h
+        up, lo, hd = L["names"]
+        out[up] = elbow - root_arm
+        out[lo] = hand - elbow
+        out[hd] = hand - elbow
+
+    def _leg_ik(self, upleg: str, hip_arm, Ja, feet, out: dict) -> None:
+        side = "L" if upleg.startswith("Left") else "R"
+        tgt = feet.get(side)
+        if tgt is None:
+            return
+        L = self._legs[side]
+        ankle = (self.Ainv @ np.append(np.asarray(tgt[0], float), 1.0))[:3]
+        d_vec = ankle - hip_arm
+        d = float(np.linalg.norm(d_vec))
+        l1, l2 = L["l1"], L["l2"]
+        reach = (l1 + l2) * 0.999
+        if d > reach:
+            ankle = hip_arm + d_vec / d * reach
+            d = reach
+        d = max(d, abs(l1 - l2) + 1e-3)
+        u = (ankle - hip_arm) / max(1e-9, float(np.linalg.norm(ankle - hip_arm)))
+        pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
+        pole = pole - u * float(np.dot(pole, u))
+        pn = float(np.linalg.norm(pole))
+        pole = pole / pn if pn > 1e-9 else np.array((0.0, 0.0, 1.0))
+        a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+        h = math.sqrt(max(0.0, l1 * l1 - a * a))
+        knee = hip_arm + u * a + pole * h
+        up, lo, foot, toe = L["names"]
+        out[up] = knee - hip_arm
+        out[lo] = ankle - knee
+        if tgt[1] is not None:
+            toe_a = (self.Ainv @ np.append(np.asarray(tgt[1], float), 1.0))[:3]
+            if float(np.linalg.norm(toe_a - ankle)) > 1e-6:
+                out[foot] = toe_a - ankle
+                out[toe] = toe_a - ankle
+
+    def model_feet(self, joints: dict, look=None) -> dict:
+        """Where the MODEL's feet are for this pose (figure space, before grounding):
+        {"L"/"R": (ankle, toe)} from its LeftFoot / LeftToeBase bone heads."""
+        P = self.bone_mats(joints, look)
+        out = {}
+        for side, (_up, _lo, foot, toe) in ((s_, self._legs[s_]["names"]) for s_ in ("L", "R")):
+            out[side] = ((self.A @ P[self.idx[foot]])[:3, 3].copy(), (self.A @ P[self.idx[toe]])[:3, 3].copy())
+        return out
+
+    def cycle_in(self, clip: str = "walk", samples: int = 48) -> float:
+        """Body travel per cycle of a locomotion clip ON THIS MODEL (its own leg lengths): the
+        backward sweep of the supporting (lower) foot, summed over the cycle. Feet don't skate when
+        the cycle phase advances by distance travelled / this."""
+        cache = self.__dict__.setdefault("_cycle_in", {})
+        if clip in cache:
+            return cache[clip]
+        fl, fr = self.idx["LeftFoot"], self.idx["RightFoot"]
+        pts = []
+        for i in range(samples):
+            P = self.bone_mats(self.clip_joints(clip, i / samples, True))
+            pts.append(((self.A @ P[fl])[:3, 3], (self.A @ P[fr])[:3, 3]))
+        tot = 0.0
+        for i in range(samples):
+            a0, b0 = pts[i]
+            a1, b1 = pts[(i + 1) % samples]
+            tot += -((a1[1] - a0[1]) if a0[2] < b0[2] else (b1[1] - b0[1]))
+        cache[clip] = max(8.0, tot)
+        return cache[clip]
+
+    def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None) -> np.ndarray:
+        """World(figure)-space skinning matrices (n, 4, 4): rest world vertex -> posed figure space."""
+        posed = self.bone_mats(joints, look, feet, hands)
+        L, Rn = self._legs["L"]["names"], self._legs["R"]["names"]
+        self.last_feet = {s_: ((self.A @ posed[self.idx[n[2]]])[:3, 3].copy(), (self.A @ posed[self.idx[n[3]]])[:3, 3].copy())
+                          for s_, n in (("L", L), ("R", Rn))}     # figure space, before grounding
+        S = self.A @ posed @ self.rest_inv @ self.Ainv
+        if ground:
+            sub = self._sub
+            p = np.append(self.pos[sub], np.ones((len(sub), 1), np.float32), axis=1).astype(np.float64)
+            out = np.zeros((len(sub), 3))
+            for k in range(4):
+                w = self.bw[sub, k][:, None]
+                out += w * np.einsum("nij,nj->ni", S[self.bi[sub, k]], p)[:, :3]
+            zmin = float(out[:, 2].min())
+            S[:, 2, 3] -= zmin
+        return S
+
+    def clip_joints(self, clip: str, u: float, loop: bool, smooth: bool = True) -> dict | None:
+        frames = self.clips.get(clip)
+        if not frames:
+            return None
+        n = len(frames)
+        if not smooth:
+            i = int(u * n) % n if loop else min(n - 1, max(0, int(round(u * (n - 1)))))
+            return frames[i]
+        f = (u * n) % n if loop else min(n - 1.0, max(0.0, u * (n - 1)))
+        i0 = int(math.floor(f))
+        i1 = (i0 + 1) % n if loop else min(n - 1, i0 + 1)
+        t = f - i0
+        a, b = frames[i0], frames[i1]
+        return {k: [a[k][c] * (1.0 - t) + b[k][c] * t for c in range(3)] for k in a}
+
+
+# ---- GPU side ------------------------------------------------------------------------------------
+VS = """
+#version 330
+uniform mat4 u_vp;
+uniform mat4 u_model;
+uniform mat4 u_bones[32];
+uniform mat4 u_light_vp;
+uniform vec3 u_dangle[3];
+in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
+in float in_dch;
+out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow;
+void main() {
+    mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
+           + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
+    vec4 p = u_model * S * vec4(in_pos, 1.0);
+    p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
+    v_n = normalize(mat3(u_model) * mat3(S) * in_norm);
+    v_uv = in_uv;
+    v_ao = in_ao;
+    v_shadow = u_light_vp * p;
+    gl_Position = u_vp * p;
+}
+"""
+FS = """
+#version 330
+uniform sampler2D u_tex;
+uniform vec3 u_l0; uniform vec3 u_l1; uniform vec3 u_l2;
+uniform vec3 u_view;
+uniform vec4 u_tint;
+uniform sampler2DShadow u_shadow_map;
+uniform vec3 u_arena_key;    // the arena key light (the one that casts the ring's shadows)
+uniform float u_shadow_on;
+in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow;
+out vec4 f_col;
+float shadow_at(vec4 sc, float ndl) {
+    vec3 pr = sc.xyz / sc.w * 0.5 + 0.5;
+    if (pr.x < 0.0 || pr.x > 1.0 || pr.y < 0.0 || pr.y > 1.0 || pr.z > 1.0) return 1.0;
+    float bias = max(0.0025 * (1.0 - ndl), 0.0009);
+    vec2 tx = 1.0 / vec2(textureSize(u_shadow_map, 0));
+    float s = 0.0;
+    for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+            s += texture(u_shadow_map, vec3(pr.xy + vec2(dx, dy) * tx * 1.5, pr.z - bias));
+    return s / 9.0;
+}
+void main() {
+    vec3 alb = pow(texture(u_tex, v_uv).rgb, vec3(2.2));
+    vec3 n = normalize(v_n);
+    if (dot(n, u_view) < 0.0) n = -n;
+    float ao = mix(0.38, 1.0, smoothstep(0.0, 0.9, v_ao));
+    // body-on-body shadows from the arena key light (an arm across the chest, a man carried)
+    float sh = (u_shadow_on > 0.5) ? shadow_at(v_shadow, max(dot(n, u_arena_key), 0.0)) : 1.0;
+    float occl = mix(0.55, 1.0, sh);
+    // the sprite renders' lights: key, fill, rim (sun, camera-fixed) + grey-blue ambient
+    vec3 lit = vec3(0.32, 0.34, 0.40) * 0.55 * ao
+             + vec3(1.0, 0.97, 0.92) * 4.2 / 3.14159 * max(dot(n, u_l0), 0.0) * mix(0.7, 1.0, ao) * occl
+             + vec3(0.85, 0.90, 1.0) * 1.0 / 3.14159 * max(dot(n, u_l1), 0.0) * ao
+             + vec3(0.90, 0.95, 1.0) * 3.0 / 3.14159 * max(dot(n, u_l2), 0.0) * mix(0.8, 1.0, ao);
+    vec3 c = alb * lit;
+    c = c / (1.0 + c * 0.35);                         // soft shoulder, like the Standard + contrast look
+    c = pow(c, vec3(1.0 / 2.2));
+    c = clamp((c - 0.5) * 1.12 + 0.5, 0.0, 1.0);      // "Medium High Contrast"
+    f_col = vec4(c * u_tint.rgb, 1.0);
+}
+"""
+
+VS_SHADOW = """
+#version 330
+uniform mat4 u_light_vp;
+uniform mat4 u_model;
+uniform mat4 u_bones[32];
+uniform vec3 u_dangle[3];
+in vec3 in_pos; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch;
+void main() {
+    mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
+           + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
+    vec4 p = u_model * S * vec4(in_pos, 1.0);
+    p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
+    gl_Position = u_light_vp * p;
+}
+"""
+
+# sprite renderer lights (Blender sun rotations, camera at azimuth -90)
+_BLENDER_SUNS = ((50.0, 0.0, -35.0), (70.0, 0.0, 60.0), (-60.0, 0.0, 15.0))
+
+
+def _sun_dir(rx, ry, rz):
+    """Direction TOWARD a Blender sun with XYZ euler rotation (degrees)."""
+    rx, ry, rz = (math.radians(a) for a in (rx, ry, rz))
+    cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
+    Rx = np.array(((1, 0, 0), (0, cx, -sx), (0, sx, cx)))
+    Ry = np.array(((cy, 0, sy), (0, 1, 0), (-sy, 0, cy)))
+    Rz = np.array(((cz, -sz, 0), (sz, cz, 0), (0, 0, 1)))
+    return (Rz @ Ry @ Rx) @ np.array((0.0, 0.0, 1.0))
+
+
+class LiveDrawer:
+    """GL resources for live characters; draw() is called inside WrestlingRenderer.render."""
+
+    def __init__(self, ctx: moderngl.Context):
+        self.ctx = ctx
+        self.prog = ctx.program(vertex_shader=VS, fragment_shader=FS)
+        self.prog_sh = ctx.program(vertex_shader=VS_SHADOW, fragment_shader="#version 330\nvoid main() {}")
+        self.models: dict[str, tuple] = {}
+
+    def model(self, legend: str):
+        m = self.models.get(legend)
+        if m is None:
+            import pygame
+            rig = LiveRig(legend)
+            data = np.hstack((rig.pos, rig.nrm, rig.uv, rig.bi.astype(np.float32), rig.bw,
+                              rig.ao[:, None], rig.dangle[:, None], rig.dangle_ch[:, None])).astype("f4")
+            vbo = self.ctx.buffer(data.tobytes())
+            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f", "in_pos", "in_norm", "in_uv",
+                                                     "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch")])
+            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f", "in_pos", "in_bi", "in_bw",
+                                                           "in_dangle", "in_dch")])
+            surf = pygame.image.load(str(LIVE_DIR / f"{legend}_tex0.png"))
+            surf = pygame.transform.flip(surf, False, True)
+            tex = self.ctx.texture(surf.get_size(), 4, pygame.image.tobytes(surf, "RGBA"))
+            tex.build_mipmaps()
+            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh)
+        return m
+
+    @staticmethod
+    def _bones_model(it):
+        bones = np.zeros((32, 4, 4), np.float32)
+        bones[:len(it["skin"])] = it["skin"]
+        a = it["facing"] - math.pi / 2.0
+        ca, sa = math.cos(a), math.sin(a)
+        M = np.eye(4)
+        M[0, 0], M[0, 1], M[1, 0], M[1, 1] = ca, -sa, sa, ca
+        M[:3, 3] = it["foot"]
+        return np.ascontiguousarray(bones.transpose(0, 2, 1), dtype="f4").tobytes(), M
+
+    def draw_shadow(self, light_vp: np.ndarray, items: list[dict]) -> None:
+        """Depth into the renderer's shadow map (bound by the caller): live bodies cast shadows."""
+        from render3d.renderer import _gl
+        ps = self.prog_sh
+        ps["u_light_vp"].write(_gl(light_vp))
+        for it in items:
+            _rig, _vao, _tex, n, vao_sh = self.model(it["legend"])
+            bones, M = self._bones_model(it)
+            ps["u_bones"].write(bones)
+            ps["u_model"].write(_gl(M))
+            ps["u_dangle"].write(np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes())
+            vao_sh.render(moderngl.TRIANGLES, vertices=n)
+
+    def draw(self, vp: np.ndarray, cam, items: list[dict], light_vp=None, shadow_tex=None, key_dir=None) -> None:
+        """items: {legend, skin (n,4,4) figure-space skinning mats, foot (x,y,z), facing, tint?}"""
+        if not items:
+            return
+        from render3d.renderer import _gl
+        ctx, pr = self.ctx, self.prog
+        ctx.enable(moderngl.DEPTH_TEST)
+        ctx.disable(moderngl.CULL_FACE)
+        pr["u_vp"].write(_gl(vp))
+        if light_vp is not None and shadow_tex is not None:
+            pr["u_light_vp"].write(_gl(light_vp))
+            shadow_tex.use(location=7)
+            pr["u_shadow_map"].value = 7
+            pr["u_shadow_on"].value = 1.0
+            pr["u_arena_key"].value = tuple(float(x) for x in key_dir)
+        else:
+            pr["u_light_vp"].write(_gl(np.eye(4)))
+            pr["u_shadow_on"].value = 0.0
+        turn = math.radians(cam.azimuth_deg + 90.0)       # Blender camera sat at azimuth -90
+        c, s = math.cos(turn), math.sin(turn)
+        Rz = np.array(((c, -s, 0), (s, c, 0), (0, 0, 1)))
+        for name, sun in zip(("u_l0", "u_l1", "u_l2"), _BLENDER_SUNS):
+            pr[name].value = tuple(float(x) for x in Rz @ _sun_dir(*sun))
+        az, el = math.radians(cam.azimuth_deg), math.radians(cam.elevation_deg)
+        pr["u_view"].value = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
+        for it in items:
+            rig, vao, tex, n, _vsh = self.model(it["legend"])
+            bones, M = self._bones_model(it)
+            pr["u_bones"].write(bones)
+            pr["u_model"].write(_gl(M))
+            pr["u_dangle"].write(np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes())
+            pr["u_tint"].value = tuple(float(x) for x in it.get("tint", (1.0, 1.0, 1.0, 1.0)))
+            tex.use(location=6)
+            pr["u_tex"].value = 6
+            vao.render(moderngl.TRIANGLES, vertices=n)

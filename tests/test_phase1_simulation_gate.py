@@ -208,13 +208,23 @@ def test_2_between_frame_inputs_no_loss_no_duplication() -> None:
     assert sim120.wrestlers[0].state == "punch", f"Expected buffered between-frame punch, got {sim120.wrestlers[0].state}"
     assert len(sim120.edge_queue) == 0, "Edge should be consumed once"
 
-    # Part B: 30 Hz 2-step catch-up frame -> push single "TAUNT" (+12 momentum) -> must fire ONCE (+12, not +24!)
+    # Part B: 30 Hz 2-step catch-up frame -> push single "TAUNT" -> must fire ONCE (exact match to 1-tick 60 Hz!)
+    sim_ref, sfx_ref = _make_sim(seed=10)
+    sim_ref.start_match({"roster_ids": ["macho", "bret"], "p2_is_human": True, "match_mode": "SINGLES"}, sfx_ref, seed=10)
+    sim_ref.push_edge("P1", "TAUNT", 0.0, 0.0)
+    steps_ref = sim_ref.advance_render_frame(FIXED_DT, sfx=sfx_ref)
+    assert steps_ref == 1, f"Expected 1 tick on 60 Hz ref frame, got {steps_ref}"
+    expected_taunt_mom = sim_ref.wrestlers[0].momentum
+    assert expected_taunt_mom > 0.0, f"Single TAUNT awarded no momentum: {expected_taunt_mom}"
+
     sim30, sfx30 = _make_sim(seed=10)
     sim30.start_match({"roster_ids": ["macho", "bret"], "p2_is_human": True, "match_mode": "SINGLES"}, sfx30, seed=10)
     sim30.push_edge("P1", "TAUNT", 0.0, 0.0)
     steps_30 = sim30.advance_render_frame(1.0 / 30.0, sfx=sfx30)
     assert steps_30 == 2, f"Expected 2 ticks on 30 Hz frame, got {steps_30}"
-    assert sim30.wrestlers[0].momentum == 12.0, f"Single TAUNT duplicated! Momentum={sim30.wrestlers[0].momentum}"
+    assert sim30.wrestlers[0].momentum == expected_taunt_mom, (
+        f"Single TAUNT duplicated! Momentum={sim30.wrestlers[0].momentum}, expected={expected_taunt_mom}"
+    )
     assert sim30.wrestlers[0].state == "taunt"
     print("PASS [2/6] Zero lost between-frame inputs (120 Hz) & zero duplicated catch-up inputs (30 Hz)")
 

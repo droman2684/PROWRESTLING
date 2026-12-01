@@ -12,6 +12,7 @@ Single source of truth driving:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import pygame
 
 from combat_rules import (
@@ -116,6 +117,14 @@ ACTION_MANIFESTS: dict[str, ActionManifest] = {
     "walk_away": ActionManifest(
         action_id="walk_away", anim_key="walk_away", fallback_keys=("walk", "idle"), duration=0.50, loop=True,
         stride_px=124.0, anchor_mode="foot",
+    ),
+    "walk_back": ActionManifest(
+        action_id="walk_back", anim_key="walk_back", fallback_keys=("walk", "idle"), duration=0.50, loop=True,
+        stride_px=112.0, anchor_mode="foot",
+    ),
+    "turn_pivot": ActionManifest(
+        action_id="turn_pivot", anim_key="turn_pivot", fallback_keys=("idle",), duration=0.052, loop=False,
+        anchor_mode="foot",
     ),
     "run": ActionManifest(
         action_id="run", anim_key="run", fallback_keys=("walk", "idle"), duration=0.34, loop=True,
@@ -327,6 +336,8 @@ def resolve_action_manifest(actor) -> ActionManifest:
             return ACTION_MANIFESTS["walk_away"]
         if d_dir > 0:
             return ACTION_MANIFESTS["walk_toward"]
+        if getattr(actor, "walking_backward", False) and "walk_back" in getattr(actor, "anims", {}):
+            return ACTION_MANIFESTS["walk_back"]
         return ACTION_MANIFESTS["walk"]
     if st == "punch":
         if getattr(actor, "attack_momentum", False):
@@ -401,7 +412,7 @@ def eval_action_frame_index(
     if manifest.action_id == "grapple_tug":
         return max(0, min(n_frames - 1, int(tug_idx)))
     if manifest.stride_px > 0.0:
-        return int(anim_dist / (manifest.stride_px / float(n_frames))) % n_frames
+        return math.floor(anim_dist / (manifest.stride_px / float(n_frames))) % n_frames
     dur = max(1e-4, duration_override if (duration_override is not None and duration_override > 0.0) else manifest.duration)
     if manifest.loop:
         return int((anim_time / dur) * n_frames) % n_frames

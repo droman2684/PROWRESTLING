@@ -133,7 +133,7 @@ def test_3_per_arena_lighting_and_crowd_chants() -> None:
 
 def test_4_create_a_legend_studio_and_match_launch(portraits) -> None:
     base_roster_n = len(ROSTER)
-    assert base_roster_n == 25 and len(ROSTER_BY_ID) == base_roster_n and CACHE_VERSION == 26
+    assert base_roster_n == 48 and len(ROSTER_BY_ID) == base_roster_n and CACHE_VERSION == 26
     with tempfile.TemporaryDirectory() as td:
         cal_p = os.path.join(td, "custom_legends.json")
         store = CustomLegendStore(cal_p)
@@ -214,7 +214,8 @@ def test_5_telemetry_and_records_exporters(portraits) -> None:
         s_store = SettingsStore(os.path.join(td, "s.json"), bindings=sim.bindings)
         shell = AppShell(sim=sim, sfx=sfx, portraits=portraits, career_state=career, settings_store=s_store, records_store=rec)
         shell.tick_ui(0.25)
-        shell.handle_event(_key(pygame.K_e))
+        assert shell.home_ui.select_action("export_records")
+        shell.handle_event(_key(pygame.K_RETURN))
         assert "EXPORTED RECORDS" in shell._toast_text
     print("[RC6 5/6] Match Telemetry JSON, Hall of Fame CSV & Championship Dossier Markdown Exporters: PASS!")
 

@@ -369,7 +369,7 @@ def test_4_running_lariat_and_heavyweight_flip_bump() -> None:
 
 def test_5_running_counters_weight_gating_and_global_invariants() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert limb_zone_for_move("KNIFE-EDGE CHOP") == "torso"
     assert limb_zone_for_move("RUNNING LARIAT") == "head"
     assert limb_zone_for_move("SNAPMARE") == "head"

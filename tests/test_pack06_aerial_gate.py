@@ -133,7 +133,7 @@ def _build_synthetic_pack06_sheet(path: str) -> None:
 def test_1_pack06_magenta_sidecar_loader_and_fallbacks() -> None:
     assert CACHE_VERSION == 26
     assert PACK06_V2_CACHE_VERSION == 1
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert len(PACK06_ACTIVE_KEYS) == 44
     assert len(PACK06_RESERVED_KEYS) == 4
     assert PACK06_RESERVED_KEYS == {"p06_pad_r5c4", "p06_pad_r5c5", "p06_pad_r5c6", "p06_pad_r5c7"}
@@ -352,7 +352,7 @@ def test_4_superplex_self_sell_cap_and_top_rope_dive_variants() -> None:
 
 def test_5_global_invariants_and_locked_slots() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
 
     assert "POWERSLAM" not in MOVE_DEFS and "NECKBREAKER" not in MOVE_DEFS and "BELLY-TO-BELLY" not in MOVE_DEFS
     assert "BELLY-TO-BELLY" not in ROYAL_RUMBLE_STANDARD_MOVES

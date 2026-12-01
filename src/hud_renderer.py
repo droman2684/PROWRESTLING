@@ -1,20 +1,17 @@
-"""M2 Mode-Aware PPV Broadcast HUD Renderer (Singles, Tag, Ladder, Cage, Royal Rumble & 3-6 Man Brawls).
+"""Mode-aware broadcast match HUD (Singles, Tag, Ladder, Cage, Royal Rumble & 3-6 Man Brawls).
 
-Design priorities (from AUDIT_AND_EXECUTION_PLAN.md M2):
-  1. Clear visual hierarchy without obscuring ring canvas, ropes, or foreground announce table:
-     - Top-Left & Top-Right Fighter Blocks (portrait + non-color role badge + full fitted name +
-       beveled energy bar + momentum + Spirit diamond + Finisher-Ready alert).
-     - Top-Center Compact PPV Match Bug (Event/Arena accent, Match Clock, Mode/Objective/Title Stakes).
-  2. Non-color identity cues:
-     - Distinct shaped badges & text tags: [P1] gold star badge, [P2] cyan diamond badge,
-       [CPU] steel pill, [LEGAL] green shield in Tag, [TGT] / [LOCK] crosshair on active target.
-  3. Consistent Rumble & Multi-Man layouts:
-     - Royal Rumble ALWAYS uses Rumble-consistent top HUD (even when opening with 2 wrestlers!)
-       with #Entry & Elimination counts and zero collision with the Rumble countdown/status bar.
-     - Both CLASSIC (P1 + Target + slim bottom micro-roster strip) and ALL (F11 compact 3-6 card strip)
-       modes keep every fighter legible with fitted names (no awkward mid-word slicing).
-  4. Mode-specific objective tracking (Ladder belt unhook %, Tag corner readiness / Hot Tag alert,
-     Steel Cage Pin/Sub Only badge, Ring-Out 10-count warning, Career Title Stakes ribbon).
+Modern "2K broadcast" presentation:
+  - Top-left / top-right angled nameplates: team-colour portrait slab, role tag (P1 / P2 / CPU,
+    LEGAL, TGT / LOCK — shape + text, never colour-only), heavy italic name, slim health bar with a
+    trailing white "damage ghost", segmented momentum meter, Spirit token and limb-wear pips.
+    The right plate is mirrored (bars drain toward the centre like a fighting-game broadcast).
+  - FINISHER token + ribbon when momentum is full.
+  - Top-centre TV scorebug: red mode slab, match clock, arena, objective / title-stakes strip.
+  - Royal Rumble ALWAYS uses the multi-man layout (CLASSIC: P1 + Target plates + bottom micro-roster;
+    ALL / F11: compact strip of every fighter).
+  - Mode objectives: Ladder unhook %, Tag corner readiness / Hot Tag, Cage rules, Ring-Out count,
+    Iron Man / 2-out-of-3 falls, Career title-stakes ribbon.
+Pure presentation: never mutates wrestler / sim state (the damage ghost is HUD-local).
 """
 
 from __future__ import annotations
@@ -23,8 +20,18 @@ import math
 import pygame
 
 from ring import RING_THEME_SPECS
+from ui_kit import THEME, display_font, font as ui_font, render_spaced
 
 WINDOW_W, WINDOW_H = 1280, 720
+
+ACCENT = THEME["accent"]
+GOLD = (255, 204, 46)
+INK = (8, 8, 11)
+WHITE = (246, 246, 250)
+DIM = (160, 162, 176)
+P1_COL = (255, 204, 46)
+P2_COL = (64, 196, 255)
+CPU_COL = (150, 156, 172)
 
 
 def _short_wrestler_name(name: str) -> str:
@@ -76,37 +83,120 @@ def draw_outlined_text(
     return fg.get_width()
 
 
-def draw_energy_bar(surf: pygame.Surface, bx: int, ey: int, ew: int, eh: int, damage: float) -> None:
-    """Crisp beveled arcade continuous gradient health bar (Red -> Gold -> Green)."""
-    rad = max(3, eh // 2)
-    pygame.draw.rect(surf, (10, 12, 16), (bx - 3, ey - 3, ew + 6, eh + 6), border_radius=rad + 3)
-    pygame.draw.rect(surf, (224, 230, 242), (bx - 2, ey - 2, ew + 4, eh + 4), border_radius=rad + 2)
-    pygame.draw.rect(surf, (102, 110, 126), (bx - 2, ey + eh // 2, ew + 4, eh // 2 + 2), border_radius=rad + 1)
-    pygame.draw.rect(surf, (14, 16, 24), (bx, ey, ew, eh), border_radius=rad)
-    energy = max(0.0, 100.0 - float(damage))
-    fill_w = int(round(ew * (energy / 100.0)))
-    if fill_w > 2:
-        bar_surf = pygame.Surface((ew, eh), pygame.SRCALPHA)
-        for px in range(fill_w):
-            t = px / float(max(1, ew - 1))
-            if t < 0.35:
-                u = t / 0.35
-                c = (232, int(36 + 112 * u), int(34 + 6 * u))
-            elif t < 0.68:
-                u = (t - 0.35) / 0.33
-                c = (int(232 + 12 * u), int(148 + 74 * u), int(40 + 8 * u))
-            else:
-                u = (t - 0.68) / 0.32
-                c = (int(244 - 200 * u), int(222 - 4 * u), int(48 + 14 * u))
-            pygame.draw.line(bar_surf, c, (px, 1), (px, eh - 2))
-            hi = (min(255, c[0] + 58), min(255, c[1] + 58), min(255, c[2] + 58))
-            dk = (max(0, c[0] - 54), max(0, c[1] - 54), max(0, c[2] - 54))
-            pygame.draw.line(bar_surf, hi, (px, 1), (px, max(1, eh // 4)))
-            pygame.draw.line(bar_surf, dk, (px, eh - max(2, eh // 4)), (px, eh - 2))
-        mask = pygame.Surface((ew, eh), pygame.SRCALPHA)
-        pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, ew, eh), border_radius=rad)
-        bar_surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        surf.blit(bar_surf, (bx, ey))
+# =============================================================================
+#  Shape helpers (cached translucent plates keep the per-frame cost tiny)
+# =============================================================================
+
+def _pts(r: pygame.Rect, skew: int, mirror: bool = False) -> list[tuple[int, int]]:
+    """Parallelogram. Normal leans right (/ edges); mirror leans left (\\ edges)."""
+    if mirror:
+        return [(r.x, r.y), (r.right - skew, r.y), (r.right - 1, r.bottom - 1), (r.x + skew, r.bottom - 1)]
+    return [(r.x + skew, r.y), (r.right - 1, r.y), (r.right - 1 - skew, r.bottom - 1), (r.x, r.bottom - 1)]
+
+
+_PLATE_CACHE: dict[tuple, pygame.Surface] = {}
+
+
+def _plate(w: int, h: int, skew: int, mirror: bool, rgba: tuple[int, int, int, int], grad: bool = True) -> pygame.Surface:
+    key = (w, h, skew, mirror, rgba, grad)
+    s = _PLATE_CACHE.get(key)
+    if s is None:
+        if len(_PLATE_CACHE) > 256:
+            _PLATE_CACHE.clear()
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.polygon(s, rgba, _pts(pygame.Rect(0, 0, w, h), skew, mirror))
+        if grad:
+            # subtle top-lit sheen
+            sheen = pygame.Surface((w, h), pygame.SRCALPHA)
+            for y in range(h // 2):
+                a = int(26 * (1.0 - y / max(1, h // 2)))
+                pygame.draw.line(sheen, (255, 255, 255, a), (0, y), (w, y))
+            mask = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.polygon(mask, (255, 255, 255, 255), _pts(pygame.Rect(0, 0, w, h), skew, mirror))
+            sheen.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            s.blit(sheen, (0, 0))
+        _PLATE_CACHE[key] = s
+    return s
+
+
+def _slant(surf: pygame.Surface, r: pygame.Rect, color, skew: int, mirror: bool = False, width: int = 0) -> None:
+    if r.w <= 0 or r.h <= 0:
+        return
+    pygame.draw.polygon(surf, color, _pts(r, skew, mirror), width)
+
+
+def _ease_col(frac: float) -> tuple[int, int, int]:
+    """Flat health colour by level: bright mint -> amber -> red."""
+    if frac > 0.55:
+        return (88, 232, 150)
+    if frac > 0.28:
+        return (255, 184, 40)
+    return (240, 44, 56)
+
+
+# HUD-local damage ghost (trails real health so hits read clearly). Keyed by wrestler object id.
+_GHOST: dict[int, float] = {}
+
+
+def _ghost_frac(w, frac: float) -> float:
+    k = id(w)
+    g = _GHOST.get(k)
+    if g is None or frac > g:
+        g = frac
+    else:
+        g = max(frac, g - 0.006)  # ~0.36/s at 60 fps
+    _GHOST[k] = g
+    if len(_GHOST) > 64:
+        _GHOST.clear()
+    return g
+
+
+def draw_energy_bar(surf: pygame.Surface, bx: int, ey: int, ew: int, eh: int, damage: float, *, mirror: bool = False, ghost: float | None = None) -> None:
+    """Slim angled broadcast health bar with highlight, tick marks and optional damage ghost."""
+    skew = max(3, eh // 2 + 2)
+    frac = max(0.0, min(1.0, (100.0 - float(damage)) / 100.0))
+    back = pygame.Rect(bx, ey, ew, eh)
+    _slant(surf, back.inflate(4, 4), INK, skew, mirror)
+    _slant(surf, back, (34, 34, 42), skew, mirror)
+    if ghost is not None and ghost > frac:
+        gw = int(round(ew * ghost))
+        gr = pygame.Rect(bx + (ew - gw if mirror else 0), ey, gw, eh)
+        _slant(surf, gr, (250, 250, 255), skew, mirror)
+    fw = int(round(ew * frac))
+    if fw > skew:
+        fr = pygame.Rect(bx + (ew - fw if mirror else 0), ey, fw, eh)
+        col = _ease_col(frac)
+        _slant(surf, fr, col, skew, mirror)
+        hi = pygame.Rect(fr.x, fr.y, fr.w, max(1, eh // 3))
+        _slant(surf, hi, tuple(min(255, c + 70) for c in col), max(1, skew // 3), mirror)
+    # quarter ticks
+    for q in (0.25, 0.5, 0.75):
+        tx = bx + int(ew * q)
+        pygame.draw.line(surf, INK, (tx + (skew // 2 if not mirror else -skew // 2), ey), (tx - (skew // 2 if not mirror else -skew // 2), ey + eh - 1), 1)
+
+
+def _draw_momentum(surf: pygame.Surface, x: int, y: int, w: int, h: int, momentum: float, colour, t: float, mirror: bool) -> None:
+    """Segmented momentum meter (10 angled cells); all cells go gold + pulse at 100%."""
+    segs = 10
+    gap = 2
+    cw = max(4, (w - gap * (segs - 1)) // segs)
+    full = momentum >= 100.0
+    filled = max(0.0, min(1.0, momentum / 100.0)) * segs
+    pulse = 0.5 + 0.5 * math.sin(t * 9.0)
+    for i in range(segs):
+        idx = (segs - 1 - i) if mirror else i
+        r = pygame.Rect(x + idx * (cw + gap), y, cw, h)
+        _slant(surf, r, (26, 26, 32), 3, mirror)
+        amt = max(0.0, min(1.0, filled - i))
+        if amt <= 0.0:
+            continue
+        if full:
+            c = tuple(int(GOLD[k] + (255 - GOLD[k]) * pulse * 0.6) for k in range(3))
+        else:
+            c = colour
+        fw = max(2, int(cw * amt))
+        fr = pygame.Rect(r.right - fw, y, fw, h) if mirror else pygame.Rect(r.x, y, fw, h)
+        _slant(surf, fr, c, 3, mirror)
 
 
 def _draw_identity_badge(
@@ -115,40 +205,44 @@ def _draw_identity_badge(
     y: int,
     tag: str,
     small_font: pygame.font.Font,
+    mirror: bool = False,
 ) -> int:
-    """Draw a high-contrast non-color-only shape + text role badge (P1, P2, CPU, LEGAL, TGT, LOCK)."""
+    """High-contrast shape + text role tag (P1, P2, CPU, LEGAL, TGT, LOCK). Returns width.
+    When `mirror`, `x` is the RIGHT edge and the tag grows leftward."""
     styles = {
-        "P1": ((248, 210, 48), (16, 14, 10), "star"),
-        "P2": ((68, 198, 252), (10, 16, 24), "diamond"),
-        "CPU": ((74, 84, 104), (236, 242, 250), "pill"),
-        "LEGAL": ((52, 188, 108), (10, 20, 14), "shield"),
-        "TGT": ((228, 62, 66), (255, 248, 248), "cross"),
-        "LOCK": ((244, 96, 48), (255, 248, 240), "cross"),
+        "P1": (P1_COL, INK, "star"),
+        "P2": (P2_COL, INK, "diamond"),
+        "CPU": ((70, 74, 88), (236, 238, 246), "pill"),
+        "LEGAL": ((52, 200, 112), INK, "shield"),
+        "TGT": ((230, 40, 56), WHITE, "cross"),
+        "LOCK": ((246, 104, 40), WHITE, "cross"),
     }
-    bg, fg, shape = styles.get(tag, ((72, 82, 102), (242, 246, 252), "pill"))
+    bg, fg, shape = styles.get(tag, ((72, 76, 92), WHITE, "pill"))
     txt = small_font.render(tag, True, fg)
     icon_w = 10 if shape != "pill" else 0
-    pw = txt.get_width() + 10 + icon_w
+    pw = txt.get_width() + 14 + icon_w
     ph = 16
-    r = pygame.Rect(x, y, pw, ph)
-    pygame.draw.rect(surf, (10, 12, 18), r.inflate(2, 2), border_radius=4)
-    pygame.draw.rect(surf, bg, r, border_radius=3)
+    rx = x - pw if mirror else x
+    r = pygame.Rect(rx, y, pw, ph)
+    _slant(surf, r.inflate(2, 2), INK, 5, mirror)
+    _slant(surf, r, bg, 5, mirror)
+    cx, cy = r.x + 9, r.centery
     if shape == "star":
-        cx, cy = r.x + 7, r.centery
         pygame.draw.polygon(surf, fg, [(cx, cy - 4), (cx + 2, cy - 1), (cx + 4, cy), (cx + 2, cy + 1), (cx, cy + 4), (cx - 2, cy + 1), (cx - 4, cy), (cx - 2, cy - 1)])
     elif shape == "diamond":
-        cx, cy = r.x + 7, r.centery
         pygame.draw.polygon(surf, fg, [(cx, cy - 4), (cx + 4, cy), (cx, cy + 4), (cx - 4, cy)])
     elif shape == "shield":
-        cx, cy = r.x + 7, r.centery
         pygame.draw.polygon(surf, fg, [(cx - 3, cy - 4), (cx + 3, cy - 4), (cx + 3, cy + 1), (cx, cy + 4), (cx - 3, cy + 1)])
     elif shape == "cross":
-        cx, cy = r.x + 7, r.centery
         pygame.draw.circle(surf, fg, (cx, cy), 3, 1)
         pygame.draw.line(surf, fg, (cx - 4, cy), (cx + 4, cy), 1)
         pygame.draw.line(surf, fg, (cx, cy - 4), (cx, cy + 4), 1)
-    surf.blit(txt, (r.x + 5 + icon_w, r.y + (ph - txt.get_height()) // 2))
+    surf.blit(txt, (r.x + 7 + icon_w, r.y + (ph - txt.get_height()) // 2))
     return pw
+
+
+def _role_colour(w) -> tuple[int, int, int]:
+    return P1_COL if w.control == "P1" else (P2_COL if w.control == "P2" else CPU_COL)
 
 
 def _draw_broadcast_fighter_card(
@@ -164,94 +258,125 @@ def _draw_broadcast_fighter_card(
     extra_badge: str = "",
     rumble_meta: str = "",
 ) -> pygame.Rect:
-    """Readable semi-opaque broadcast card: Portrait + Role Badge + Fitted Name + Health + Momentum + SP."""
-    card_h = 54
+    """Angled nameplate: portrait slab + role tag + italic name + health (with ghost) + momentum + SP + limbs."""
+    t = pygame.time.get_ticks() / 1000.0
+    mirror = right_align
+    card_h = 58
     rect = pygame.Rect(bx, by, card_w, card_h)
-    panel = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
-    pygame.draw.rect(panel, (12, 16, 26, 214), (0, 0, card_w, card_h), border_radius=7)
-    surf.blit(panel, (bx, by))
-
+    skew = 14
     is_hot = getattr(w, "hot_tag_timer", 0.0) > 0.0
     is_fin = w.momentum >= 100.0
-    border_c = (
-        (255, 224, 64) if (is_hot or is_fin)
-        else ((248, 210, 56) if w.control == "P1" else ((72, 198, 252) if w.control == "P2" else (112, 126, 152)))
-    )
-    pygame.draw.rect(surf, border_c, rect, 2, border_radius=7)
+    tiny = ui_font(10)
+    name_f = display_font(20)
 
-    # Mini 32-bit portrait on outer edge of card
-    h_sz = 42
-    hx = (bx + card_w - h_sz - 6) if right_align else (bx + 6)
-    hy = by + 6
-    pygame.draw.rect(surf, (10, 12, 18), (hx - 1, hy - 1, h_sz + 2, h_sz + 2), border_radius=5)
+    # drop shadow + main plate
+    surf.blit(_plate(card_w, card_h, skew, mirror, (0, 0, 0, 90), grad=False), (bx + 4, by + 4))
+    surf.blit(_plate(card_w, card_h, skew, mirror, (12, 12, 17, 222)), (bx, by))
+
+    # portrait slab in the wrestler's colour on the outer edge
+    h_sz = 46
+    slab_w = h_sz + 22
+    slab = pygame.Rect(bx + card_w - slab_w, by, slab_w, card_h) if mirror else pygame.Rect(bx, by, slab_w, card_h)
+    _slant(surf, slab, tuple(int(c * 0.55) for c in w.color), skew, mirror)
+    edge = pygame.Rect(slab.x - 4, by, 10, card_h) if mirror else pygame.Rect(slab.right - 6, by, 10, card_h)
+    role_c = (255, 226, 70) if (is_hot or is_fin) else _role_colour(w)
+    _slant(surf, edge, role_c, skew, mirror)
+    hx = slab.x + (slab_w - h_sz) // 2 + (4 if mirror else -4)
+    hy = by + (card_h - h_sz) // 2
     head = mini_heads.get(w.roster_id)
+    pygame.draw.rect(surf, INK, (hx - 1, hy - 1, h_sz + 2, h_sz + 2))
     if head is not None:
         surf.blit(pygame.transform.scale(head, (h_sz, h_sz)), (hx, hy))
-    pygame.draw.rect(surf, w.color, (hx - 1, hy - 1, h_sz + 2, h_sz + 2), 1, border_radius=5)
 
-    # Inner content region
-    ix = (bx + 10) if right_align else (bx + h_sz + 14)
-    iw = card_w - h_sz - 24
+    # inner region
+    pad = 8
+    if mirror:
+        ix = bx + skew + pad
+        iw = slab.x - 6 - ix
+    else:
+        ix = slab.right + 6
+        iw = bx + card_w - skew - pad - ix
 
-    # Row 1: Role badge + optional Legal/Target badge + Fitted Name
+    # Row 1: tags + name
     role_tag = w.control if w.control in ("P1", "P2") else "CPU"
-    badge_x = ix
-    bw1 = _draw_identity_badge(surf, badge_x, by + 5, role_tag, small_font)
-    badge_x += bw1 + 4
-    if extra_badge:
-        bw2 = _draw_identity_badge(surf, badge_x, by + 5, extra_badge, small_font)
-        badge_x += bw2 + 5
-    name_max_w = max(40, (ix + iw) - badge_x)
-    name_col = (255, 236, 98) if is_hot else (248, 250, 255)
+    if mirror:
+        cur = ix + iw
+        cur -= _draw_identity_badge(surf, cur, by + 6, role_tag, tiny, mirror=True) + 4
+        if extra_badge:
+            cur -= _draw_identity_badge(surf, cur, by + 6, extra_badge, tiny, mirror=True) + 4
+        name_max_w = max(40, cur - ix - 2)
+    else:
+        cur = ix
+        cur += _draw_identity_badge(surf, cur, by + 6, role_tag, tiny) + 4
+        if extra_badge:
+            cur += _draw_identity_badge(surf, cur, by + 6, extra_badge, tiny) + 4
+        name_max_w = max(40, ix + iw - cur - 2)
+    name_col = (255, 228, 92) if is_hot else WHITE
     name_s = f"{w.name} {rumble_meta}".strip() if rumble_meta else w.name
-    ns = _render_fit(font, name_s, name_col, name_max_w)
-    surf.blit(ns, (badge_x, by + 4))
+    ns = _render_fit(name_f, name_s.upper(), name_col, name_max_w)
+    nsh = _render_fit(name_f, name_s.upper(), INK, name_max_w)
+    nx = (cur - ns.get_width() - 2) if mirror else (cur + 2)
+    ny = by + 1
+    surf.blit(nsh, (nx + 2, ny + 2))
+    surf.blit(ns, (nx, ny))
 
-    # Row 2: Beveled continuous gradient health bar
-    draw_energy_bar(surf, ix, by + 25, iw, 12, w.damage)
+    # Row 2: health bar
+    frac = max(0.0, min(1.0, (100.0 - float(w.damage)) / 100.0))
+    draw_energy_bar(surf, ix, by + 28, iw, 10, w.damage, mirror=mirror, ghost=_ghost_frac(w, frac))
 
-    # Row 3: Momentum bar + Spirit Diamond + Compact 3-Zone Limb Wear Pips (H/T/L when worn >=35%)
-    my = by + 42
+    # Row 3: momentum + SP token + limb pips
+    my = by + 44
     lh = float(getattr(w, "limb_head", 0.0))
     lt = float(getattr(w, "limb_torso", 0.0))
     ll = float(getattr(w, "limb_legs", 0.0))
     show_limbs = (max(lh, lt, ll) >= 35.0 and iw >= 180)
-    limb_reserve = 52 if show_limbs else 0
-    sp_reserve = 38 + limb_reserve
+    limb_reserve = 54 if show_limbs else 0
+    sp_reserve = 34 + limb_reserve
     mom_w = max(40, iw - sp_reserve)
-    pygame.draw.rect(surf, (10, 12, 18), (ix - 1, my - 1, mom_w + 2, 8), border_radius=3)
-    m_col = (255, 226, 68) if is_fin else w.color
-    mw = int(mom_w * max(0.0, min(1.0, w.momentum / 100.0)))
-    if mw > 0:
-        pygame.draw.rect(surf, m_col, (ix, my, mw, 6), border_radius=2)
+    mom_x = (ix + iw - mom_w) if mirror else ix
+    _draw_momentum(surf, mom_x, my, mom_w, 7, w.momentum, w.color, t, mirror)
 
-    dcx = ix + mom_w + 10
-    dcy = my + 3
-    sp_col = (255, 226, 76) if w.fighting_spirit > 0 else (68, 76, 92)
-    pygame.draw.polygon(surf, (10, 12, 18), [(dcx, dcy - 5), (dcx + 5, dcy), (dcx, dcy + 5), (dcx - 5, dcy)])
-    pygame.draw.polygon(surf, sp_col, [(dcx, dcy - 4), (dcx + 4, dcy), (dcx, dcy + 4), (dcx - 4, dcy)])
-    surf.blit(small_font.render("SP", True, sp_col), (dcx + 7, my - 3))
+    sp_on = w.fighting_spirit > 0
+    sp_col = GOLD if sp_on else (64, 66, 78)
+    sp_x = (mom_x - 30) if mirror else (mom_x + mom_w + 8)
+    dcx, dcy = sp_x + 6, my + 3
+    pygame.draw.polygon(surf, INK, [(dcx, dcy - 6), (dcx + 6, dcy), (dcx, dcy + 6), (dcx - 6, dcy)])
+    pygame.draw.polygon(surf, sp_col, [(dcx, dcy - 5), (dcx + 5, dcy), (dcx, dcy + 5), (dcx - 5, dcy)])
+    surf.blit(tiny.render("SP", True, sp_col), (dcx + 8, my - 4))
 
     if show_limbs:
-        lx0 = dcx + 28
+        lx0 = (sp_x - limb_reserve) if mirror else (sp_x + 30)
         for li, (l_tag, l_val) in enumerate((("H", lh), ("T", lt), ("L", ll))):
             px = lx0 + li * 17
-            p_bg = (212, 46, 52) if l_val >= 65.0 else ((224, 154, 42) if l_val >= 35.0 else (42, 48, 62))
-            p_fg = (255, 248, 248) if l_val >= 35.0 else (130, 140, 158)
-            pr = pygame.Rect(px, my - 2, 15, 11)
-            pygame.draw.rect(surf, (10, 12, 18), pr.inflate(2, 2), border_radius=3)
-            pygame.draw.rect(surf, p_bg, pr, border_radius=2)
-            lt_s = small_font.render(l_tag, True, p_fg)
-            surf.blit(lt_s, (pr.centerx - lt_s.get_width() // 2, pr.centery - lt_s.get_height() // 2 - 1))
+            p_bg = (226, 38, 52) if l_val >= 65.0 else ((240, 160, 36) if l_val >= 35.0 else (40, 42, 52))
+            p_fg = WHITE if l_val >= 35.0 else (130, 134, 150)
+            pr = pygame.Rect(px, my - 3, 15, 12)
+            _slant(surf, pr.inflate(2, 2), INK, 3)
+            _slant(surf, pr, p_bg, 3)
+            lt_s = tiny.render(l_tag, True, p_fg)
+            surf.blit(lt_s, (pr.centerx - lt_s.get_width() // 2, pr.centery - lt_s.get_height() // 2))
 
-    # Finisher Ready ribbon cleanly anchored directly beneath the card (never clipping crowd top!)
+    # accent rule along the top edge
+    top = pygame.Rect(bx + (0 if mirror else skew), by, card_w - skew, 2)
+    pygame.draw.rect(surf, role_c, top)
+
+    # FINISHER ribbon tucked beneath the plate
     if is_fin:
-        fin_s = f"FINISHER (RB/F): {w.finisher_name}"
-        ft = _render_fit(small_font, fin_s, (255, 236, 96), card_w - 16)
-        fp = pygame.Rect(bx + (card_w - ft.get_width() - 14 if right_align else 0), rect.bottom + 2, ft.get_width() + 14, 17)
-        pygame.draw.rect(surf, (24, 20, 10), fp, border_radius=4)
-        pygame.draw.rect(surf, (255, 214, 56), fp, 1, border_radius=4)
-        surf.blit(ft, (fp.x + 7, fp.y + 1))
+        pulse = 0.5 + 0.5 * math.sin(t * 8.0)
+        lab = tiny.render("FINISHER", True, INK)
+        fin_s = f"{w.finisher_name}  [RB / F]".upper()
+        ft = _render_fit(ui_font(11), fin_s, (255, 236, 130), card_w - lab.get_width() - 60)
+        fw = lab.get_width() + ft.get_width() + 40
+        fx = (bx + card_w - fw - 6) if mirror else (bx + 6)
+        fr = pygame.Rect(fx, rect.bottom + 3, fw, 18)
+        surf.blit(_plate(fw, 18, 8, mirror, (14, 12, 6, 230), grad=False), fr.topleft)
+        chip = pygame.Rect(fr.x + (fw - lab.get_width() - 18 if mirror else 0), fr.y, lab.get_width() + 18, 18)
+        gc = tuple(int(GOLD[k] + (255 - GOLD[k]) * pulse * 0.5) for k in range(3))
+        _slant(surf, chip, gc, 8, mirror)
+        surf.blit(lab, (chip.centerx - lab.get_width() // 2, chip.centery - lab.get_height() // 2))
+        tx = (chip.x - ft.get_width() - 8) if mirror else (chip.right + 6)
+        surf.blit(ft, (tx, fr.centery - ft.get_height() // 2))
+        _slant(surf, fr, GOLD, 8, mirror, width=1)
 
     return rect
 
@@ -269,37 +394,58 @@ def _draw_top_center_bug(
     y_top: int = 8,
     clock_override: str = "",
 ) -> pygame.Rect:
-    """Compact PPV broadcast clock, arena brand accent & mode objective bug centered between left/right cards."""
+    """TV scorebug: [ MODE ][ CLOCK ][ ARENA ] with an objective / title-stakes strip underneath."""
     mins = int(elapsed // 60)
     secs = int(elapsed % 60)
     clock_s = clock_override if clock_override else f"{mins:02d}:{secs:02d}"
     spec = RING_THEME_SPECS.get(ring_theme, {})
-    accent = spec.get("apron_top", (232, 62, 152))
-    if sum(accent) < 180:
-        accent = (242, 198, 48)
+    arena_acc = spec.get("apron_top", (232, 62, 152))
+    if sum(arena_acc) < 180:
+        arena_acc = GOLD
 
     mode_s = f"GAUNTLET #{gauntlet_streak + 1}" if match_mode == "GAUNTLET" else match_mode
-    top_s = f"{clock_s}  •  {mode_s}  •  {ring_theme}"
     sub_s = career_banner or objective_line
 
-    tw = max(font.size(top_s)[0], small_font.size(sub_s)[0] if sub_s else 0)
-    bw = max(210, min(460, tw + 28))
-    bh = 40 if sub_s else 24
-    bx = WINDOW_W // 2 - bw // 2
-    rect = pygame.Rect(bx, y_top, bw, bh)
-
-    bg = pygame.Surface((bw, bh), pygame.SRCALPHA)
-    pygame.draw.rect(bg, (10, 14, 24, 216), (0, 0, bw, bh), border_radius=6)
-    surf.blit(bg, (bx, y_top))
-    pygame.draw.rect(surf, accent, rect, 2 if career_banner else 1, border_radius=6)
-    pygame.draw.rect(surf, accent, (bx + 4, y_top + 2, bw - 8, 2))
-
-    t1 = _render_fit(small_font, top_s, (244, 246, 252), bw - 16)
-    surf.blit(t1, (rect.centerx - t1.get_width() // 2, y_top + 5))
+    lab_f = ui_font(12)
+    clock_f = display_font(22)
+    mode_t = lab_f.render(mode_s.upper(), True, WHITE)
+    clock_t = clock_f.render(clock_s, True, INK)
+    arena_t = render_spaced(ui_font(10), ring_theme.upper(), DIM, 1)
+    mode_w = mode_t.get_width() + 30
+    clock_w = max(78, clock_t.get_width() + 30)
+    arena_w = min(170, arena_t.get_width() + 30)
+    top_h = 28
+    bw = mode_w + clock_w + arena_w - 16
+    sub_w = 0
     if sub_s:
-        s_col = (255, 224, 68) if career_banner else (152, 218, 248)
-        t2 = _render_fit(small_font, sub_s, s_col, bw - 16)
-        surf.blit(t2, (rect.centerx - t2.get_width() // 2, y_top + 21))
+        sub_w = min(460, max(bw, ui_font(11).size(sub_s.upper())[0] + 40))
+    total_w = max(bw, sub_w)
+    bx = WINDOW_W // 2 - bw // 2
+    bh = top_h + (20 if sub_s else 0)
+    rect = pygame.Rect(WINDOW_W // 2 - total_w // 2, y_top, total_w, bh)
+
+    surf.blit(_plate(bw, top_h, 10, False, (0, 0, 0, 90), grad=False), (bx + 3, y_top + 3))
+    surf.blit(_plate(bw, top_h, 10, False, (12, 12, 17, 230)), (bx, y_top))
+    mr = pygame.Rect(bx, y_top, mode_w, top_h)
+    _slant(surf, mr, ACCENT, 10)
+    surf.blit(mode_t, (mr.centerx - mode_t.get_width() // 2, mr.centery - mode_t.get_height() // 2))
+    cr = pygame.Rect(mr.right - 8, y_top, clock_w, top_h)
+    _slant(surf, cr, WHITE, 10)
+    surf.blit(clock_t, (cr.centerx - clock_t.get_width() // 2, cr.centery - clock_t.get_height() // 2))
+    ar = pygame.Rect(cr.right - 8, y_top, arena_w, top_h)
+    at = _render_fit(ui_font(10), ring_theme.upper(), DIM, arena_w - 26)
+    surf.blit(at, (ar.centerx - at.get_width() // 2, ar.centery - at.get_height() // 2))
+    pygame.draw.rect(surf, arena_acc, (ar.x + 10, y_top + top_h - 2, arena_w - 22, 2))
+
+    if sub_s:
+        sx = WINDOW_W // 2 - sub_w // 2
+        sy = y_top + top_h
+        surf.blit(_plate(sub_w, 20, 8, True, (6, 6, 9, 214), grad=False), (sx, sy))
+        s_col = GOLD if career_banner else (150, 216, 250)
+        if career_banner:
+            pygame.draw.rect(surf, GOLD, (sx + 8, sy + 19, sub_w - 16, 1))
+        t2 = _render_fit(ui_font(11), sub_s.upper(), s_col, sub_w - 28)
+        surf.blit(t2, (WINDOW_W // 2 - t2.get_width() // 2, sy + 10 - t2.get_height() // 2))
     return rect
 
 
@@ -388,48 +534,52 @@ def draw_match_hud(
         objective_line = event_banner
 
     # -------------------------------------------------------------------------
-    #  1. TAG TEAM (2v2): Legal Fighter Cards Top-Left/Right + Apron Partner Mini-Cards
+    #  1. TAG TEAM (2v2): Legal nameplates + apron partner strips
     # -------------------------------------------------------------------------
     if is_tag:
-        card_w = 304
+        card_w = 316
+        tiny = ui_font(10)
         for team_i in (0, 1):
             t_members = [w for w in wrestlers if w.team_id == team_i]
             legal = next((w for w in t_members if getattr(w, "is_legal", False)), t_members[0])
             partner = next((w for w in t_members if w is not legal), t_members[-1])
+            mirror = team_i == 1
             bx = 16 if team_i == 0 else (WINDOW_W - card_w - 16)
             crect = _draw_broadcast_fighter_card(
                 surf, legal, bx, 8, card_w, mini_heads, font, small_font,
-                right_align=(team_i == 1), extra_badge="LEGAL",
+                right_align=mirror, extra_badge="LEGAL",
             )
-            # Partner Apron Card cleanly below (shifted down slightly if Finisher ribbon is visible)
-            py = crect.bottom + (22 if legal.momentum >= 100.0 else 5)
-            prect = pygame.Rect(bx, py, card_w, 30)
+            py = crect.bottom + (24 if legal.momentum >= 100.0 else 5)
+            pw_full = card_w - 40
+            px0 = (bx + card_w - pw_full) if mirror else bx
+            prect = pygame.Rect(px0, py, pw_full, 28)
             tag_ready = bool(
                 partner.role == "apron"
                 and (near_tag_fn(legal) if near_tag_fn is not None else False)
                 and getattr(legal, "tag_cooldown", 0.0) <= 0.0
             )
             hot_ready = tag_ready and legal.damage >= 70.0
-            bg_p = pygame.Surface((card_w, 30), pygame.SRCALPHA)
-            pygame.draw.rect(bg_p, (14, 18, 28, 212), (0, 0, card_w, 30), border_radius=5)
-            surf.blit(bg_p, (bx, py))
-            bd_c = (255, 224, 64) if hot_ready else ((92, 236, 146) if tag_ready else ((72, 198, 255) if partner.role != "apron" else (86, 98, 122)))
-            pygame.draw.rect(surf, bd_c, prect, 2 if tag_ready else 1, border_radius=5)
+            surf.blit(_plate(pw_full, 28, 10, mirror, (10, 10, 14, 214)), prect.topleft)
+            bd_c = GOLD if hot_ready else ((92, 236, 146) if tag_ready else (P2_COL if partner.role != "apron" else (70, 72, 86)))
+            _slant(surf, prect, bd_c, 10, mirror, width=2 if tag_ready else 1)
 
             phead = mini_heads.get(partner.roster_id)
+            hx = (prect.right - 34) if mirror else (prect.x + 10)
             if phead is not None:
-                surf.blit(pygame.transform.scale(phead, (24, 24)), (bx + 4, py + 3))
-            px, pw = bx + 34, card_w - 42
+                surf.blit(pygame.transform.scale(phead, (22, 22)), (hx, py + 3))
+            tx0 = (prect.x + 16) if mirror else (prect.x + 38)
+            tw = pw_full - 56
             if hot_ready:
-                status_s, st_col = "HOT TAG READY!! [LB/E]", (255, 232, 78)
+                status_s, st_col = "HOT TAG READY!! [LB/E]", GOLD
             elif tag_ready:
                 status_s, st_col = "TAG READY! [LB/E]", (112, 246, 158)
             elif partner.role != "apron":
                 status_s, st_col = "PARTNER SAVE!", (112, 232, 255)
             else:
-                status_s, st_col = "APRON +HP", (142, 224, 168)
-            surf.blit(_render_fit(small_font, f"{partner.name} • {status_s}", st_col, pw), (px, py + 2))
-            draw_energy_bar(surf, px, py + 18, pw, 7, partner.damage)
+                status_s, st_col = "APRON +HP", (150, 214, 172)
+            lbl = _render_fit(tiny, f"{partner.name.upper()}  •  {status_s}", st_col, tw)
+            surf.blit(lbl, ((tx0 + tw - lbl.get_width()) if mirror else tx0, py + 2))
+            draw_energy_bar(surf, tx0, py + 17, tw, 6, partner.damage, mirror=mirror)
 
         bug = _draw_top_center_bug(
             surf, elapsed, match_mode, ring_theme, gauntlet_streak,
@@ -444,7 +594,7 @@ def draw_match_hud(
     #  2. SINGLES / LADDER / STEEL CAGE / NO DQ / CAREER / TRAINING (<=2 non-Rumble)
     # -------------------------------------------------------------------------
     if len(wrestlers) <= 2 and not is_rumble:
-        card_w = 324
+        card_w = 332
         if len(wrestlers) >= 1:
             _draw_broadcast_fighter_card(
                 surf, wrestlers[0], 16, 8, card_w, mini_heads, font, small_font,
@@ -483,7 +633,7 @@ def draw_match_hud(
         return f"#{st['entry_no']} ({st['eliminations']}K)"
 
     if hud_mode == "CLASSIC":
-        card_w = 312
+        card_w = 316
         _draw_broadcast_fighter_card(
             surf, p1_w, 16, 8, card_w, mini_heads, font, small_font,
             right_align=False, rumble_meta=_rumble_meta(p1_w),
@@ -503,74 +653,74 @@ def draw_match_hud(
             if ringout_count > 0:
                 _draw_ringout_pill(surf, ringout_count, bug.bottom + 6, font)
 
-        # Compact bottom-right/center micro-roster strip for 3+ fighters so EVERY fighter's health is visible!
         if len(wrestlers) >= 3:
             _draw_micro_roster_strip(surf, wrestlers, p1_w, tgt_w, small_font, is_rumble=is_rumble)
         return
 
     # F11: ALL FIGHTERS COMPACT TOP STRIP (3-6 Fighters & Rumble!)
     n = len(wrestlers)
-    gap = 6
+    gap = 4
     card_w = min(214, (WINDOW_W - 24 - (n - 1) * gap) // max(1, n))
-    card_h = 46
+    card_h = 48
     total_w = n * card_w + (n - 1) * gap
     start_x = (WINDOW_W - total_w) // 2
     cy = 6
+    t = pygame.time.get_ticks() / 1000.0
+    tiny = ui_font(10)
+    name_f = ui_font(12)
     for w in wrestlers:
         rect = pygame.Rect(start_x, cy, card_w, card_h)
         is_tgt = (w is tgt_w)
         is_locked = is_tgt and getattr(p1_w, "manual_target_lock", False)
-        bg_s = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
-        pygame.draw.rect(bg_s, (14, 18, 28, 220), (0, 0, card_w, card_h), border_radius=5)
-        surf.blit(bg_s, (start_x, cy))
-        border = (
-            (255, 214, 64) if w.control == "P1"
-            else ((72, 198, 252) if w.control == "P2"
-                  else ((244, 86, 72) if is_tgt else (76, 86, 108)))
+        surf.blit(_plate(card_w, card_h, 8, False, (12, 12, 17, 224)), rect.topleft)
+        role_c = (
+            P1_COL if w.control == "P1"
+            else (P2_COL if w.control == "P2" else (ACCENT if is_tgt else (70, 72, 86)))
         )
-        pygame.draw.rect(surf, border, rect, 2 if (w.control != "CPU" or is_tgt) else 1, border_radius=5)
-
+        # colour slab + portrait
+        slab = pygame.Rect(start_x, cy, 44, card_h)
+        _slant(surf, slab, tuple(int(c * 0.55) for c in w.color), 8)
+        _slant(surf, pygame.Rect(slab.right - 5, cy, 7, card_h), role_c, 8)
         head = mini_heads.get(w.roster_id)
         if head is not None:
-            surf.blit(head, (start_x + 4, cy + 7))
+            surf.blit(pygame.transform.scale(head, (32, 32)), (start_x + 6, cy + 8))
 
-        tx = start_x + 40
-        bar_w = card_w - 46
-        # Non-color prefix tag + fitted name (never brutally truncated mid-word!)
+        tx = start_x + 48
+        bar_w = card_w - 60
         tag_pref = "P1 " if w.control == "P1" else ("P2 " if w.control == "P2" else ("* " if is_locked else ("> " if is_tgt else "")))
         eno_s = f"#{getattr(w, 'rumble_entry_no', 0)} " if (is_rumble and getattr(w, "rumble_entry_no", 0) > 0) else ""
-        nm_col = (255, 236, 98) if w.control == "P1" else ((255, 168, 152) if is_tgt else (246, 248, 252))
-        nm = _render_fit(small_font, f"{tag_pref}{eno_s}{w.name}", nm_col, bar_w - 14)
+        nm_col = (255, 228, 92) if w.control == "P1" else ((255, 150, 140) if is_tgt else WHITE)
+        nm = _render_fit(name_f, f"{tag_pref}{eno_s}{w.name}".upper(), nm_col, bar_w - 10)
         surf.blit(nm, (tx, cy + 3))
 
         if w.fighting_spirit > 0:
-            dcx, dcy = start_x + card_w - 8, cy + 9
-            pygame.draw.polygon(surf, (255, 226, 76), [(dcx, dcy - 4), (dcx + 4, dcy), (dcx, dcy + 4), (dcx - 4, dcy)])
+            dcx, dcy = start_x + card_w - 12, cy + 10
+            pygame.draw.polygon(surf, GOLD, [(dcx, dcy - 4), (dcx + 4, dcy), (dcx, dcy + 4), (dcx - 4, dcy)])
 
-        draw_energy_bar(surf, tx, cy + 20, bar_w, 9, w.damage)
-        my = cy + 34
+        frac = max(0.0, min(1.0, (100.0 - float(w.damage)) / 100.0))
+        draw_energy_bar(surf, tx, cy + 21, bar_w, 8, w.damage, ghost=_ghost_frac(w, frac))
         has_badge_r = (w.momentum >= 100.0) or is_tgt
-        mom_w_all = max(24, bar_w - (36 if has_badge_r else 0))
-        pygame.draw.rect(surf, (10, 12, 16), (tx, my, mom_w_all, 5), border_radius=2)
-        m_col = (255, 224, 64) if w.momentum >= 100.0 else w.color
-        pygame.draw.rect(surf, m_col, (tx, my, int(mom_w_all * (w.momentum / 100.0)), 5), border_radius=2)
+        mom_w_all = max(24, bar_w - (34 if has_badge_r else 0))
+        _draw_momentum(surf, tx, cy + 35, mom_w_all, 5, w.momentum, w.color, t, False)
         if w.momentum >= 100.0:
-            ft = small_font.render("FIN!", True, (255, 232, 82))
-            surf.blit(ft, (start_x + card_w - ft.get_width() - 4, cy + 30))
+            ft = tiny.render("FIN!", True, GOLD)
+            surf.blit(ft, (start_x + card_w - ft.get_width() - 10, cy + 31))
         elif is_tgt:
-            tt = small_font.render("LOCK" if is_locked else "TGT", True, (255, 118, 102))
-            surf.blit(tt, (start_x + card_w - tt.get_width() - 4, cy + 30))
+            tt = tiny.render("LOCK" if is_locked else "TGT", True, (255, 118, 102))
+            surf.blit(tt, (start_x + card_w - tt.get_width() - 10, cy + 31))
+        pygame.draw.rect(surf, role_c, (start_x + 8, cy, card_w - 8, 2))
 
         start_x += card_w + gap
 
     if not is_rumble:
         mins = int(elapsed // 60)
         secs = int(elapsed % 60)
-        ctxt = small_font.render(f"{mins:02d}:{secs:02d}  |  {match_mode} ({n} MEN)  •  {ring_theme}  •  F11: CLASSIC HUD", True, (228, 234, 242))
-        pill = pygame.Rect(WINDOW_W // 2 - ctxt.get_width() // 2 - 12, 56, ctxt.get_width() + 24, 20)
-        pygame.draw.rect(surf, (12, 16, 24), pill, border_radius=4)
-        pygame.draw.rect(surf, (62, 74, 96), pill, 1, border_radius=4)
-        surf.blit(ctxt, (pill.x + 12, pill.y + 3))
+        ctxt = ui_font(11).render(f"{mins:02d}:{secs:02d}   {match_mode} ({n} MEN)  •  {ring_theme}  •  F11: CLASSIC HUD".upper(), True, WHITE)
+        pw = ctxt.get_width() + 36
+        pill = pygame.Rect(WINDOW_W // 2 - pw // 2, 58, pw, 20)
+        surf.blit(_plate(pw, 20, 8, False, (10, 10, 14, 226), grad=False), pill.topleft)
+        _slant(surf, pygame.Rect(pill.x, pill.y, 16, 20), ACCENT, 8)
+        surf.blit(ctxt, (pill.x + 22, pill.centery - ctxt.get_height() // 2))
         if ringout_count > 0:
             _draw_ringout_pill(surf, ringout_count, pill.bottom + 4, font)
 
@@ -583,38 +733,46 @@ def _draw_micro_roster_strip(
     small_font: pygame.font.Font,
     is_rumble: bool = False,
 ) -> None:
-    """Ultra-slim bottom-center status strip in CLASSIC multi-man mode so all 3-6 fighters stay readable."""
+    """Slim bottom-centre angled status chips in CLASSIC multi-man mode so all 3-6 fighters stay readable."""
     n = len(wrestlers)
-    pill_w = min(132, (WINDOW_W - 80) // max(1, n))
-    gap = 6
+    pill_w = min(136, (WINDOW_W - 80) // max(1, n))
+    gap = 4
     total_w = n * pill_w + (n - 1) * gap
     x0 = WINDOW_W // 2 - total_w // 2
     y0 = WINDOW_H - 48
+    tiny = ui_font(10)
     for i, w in enumerate(wrestlers):
         x = x0 + i * (pill_w + gap)
         r = pygame.Rect(x, y0, pill_w, 20)
-        bg = pygame.Surface((pill_w, 20), pygame.SRCALPHA)
-        pygame.draw.rect(bg, (10, 14, 22, 196), (0, 0, pill_w, 20), border_radius=4)
-        surf.blit(bg, (x, y0))
+        surf.blit(_plate(pill_w, 20, 7, False, (8, 8, 12, 210), grad=False), (x, y0))
         is_p1 = (w is p1_w)
         is_tgt = (w is tgt_w)
-        bd = (255, 214, 64) if is_p1 else ((244, 86, 72) if is_tgt else (64, 74, 96))
-        pygame.draw.rect(surf, bd, r, 2 if (is_p1 or is_tgt) else 1, border_radius=4)
+        bd = P1_COL if is_p1 else (ACCENT if is_tgt else (60, 62, 76))
+        _slant(surf, pygame.Rect(x, y0, 10, 20), bd, 7)
+        if is_p1 or is_tgt:
+            _slant(surf, r, bd, 7, width=1)
         pref = "P1 " if is_p1 else ("TGT " if is_tgt else (f"#{getattr(w, 'rumble_entry_no', 0)} " if is_rumble else ""))
-        lbl = _render_fit(small_font, f"{pref}{_short_wrestler_name(w.name)}", (255, 236, 108) if is_p1 else ((255, 168, 152) if is_tgt else (218, 226, 238)), pill_w - 42)
-        surf.blit(lbl, (x + 5, y0 + 3))
-        # Micro health pip bar on right side of pill
-        bx, bw = x + pill_w - 34, 29
-        pygame.draw.rect(surf, (18, 20, 28), (bx, y0 + 7, bw, 6), border_radius=2)
+        lbl = _render_fit(tiny, f"{pref}{_short_wrestler_name(w.name)}", (255, 228, 108) if is_p1 else ((255, 160, 148) if is_tgt else (220, 222, 234)), pill_w - 54)
+        surf.blit(lbl, (x + 13, y0 + 10 - lbl.get_height() // 2))
+        bx, bw = x + pill_w - 38, 28
         frac = max(0.0, (100.0 - float(w.damage)) / 100.0)
-        hp_c = (72, 224, 118) if frac > 0.55 else ((244, 198, 48) if frac > 0.28 else (236, 66, 62))
-        if int(bw * frac) > 0:
-            pygame.draw.rect(surf, hp_c, (bx, y0 + 7, int(bw * frac), 6), border_radius=2)
+        _slant(surf, pygame.Rect(bx, y0 + 7, bw, 6), (30, 30, 38), 3)
+        fw = int(bw * frac)
+        if fw > 3:
+            _slant(surf, pygame.Rect(bx, y0 + 7, fw, 6), _ease_col(frac), 3)
 
 
 def _draw_ringout_pill(surf: pygame.Surface, ringout_count: int, y: int, font: pygame.font.Font) -> None:
-    txt = font.render(f"RING-OUT COUNT:  {ringout_count} / 10", True, (255, 138, 108))
-    pill = pygame.Rect(WINDOW_W // 2 - txt.get_width() // 2 - 14, y, txt.get_width() + 28, 24)
-    pygame.draw.rect(surf, (38, 12, 16), pill, border_radius=5)
-    pygame.draw.rect(surf, (244, 88, 72), pill, 2, border_radius=5)
-    surf.blit(txt, (pill.x + 14, pill.y + 3))
+    lab = ui_font(11).render("RING-OUT", True, WHITE)
+    cnt = display_font(20).render(f"{ringout_count} / 10", True, WHITE)
+    w = lab.get_width() + cnt.get_width() + 52
+    pill = pygame.Rect(WINDOW_W // 2 - w // 2, y, w, 26)
+    surf.blit(_plate(w, 26, 10, False, (30, 6, 10, 230), grad=False), pill.topleft)
+    chip = pygame.Rect(pill.x, y, lab.get_width() + 24, 26)
+    _slant(surf, chip, ACCENT, 10)
+    surf.blit(lab, (chip.centerx - lab.get_width() // 2, chip.centery - lab.get_height() // 2))
+    surf.blit(cnt, (chip.right + 8, pill.centery - cnt.get_height() // 2))
+    # 10-step progress ticks
+    for k in range(10):
+        c = ACCENT if k < ringout_count else (70, 40, 44)
+        pygame.draw.rect(surf, c, (pill.x + 12 + k * ((w - 24) // 10), pill.bottom - 3, (w - 24) // 10 - 2, 2))

@@ -65,9 +65,26 @@ NECK_LOOK_SHARE = 0.38
 THORAX_LOOK_SHARE = 0.12
 
 
+_np_cross = np.cross
+_np_norm = np.linalg.norm
+
+
+def _cross(a, b, *args, **kwargs):
+    """Fast 3-vector cross product (the solver's hot path); defers to numpy for anything else."""
+    if args or kwargs or np.ndim(a) != 1 or np.ndim(b) != 1:
+        return _np_cross(a, b, *args, **kwargs)
+    return np.array((a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]))
+
+
+def _norm(v, *args, **kwargs):
+    if args or kwargs or np.ndim(v) != 1:
+        return _np_norm(v, *args, **kwargs)
+    return math.sqrt(float(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])) if len(v) == 3 else _np_norm(v)
+
+
 def _unit(v):
     v = np.asarray(v, dtype=np.float64)
-    n = float(np.linalg.norm(v))
+    n = float(_norm(v))
     return v / n if n > 1e-9 else np.array((0.0, 0.0, 1.0), dtype=np.float64)
 
 
@@ -75,19 +92,19 @@ def _perp(v, axis):
     v = np.asarray(v, dtype=np.float64)
     axis = _unit(axis)
     p = v - float(v @ axis) * axis
-    n = float(np.linalg.norm(p))
+    n = float(_norm(p))
     if n < 1e-6:
         alt = np.array((1.0, 0.0, 0.0)) if abs(axis[0]) < 0.9 else np.array((0.0, 1.0, 0.0))
         p = alt - float(alt @ axis) * axis
-        n = float(np.linalg.norm(p))
+        n = float(_norm(p))
     return p / max(n, 1e-9)
 
 
 def _frame(right, fwd, up):
     u = _unit(up)
     r = _perp(right, u)
-    f = _unit(np.cross(u, r))
-    r = _unit(np.cross(f, u))
+    f = _unit(_cross(u, r))
+    r = _unit(_cross(f, u))
     return np.column_stack([r, f, u])
 
 
@@ -99,7 +116,7 @@ def _swing(a, b):
     if c < -0.999999:
         axis = _perp(np.array((1.0, 0.0, 0.0)), a)
         return 2.0 * np.outer(axis, axis) - np.eye(3)
-    v = np.cross(a, b)
+    v = _cross(a, b)
     K = np.array(((0.0, -v[2], v[1]), (v[2], 0.0, -v[0]), (-v[1], v[0], 0.0)))
     return np.eye(3) + K + (K @ K) / (1.0 + c)
 
@@ -139,7 +156,7 @@ def _mat3_to_quat(R):
         y = (R[1, 2] + R[2, 1]) / s
         z = 0.25 * s
     q = np.array((w, x, y, z), dtype=np.float64)
-    n = float(np.linalg.norm(q))
+    n = float(_norm(q))
     return q / n if n > 1e-12 else np.array((1.0, 0.0, 0.0, 0.0), dtype=np.float64)
 
 
@@ -167,7 +184,7 @@ def _rot_slerp(R0, R1, t):
         dot = -dot
     if dot > 0.9995:
         q = q0 + t * (q1 - q0)
-        q /= max(1e-12, float(np.linalg.norm(q)))
+        q /= max(1e-12, float(_norm(q)))
         return _quat_to_mat3(q)
     theta_0 = math.acos(max(-1.0, min(1.0, dot)))
     sin_0 = math.sin(theta_0)
@@ -180,7 +197,7 @@ def _solve_two_bone_ik(root, target, l1, l2, pole_dir):
     root = np.asarray(root, dtype=np.float64)
     target = np.asarray(target, dtype=np.float64)
     d = target - root
-    dist = float(np.linalg.norm(d))
+    dist = float(_norm(d))
     max_r = max(1e-3, (l1 + l2) * 0.992)
     min_r = max(0.5, abs(l1 - l2) + 0.25)
     clamped = max(min_r, min(max_r, dist))
@@ -205,22 +222,22 @@ def _pose_frames_from_game_joints(J, look=None):
     pelvis, chest, neck, head = v["pelvis"], v["chest"], v["neck"], v["head"]
     up_spine = _unit(neck - pelvis)
     hip_r = _unit(v["hipR"] - v["hipL"])
-    Fp = _frame(hip_r, np.cross(up_spine, hip_r), up_spine)
+    Fp = _frame(hip_r, _cross(up_spine, hip_r), up_spine)
     sh_r = _unit(v["shR"] - v["shL"])
     up_chest = _unit(neck - chest)
-    Fc = _frame(sh_r, np.cross(up_chest, sh_r), up_chest)
+    Fc = _frame(sh_r, _cross(up_chest, sh_r), up_chest)
     if look is not None:
         look_v = _unit(look)
         head_up = _unit(Fc[:, 2] * 0.45 + np.array((0.0, 0.0, 0.55)))
         head_fwd = _perp(look_v, head_up)
         pitch = float(np.clip(look_v[2], -0.35, 0.35))
         head_fwd = _unit(head_fwd + np.array((0.0, 0.0, pitch)))
-        head_right = _unit(np.cross(head_fwd, head_up))
-        head_up = _unit(np.cross(head_right, head_fwd))
+        head_right = _unit(_cross(head_fwd, head_up))
+        head_up = _unit(_cross(head_right, head_fwd))
         Fh = np.column_stack([head_right, head_fwd, head_up])
     else:
         up_h = _unit(head - neck)
-        Fh = _frame(Fc[:, 0], np.cross(up_h, Fc[:, 0]), up_h)
+        Fh = _frame(Fc[:, 0], _cross(up_h, Fc[:, 0]), up_h)
     return v, Fp, Fc, Fh
 
 
@@ -259,7 +276,7 @@ def _batch_mat3_to_quat(R):
         q[m3, 1] = (R[m3, 0, 2] + R[m3, 2, 0]) / s
         q[m3, 2] = (R[m3, 1, 2] + R[m3, 2, 1]) / s
         q[m3, 3] = 0.25 * s
-    norms = np.linalg.norm(q, axis=1, keepdims=True)
+    norms = _norm(q, axis=1, keepdims=True)
     return np.where(norms > 1e-12, q / np.maximum(norms, 1e-12), np.array((1.0, 0.0, 0.0, 0.0)))
 
 
@@ -289,7 +306,7 @@ def skin_mats_to_dual_quats(mats):
     """
     R = mats[:, :3, :3].astype(np.float64)
     t = mats[:, :3, 3].astype(np.float64)
-    sc = np.linalg.norm(R[:, :, 0], axis=1)
+    sc = _norm(R[:, :, 0], axis=1)
     sc = np.where(sc > 1e-6, sc, 1.0)
     R_unit = R / sc[:, None, None]
     q_wxyz = _batch_mat3_to_quat(R_unit)
@@ -335,8 +352,8 @@ def blend_skin_mats(mats_a, mats_b, alpha):
         return mats_b
     Ra = mats_a[:, :3, :3].astype(np.float64)
     Rb = mats_b[:, :3, :3].astype(np.float64)
-    sa = np.linalg.norm(Ra[:, :, 0], axis=1)
-    sb = np.linalg.norm(Rb[:, :, 0], axis=1)
+    sa = _norm(Ra[:, :, 0], axis=1)
+    sb = _norm(Rb[:, :, 0], axis=1)
     sa = np.where(sa > 1e-9, sa, 1.0)
     sb = np.where(sb > 1e-9, sb, 1.0)
     qa = _batch_mat3_to_quat(Ra / sa[:, None, None])
@@ -351,7 +368,7 @@ def blend_skin_mats(mats_a, mats_b, alpha):
     s0 = np.where(linear, 1.0 - a, np.sin((1.0 - a) * theta) / sin_t)
     s1 = np.where(linear, a, np.sin(a * theta) / sin_t)
     q = s0[:, None] * qa + s1[:, None] * qb
-    qn = np.linalg.norm(q, axis=1, keepdims=True)
+    qn = _norm(q, axis=1, keepdims=True)
     q = q / np.maximum(qn, 1e-12)
     scale = sa * (1.0 - a) + sb * a
     R = _batch_quat_to_mat3(q) * scale[:, None, None]
@@ -371,10 +388,10 @@ class RuntimeRigSolver:
         self.Fp0 = np.eye(3, dtype=np.float64)
         self.Fc0 = np.eye(3, dtype=np.float64)
         self.Fh0 = np.eye(3, dtype=np.float64)
-        self.len_thigh = float(np.linalg.norm(j["l-knee"] - j["l-upper-leg"]))
-        self.len_calf = float(np.linalg.norm(j["l-ankle"] - j["l-knee"]))
-        self.len_upperarm = float(np.linalg.norm(j["l-elbow"] - j["l-shoulder"]))
-        self.len_lowerarm = float(np.linalg.norm(j["l-hand"] - j["l-elbow"]))
+        self.len_thigh = float(_norm(j["l-knee"] - j["l-upper-leg"]))
+        self.len_calf = float(_norm(j["l-ankle"] - j["l-knee"]))
+        self.len_upperarm = float(_norm(j["l-elbow"] - j["l-shoulder"]))
+        self.len_lowerarm = float(_norm(j["l-hand"] - j["l-elbow"]))
         self.hip_off = {"L": j["l-upper-leg"] - j["pelvis"], "R": j["r-upper-leg"] - j["pelvis"]}
         self.clav_off = {"L": j["l-clavicle"] - j["spine-1"], "R": j["r-clavicle"] - j["spine-1"]}
         self.sh_from_clav = {"L": j["l-shoulder"] - j["l-clavicle"], "R": j["r-shoulder"] - j["r-clavicle"]}
@@ -410,8 +427,8 @@ class RuntimeRigSolver:
             if not (keep_tuck and sd == base_props.get("mitt")):
                 h_fwd = _unit(R_h @ d_fwd0)
                 h_th = _unit(R_h @ d_th0)
-                h_palm = _unit(np.cross(h_fwd, h_th) if sd == "L" else np.cross(h_th, h_fwd))
-                h_x = _unit(np.cross(h_fwd, h_palm))
+                h_palm = _unit(_cross(h_fwd, h_th) if sd == "L" else _cross(h_th, h_fwd))
+                h_x = _unit(_cross(h_fwd, h_palm))
                 glove_rot[sd] = np.column_stack([h_x, h_fwd, h_palm])
         pout["hand_world"] = hand_world
         pout["hand_rot"] = hand_rot
@@ -504,11 +521,11 @@ class RuntimeRigSolver:
         ank_cur = Mf[:3, :3] @ ank_0 + Mf[:3, 3]
         tgt = ank_cur * (1.0 - b) + np.asarray(target_ankle_fig, dtype=np.float64) * b
         # Guard: if target is way beyond leg reach, blend smoothly to reachable distance
-        if float(np.linalg.norm(tgt - hip_p)) > (self.len_thigh + self.len_calf) * 1.18:
+        if float(_norm(tgt - hip_p)) > (self.len_thigh + self.len_calf) * 1.18:
             return bones
 
         pole = knee_cur - 0.5 * (hip_p + ank_cur)
-        if float(np.linalg.norm(pole)) < 0.8:
+        if float(_norm(pole)) < 0.8:
             pole = Mp[:3, 1]
         knee_p, ank_p = _solve_two_bone_ik(hip_p, tgt, self.len_thigh, self.len_calf, pole)
 
@@ -583,7 +600,7 @@ class RuntimeRigSolver:
         mats["head"] = _affine(R_head, j0["head"], P_head)
 
         # 2. Legs
-        game_leg_len = float(np.linalg.norm(v["knL"] - v["hipL"]) + np.linalg.norm(v["anL"] - v["knL"]))
+        game_leg_len = float(_norm(v["knL"] - v["hipL"]) + _norm(v["anL"] - v["knL"]))
         leg_scale = (self.len_thigh + self.len_calf) / max(1e-3, game_leg_len)
         foot_min_z = 999.0
         for sd, ms in (("L", "l"), ("R", "r")):
@@ -591,7 +608,7 @@ class RuntimeRigSolver:
             an_target = hip_p + (v["an" + sd] - v["hip" + sd]) * leg_scale
             mid_g = 0.5 * (v["hip" + sd] + v["an" + sd])
             kn_pole = v["kn" + sd] - mid_g
-            if float(np.linalg.norm(kn_pole)) < 0.8:
+            if float(_norm(kn_pole)) < 0.8:
                 kn_pole = Fp[:, 1]
             knee_p, ank_p = _solve_two_bone_ik(hip_p, an_target, self.len_thigh, self.len_calf, kn_pole)
             d0_t = _unit(j0[f"{ms}-knee"] - j0[f"{ms}-upper-leg"])
@@ -602,14 +619,14 @@ class RuntimeRigSolver:
             mats[f"calf_{ms}"] = _affine(R_calf, j0[f"{ms}-knee"], knee_p)
             g_foot_dir = v["to" + sd] - v["an" + sd]
             foot_fwd = np.array((g_foot_dir[0], g_foot_dir[1], 0.0), dtype=np.float64)
-            if float(np.linalg.norm(foot_fwd)) < 0.2:
+            if float(_norm(foot_fwd)) < 0.2:
                 foot_fwd = np.array((Fp[0, 1], Fp[1, 1], 0.0), dtype=np.float64)
             foot_fwd = _unit(foot_fwd)
-            pitch_z = float(np.clip(g_foot_dir[2] / max(1e-3, float(np.linalg.norm(g_foot_dir))), -0.55, 0.45))
+            pitch_z = float(np.clip(g_foot_dir[2] / max(1e-3, float(_norm(g_foot_dir))), -0.55, 0.45))
             if abs(g_foot_dir[2] + 1.2) > 0.6:
                 foot_fwd = _unit(foot_fwd + np.array((0.0, 0.0, pitch_z + 0.18)))
             foot_up = _perp(np.array((0.0, 0.0, 1.0)), foot_fwd)
-            foot_r = _unit(np.cross(foot_fwd, foot_up))
+            foot_r = _unit(_cross(foot_fwd, foot_up))
             R_foot = np.column_stack([foot_r, foot_fwd, foot_up])
             mats[f"foot_{ms}"] = _affine(R_foot, j0[f"{ms}-ankle"], ank_p)
             ball_p = ank_p + R_foot @ (j0[f"{ms}-foot-1"] - j0[f"{ms}-ankle"])
@@ -620,7 +637,7 @@ class RuntimeRigSolver:
         props_out = dict(props or {})
         has_bat = "bat" in props_out and props_out["bat"] is not None
         chest_shift = P_s1 - v["chest"]
-        game_arm_len = float(np.linalg.norm(v["elL"] - v["shL"]) + np.linalg.norm(v["haL"] - v["elL"]))
+        game_arm_len = float(_norm(v["elL"] - v["shL"]) + _norm(v["haL"] - v["elL"]))
         arm_scale = (self.len_upperarm + self.len_lowerarm) / max(1e-3, game_arm_len)
 
         mitt_side = props_out.get("mitt")
@@ -630,7 +647,7 @@ class RuntimeRigSolver:
             and mitt_side in ("L", "R")
             and ball_side in ("L", "R")
             and mitt_side != ball_side
-            and float(np.linalg.norm(v["haL"] - v["haR"])) < 11.5
+            and float(_norm(v["haL"] - v["haR"])) < 11.5
         )
         if pitcher_hand_in_glove:
             props_out["ball_in_glove"] = True
@@ -641,9 +658,9 @@ class RuntimeRigSolver:
             g_grip, g_bdir = props_out["bat"]
             bat_dir_world = _unit(g_bdir)
             g_grip_orig = np.asarray(g_grip, dtype=np.float64)
-            bot_sd = "L" if (np.linalg.norm(v["haL"] - g_grip_orig) <= np.linalg.norm(v["haR"] - g_grip_orig)) else "R"
+            bot_sd = "L" if (_norm(v["haL"] - g_grip_orig) <= _norm(v["haR"] - g_grip_orig)) else "R"
             top_sd = "R" if bot_sd == "L" else "L"
-            top_sep = float(np.linalg.norm(v["ha" + top_sd] - (g_grip_orig + bat_dir_world * 3.05)))
+            top_sep = float(_norm(v["ha" + top_sd] - (g_grip_orig + bat_dir_world * 3.05)))
             one_hand_bat = bool(props_out.get("one_hand")) or top_sep > 6.5
             grip_bot_palm = np.asarray(g_grip, dtype=np.float64) + chest_shift
             rel_g = grip_bot_palm - P_s1
@@ -656,7 +673,7 @@ class RuntimeRigSolver:
                 chk = ((bot_sd, grip_bot_palm),) if one_hand_bat else ((bot_sd, grip_bot_palm), (top_sd, grip_top_palm))
                 for sd_chk, p_chk in chk:
                     d_sh = p_chk - sh_est[sd_chk]
-                    dist_sh = float(np.linalg.norm(d_sh))
+                    dist_sh = float(_norm(d_sh))
                     if dist_sh > max_palm_reach:
                         grip_bot_palm = grip_bot_palm - d_sh * ((dist_sh - max_palm_reach) / dist_sh)
             grip_top_palm = grip_bot_palm + bat_dir_world * 3.05
@@ -670,8 +687,8 @@ class RuntimeRigSolver:
 
             h0_fwd = _unit(j0[f"{ms}-finger-3-1"] - j0[f"{ms}-hand"])
             h0_thumb = _unit(j0[f"{ms}-finger-2-1"] - j0[f"{ms}-finger-5-1"])
-            h0_palm = _unit(np.cross(h0_fwd, h0_thumb) if sd == "L" else np.cross(h0_thumb, h0_fwd))
-            h0_x = _unit(np.cross(h0_fwd, h0_palm))
+            h0_palm = _unit(_cross(h0_fwd, h0_thumb) if sd == "L" else _cross(h0_thumb, h0_fwd))
+            h0_x = _unit(_cross(h0_fwd, h0_palm))
             R_h0_basis = np.column_stack([h0_x, h0_fwd, h0_palm])
             palm_off_rest = h0_fwd * 3.15 + h0_palm * 1.05
 
@@ -681,8 +698,8 @@ class RuntimeRigSolver:
                 raw_f = (palm_target - sh_base) * 0.65 + (palm_target - el_est) * 0.35
                 h_fwd_bat = _perp(raw_f, bat_dir_world)
                 h_thumb_bat = bat_dir_world
-                h_palm_bat = _unit(np.cross(h_fwd_bat, h_thumb_bat) if sd == "L" else np.cross(h_thumb_bat, h_fwd_bat))
-                h_x_bat = _unit(np.cross(h_fwd_bat, h_palm_bat))
+                h_palm_bat = _unit(_cross(h_fwd_bat, h_thumb_bat) if sd == "L" else _cross(h_thumb_bat, h_fwd_bat))
+                h_x_bat = _unit(_cross(h_fwd_bat, h_palm_bat))
                 R_hand_target = np.column_stack([h_x_bat, h_fwd_bat, h_palm_bat]) @ R_h0_basis.T
                 ha_target = palm_target - R_hand_target @ palm_off_rest
             elif pitcher_hand_in_glove and sd == ball_side and mitt_side in hand_world:
@@ -715,7 +732,7 @@ class RuntimeRigSolver:
                 if -16.0 < float(rel_e @ Fc[:, 2]) < 6.0 and float(rel_e @ Fc[:, 1]) < min_ey:
                     el_g = el_g + Fc[:, 1] * (min_ey - float(rel_e @ Fc[:, 1]))
             el_pole = el_g - 0.5 * (sh_p + ha_target)
-            if float(np.linalg.norm(el_pole)) < 0.8:
+            if float(_norm(el_pole)) < 0.8:
                 el_pole = Fc[:, 0] * sg - Fc[:, 2] * 0.8
             el_p, ha_p = _solve_two_bone_ik(sh_p, ha_target, self.len_upperarm, self.len_lowerarm, el_pole)
             if on_bat and not one_hand_bat:
@@ -737,7 +754,7 @@ class RuntimeRigSolver:
                 R_hand = R_hand_target
                 fore_n = _perp(R_fore @ h0_palm, d1_f)
                 hand_n = _perp(R_hand @ h0_palm, d1_f)
-                tw_ang = math.atan2(float(np.cross(fore_n, hand_n) @ d1_f), float(np.clip(fore_n @ hand_n, -1.0, 1.0)))
+                tw_ang = math.atan2(float(_cross(fore_n, hand_n) @ d1_f), float(np.clip(fore_n @ hand_n, -1.0, 1.0)))
                 # RC47: Spread forearm twist cleanly across upperarm (16%) & lowerarm (58%) to wrist (100%)
                 R_up = _rodrigues(d1_u, tw_ang * UPPERARM_TWIST_SHARE) @ R_up
                 R_fore = _rodrigues(d1_f, tw_ang * FOREARM_TWIST_SHARE) @ R_fore
@@ -747,20 +764,20 @@ class RuntimeRigSolver:
                 # RC47: Gentle pronation/supination twist distribution on non-bat athletic arms
                 up_n = _perp(R_up @ h0_palm, d1_f)
                 fo_n = _perp(R_fore @ h0_palm, d1_f)
-                tw_nat = math.atan2(float(np.cross(up_n, fo_n) @ d1_f), float(np.clip(up_n @ fo_n, -1.0, 1.0)))
+                tw_nat = math.atan2(float(_cross(up_n, fo_n) @ d1_f), float(np.clip(up_n @ fo_n, -1.0, 1.0)))
                 R_fore = _rodrigues(d1_f, -tw_nat * 0.30) @ R_fore
             mats[f"upperarm_{ms}"] = _affine(R_up, j0[f"{ms}-shoulder"], sh_p)
             mats[f"lowerarm_{ms}"] = _affine(R_fore, j0[f"{ms}-elbow"], el_p)
 
             h_fwd = _unit(R_hand @ (j0[f"{ms}-finger-3-1"] - j0[f"{ms}-hand"]))
             h_thumb_dir = _unit(R_hand @ (j0[f"{ms}-finger-2-1"] - j0[f"{ms}-finger-5-1"]))
-            h_palm = _unit(np.cross(h_fwd, h_thumb_dir) if sd == "L" else np.cross(h_thumb_dir, h_fwd))
-            h_x = _unit(np.cross(h_fwd, h_palm))
+            h_palm = _unit(_cross(h_fwd, h_thumb_dir) if sd == "L" else _cross(h_thumb_dir, h_fwd))
+            h_x = _unit(_cross(h_fwd, h_palm))
             glove_rot[sd] = np.column_stack([h_x, h_fwd, h_palm])
             if pitcher_hand_in_glove and sd == mitt_side:
                 g_y = _unit(Fc[:, 2] * 0.72 + Fc[:, 0] * (-sg * 0.62) + Fc[:, 1] * 0.30)
                 g_z = _perp(-Fc[:, 1] * 0.88 + Fc[:, 0] * (-sg * 0.42) - Fc[:, 2] * 0.15, g_y)
-                g_x = _unit(np.cross(g_y, g_z))
+                g_x = _unit(_cross(g_y, g_z))
                 glove_rot[sd] = np.column_stack([g_x, g_y, g_z])
 
             if mitt_side == sd or (pitcher_hand_in_glove and sd == ball_side):
@@ -827,7 +844,7 @@ class RuntimeRigSolver:
             else:
                 top_palm = palm_world[top_sd]
                 span = top_palm - bot_palm
-                bat_dir = _unit(bat_dir_world * 0.85 + _unit(span) * 0.15) if float(np.linalg.norm(span)) > 1.5 else bat_dir_world
+                bat_dir = _unit(bat_dir_world * 0.85 + _unit(span) * 0.15) if float(_norm(span)) > 1.5 else bat_dir_world
                 props_out["bat_world"] = (0.5 * (bot_palm + top_palm) - bat_dir * 1.525, bat_dir)
 
         props_out["hand_world"] = hand_world

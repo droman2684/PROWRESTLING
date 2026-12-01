@@ -609,6 +609,7 @@ class WrestlingRing:
         self.debris: list[DebrisParticle] = []
         self.rope_flex = {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
         self.rope_vel = {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
+        self.rope_contact_t = {"left": 0.5, "right": 0.5, "top": 0.5, "bottom": 0.5}
         self.mat_bounce = 0.0
         self.mat_bounce_vel = 0.0
         # Classic 1980s/90s WWF Big Blue Steel Cage & Tag Team flags!
@@ -777,6 +778,7 @@ class WrestlingRing:
         for k in self.rope_flex:
             self.rope_flex[k] = 0.0
             self.rope_vel[k] = 0.0
+            self.rope_contact_t[k] = 0.5
 
     def bounds_at_y(self, y: float) -> tuple[float, float]:
         t = max(0.0, min(1.0, (y - MAT_TL[1]) / (MAT_BL[1] - MAT_TL[1])))
@@ -804,14 +806,14 @@ class WrestlingRing:
         return ""
 
     def y_depth_scale(self, y: float, outside_ring: bool = False) -> float:
-        """True 3/4 Perspective Ring Depth Scale (0.90x at back ropes -> 1.06x at front ropes, quantized crisp!)."""
+        """Matched 3/4 Perspective Ring Depth Scale (0.85x back ropes -> 1.11x front ropes, matching mat's 1.31x taper!)."""
         if outside_ring:
             t = max(0.0, min(1.0, (y - 260.0) / 410.0))
-            raw = 0.90 + 0.18 * t
+            raw = 0.86 + 0.26 * t
         else:
             t = max(0.0, min(1.0, (y - self.min_y) / max(1.0, self.max_y - self.min_y)))
-            raw = 0.90 + 0.16 * t
-        return round(raw * 25.0) / 25.0
+            raw = 0.85 + 0.26 * t
+        return round(raw * 50.0) / 50.0
 
     def clamp_ringside(self, x: float, y: float) -> tuple[float, float]:
         """Full 4-Sided Walkable Ringside Floor (Left Side by Steps, Front by Table/Chair, Right Side!)."""
@@ -902,8 +904,21 @@ class WrestlingRing:
     def max_y(self) -> float:
         return MAT_BL[1] - 24.0
 
-    def trigger_rope_bounce(self, side: str, strength: float = 28.0) -> None:
+    def trigger_rope_bounce(
+        self,
+        side: str,
+        strength: float = 28.0,
+        world_y: float | None = None,
+        world_x: float | None = None,
+    ) -> None:
         self.rope_vel[side] += strength
+        if side in ("left", "right") and world_y is not None:
+            t = (float(world_y) - MAT_TL[1]) / max(1.0, float(MAT_BL[1] - MAT_TL[1]))
+            self.rope_contact_t[side] = max(0.18, min(0.82, t))
+        elif side in ("top", "bottom") and world_x is not None:
+            x0, x1 = (MAT_TL[0], MAT_TR[0]) if side == "top" else (MAT_BL[0], MAT_BR[0])
+            t = (float(world_x) - x0) / max(1.0, float(x1 - x0))
+            self.rope_contact_t[side] = max(0.18, min(0.82, t))
 
     def trigger_mat_bounce(self, strength: float = 95.0) -> None:
         """Spring-loaded ring canvas bounce on heavy body slams, suplexes, piledrivers & falls!"""
@@ -2145,6 +2160,18 @@ class WrestlingRing:
                 elif pad_logo == "shield_gold":
                     pygame.draw.polygon(surf, (244, 204, 48), [(mcx - 3, mcy - 3), (mcx + 3, mcy - 3), (mcx + 3, mcy + 1), (mcx, mcy + 3), (mcx - 3, mcy + 1)], 1)
 
+    @staticmethod
+    def _rope_bend(t: float, peak_t: float = 0.5) -> float:
+        """Smooth localized elastic rope deflection peaking at `peak_t` and pinned to 0 at turnbuckles."""
+        if t <= 0.0 or t >= 1.0:
+            return 0.0
+        pt = max(0.15, min(0.85, peak_t))
+        if abs(pt - 0.5) < 0.01:
+            return math.sin(t * math.pi)
+        if t <= pt:
+            return math.sin((t / pt) * (math.pi * 0.5))
+        return math.sin(((1.0 - t) / (1.0 - pt)) * (math.pi * 0.5))
+
     def _draw_rope(
         self,
         surf: pygame.Surface,
@@ -2154,13 +2181,19 @@ class WrestlingRing:
         bow_dx: float = 0.0,
         bow_dy: float = 0.0,
         thickness: int = 7,
+        peak_t: float = 0.5,
+        t_range: tuple[float, float] = (0.0, 1.0),
     ) -> None:
         main_col, dark_col, spec_col = colors
-        steps = 24
+        t0, t1 = max(0.0, float(t_range[0])), min(1.0, float(t_range[1]))
+        if t1 <= t0 + 1e-4:
+            return
+        span = t1 - t0
+        steps = max(4, int(round(24 * span)))
         pts = []
         for i in range(steps + 1):
-            t = i / steps
-            bend = math.sin(t * math.pi)
+            t = t0 + span * (i / float(steps))
+            bend = self._rope_bend(t, peak_t)
             x = p0[0] + (p1[0] - p0[0]) * t + bow_dx * bend
             y = p0[1] + (p1[1] - p0[1]) * t + bow_dy * bend
             pts.append((int(round(x)), int(round(y))))
@@ -2175,12 +2208,42 @@ class WrestlingRing:
             n_twists = max(8, int(dist / (9 if thickness <= 4 else 16)))
             for k in range(1, n_twists):
                 t = k / float(n_twists)
-                bend = math.sin(t * math.pi)
+                if t < t0 or t > t1:
+                    continue
+                bend = self._rope_bend(t, peak_t)
                 rx = int(round(p0[0] + (p1[0] - p0[0]) * t + bow_dx * bend))
                 ry = int(round(p0[1] + (p1[1] - p0[1]) * t + bow_dy * bend))
                 d = max(1, thickness // 2)
                 pygame.draw.line(surf, dark_col, (rx - 1, ry - d), (rx + 2, ry + d), 1)
                 pygame.draw.line(surf, spec_col, (rx + 1, ry - d), (rx + 3, ry + d - 1), 1)
+
+    def draw_side_rope_slice_32(
+        self,
+        surf: pygame.Surface,
+        side: str,
+        t0: float,
+        t1: float,
+    ) -> None:
+        """Draw one depth-ordered segment [t0..t1] of the left or right sloped ropes for true 3D occlusion."""
+        my = int(round(self.mat_bounce * 0.5))
+        tl = (MAT_TL[0] // 2, MAT_TL[1] // 2 + my)
+        tr = (MAT_TR[0] // 2, MAT_TR[1] // 2 + my)
+        bl = (MAT_BL[0] // 2, MAT_BL[1] // 2 + my)
+        br = (MAT_BR[0] // 2, MAT_BR[1] // 2 + my)
+        if side == "left":
+            bow = -self.rope_flex["left"] * 0.5
+            pk = self.rope_contact_t.get("left", 0.5)
+            for offset, colors in zip(ROPE_OFFSETS, self.rope_colors):
+                y_b = tl[1] - int(round(offset * 0.42))
+                y_f = bl[1] - int(round(offset * 0.50))
+                self._draw_rope(surf, (tl[0] + 5, y_b), (bl[0] + 6, y_f), colors, bow, 0.0, 3, peak_t=pk, t_range=(t0, t1))
+        else:
+            bow = self.rope_flex["right"] * 0.5
+            pk = self.rope_contact_t.get("right", 0.5)
+            for offset, colors in zip(ROPE_OFFSETS, self.rope_colors):
+                y_b = tr[1] - int(round(offset * 0.42))
+                y_f = br[1] - int(round(offset * 0.50))
+                self._draw_rope(surf, (tr[0] - 5, y_b), (br[0] - 6, y_f), colors, bow, 0.0, 3, peak_t=pk, t_range=(t0, t1))
 
     def draw_back(self, surf: pygame.Surface, crowd_fx=None) -> None:
         my = int(round(self.mat_bounce))
@@ -2248,21 +2311,35 @@ class WrestlingRing:
             return out.convert_alpha() if has_alpha else out.convert()
         return out
 
-    def draw_back_32(self, surf: pygame.Surface, crowd_fx=None) -> None:
-        """Render arena crowd, realistic or procedural ring plate, dynamic back posts & flexing ropes onto 640x360."""
+    def draw_back_32(
+        self,
+        surf: pygame.Surface,
+        crowd_fx=None,
+        cam_dx: float = 0.0,
+        cam_dy: float = 0.0,
+        draw_side_ropes: bool = True,
+    ) -> None:
+        """Render multi-plane parallax arena crowd, ring plate, dynamic back posts & flexing ropes onto 640x360."""
         my = int(round(self.mat_bounce * 0.5))
         surf.fill((12, 14, 18))
         bob = (crowd_fx.crowd_bob_y // 3) if crowd_fx is not None else 0
+        # Multi-plane 2.5D parallax: far stands lag slightly behind camera pan (edge-clamped, zero black gaps!)
+        bg_px = max(-8, min(8, int(round(-cam_dx * 0.032))))
+        bg_py = max(-3, min(3, int(round(-cam_dy * 0.018))))
         if self.has_custom_plate:
-            # Realistic 16:9 arena plate: top stands react with crowd pop + PPV bokeh flashbulbs + live commentators!
+            # Realistic 16:9 arena plate: top stands shift with parallax + crowd pop + PPV bokeh flashbulbs!
             surf.blit(self.bg_surface_32, (0, 0))
-            if bob != 0:
-                surf.blit(self.bg_surface_32, (0, bob), area=pygame.Rect(0, 0, 640, 102))
+            if bg_px != 0 or bob != 0 or bg_py != 0:
+                surf.blit(self.bg_surface_32, (bg_px, bob + bg_py), area=pygame.Rect(0, 0, 640, 102))
+                if bg_px > 0:
+                    surf.blit(self.bg_surface_32, (0, bob + bg_py), area=pygame.Rect(0, 0, bg_px, 102))
+                elif bg_px < 0:
+                    surf.blit(self.bg_surface_32, (640 + bg_px, bob + bg_py), area=pygame.Rect(640 + bg_px, 0, -bg_px, 102))
             if crowd_fx is not None:
                 for f in crowd_fx.flashes:
                     p = 1.0 - (f.timer / f.max_timer)
                     r = max(1, int(4.0 * math.sin(p * math.pi)) + 1)
-                    fx, fy = f.x // 2, min(96, f.y // 2)
+                    fx, fy = f.x // 2 + bg_px, min(96, f.y // 2 + bg_py)
                     pygame.draw.circle(surf, (236, 232, 188), (fx, fy), r + 1, 1)
                     pygame.draw.circle(surf, (255, 255, 240), (fx, fy), max(1, r - 1))
                     pygame.draw.line(surf, (255, 255, 255), (fx - r - 3, fy), (fx + r + 3, fy), 1)
@@ -2273,36 +2350,41 @@ class WrestlingRing:
             comm_st = getattr(crowd_fx, "commentator_state", "call") if crowd_fx is not None else "call"
             comm_surf = self.commentators_rr_32.get(comm_st) or self.commentators_rr_32.get("call")
             if comm_surf is not None:
-                surf.blit(comm_surf, (194, 62 + my // 2), area=pygame.Rect(0, 0, comm_surf.get_width(), 44))
+                surf.blit(comm_surf, (194 + bg_px // 2, 62 + my // 2), area=pygame.Rect(0, 0, comm_surf.get_width(), 44))
         else:
             if self.crowd_bg_32 is not None:
                 surf.blit(self.crowd_bg_32, (0, 0))
-            # Close-up 3-frame animated Royal Rumble stands (y=0..114) + heavy silver guardrails + reactive commentators!
+            # Close-up 3-frame animated Royal Rumble stands (y=0..114) with far-plane parallax!
             c_idx = getattr(crowd_fx, "crowd_anim_frame", 0) if crowd_fx is not None else 0
             if self.crowd_rr_frames_32:
-                surf.blit(self.crowd_rr_frames_32[max(0, min(len(self.crowd_rr_frames_32) - 1, c_idx))], (0, bob))
+                cf = self.crowd_rr_frames_32[max(0, min(len(self.crowd_rr_frames_32) - 1, c_idx))]
+                surf.blit(cf, (bg_px, bob + bg_py))
+                if bg_px > 0:
+                    surf.blit(cf, (0, bob + bg_py), area=pygame.Rect(0, 0, bg_px, cf.get_height()))
+                elif bg_px < 0:
+                    surf.blit(cf, (640 + bg_px, bob + bg_py), area=pygame.Rect(640 + bg_px, 0, -bg_px, cf.get_height()))
             aisle_acc = self.theme_spec.get("aisle_accent")
             if aisle_acc is not None:
                 # Subtle themed PPV broadcast aisle light strips framing the dark center entrance stairwell!
-                pygame.draw.line(surf, aisle_acc, (253, 0), (253, 61), 2)
-                pygame.draw.line(surf, aisle_acc, (386, 0), (386, 61), 2)
+                pygame.draw.line(surf, aisle_acc, (253 + bg_px, 0), (253 + bg_px, 61), 2)
+                pygame.draw.line(surf, aisle_acc, (386 + bg_px, 0), (386 + bg_px, 61), 2)
                 for sy_a in (12, 26, 40, 54):
-                    pygame.draw.line(surf, aisle_acc, (296, sy_a), (344, sy_a), 1)
-            surf.blit(self.guardrail_rr_32, (0, 0))
+                    pygame.draw.line(surf, aisle_acc, (296 + bg_px, sy_a), (344 + bg_px, sy_a), 1)
+            surf.blit(self.guardrail_rr_32, (bg_px // 2, 0))
             if crowd_fx is not None:
                 for f in crowd_fx.flashes:
                     p = 1.0 - (f.timer / f.max_timer)
                     r = max(1, int(3.5 * math.sin(p * math.pi)) + 1)
-                    fx, fy = f.x // 2, min(104, f.y // 2)
+                    fx, fy = f.x // 2 + bg_px, min(104, f.y // 2 + bg_py)
                     pygame.draw.circle(surf, (248, 248, 224), (fx, fy), max(1, r - 1))
                     pygame.draw.line(surf, (255, 255, 255), (fx - r - 2, fy), (fx + r + 2, fy), 1)
                     pygame.draw.line(surf, (255, 255, 255), (fx, fy - r - 2), (fx, fy + r + 2), 1)
             surf.blit(self.bg_surface_32, (0, my))
-            # Iconic Reactive Commentators seated left-of-center behind the back ropes (matches Reference 1 & avoids Ref overlap!)
+            # Iconic Reactive Commentators seated left-of-center behind the back ropes
             comm_st = getattr(crowd_fx, "commentator_state", "call") if crowd_fx is not None else "call"
             comm_surf = self.commentators_rr_32.get(comm_st) or self.commentators_rr_32.get("call")
             if comm_surf is not None:
-                surf.blit(comm_surf, (194, 62 + my // 2), area=pygame.Rect(0, 0, comm_surf.get_width(), 44))
+                surf.blit(comm_surf, (194 + bg_px // 2, 62 + my // 2), area=pygame.Rect(0, 0, comm_surf.get_width(), 44))
         tl = (MAT_TL[0] // 2, MAT_TL[1] // 2 + my)
         tr = (MAT_TR[0] // 2, MAT_TR[1] // 2 + my)
         bl = (MAT_BL[0] // 2, MAT_BL[1] // 2 + my)
@@ -2311,17 +2393,14 @@ class WrestlingRing:
         self._draw_post(surf, tr, 0.42, -1, is_front=False)
 
         top_bow = -self.rope_flex["top"] * 0.5 + my
+        top_pk = self.rope_contact_t.get("top", 0.5)
         for offset, colors in zip(ROPE_OFFSETS, self.rope_colors):
             y_back = tl[1] - int(round(offset * 0.42))
-            self._draw_rope(surf, (tl[0] + 12, y_back), (tr[0] - 12, y_back), colors, 0.0, top_bow, 3)
+            self._draw_rope(surf, (tl[0] + 12, y_back), (tr[0] - 12, y_back), colors, 0.0, top_bow, 3, peak_t=top_pk)
 
-        left_bow = -self.rope_flex["left"] * 0.5
-        right_bow = self.rope_flex["right"] * 0.5
-        for offset, colors in zip(ROPE_OFFSETS, self.rope_colors):
-            y_b = tl[1] - int(round(offset * 0.42))
-            y_f = bl[1] - int(round(offset * 0.50))
-            self._draw_rope(surf, (tl[0] + 5, y_b), (bl[0] + 6, y_f), colors, left_bow, 0.0, 3)
-            self._draw_rope(surf, (tr[0] - 5, y_b), (br[0] - 6, y_f), colors, right_bow, 0.0, 3)
+        if draw_side_ropes:
+            self.draw_side_rope_slice_32(surf, "left", 0.0, 1.0)
+            self.draw_side_rope_slice_32(surf, "right", 0.0, 1.0)
 
         # Classic white braided TAG ROPES hanging from top-left (Team 1) & top-right (Team 2) corners!
         if self.tag_team:
@@ -2335,9 +2414,10 @@ class WrestlingRing:
         bl = (MAT_BL[0] // 2, MAT_BL[1] // 2 + my)
         br = (MAT_BR[0] // 2, MAT_BR[1] // 2 + my)
         bot_bow = self.rope_flex["bottom"] * 0.5 + my
+        bot_pk = self.rope_contact_t.get("bottom", 0.5)
         for offset, colors in zip(ROPE_OFFSETS, self.rope_colors):
             y_f = bl[1] - int(round(offset * 0.50))
-            self._draw_rope(surf, (bl[0] + 12, y_f), (br[0] - 12, y_f), colors, 0.0, bot_bow, 4)
+            self._draw_rope(surf, (bl[0] + 12, y_f), (br[0] - 12, y_f), colors, 0.0, bot_bow, 4, peak_t=bot_pk)
         self._draw_post(surf, bl, 0.50, +1, is_front=True)
         self._draw_post(surf, br, 0.50, -1, is_front=True)
 
@@ -2497,10 +2577,11 @@ class WrestlingRing:
         sh = int(round(self.cage_shake * 0.5))
         surf.blit(self._get_cage_front_cache(surf.get_size()), (sh, my))
 
-    def draw_announce_table_32(self, surf: pygame.Surface) -> None:
+    def draw_announce_table_32(self, surf: pygame.Surface, cam_dx: float = 0.0) -> None:
+        fg_px = max(-10, min(10, int(round(cam_dx * 0.042))))
         if self.chair_available:
             # Theme-authentic folded tubular steel chair leaning against left front apron (auto-uses assets/props/ if present!)
-            cx, cy = int(self.chair_pos[0] * 0.5), int(self.chair_pos[1] * 0.5)
+            cx, cy = int(self.chair_pos[0] * 0.5) + fg_px, int(self.chair_pos[1] * 0.5)
             ch_st = str(self.theme_spec.get("chair_style", "green"))
             prop_chair = self.weapon_props_32.get(f"chair_{ch_st}") or self.weapon_props_32.get("chair_green") or self.weapon_props_32.get("chair_chrome")
             if prop_chair is not None:
@@ -2538,7 +2619,7 @@ class WrestlingRing:
                 pygame.draw.circle(surf, c_hi, (cx + 9, cy - 12), 1)
         # RC5 Solid Steel Ring Steps (bottom-left ringside hazard!)
         if not self.steel_cage:
-            stx, sty = int(self.steps_pos[0] * 0.5), int(self.steps_pos[1] * 0.5)
+            stx, sty = int(self.steps_pos[0] * 0.5) + fg_px, int(self.steps_pos[1] * 0.5)
             pygame.draw.rect(surf, (10, 12, 18), (stx - 26, sty - 14, 52, 24), border_radius=2)
             pygame.draw.rect(surf, (118, 128, 144), (stx - 24, sty - 12, 48, 8))
             pygame.draw.rect(surf, (158, 168, 184), (stx - 24, sty - 12, 48, 3))
@@ -2548,7 +2629,7 @@ class WrestlingRing:
                 pygame.draw.line(surf, (62, 68, 82), (gx, sty - 2), (gx, sty + 6), 1)
         # RC5 Bamboo Kendo Stick leaning at front-left ringside (segmented bamboo + black cord tsuka wrap!)
         if self.kendo_available:
-            kx, ky = int(self.kendo_pos[0] * 0.5), int(self.kendo_pos[1] * 0.5)
+            kx, ky = int(self.kendo_pos[0] * 0.5) + fg_px, int(self.kendo_pos[1] * 0.5)
             prop_k = self.weapon_props_32.get("kendo_stick")
             if prop_k is not None:
                 surf.blit(prop_k, (kx - prop_k.get_width() // 2, ky - prop_k.get_height() // 2))
@@ -2562,7 +2643,7 @@ class WrestlingRing:
                 pygame.draw.line(surf, (218, 62, 48), (kx + 15, ky - 4), (kx + 17, ky - 5), 2)
         # RC5 Brass Ring Bell & Mallet beside the announce desk (wooden base + gleaming brass dome!)
         if self.bell_hammer_available:
-            bx, by = int(self.bell_hammer_pos[0] * 0.5), int(self.bell_hammer_pos[1] * 0.5)
+            bx, by = int(self.bell_hammer_pos[0] * 0.5) + fg_px, int(self.bell_hammer_pos[1] * 0.5)
             prop_b = self.weapon_props_32.get("ring_bell")
             if prop_b is not None:
                 surf.blit(prop_b, (bx - prop_b.get_width() // 2, by - prop_b.get_height() // 2))
@@ -2574,7 +2655,7 @@ class WrestlingRing:
                 pygame.draw.circle(surf, (148, 104, 18), (bx, by - 2), 2)
                 pygame.draw.line(surf, (118, 74, 34), (bx + 6, by + 2), (bx + 17, by - 5), 3)
                 pygame.draw.rect(surf, (224, 182, 46), (bx + 15, by - 8, 5, 6))
-        surf.blit(self.fg_announce_broken_32 if self.table_broken else self.fg_announce_intact_32, (0, 0))
+        surf.blit(self.fg_announce_broken_32 if self.table_broken else self.fg_announce_intact_32, (fg_px, 0))
         for d in self.debris:
             pygame.draw.rect(surf, (16, 16, 22), (int(d.x * 0.5) - 1, int(d.y * 0.5) - 1, max(2, d.w // 2 + 2), max(2, d.h // 2 + 2)))
             pygame.draw.rect(surf, d.col, (int(d.x * 0.5), int(d.y * 0.5), max(1, d.w // 2), max(1, d.h // 2)))

@@ -234,7 +234,7 @@ def check_throw_domino_hits(
         dy = w.y - victim.y
         if abs(dx) <= (w.body_rx + victim.body_rx + 18.0) and abs(dy) <= (w.body_ry + victim.body_ry + 12.0):
             push = canonical_tie_sign(victim, w) if abs(dx) <= 1e-5 else (1.0 if dx > 0 else -1.0)
-            w.damage = min(100.0, w.damage + 4.5)
+            w.damage = min(100.0, w.damage + w.sim_dmg_scale * (4.5))
             w.hit_flash = 0.14
             w.since_hit_timer = 0.0
             w.start_state("fall")
@@ -352,7 +352,7 @@ def resolve_all_collisions(
                     wa.hit_reaction_variant = "armor_recoil"
                     wa.add_momentum(5.0)
                     sh_dmg = (5.0 * 1.15 if getattr(wa, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wa, "power_mult", 1.0)
-                    wb.damage = min(100.0, wb.damage + sh_dmg)
+                    wb.damage = min(100.0, wb.damage + wb.sim_dmg_scale * (sh_dmg))
                     if hasattr(wb, "apply_limb_wear"):
                         wb.apply_limb_wear("torso", 4.5)
                     wb.hit_flash = 0.14
@@ -373,7 +373,7 @@ def resolve_all_collisions(
                     wb.hit_reaction_variant = "armor_recoil"
                     wb.add_momentum(5.0)
                     sh_dmg = (5.0 * 1.15 if getattr(wb, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wb, "power_mult", 1.0)
-                    wa.damage = min(100.0, wa.damage + sh_dmg)
+                    wa.damage = min(100.0, wa.damage + wa.sim_dmg_scale * (sh_dmg))
                     if hasattr(wa, "apply_limb_wear"):
                         wa.apply_limb_wear("torso", 4.5)
                     wa.hit_flash = 0.14
@@ -391,7 +391,7 @@ def resolve_all_collisions(
                     shake_t, shake_mag = max(shake_t, 0.14), max(shake_mag, 7.5)
                 else:
                     for w_col, dir_s in ((wa, -sign), (wb, sign)):
-                        w_col.damage = min(100.0, w_col.damage + 4.0)
+                        w_col.damage = min(100.0, w_col.damage + w_col.sim_dmg_scale * (4.0))
                         if hasattr(w_col, "apply_limb_wear"):
                             w_col.apply_limb_wear("torso", 4.5)
                         w_col.hit_flash = 0.14
@@ -425,7 +425,7 @@ def resolve_all_collisions(
                     wa.hit_reaction_variant = "shblock_rebound"
                     wb.hit_reaction_variant = "armor_recoil"
                     wa.vx = -rdir * 230.0
-                    wa.damage = min(100.0, wa.damage + 1.5)
+                    wa.damage = min(100.0, wa.damage + wa.sim_dmg_scale * (1.5))
                     sparks.append(spark_cls(mid_x, mid_y - 68.0, heavy=False, guard=True))
                     callouts.append(FloatingCallout("BOUNCED OFF!", mid_x, mid_y - 118.0, (124, 212, 255)))
                     sfx.play("shoulder_bump", x=mid_x)
@@ -434,7 +434,7 @@ def resolve_all_collisions(
                 else:
                     sh_dmg = (5.0 * 1.15 if getattr(wa, "weight_class", "heavy") == "super_heavy" else 3.4) * getattr(wa, "power_mult", 1.0)
                     wb.vx += rdir * 210.0 * (wa.mass / max(0.8, wb.mass))
-                    wb.damage = min(100.0, wb.damage + sh_dmg)
+                    wb.damage = min(100.0, wb.damage + wb.sim_dmg_scale * (sh_dmg))
                     if hasattr(wb, "apply_limb_wear"):
                         wb.apply_limb_wear("torso", 4.5)
                     wa.add_momentum(5.0)

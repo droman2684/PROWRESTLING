@@ -135,34 +135,32 @@ class InstantReplayController:
         sub = frame.subsurface(pygame.Rect(cx, cy, crop_w, crop_h))
         pygame.transform.scale(sub, (WINDOW_W, WINDOW_H), screen)
 
-        # Subtle warm vintage broadcast letterbox & border framing
+        from broadcast_ui import slant_meter, tracked
+        from ui_kit import THEME, display_font, draw_slant
+
+        # Cinematic letterbox with red accent rules
         bar_h = 36
-        pygame.draw.rect(screen, (8, 10, 16), (0, 0, WINDOW_W, bar_h))
-        pygame.draw.rect(screen, (8, 10, 16), (0, WINDOW_H - bar_h, WINDOW_W, bar_h))
-        pygame.draw.rect(screen, (244, 198, 48), (4, bar_h, WINDOW_W - 8, WINDOW_H - bar_h * 2), 3)
+        pygame.draw.rect(screen, (4, 4, 6), (0, 0, WINDOW_W, bar_h))
+        pygame.draw.rect(screen, (4, 4, 6), (0, WINDOW_H - bar_h, WINDOW_W, bar_h))
+        pygame.draw.rect(screen, THEME["accent"], (0, bar_h, WINDOW_W, 2))
+        pygame.draw.rect(screen, THEME["accent"], (0, WINDOW_H - bar_h - 2, WINDOW_W, 2))
 
-        # Top-Left Broadcast Bug: pulsing red dot + INSTANT REPLAY
-        bug = pygame.Rect(20, bar_h + 14, 248, 42)
-        bg = pygame.Surface((bug.w, bug.h), pygame.SRCALPHA)
-        pygame.draw.rect(bg, (12, 16, 26, 224), (0, 0, bug.w, bug.h), border_radius=6)
-        screen.blit(bg, bug.topleft)
-        pygame.draw.rect(screen, (238, 52, 58), bug, 2, border_radius=6)
+        # Top-left replay bug: angled red slab + italic REPLAY
+        bug = pygame.Rect(24, bar_h + 16, 236, 44)
+        draw_slant(screen, bug, (8, 8, 12), 14, alpha=228)
+        draw_slant(screen, pygame.Rect(bug.x, bug.y, 52, bug.h), THEME["accent"], 14)
         if int(self._play_idx) % 4 < 3:
-            pygame.draw.circle(screen, (242, 46, 52), (bug.x + 20, bug.centery), 7)
-        rt = self._badge_font.render("INSTANT REPLAY", True, (255, 236, 128))
-        screen.blit(rt, (bug.x + 36, bug.y + 5))
+            pygame.draw.circle(screen, (255, 255, 255), (bug.x + 25, bug.centery), 7)
+        rt = display_font(26).render("INSTANT REPLAY", True, (255, 255, 255))
+        screen.blit(rt, (bug.x + 60, bug.centery - rt.get_height() // 2))
 
-        # Highlight Callout Pill at Top-Center
+        # Highlight callout in the top letterbox
         if self.label:
-            lt = self._sub_font.render(f"SLOW-MO HIGHLIGHT  •  {self.label}", True, (255, 240, 152))
-            screen.blit(lt, (WINDOW_W // 2 - lt.get_width() // 2, 10))
+            lt = tracked(f"SLOW-MO HIGHLIGHT  /  {self.label.upper()}", 12, (236, 236, 242), 2)
+            screen.blit(lt, (WINDOW_W // 2 - lt.get_width() // 2, (bar_h - lt.get_height()) // 2))
 
-        # Playback Progress Bar + Skip Tip in Bottom Letterbox
+        # Playback progress + skip tip in bottom letterbox
         prog = min(1.0, self._play_idx / float(max(1, len(self._clip))))
-        pw = 260
-        px = 24
-        py = WINDOW_H - 22
-        pygame.draw.rect(screen, (34, 40, 56), (px, py, pw, 8), border_radius=4)
-        pygame.draw.rect(screen, (244, 198, 48), (px, py, int(pw * prog), 8), border_radius=4)
-        sk = self._sub_font.render("PRESS ANY BUTTON TO SKIP REPLAY", True, (226, 234, 246))
-        screen.blit(sk, (WINDOW_W - sk.get_width() - 24, WINDOW_H - 27))
+        slant_meter(screen, pygame.Rect(28, WINDOW_H - 22, 260, 8), prog, THEME["accent"], back=(40, 40, 48), skew=4)
+        sk = tracked("PRESS ANY BUTTON TO SKIP REPLAY", 11, (200, 202, 214), 2)
+        screen.blit(sk, (WINDOW_W - sk.get_width() - 28, WINDOW_H - bar_h // 2 - sk.get_height() // 2))

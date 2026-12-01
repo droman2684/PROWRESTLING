@@ -1,0 +1,295 @@
+"""Hogan vs Warrior prototype: a complete SIM 3D match drawn entirely with the pre-rendered 3D
+characters (build/sprites/<legend>_rig, tools/blender3d/render_sprites_rig.py).
+
+The "basics" move set, and nothing else:
+    A  punch            B  kick            X  grapple (lock-up)
+    in the lock-up:  A  body slam   B  vertical suplex   (other buttons do nothing)
+    opponent down:   X  cover       (A / B still punch and kick)
+No running, Irish whips, drops, stomps, holds, top rope or finishers, for the player or the CPU.
+
+    .venv\\Scripts\\python src\\play3d.py --proto            (or launch_proto_hogan_warrior.bat)
+
+Drawn as live skinned models (render3d.live_rig) with the render3d.alive breathing layer;
+--sprites draws the pre-rendered frames instead.
+"""
+from __future__ import annotations
+
+SLAM = "BODY SLAM"
+SUPLEX = "VERTICAL SUPLEX"
+ALLOWED = {SLAM, SUPLEX}
+GRAPPLE_MOVES = {"A": SLAM, "B": SUPLEX}      # lock-up button -> the one move it does
+CPU_SUPLEX_SHARE = 0.4                        # how often the CPU goes for the suplex in a lock-up
+LEGENDS = ("hogan", "warrior")
+PASS_BUTTONS = {"TARGET", "GUARD", "BACK", "START"}       # non-move inputs pass straight through
+_installed = False
+
+
+def substitute(move: str, attacker=None, btn: str = "A") -> str:
+    """Every throw in the prototype is the body slam (A) or the vertical suplex (B)."""
+    if move in ALLOWED:
+        return move
+    return GRAPPLE_MOVES.get(btn, SLAM)
+
+
+CLIPS = ("stance", "walk", "run", "punch", "kick", "hit", "body_hit", "fall", "down", "getup", "tie", "cover",
+         "taunt", "mv-body-slam-atk", "mv-body-slam-vic", "mv-vertical-suplex-atk", "mv-vertical-suplex-vic")
+SPACING_IN = 32.0                     # centre to centre: strikes land at full extension, not through the body
+CPU_LOCKUP_GAP = (7.0, 12.0)          # seconds between CPU lock-up attempts
+HIT_KNOCKBACK = {"punch": 1.4, "kick": 3.2}   # x the sim's hit push (about 4 in): punch ~6 in, kick ~13 in
+CIRCLE_PERIOD, CIRCLE_TICKS = 480, 230   # later in the match: circle ~4 s of every 8 s (when in range)
+FREE_STATES = {"idle", "walk", "run", "block", "punch", "kick", "hit", "taunt"}
+
+
+SUPLEX_SLOW = ((0.0, 0.42, 0.55), (0.42, 0.8, 0.22))   # (from, to, speed) over the choreography progress
+
+
+def suplex_time_scale(it) -> float:
+    """On-screen speed through the delayed suplex: a deliberate lift, a long hang upside down,
+    then the fall at full speed (about 1.7 s from the lift to the landing)."""
+    from render3d.sim_bridge import move_progress
+    p = move_progress(it)
+    for a, b, s in SUPLEX_SLOW:
+        if a <= p < b:
+            return s
+    return 1.0
+
+
+def keep_spacing(sim) -> None:
+    """Push two free-standing wrestlers apart to SPACING_IN (strikes land at arm's length instead of
+    chest to chest). Lock-ups, throws, pins and downed bodies are left alone."""
+    from sim_style import PX_PER_IN
+    ws = [w for w in sim.wrestlers if str(w.state) in FREE_STATES and w.z <= 1.0 and not sim.match.is_busy(w)]
+    gap = SPACING_IN * PX_PER_IN
+    for i in range(len(ws)):
+        for j in range(i + 1, len(ws)):
+            a, b = ws[i], ws[j]
+            if a.outside_ring != b.outside_ring:
+                continue
+            dx, dy = b.x - a.x, b.y - a.y
+            d = (dx * dx + dy * dy) ** 0.5
+            if d >= gap or d < 1e-6:
+                continue
+            push = (gap - d) * 0.5
+            ux, uy = dx / d, dy / d
+            a.x -= ux * push
+            a.y -= uy * push
+            b.x += ux * push
+            b.y += uy * push
+
+
+def _interaction_of(match, w):
+    for it in getattr(match, "interactions", []):
+        if not it.done and w in (getattr(it, "p1", None), getattr(it, "p2", None),
+                                 getattr(it, "attacker", None), getattr(it, "victim", None),
+                                 getattr(it, "winner", None), getattr(it, "loser", None)):
+            return it
+    return None
+
+
+def _downed_near(sim, actor):
+    from main import active_enemies
+    for e in active_enemies(actor, sim.wrestlers):
+        if e.outside_ring == actor.outside_ring and actor.near_downed(e) and not sim.match.is_busy(e):
+            return e
+    return None
+
+
+def filter_action(sim, actor, btn: str):
+    """What a button press becomes in the prototype: (kind, btn) with kind in
+    'pass' (original handler), 'punch', 'kick', 'pin', or None (ignored)."""
+    if btn in PASS_BUTTONS:
+        return "pass", btn
+    if actor.control == "CPU" and btn == "FIN":
+        btn = "X"                                     # the CPU's finisher urge becomes a lock-up
+    if sim.match.is_busy(actor):
+        it = _interaction_of(sim.match, actor)
+        if it is not None and it.kind == "grapple" and getattr(it, "phase", "") == "tie":
+            return ("pass", btn) if btn in GRAPPLE_MOVES else (None, btn)
+        if it is not None and it.kind == "grapple":
+            return None, btn                          # mid-move: nothing to press
+        return "pass", btn                            # pins: kick-out presses
+    if btn not in ("A", "B", "X"):
+        return None, btn                              # Y (run / whip / drops), FIN: gone
+    if _downed_near(sim, actor) is not None:
+        return {"A": "punch", "B": "kick", "X": "pin"}[btn], btn
+    if btn == "X" and actor.control == "CPU":
+        # pacing: the CPU works the opponent over with strikes between lock-ups
+        now = float(getattr(sim, "match_elapsed", 0.0))
+        if now < getattr(actor, "proto_next_lockup", 0.0):
+            return "pass", ("A" if (int(now * 7) % 3) else "B")
+        actor.proto_next_lockup = now + CPU_LOCKUP_GAP[0] + (CPU_LOCKUP_GAP[1] - CPU_LOCKUP_GAP[0]) * ((now * 0.37) % 1.0)
+    return "pass", btn
+
+
+IMPACT_SOUNDS = {"punch_1", "punch_2", "punch_3", "kick", "chop", "superkick", "stomp", "slam", "slam_heavy",
+                 "slam_finisher", "mat", "bounce", "rope", "corner_crash", "shoulder_bump", "guard_block",
+                 "parry", "whiff", "miss", "lockup", "grab", "step_run"}
+
+
+def sound_allowed(event_id: str) -> bool:
+    """The prototype's sound: bodies making contact (strikes, blocks, lock-ups, landings, ropes)."""
+    from sfx import SEMANTIC_EVENT_TO_CUE
+    return SEMANTIC_EVENT_TO_CUE.get(event_id, event_id) in IMPACT_SOUNDS
+
+
+def install_audio() -> None:
+    import sfx
+    SB = sfx.SoundBank
+    orig_emit = SB.emit_audio
+
+    def emit_audio(self, event_id, *args, **kwargs):
+        if not sound_allowed(str(event_id)):
+            return False
+        return orig_emit(self, event_id, *args, **kwargs)
+
+    def no_music(self, force=False):
+        try:
+            self.stop_bgm()
+        except Exception:
+            pass
+    SB.emit_audio = emit_audio
+    SB._start_crowd_beds = lambda self: None          # no crowd bed loops
+    SB._sync_bgm_for_mode = no_music                  # no match / victory music
+
+
+def install() -> None:
+    """Restrict the match to punch / kick / lock-up / body slam / cover (idempotent)."""
+    global _installed
+    if _installed:
+        return
+    _installed = True
+    import main
+    import sim_grapple
+    from match_manager import Interaction
+
+    # --- throws: always the body slam ------------------------------------------------------------
+    orig_throw = Interaction.start_throw
+
+    def start_throw(self, move_name, *args, **kwargs):
+        new = substitute(move_name, getattr(self, "winner", None), kwargs.get("input_btn", "A"))
+        if new != move_name:
+            manager = args[1] if len(args) > 1 else kwargs.get("manager")
+            log = getattr(manager, "sim_log", None)
+            if log and log[-1].get("kind") == "move" and log[-1].get("move") == move_name:
+                log[-1]["move"] = new             # the match rating sees what was performed
+        return orig_throw(self, new, *args, **kwargs)
+    Interaction.start_throw = start_throw
+
+    # --- lock-up: A = body slam, B = vertical suplex (the B tier needs a more worn opponent) ------
+    orig_begin, orig_press, orig_pick = sim_grapple.begin_tie, sim_grapple.press, sim_grapple.pick_move
+
+    def begin_tie(it, manager):
+        orig_begin(it, manager)
+        it.sim_cpu_plan = {k: (p[0], "B" if it.rng.random() < CPU_SUPLEX_SHARE else "A", 0.0, 0.0)
+                           for k, p in it.sim_cpu_plan.items()}
+        it.sim_cpu_move = {}
+
+    def press(it, who, btn, sx, sy):
+        if btn in GRAPPLE_MOVES:
+            orig_press(it, who, btn, sx, sy)
+
+    def pick_move(it, winner, loser, btn, sx, manager):
+        _mv, tier = orig_pick(it, winner, loser, btn, sx, manager)
+        return GRAPPLE_MOVES.get(btn, SLAM), tier
+    sim_grapple.begin_tie, sim_grapple.press, sim_grapple.pick_move = begin_tie, press, pick_move
+
+    from render3d import choreo
+    choreo.SUPLEX_DELAYED = True              # the held, Fire Pro style delayed suplex the sprites show
+    choreo.BODY_SLAM_STYLE = "fp"             # scoop, carry with a step, slam (live models)
+    choreo._CACHE.clear()
+
+    # the suplex hang plays slowed on screen (the sim's timing and rules are unchanged)
+    orig_scale = sim_grapple.presentation_time_scale
+
+    def presentation_time_scale(sim):
+        s = orig_scale(sim)
+        for it in getattr(getattr(sim, "match", None), "interactions", ()):
+            if not it.done and it.kind == "grapple" and it.phase == "throw" and it.move_name == SUPLEX:
+                s = min(s, suplex_time_scale(it))
+        return s
+    sim_grapple.presentation_time_scale = presentation_time_scale
+
+    # --- every button press ----------------------------------------------------------------------
+    orig_handle = main.MatchSimulation.handle_action
+
+    def handle_action(self, actor, btn, stick_x, stick_y, sfx, *args, **kwargs):
+        kind, b = filter_action(self, actor, btn)
+        if kind == "pass":
+            return orig_handle(self, actor, b, stick_x, stick_y, sfx, *args, **kwargs)
+        if kind == "punch":
+            actor.trigger_punch(sfx)
+        elif kind == "kick":
+            actor.trigger_kick(sfx)
+        elif kind == "pin":
+            tgt = _downed_near(self, actor)
+            if tgt is not None:
+                self.match.try_pin(actor, tgt, sfx)
+    main.MatchSimulation.handle_action = handle_action
+
+    # --- strikes: B is a plain front kick to the body (not the big boot knockdown) ----------------
+    W = main.Wrestler
+    orig_kick, orig_take = W.trigger_kick, W.take_hit
+
+    def trigger_kick(self, sfx):
+        orig_kick(self, sfx)
+        if self.state == "kick":
+            self.strike_variant = ""
+
+    def take_hit(self, attacker, heavy, sfx, is_kick=False):
+        self.struck_kind = "kick" if is_kick else "punch"      # the sell: doubled over vs rocked back
+        out = orig_take(self, attacker, heavy, sfx, is_kick)
+        if str(self.state) == "hit":
+            # driven back by the blow (a kick to the gut much more): the bodies separate instead of
+            # the doubled-over victim folding into the kicker, and the feet stagger to follow
+            k = HIT_KNOCKBACK["kick" if is_kick else "punch"]
+            self.vx, self.vy = self.vx * k, self.vy * k
+        return out
+    W.trigger_kick, W.take_hit = trigger_kick, take_hit
+
+    # --- spacing: free-standing wrestlers keep about an arm's length apart -------------------------
+    orig_step = main.MatchSimulation.step_fixed_tick
+
+    def step_fixed_tick(self, *args, **kwargs):
+        suplexing = [it for it in self.match.interactions
+                     if not it.done and it.kind == "grapple" and it.phase == "throw" and it.move_name == SUPLEX]
+        out = orig_step(self, *args, **kwargs)
+        for it in suplexing:
+            # the suplex takes the attacker down with it: he gets up off the mat, not out of thin air
+            if it.done and it.winner is not None and str(it.winner.state) in FREE_STATES:
+                it.winner.start_state("getup")
+        keep_spacing(self)
+        return out
+    main.MatchSimulation.step_fixed_tick = step_fixed_tick
+
+    # --- audio: contact sounds only (no music, crowd, announcer, calls, grunts, bell or UI) --------
+    install_audio()
+
+    # --- CPU circling: after the feel-out it still circles now and then between exchanges ---------
+    import sim_ai
+    orig_feel = sim_ai.feel_out_motion
+
+    def feel_out_motion(w, target, dec, act):
+        if act != 1 and not dec.btn:
+            n = int(getattr(w, "proto_circle_ticks", 0)) + 1
+            w.proto_circle_ticks = n
+            if n % CIRCLE_PERIOD < CIRCLE_TICKS:
+                return orig_feel(w, target, dec, 1)
+        return orig_feel(w, target, dec, act)
+    sim_ai.feel_out_motion = feel_out_motion
+
+    # --- only the clips this prototype draws are loaded --------------------------------------------
+    from render3d import sim_bridge as SB
+    SB.RIG_CLIP_FILTER = set(CLIPS)
+
+    # --- safety net: the other move entry points do nothing --------------------------------------
+
+    def _no(*_a, **_k):
+        return False
+    for name in ("trigger_rope_or_corner", "trigger_dive", "trigger_stomp", "trigger_elbow_drop",
+                 "trigger_knee_drop", "trigger_leg_drop", "trigger_fist_drop"):
+        setattr(W, name, _no)
+    from match_manager import MatchManager
+    for name in ("try_finisher", "try_midmatch_submission", "try_hair_pullup", "try_corner_interaction",
+                 "try_running_catch_grapple", "try_counter_running", "try_tag_double_team"):
+        if hasattr(MatchManager, name):
+            setattr(MatchManager, name, _no)

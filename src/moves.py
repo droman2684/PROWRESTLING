@@ -519,6 +519,67 @@ MOVE_DEFS = {
         "dur": 0.78, "dmg": 10.2, "impact_t": 0.62, "attacker_falls": False,
         "end_atk_dx": -14.0, "end_vic_dx": 94.0, "kind": "knockout_uppercut", "tier": "finisher",
     },
+    # Expanded 23-Legend Roster Signature Finishers
+    "SHAKE RATTLE & ROLL": {
+        "dur": 0.78, "dmg": 10.0, "impact_t": 0.72, "attacker_falls": True,
+        "end_atk_dx": -30.0, "end_vic_dx": 50.0, "kind": "rude_awakening", "tier": "finisher",
+    },
+    "THE STROKE": {
+        "dur": 0.74, "dmg": 9.8, "impact_t": 0.72, "attacker_falls": True,
+        "end_atk_dx": -32.0, "end_vic_dx": 46.0, "kind": "reverse_ddt", "tier": "finisher",
+    },
+    "THE WRITE-OFF": {
+        "dur": 0.76, "dmg": 9.8, "impact_t": 0.66, "attacker_falls": False,
+        "end_atk_dx": -12.0, "end_vic_dx": 68.0, "kind": "cutter", "tier": "finisher",
+    },
+    "X-FACTOR": {
+        "dur": 0.78, "dmg": 9.8, "impact_t": 0.68, "attacker_falls": False,
+        "end_atk_dx": -18.0, "end_vic_dx": 58.0, "kind": "stunner", "tier": "finisher",
+    },
+    "ANVIL FLATTENER": {
+        "dur": 0.78, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 60.0, "kind": "rock_bottom", "tier": "finisher",
+    },
+    "SHATTERED DREAMS": {
+        "dur": 0.78, "dmg": 10.0, "impact_t": 0.68, "attacker_falls": False,
+        "end_atk_dx": -14.0, "end_vic_dx": 82.0, "kind": "rude_awakening", "tier": "finisher",
+    },
+    "BOSS MAN SLAM": {
+        "dur": 0.76, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 62.0, "kind": "rock_bottom", "tier": "finisher",
+    },
+    "VOODOO SHOULDERBREAKER": {
+        "dur": 0.88, "dmg": 10.2, "impact_t": 0.78, "attacker_falls": False,
+        "end_atk_dx": -20.0, "end_vic_dx": 68.0, "kind": "gorilla_press", "tier": "finisher",
+    },
+    "HOLLYWOOD LEG DROP": {
+        "dur": 0.80, "dmg": 9.8, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 10.0, "end_vic_dx": 38.0, "kind": "leg_drop", "tier": "finisher",
+    },
+    "GO TO SLEEP": {
+        "dur": 0.84, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": -18.0, "end_vic_dx": 74.0, "kind": "firemans_carry", "tier": "finisher",
+    },
+    "WHOOPIE CUSHION": {
+        "dur": 0.88, "dmg": 10.0, "impact_t": 0.72, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+    },
+    "RUNNING POWERSLAM": {
+        "dur": 0.88, "dmg": 10.6, "impact_t": 0.78, "attacker_falls": False,
+        "end_atk_dx": -18.0, "end_vic_dx": 68.0, "kind": "gorilla_press", "tier": "finisher",
+    },
+    "JACKHAMMER": {
+        "dur": 0.90, "dmg": 11.0, "impact_t": 0.78, "attacker_falls": True,
+        "end_atk_dx": 22.0, "end_vic_dx": -64.0, "kind": "perfect_plex", "tier": "finisher",
+    },
+    "PEDIGREE": {
+        "dur": 0.86, "dmg": 10.8, "impact_t": 0.74, "attacker_falls": True,
+        "end_atk_dx": -26.0, "end_vic_dx": 62.0, "kind": "snake_ddt", "tier": "finisher",
+    },
+    "GIANT ELBOW DROP": {
+        "dur": 0.92, "dmg": 11.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+    },
 }
 
 

@@ -26,6 +26,8 @@ from menu_system import read_menu_pad_dir
 from ring import RING_THEMES
 from roster import ROSTER, ROSTER_BY_ID
 from tournament_mode import simulate_cpu_match
+from ui_kit import THEME, display_font, draw_backdrop, draw_prompt_bar, draw_slant, render_spaced
+from ui_kit import font as ui_font
 
 WINDOW_W, WINDOW_H = 1280, 720
 
@@ -40,6 +42,14 @@ PPV_BOOKABLE_MODES: tuple[str, ...] = (
 )
 
 PPV_CARD_SIZES: tuple[int, ...] = (4, 5, 6)
+
+
+
+def _glyph_safe(text: str) -> str:
+    """Modern UI faces lack ★/►: render star ratings as '4.00 STARS' and drop arrow glyphs."""
+    import re as _re
+    s = _re.sub(r"(\d)\s*★", lambda m: m.group(1) + " STARS", str(text))
+    return s.replace("★", "").replace("►", "").replace("▶", "")
 
 
 def _render_fit(font: pygame.font.Font, text: str, color: tuple[int, int, int], max_w: int) -> pygame.Surface:
@@ -498,40 +508,44 @@ class PPVShowScreen:
         st = self.state
         spec = EVENT_BRANDING.get(st.ring_theme, EVENT_BRANDING["WRESTLEMANIA"])
         accent = spec["accent"]
+        gold = THEME["gold"]
 
-        surf.fill((10, 12, 22))
-        pygame.draw.rect(surf, (8, 10, 18), (0, 0, WINDOW_W, 64))
-        pygame.draw.line(surf, accent, (0, 64), (WINDOW_W, 64), 3)
+        draw_backdrop(surf, accent, self.anim_time)
+        band = pygame.Surface((WINDOW_W, 66), pygame.SRCALPHA)
+        band.fill((0, 0, 0, 160))
+        surf.blit(band, (0, 0))
+        pygame.draw.rect(surf, accent, (0, 65, WINDOW_W, 2))
+        draw_slant(surf, pygame.Rect(14, 10, 14, 46), accent, 8)
+        sub = f"PPV SHOW BOOKER  /  ARENA: {st.ring_theme}  /  {st.card_size}-MATCH CARD  /  COMPLETED: {st.completed_count}/{len(st.matches)}"
+        surf.blit(_render_fit(ui_font(11), sub.upper(), THEME["dim"], WINDOW_W - 380), (38, 8))
+        surf.blit(_render_fit(display_font(32), str(st.brand_name).upper(), THEME["text"], WINDOW_W - 380), (36, 20))
 
-        ht = self.hero_font.render(f"PPV SHOW BOOKER  —  {st.brand_name}", True, accent)
-        surf.blit(ht, (24, 8))
-        sub = self.small_font.render(
-            f"ARENA: {st.ring_theme}  •  {st.card_size}-MATCH CARD  •  COMPLETED: {st.completed_count}/{len(st.matches)}",
-            True, (206, 222, 244),
-        )
-        surf.blit(sub, (26, 44))
-
-        # Top-Right Live Show Rating Pill
+        # Live show rating
         sr = st.show_rating_stars()
-        sr_box = pygame.Rect(WINDOW_W - 324, 10, 300, 44)
-        pygame.draw.rect(surf, (18, 22, 36), sr_box, border_radius=7)
-        pygame.draw.rect(surf, (255, 214, 58) if sr >= 4.0 else (76, 92, 122), sr_box, 2, border_radius=7)
-        draw_star_rating(surf, sr_box.x + 12, sr_box.y + 13, sr, star_sz=16, gap=3)
+        sr_box = pygame.Rect(WINDOW_W - 330, 12, 306, 42)
+        draw_slant(surf, sr_box, (0, 0, 0), 12, alpha=200)
+        draw_slant(surf, sr_box, gold if sr >= 4.0 else (70, 72, 86), 12, width=1)
+        draw_star_rating(surf, sr_box.x + 18, sr_box.y + 12, sr, star_sz=16, gap=3)
         r_txt = f"{sr:.2f} ★  {ppv_show_grade(sr)}" if sr > 0.0 else "AWAITING FIRST BOUT"
-        rt = _render_fit(self.small_font, r_txt, (255, 236, 128) if sr > 0.0 else (158, 174, 198), 182)
-        surf.blit(rt, (sr_box.x + 114, sr_box.y + 14))
+        rt = _render_fit(self.small_font, _glyph_safe(r_txt), gold if sr > 0.0 else THEME["dim"], 176)
+        surf.blit(rt, (sr_box.x + 118, sr_box.y + 14))
 
-        # Status / Show Wrap-Up Banner
-        sb = pygame.Rect(24, 74, WINDOW_W - 48, 32)
-        pygame.draw.rect(surf, (38, 32, 18) if st.all_completed else (18, 24, 38), sb, border_radius=6)
-        pygame.draw.rect(surf, (255, 218, 64) if st.all_completed else (66, 82, 114), sb, 2 if st.all_completed else 1, border_radius=6)
-        bt = _render_fit(self.row_font, st.last_banner or "SELECT ANY BOUT TO PLAY LIVE OR SIMULATE!", (255, 238, 124), sb.w - 24)
-        surf.blit(bt, (sb.centerx - bt.get_width() // 2, sb.centery - bt.get_height() // 2))
+        # Status ticker
+        sb = pygame.Rect(24, 76, WINDOW_W - 48, 32)
+        tick = pygame.Surface(sb.size, pygame.SRCALPHA)
+        tick.fill((0, 0, 0, 170))
+        surf.blit(tick, sb.topleft)
+        lab = pygame.Rect(sb.x, sb.y, 120, sb.h)
+        draw_slant(surf, lab, gold if st.all_completed else accent, 10)
+        lt = self.badge_font.render("SHOW WRAPPED" if st.all_completed else "TONIGHT", True, THEME["select_text"] if st.all_completed else THEME["text"])
+        surf.blit(lt, lt.get_rect(center=lab.center))
+        bt = _render_fit(self.row_font, _glyph_safe(st.last_banner or "SELECT ANY BOUT TO PLAY LIVE OR SIMULATE!").upper(), THEME["text"], sb.w - 150)
+        surf.blit(bt, (lab.right + 12, sb.centery - bt.get_height() // 2))
 
-        # Match Card Rows (4 to 6 sleek PPV Match Slots)
+        # Match card rows
         n = max(1, len(st.matches))
-        card_top = 116
-        avail_h = 528
+        card_top = 118
+        avail_h = 530
         row_h = min(108, (avail_h - (n - 1) * 8) // n)
         for idx, m in enumerate(st.matches):
             ry = card_top + idx * (row_h + 8)
@@ -539,28 +553,30 @@ class PPVShowScreen:
             done = bool(m.get("completed"))
             is_main = (idx == n - 1)
             rr = pygame.Rect(24, ry, WINDOW_W - 48, row_h)
-            bg = (44, 38, 22) if (sel and is_main) else ((32, 44, 70) if sel else ((18, 28, 34) if done else (18, 22, 34)))
-            bd = (255, 224, 68) if sel else ((68, 188, 116) if done else ((168, 134, 42) if is_main else (52, 62, 86)))
-            pygame.draw.rect(surf, bg, rr, border_radius=8)
-            pygame.draw.rect(surf, bd, rr, 3 if sel else 1, border_radius=8)
+            rb = pygame.Surface(rr.size, pygame.SRCALPHA)
+            rb.fill((255, 255, 255, 30) if sel else ((30, 120, 70, 40) if done else (0, 0, 0, 150)))
+            surf.blit(rb, rr.topleft)
+            edge = THEME["select"] if sel else (THEME["live"] if done else (gold if is_main else (60, 62, 76)))
+            draw_slant(surf, pygame.Rect(rr.x, rr.y, 16, rr.h), accent if sel else edge, 10)
+            if sel:
+                pygame.draw.rect(surf, THEME["select"], rr, 2)
 
-            # Slot Badge + Match Mode
-            left_x = rr.x + 14
-            slot_col = (255, 224, 72) if is_main else ((118, 238, 162) if done else (142, 204, 248))
-            surf.blit(self.badge_font.render(f"MATCH #{idx + 1}  •  {m['slot_label']}", True, slot_col), (left_x, rr.y + 8))
-            mode_disp = f"< {m['match_mode']} >" if (sel and not done) else m["match_mode"]
-            surf.blit(self.sec_font.render(mode_disp, True, (255, 255, 255)), (left_x, rr.y + 24))
+            left_x = rr.x + 26
+            slot_col = gold if is_main else (THEME["live"] if done else THEME["dim"])
+            surf.blit(render_spaced(self.badge_font, f"MATCH #{idx + 1}  /  {m['slot_label']}".upper(), slot_col, 1), (left_x, rr.y + 8))
+            mode_disp = f"<  {m['match_mode']}  >" if (sel and not done) else m["match_mode"]
+            surf.blit(_render_fit(display_font(20), str(mode_disp).upper(), THEME["text"], 210), (left_x, rr.y + 21))
             if m.get("is_title") and m.get("belt_kind"):
                 draw_championship_belt(surf, pygame.Rect(left_x, rr.bottom - 34, 74, 28), str(m["belt_kind"]), unlocked=True)
-                surf.blit(self.badge_font.render(f"{m['belt_kind']} TITLE", True, (255, 224, 72)), (left_x + 80, rr.bottom - 26))
+                surf.blit(self.badge_font.render(f"{m['belt_kind']} TITLE", True, gold), (left_x + 80, rr.bottom - 26))
 
-            # Fighter Lineup + Portraits
             rids = list(m["roster_ids"])
             fx = rr.x + 252
             for fi, wid in enumerate(rids[:4]):
                 if wid in self._mini:
-                    surf.blit(self._mini[wid], (fx + fi * 46, rr.centery - 20))
-                    pygame.draw.rect(surf, ROSTER_BY_ID.get(wid, ROSTER[0])["color"], (fx + fi * 46, rr.centery - 20, 40, 40), 1, border_radius=3)
+                    px = fx + fi * 46
+                    surf.blit(self._mini[wid], (px, rr.centery - 20))
+                    pygame.draw.rect(surf, ROSTER_BY_ID.get(wid, ROSTER[0])["color"], (px, rr.centery + 17, 40, 3))
 
             nx = fx + min(4, len(rids)) * 46 + 14
             names = [ROSTER_BY_ID.get(w, ROSTER[0])["name"] for w in rids]
@@ -568,32 +584,33 @@ class PPVShowScreen:
                 matchup_s = f"{names[0]} & {names[1]}  vs  {names[2]} & {names[3]}"
             else:
                 matchup_s = "  vs  ".join(names)
-            mt = _render_fit(self.title_font if row_h >= 82 else self.sec_font, matchup_s, (250, 250, 255), 500)
-            surf.blit(mt, (nx, rr.y + 16))
+            mt = _render_fit(display_font(22) if row_h >= 82 else ui_font(15), matchup_s.upper(), THEME["text"], 500)
+            surf.blit(mt, (nx, rr.y + 14))
             if done:
-                res_s = f"WINNER: {m['winner_name']}  •  {str(m.get('finish_reason', '')).upper()}"
-                surf.blit(_render_fit(self.small_font, res_s, (124, 244, 168), 500), (nx, rr.y + 46))
+                res_s = _glyph_safe(f"WINNER: {m['winner_name']}  •  {str(m.get('finish_reason', '')).upper()}")
+                surf.blit(_render_fit(self.small_font, res_s.upper(), THEME["live"], 500), (nx, rr.y + 46))
             else:
                 tip_s = "ENTER/A: PLAY LIVE  •  [X]: SIM CPU  •  [1]/[2]: SWAP FIGHTER  •  [T]: TITLE"
-                surf.blit(_render_fit(self.small_font, tip_s, (164, 182, 208), 500), (nx, rr.y + 46))
+                surf.blit(_render_fit(self.small_font, tip_s, THEME["dim"], 500), (nx, rr.y + 46))
 
-            # Right Result / Star Rating Pill
             rx = rr.right - 190
             if done:
                 draw_star_rating(surf, rx, rr.y + 14, float(m.get("stars", 0.0)), star_sz=16, gap=3)
                 st_s = f"{float(m.get('stars', 0.0)):.2f} ★  {grade_for_stars(float(m.get('stars', 0.0)))}"
-                surf.blit(_render_fit(self.small_font, st_s, (255, 232, 108), 178), (rx, rr.y + 38))
+                surf.blit(_render_fit(self.small_font, _glyph_safe(st_s), gold, 178), (rx, rr.y + 38))
             else:
                 pr = pygame.Rect(rx + 18, rr.centery - 16, 152, 32)
-                pygame.draw.rect(surf, (52, 46, 20) if sel else (26, 32, 48), pr, border_radius=6)
-                pygame.draw.rect(surf, (255, 224, 68) if sel else (68, 82, 110), pr, 2 if sel else 1, border_radius=6)
-                pl = self.row_font.render("PLAY / BOOK" if sel else "SCHEDULED", True, (255, 240, 128) if sel else (182, 196, 218))
-                surf.blit(pl, (pr.centerx - pl.get_width() // 2, pr.centery - pl.get_height() // 2))
+                if sel:
+                    draw_slant(surf, pr, THEME["select"], 10)
+                    draw_slant(surf, pygame.Rect(pr.x, pr.y, 18, pr.h), accent, 10)
+                else:
+                    draw_slant(surf, pr, (0, 0, 0), 10, alpha=170)
+                    draw_slant(surf, pr, (70, 72, 86), 10, width=1)
+                pl = self.row_font.render("PLAY / BOOK" if sel else "SCHEDULED", True, THEME["select_text"] if sel else THEME["dim"])
+                surf.blit(pl, (pr.centerx - pl.get_width() // 2 + 4, pr.centery - pl.get_height() // 2))
 
-        # Bottom Controls Bar
-        foot = (
-            "UP/DOWN: Bout  |  LEFT/RIGHT: Match Type  |  A/ENTER: Play  |  X: Sim  |  "
-            "1/2: Swap Legend  |  T: Title  |  R: Arena  |  N: Card Size (4-6)  |  B: Re-Book  |  ESC: Home"
+        draw_prompt_bar(
+            surf,
+            [("confirm", "Play"), ("alt", "Sim"), ("back", "Home")],
+            right_text="UP/DOWN BOUT   L/R MATCH TYPE   1/2 SWAP   T TITLE   R ARENA   N CARD SIZE   B RE-BOOK",
         )
-        ft = _render_fit(self.small_font, foot, (176, 192, 216), WINDOW_W - 36)
-        surf.blit(ft, (WINDOW_W // 2 - ft.get_width() // 2, WINDOW_H - 26))

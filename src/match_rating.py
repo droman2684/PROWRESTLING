@@ -203,7 +203,7 @@ def draw_star_rating(
         pts = _star_polygon(cx, cy, outer_r, inner_r)
         fill_frac = max(0.0, min(1.0, s_val - i))
         # Empty recessed star base
-        pygame.draw.polygon(surf, (42, 48, 66), pts)
+        pygame.draw.polygon(surf, (44, 44, 54), pts)
         if fill_frac >= 0.99:
             pygame.draw.polygon(surf, (255, 212, 52), pts)
         elif fill_frac > 0.05:
@@ -213,7 +213,7 @@ def draw_star_rating(
             pygame.draw.polygon(tmp, (255, 212, 52, 255), local_pts)
             clip_w = max(1, int(round((star_sz + 2) * fill_frac)))
             surf.blit(tmp, (int(cx - outer_r - 1), int(cy - outer_r - 1)), area=pygame.Rect(0, 0, clip_w, star_sz + 2))
-        pygame.draw.polygon(surf, (255, 242, 168) if fill_frac >= 0.5 else (82, 92, 118), pts, 1)
+        pygame.draw.polygon(surf, (255, 236, 160) if fill_frac >= 0.5 else (86, 86, 100), pts, 1)
     return 5 * star_sz + 4 * gap
 
 

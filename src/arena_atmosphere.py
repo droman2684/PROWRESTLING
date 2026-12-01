@@ -165,18 +165,23 @@ class ArenaAtmosphereController:
         """Render animated upper-crowd chant wave pill when crowd heat ignites."""
         if not self.active_chant or self.chant_timer <= 0.0:
             return
+        from ui_kit import display_font, render_spaced, slant_points, font as ui_font
         if self._chant_font is None:
-            self._chant_font = pygame.font.SysFont("impact", 20)
+            self._chant_font = display_font(20)
         prof = self.profile()
         col = prof["chant_color"]
         alpha = max(0, min(255, int(255 * min(1.0, self.chant_timer / 0.35))))
         bob = 0 if reduced_motion else (-3 if int(self.chant_timer * 7.0) % 2 == 0 else 1)
-        txt = self._chant_font.render(f"CROWD CHANT:  {self.active_chant}", True, col)
-        pw = txt.get_width() + 26
+        lab = render_spaced(ui_font(10), "CROWD CHANT", (12, 12, 16), 2)
+        txt = self._chant_font.render(str(self.active_chant).upper(), True, (246, 246, 250))
+        chip_w = lab.get_width() + 26
+        pw = chip_w + txt.get_width() + 34
         ph = 28
         pill = pygame.Surface((pw, ph), pygame.SRCALPHA)
-        pygame.draw.rect(pill, (12, 14, 24, int(210 * alpha / 255.0)), (0, 0, pw, ph), border_radius=6)
-        pygame.draw.rect(pill, (*col, alpha), (0, 0, pw, ph), 2, border_radius=6)
-        txt.set_alpha(alpha)
-        pill.blit(txt, (13, (ph - txt.get_height()) // 2))
+        pygame.draw.polygon(pill, (8, 8, 12, 224), slant_points(pygame.Rect(0, 0, pw, ph), 10))
+        pygame.draw.polygon(pill, (*col, 255), slant_points(pygame.Rect(0, 0, chip_w, ph), 10))
+        pill.blit(lab, (chip_w // 2 - lab.get_width() // 2 + 1, (ph - lab.get_height()) // 2))
+        pill.blit(txt, (chip_w + 10, (ph - txt.get_height()) // 2))
+        pygame.draw.rect(pill, (*col, 255), (chip_w, ph - 2, pw - chip_w - 10, 2))
+        pill.set_alpha(alpha)
         screen.blit(pill, (WINDOW_W // 2 - pw // 2, 114 + bob))

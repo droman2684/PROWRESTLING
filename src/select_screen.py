@@ -18,7 +18,22 @@ from career_mode import CAREER_LADDER_ORDER, CAREER_LADDERS, draw_championship_b
 from match_rules import CustomRulesModal, MatchRules
 from ring import RING_THEMES, RING_THEME_SPECS
 from roster import ROSTER, ROSTER_BY_ID
-from rumble_manager import RUMBLE_ENTRY_SLOTS, RUMBLE_INTERVALS
+from rumble_manager import RUMBLE_ENTRY_SLOTS, RUMBLE_INTERVALS, RUMBLE_SIZES, available_rumble_sizes, coerce_rumble_size
+from ui_kit import (
+    THEME,
+    display_font,
+    draw_backdrop,
+    draw_hgrad,
+    draw_panel,
+    draw_prompt_bar,
+    draw_select_bar,
+    draw_slant,
+    draw_vgrad,
+    font,
+    lerp_col,
+    render_fit,
+    render_spaced,
+)
 
 WINDOW_W, WINDOW_H = 1280, 720
 MATCH_MODES = (
@@ -42,7 +57,7 @@ MATCH_DESCS: dict[str, str] = {
     "TAG TEAM": "2 vs 2 • Apron Recovery, Hot Tags, Pin Saves & Double Teams!",
     "STEEL CAGE": "18-Ft Blue Steel Cage • Pinfall or Submission ONLY (No Escape!)",
     "LADDER": "Carry, Bash, Set Up & Climb the Ladder to Unhook the Gold Belt!",
-    "ROYAL RUMBLE": f"{len(ROSTER)} Legends • Max 6 in Ring • Over-the-Top-Rope Eliminations!",
+    "ROYAL RUMBLE": "10, 20 or 30 Legends • Max 6 in Ring • Over-the-Top-Rope Eliminations!",
     "NO DQ": "1 vs 1 Anything Goes • Steel Chair & Announce Table Legal!",
     "TRIPLE THREAT": "3-Way Free-For-All • First Pin or Sub Wins, Break Up Covers!",
     "FATAL 4-WAY": "4-Man Chaos • Multi-Grapples & Constant Pin Break-Ups!",
@@ -81,7 +96,7 @@ class WrestlerSelectScreen:
         )
         self._ring_thumbs: dict[str, pygame.Surface] = {}
         self._load_ring_thumbnails()
-        self.grid_cols = 5 if len(ROSTER) == 25 else 6
+        self.grid_cols = 5 if len(ROSTER) == 25 else (6 if len(ROSTER) <= 36 else 8)
         self.grid_rows = max(1, math.ceil(len(ROSTER) / self.grid_cols))
 
         # Match Setup Table State (Step 0 = Match Type -> Ring/Ladder -> Players/Slot -> Grapple -> Wrestler Picks!)
@@ -94,6 +109,7 @@ class WrestlerSelectScreen:
         self.tag_player_idx = 1 if p2_is_human else 0
         self.rumble_entry_idx = 0
         self.rumble_interval_idx = 0
+        self.rumble_size_idx = len(available_rumble_sizes()) - 1     # largest the active roster fills
         self.custom_rules = MatchRules()
         self.rules_modal = CustomRulesModal(self.custom_rules)
 
@@ -114,7 +130,7 @@ class WrestlerSelectScreen:
         self.nick_font = pygame.font.SysFont("segoeui", 10, bold=True)
         self.badge_font = pygame.font.SysFont("segoeui", 10, bold=True)
 
-        self.head_sz = 64 if self.grid_rows >= 5 else 82
+        self.head_sz = 52 if self.grid_rows >= 6 else (64 if self.grid_rows >= 5 else 82)
         self._card_heads: dict[str, pygame.Surface] = {}
         self._mini_heads: dict[str, pygame.Surface] = {}
         for wid, raw_p in portraits.items():
@@ -165,6 +181,11 @@ class WrestlerSelectScreen:
         return RUMBLE_ENTRY_SLOTS[self.rumble_entry_idx]
 
     @property
+    def rumble_size(self) -> int:
+        sizes = available_rumble_sizes()
+        return sizes[min(self.rumble_size_idx, len(sizes) - 1)]
+
+    @property
     def rumble_interval(self) -> str:
         return RUMBLE_INTERVALS[self.rumble_interval_idx]
 
@@ -198,7 +219,7 @@ class WrestlerSelectScreen:
         if self.is_career:
             return [("YOUR CAREER SUPERSTAR", "P1", (248, 214, 58))]
         if self.is_royal_rumble:
-            return [(f"YOUR LEGEND ({len(ROSTER)}-MAN RUMBLE)", "P1", (255, 198, 48))]
+            return [(f"YOUR LEGEND ({self.rumble_size}-MAN RUMBLE)", "P1", (255, 198, 48))]
         if self.is_tag_team:
             p2_tag = "P2" if self.tag_player_idx == 1 else "CPU"
             o1_tag = "P2" if self.tag_player_idx == 2 else "CPU"
@@ -251,7 +272,10 @@ class WrestlerSelectScreen:
                 if self.active_step >= self.total_steps:
                     self.active_step = self.total_steps - 1
         elif self.is_royal_rumble:
-            self.rumble_entry_idx = (self.rumble_entry_idx + delta) % len(RUMBLE_ENTRY_SLOTS)
+            # One row cycles size x entry slot: 10 / 20 / 30-man, each with every entry slot.
+            n_e = len(RUMBLE_ENTRY_SLOTS)
+            combo = (self.rumble_size_idx * n_e + self.rumble_entry_idx + delta) % (n_e * len(available_rumble_sizes()))
+            self.rumble_size_idx, self.rumble_entry_idx = divmod(combo, n_e)
         elif self.is_tag_team:
             self.tag_player_idx = (self.tag_player_idx + delta) % len(TAG_PLAYER_MODES)
             self.p2_is_human = self.tag_player_idx != 0
@@ -333,6 +357,7 @@ class WrestlerSelectScreen:
             "grapple_mode": self.grapple_mode,
             "rumble_entry": self.rumble_entry,
             "rumble_interval": self.rumble_interval,
+            "rumble_size": self.rumble_size,
         }
         if not self.custom_rules.is_default():
             out["match_rules"] = self.custom_rules.to_dict()
@@ -464,41 +489,43 @@ class WrestlerSelectScreen:
         pygame.draw.rect(surf, (68, 78, 96), rect, 1, border_radius=4)
 
     def draw(self, surf: pygame.Surface, pad_count: int) -> None:
-        surf.fill((12, 14, 22))
-        # Header Bar
-        pygame.draw.rect(surf, (8, 10, 16), (0, 0, WINDOW_W, 58))
-        pygame.draw.line(surf, (232, 62, 152), (0, 58), (WINDOW_W, 58), 3)
-
-        title = self.title_font.render("FRONT PAGE SPORTS: PRO WRESTLING — MATCH SETUP TABLE", True, (248, 246, 236))
-        surf.blit(title, (22, 6))
+        acc = THEME["accent"]
+        draw_backdrop(surf, acc, self.anim_time, False)
+        # Header band
+        band = pygame.Surface((WINDOW_W, 62), pygame.SRCALPHA)
+        band.fill((0, 0, 0, 160))
+        surf.blit(band, (0, 0))
+        draw_hgrad(surf, pygame.Rect(0, 61, WINDOW_W, 2), acc, (30, 30, 36), 255, 0)
+        draw_slant(surf, pygame.Rect(16, 10, 12, 44), acc, 6)
+        title = render_fit(display_font(30), "MATCH SETUP", THEME["text"], 400)
+        surf.blit(title, (36, 0))
 
         step_names = [
-            "STEP 1: CHOOSE MATCH TYPE (←/→ TO CHANGE, A / ENTER TO CONFIRM)",
-            "STEP 2: CHOOSE TITLE LADDER (←/→ TO CHANGE, A / ENTER TO CONFIRM)" if self.is_career else "STEP 2: CHOOSE RING STYLE (←/→ TO CHANGE, A / ENTER TO CONFIRM)",
-            "STEP 3: CONTINUE OR NEW CAREER (←/→ TO CHANGE, A / ENTER TO CONFIRM)" if self.is_career else "STEP 3: CHOOSE PLAYERS MODE (←/→ TO CHANGE, A / ENTER TO CONFIRM)",
-            "STEP 4: CHOOSE GRAPPLE MODE (←/→ TO CHANGE, A / ENTER TO CONFIRM)",
+            "STEP 1: CHOOSE MATCH TYPE (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)",
+            "STEP 2: CHOOSE TITLE LADDER (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)" if self.is_career else "STEP 2: CHOOSE RING STYLE (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)",
+            "STEP 3: CONTINUE OR NEW CAREER (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)" if self.is_career else "STEP 3: CHOOSE PLAYERS MODE (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)",
+            "STEP 4: CHOOSE GRAPPLE MODE (LEFT/RIGHT TO CHANGE, A / ENTER TO CONFIRM)",
         ]
         s_labels = self.slot_labels()
         for idx, (lbl, _, _) in enumerate(s_labels):
             step_names.append(f"STEP {5 + idx}: PICK {lbl} FROM ROSTER GRID (A / ENTER TO LOCK)")
         prompt = step_names[min(self.active_step, len(step_names) - 1)]
-        ptxt = self.sub_font.render(prompt, True, (255, 224, 96))
-        surf.blit(ptxt, (22, 36))
+        ptxt = render_fit(font(12), prompt, THEME["gold"], 760)
+        surf.blit(ptxt, (38, 40))
 
-        pad_txt = self.nick_font.render(f"GAMEPADS: {pad_count}", True, (148, 172, 194))
-        surf.blit(pad_txt, (WINDOW_W - pad_txt.get_width() - 20, 22))
+        pad_txt = font(11).render(f"GAMEPADS: {pad_count}", True, THEME["live"] if pad_count else THEME["dim"])
+        chip = pygame.Rect(WINDOW_W - pad_txt.get_width() - 50, 18, pad_txt.get_width() + 30, 26)
+        draw_slant(surf, chip, (10, 10, 14), 8, alpha=230)
+        draw_slant(surf, chip, THEME["live"] if pad_count else THEME["border"], 8, width=1)
+        surf.blit(pad_txt, pad_txt.get_rect(center=chip.center))
 
         # ---- LEFT PANEL: STRUCTURED MATCH SETUP TABLE ----
         tbl_rect = pygame.Rect(18, 68, 422, 608)
-        pygame.draw.rect(surf, (18, 22, 32), tbl_rect, border_radius=8)
-        pygame.draw.rect(surf, (56, 68, 92), tbl_rect, 2, border_radius=8)
+        draw_panel(surf, tbl_rect, accent=acc)
 
         # Table Column Header
-        hdr = pygame.Rect(tbl_rect.x + 2, tbl_rect.y + 2, tbl_rect.w - 4, 28)
-        pygame.draw.rect(surf, (26, 32, 48), hdr, border_top_left_radius=6, border_top_right_radius=6)
-        surf.blit(self.badge_font.render("STEP / SETTING", True, (158, 178, 206)), (tbl_rect.x + 12, tbl_rect.y + 9))
-        surf.blit(self.badge_font.render("CURRENT SELECTION", True, (158, 178, 206)), (tbl_rect.x + 152, tbl_rect.y + 9))
-        pygame.draw.line(surf, (56, 68, 92), (tbl_rect.x + 144, tbl_rect.y + 2), (tbl_rect.x + 144, tbl_rect.y + 292), 1)
+        surf.blit(render_spaced(font(10), "STEP / SETTING", THEME["dim"], 2), (tbl_rect.x + 12, tbl_rect.y + 12))
+        surf.blit(render_spaced(font(10), "CURRENT SELECTION", THEME["dim"], 2), (tbl_rect.x + 152, tbl_rect.y + 12))
 
         # Rows 0..3: Match Type, Ring Style / Title Ladder, Players / Career Slot, Grapple / Interval
         if self.is_career:
@@ -506,15 +533,16 @@ class WrestlerSelectScreen:
             row2 = ("2. TITLE LADDER", cspec["short"], cspec["subtitle"], 80)
             if self.has_saved_career and self.career_continue:
                 saved_name = ROSTER_BY_ID.get(self.career_state.player_id, ROSTER[0])["name"]
-                row3 = ("3. CAREER SLOT", f"CONTINUE ({saved_name[:11]})", f"Record {self.career_state.wins}W-{self.career_state.losses}L • ←/→ for New Career", 52)
+                row3 = ("3. CAREER SLOT", f"CONTINUE ({saved_name[:11]})", f"Record {self.career_state.wins}W-{self.career_state.losses}L • LEFT/RIGHT for New Career", 52)
             elif self.has_saved_career:
-                row3 = ("3. CAREER SLOT", "NEW CAREER", "Starts fresh 6-rung ladders • ←/→ to Continue Save", 52)
+                row3 = ("3. CAREER SLOT", "NEW CAREER", "Starts fresh 6-rung ladders • LEFT/RIGHT to Continue Save", 52)
             else:
                 row3 = ("3. CAREER SLOT", "NEW CAREER", "Pick your Legend below to climb for WWF Gold!", 52)
             row4 = ("4. GRAPPLE", self.grapple_mode, "MASH tug-of-war or 1-button TIMING", 52)
         elif self.is_royal_rumble:
             row2 = ("2. RING STYLE", self.ring_theme, RING_THEME_SPECS[self.ring_theme]["desc"], 80)
-            row3 = ("3. ENTRY SLOT", self.rumble_entry, f"Pick your Royal Rumble entry number (out of {len(ROSTER)}!)", 52)
+            row3 = ("3. SIZE / ENTRY", f"{self.rumble_size}-MAN  •  {self.rumble_entry}",
+                    "10, 20 or 30 legends • LEFT/RIGHT cycles size and your entry number", 52)
             row4 = ("4. INTERVAL", self.rumble_interval, "Countdown speed between entrants (Max 6 in ring!)", 52)
         else:
             row2 = ("2. RING STYLE", self.ring_theme, RING_THEME_SPECS[self.ring_theme]["desc"], 80)
@@ -531,53 +559,58 @@ class WrestlerSelectScreen:
             rrect = pygame.Rect(tbl_rect.x + 6, ry, tbl_rect.w - 12, row_h - 4)
             is_cur = (self.active_step == idx)
             is_done = (self.active_step > idx)
-            bg_c = (38, 48, 72) if is_cur else ((24, 30, 44) if is_done else (20, 24, 34))
-            bd_c = (255, 218, 68) if is_cur else ((64, 176, 102) if is_done else (42, 50, 66))
-            pygame.draw.rect(surf, bg_c, rrect, border_radius=6)
-            pygame.draw.rect(surf, bd_c, rrect, 2 if is_cur else 1, border_radius=6)
+            if is_cur:
+                draw_select_bar(surf, rrect, acc, self.anim_time, skew=8)
+            else:
+                draw_slant(surf, rrect, (0, 0, 0), 8, alpha=120)
+                if is_done:
+                    pygame.draw.rect(surf, THEME["live"], (rrect.x + 4, rrect.y + 4, 3, rrect.h - 8))
 
-            lcol = (255, 232, 112) if is_cur else ((136, 224, 156) if is_done else (182, 192, 208))
-            surf.blit(self.row_font.render(label, True, lcol), (rrect.x + 8, rrect.y + 8))
+            lx = rrect.x + (22 if is_cur else 14)
+            lcol = THEME["select_text"] if is_cur else (THEME["live"] if is_done else THEME["dim"])
+            surf.blit(render_fit(font(12), label, lcol, 120), (lx, rrect.y + 8))
             if is_done:
-                surf.blit(self.badge_font.render("OK", True, (82, 226, 126)), (rrect.x + 8, rrect.y + 28))
+                surf.blit(font(10).render("SET", True, THEME["live"]), (lx, rrect.y + 28))
 
             vx = rrect.x + 144
             vw = rrect.w - 152
-            val_str = f"<  {val}  >" if is_cur else val
-            vtxt = _render_fit(self.sec_font, val_str, (255, 255, 255) if is_cur else (228, 236, 246), vw - (86 if idx == 1 else 4))
+            val_str = f"‹  {val}  ›" if is_cur else str(val)
+            vcol = THEME["select_text"] if is_cur else THEME["text"]
+            vtxt = render_fit(font(15), val_str.upper(), vcol, vw - (86 if idx == 1 else 4))
             surf.blit(vtxt, (vx, rrect.y + 6))
 
+            dcol = (70, 72, 86) if is_cur else THEME["dim"]
             if idx == 1:
                 pv_rect = pygame.Rect(rrect.right - 84, rrect.y + 6, 76, 42)
                 if self.is_career:
-                    pygame.draw.rect(surf, (12, 14, 22), pv_rect, border_radius=4)
+                    pygame.draw.rect(surf, (12, 12, 16), pv_rect)
                     draw_championship_belt(surf, pv_rect.inflate(-4, -6), self.career_ladder_key, unlocked=True)
-                    pygame.draw.rect(surf, (238, 194, 44), pv_rect, 1, border_radius=4)
+                    pygame.draw.rect(surf, THEME["gold"], pv_rect, 1)
                 else:
-                    # Live miniature 32-bit ring preview swatch!
                     self._draw_mini_ring_preview(surf, pv_rect, self.ring_theme)
-                dtxt = _render_fit(self.nick_font, sub_d, (164, 182, 204), vw)
+                dtxt = render_fit(font(10, bold=False), sub_d, dcol, vw)
                 surf.blit(dtxt, (vx, rrect.bottom - 18))
             else:
-                dtxt = _render_fit(self.nick_font, sub_d, (154, 170, 190), vw)
-                surf.blit(dtxt, (vx, rrect.y + 28))
+                dtxt = render_fit(font(10, bold=False), sub_d, dcol, vw)
+                surf.blit(dtxt, (vx, rrect.y + 30))
             ry += row_h
 
         # Divider: FIGHTER LINEUP TABLE
         ry += 4
-        pygame.draw.line(surf, (232, 62, 152), (tbl_rect.x + 10, ry), (tbl_rect.right - 10, ry), 2)
-        ry += 6
+        draw_hgrad(surf, pygame.Rect(tbl_rect.x + 10, ry, tbl_rect.w - 20, 2), acc, (40, 40, 48), 255, 40)
+        ry += 8
         f_hdr = (
             "CAREER MODE — PICK YOUR SUPERSTAR"
             if self.is_career
             else (
-                f"ROYAL RUMBLE — PICK YOUR LEGEND (+{len(ROSTER) - 1} AUTO-QUEUED!)"
+                f"ROYAL RUMBLE — PICK YOUR LEGEND (+{self.rumble_size - 1} AUTO-QUEUED!)"
                 if self.is_royal_rumble
                 else ("FIGHTER LINEUP — TAG TEAM (2 vs 2)" if self.is_tag_team else "FIGHTER LINEUP")
             )
         )
-        surf.blit(self.sec_font.render(f_hdr, True, (255, 224, 96)), (tbl_rect.x + 12, ry))
-        ry += 24
+        draw_slant(surf, pygame.Rect(tbl_rect.x + 12, ry + 3, 8, 12), acc, 4)
+        surf.blit(render_fit(font(12), f_hdr.upper(), THEME["text"], tbl_rect.w - 44), (tbl_rect.x + 26, ry))
+        ry += 22
 
         slot_h = 54 if self.is_tag_team else 74
         for s_idx, (s_lbl, s_tag, s_col) in enumerate(s_labels):
@@ -586,35 +619,38 @@ class WrestlerSelectScreen:
             is_done = (self.active_step > step_id)
             entry = ROSTER[self.picks[s_idx]]
             srect = pygame.Rect(tbl_rect.x + 6, ry, tbl_rect.w - 12, slot_h - 4)
-            bg_c = (40, 48, 70) if is_cur else (22, 26, 38)
-            bd_c = (255, 218, 68) if is_cur else (s_col if is_done else (44, 52, 68))
-            pygame.draw.rect(surf, bg_c, srect, border_radius=6)
-            pygame.draw.rect(surf, bd_c, srect, 2 if (is_cur or is_done) else 1, border_radius=6)
+            if is_cur:
+                draw_select_bar(surf, srect, s_col, self.anim_time, skew=8)
+            else:
+                draw_slant(surf, srect, (0, 0, 0), 8, alpha=120)
+                pygame.draw.rect(surf, s_col if is_done else (52, 54, 66), (srect.x + 4, srect.y + 4, 3, srect.h - 8))
 
             # Mini headshot
-            hx, hy = srect.x + 6, srect.centery - 20
-            pygame.draw.rect(surf, (14, 16, 24), (hx, hy, 40, 40), border_radius=4)
+            hx, hy = srect.x + 18, srect.centery - 20
+            pygame.draw.rect(surf, (12, 12, 16), (hx, hy, 40, 40))
             surf.blit(self._mini_heads[entry["id"]], (hx, hy))
-            pygame.draw.rect(surf, entry["color"], (hx, hy, 40, 40), 1, border_radius=4)
+            pygame.draw.rect(surf, entry["color"], (hx, hy, 40, 40), 1)
 
             tx = hx + 48
-            surf.blit(self.badge_font.render(f"{5 + s_idx}. {s_lbl}", True, (255, 232, 112) if is_cur else s_col), (tx, srect.y + 4))
-            ntxt = _render_fit(self.sec_font, entry["name"], (248, 248, 248), srect.w - 134)
-            surf.blit(ntxt, (tx, srect.y + 18))
+            txt_main = THEME["select_text"] if is_cur else THEME["text"]
+            surf.blit(render_fit(font(10), f"{5 + s_idx}. {s_lbl}", (70, 72, 86) if is_cur else s_col, srect.w - 150), (tx, srect.y + 3))
+            ntxt = render_fit(display_font(18), entry["name"].upper(), txt_main, srect.w - 150)
+            surf.blit(ntxt, (tx, srect.y + 14))
+            fin_col = lerp_col(entry["color"], (0, 0, 0), 0.35) if is_cur else entry["color"]
             if slot_h >= 64:
-                ftxt = _render_fit(self.nick_font, f"{entry['nickname']}  •  {entry['finisher']}", entry["color"], srect.w - 120)
-                surf.blit(ftxt, (tx, srect.y + 40))
+                ftxt = render_fit(font(10), f"{entry['nickname']}  •  {entry['finisher']}", fin_col, srect.w - 140)
+                surf.blit(ftxt, (tx, srect.y + 44))
             else:
-                ftxt = _render_fit(self.nick_font, entry["finisher"], entry["color"], srect.w - 134)
-                surf.blit(ftxt, (tx, srect.y + 35))
+                ftxt = render_fit(font(10), entry["finisher"], fin_col, srect.w - 150)
+                surf.blit(ftxt, (tx, srect.y + 36))
 
-            # Status pill on right
+            # Status tag on right
             pill_lbl = "PICKING" if is_cur else ("LOCKED" if is_done else "NEXT")
-            pill_c = (232, 178, 32) if is_cur else ((56, 174, 94) if is_done else (52, 60, 76))
-            pill = pygame.Rect(srect.right - 64, srect.centery - 10, 56, 20)
-            pygame.draw.rect(surf, pill_c, pill, border_radius=4)
-            pt = self.badge_font.render(pill_lbl, True, (14, 16, 22) if is_cur else (248, 248, 248))
-            surf.blit(pt, (pill.centerx - pt.get_width() // 2, pill.centery - pt.get_height() // 2))
+            pill_c = acc if is_cur else (THEME["live"] if is_done else (52, 54, 66))
+            pill = pygame.Rect(srect.right - 76, srect.centery - 10, 64, 20)
+            draw_slant(surf, pill, pill_c, 6)
+            pt = font(10).render(pill_lbl, True, (10, 20, 14) if is_done else (255, 255, 255))
+            surf.blit(pt, pt.get_rect(center=pill.center))
             ry += slot_h
 
         # Custom Match Rules badge (when not in Career / Rumble / Training)
@@ -622,52 +658,51 @@ class WrestlerSelectScreen:
             r_tag = self.custom_rules.summary_tag(self.match_mode)
             is_cust = not self.custom_rules.is_default()
             r_pill = pygame.Rect(tbl_rect.x + 10, tbl_rect.bottom - 72, tbl_rect.w - 20, 20)
-            pygame.draw.rect(surf, (44, 38, 18) if is_cust else (18, 24, 36), r_pill, border_radius=4)
-            pygame.draw.rect(surf, (255, 214, 58) if is_cust else (62, 76, 104), r_pill, 1, border_radius=4)
-            rt_s = _render_fit(self.badge_font, f"[U] CUSTOM RULES: {r_tag}", (255, 236, 128) if is_cust else (158, 198, 236), r_pill.w - 14)
-            surf.blit(rt_s, (r_pill.centerx - rt_s.get_width() // 2, r_pill.centery - rt_s.get_height() // 2))
+            draw_slant(surf, r_pill, (44, 36, 10) if is_cust else (0, 0, 0), 6, alpha=200)
+            draw_slant(surf, r_pill, THEME["gold"] if is_cust else THEME["border"], 6, width=1)
+            rt_s = render_fit(font(10), f"[U] CUSTOM RULES: {r_tag}", THEME["gold"] if is_cust else THEME["dim"], r_pill.w - 20)
+            surf.blit(rt_s, rt_s.get_rect(center=r_pill.center))
 
         # Sprint 2: Legend Identity Strip (Alignment • Weight Class • Archetype • Signature Trait) + SPD/PWR bars
         cur_entry = ROSTER[self.picks[self.current_pick_slot]]
         id_y = tbl_rect.bottom - 48
-        pygame.draw.line(surf, (46, 54, 72), (tbl_rect.x + 10, id_y - 3), (tbl_rect.right - 10, id_y - 3), 1)
+        pygame.draw.line(surf, (52, 54, 66), (tbl_rect.x + 10, id_y - 3), (tbl_rect.right - 10, id_y - 3), 1)
         al_key = str(cur_entry.get("alignment", "face"))
         al_lbl = str(cur_entry.get("alignment_label", "BABYFACE"))
         al_col = (92, 224, 248) if al_key == "face" else ((255, 102, 92) if al_key == "heel" else (255, 212, 76))
         wc_lbl = str(cur_entry.get("weight_class", "heavy")).replace("_", " ").upper()
         st_lbl = str(cur_entry.get("ai_style", "allrounder")).replace("_", " ").upper()
         tr_lbl = str(cur_entry.get("trait_label", "ALL-ROUNDER")).upper()
-        id_pill = pygame.Rect(tbl_rect.x + 12, id_y, 70, 16)
-        pygame.draw.rect(surf, (26, 30, 44), id_pill, border_radius=3)
-        pygame.draw.rect(surf, al_col, id_pill, 1, border_radius=3)
-        al_s = _render_fit(self.badge_font, al_lbl, al_col, id_pill.w - 6)
-        surf.blit(al_s, (id_pill.centerx - al_s.get_width() // 2, id_pill.centery - al_s.get_height() // 2))
-        meta_txt = _render_fit(
-            self.nick_font,
-            f"{wc_lbl}  •  {st_lbl}  •  {tr_lbl}",
-            (218, 226, 240),
-            tbl_rect.w - 98,
-        )
-        surf.blit(meta_txt, (id_pill.right + 8, id_y + 1))
+        id_pill = pygame.Rect(tbl_rect.x + 12, id_y, 78, 17)
+        draw_slant(surf, id_pill, al_col, 5)
+        al_s = render_fit(font(10), al_lbl, (12, 12, 16), id_pill.w - 12)
+        surf.blit(al_s, al_s.get_rect(center=id_pill.center))
+        meta_txt = render_fit(font(10), f"{wc_lbl}  •  {st_lbl}  •  {tr_lbl}", THEME["text"], tbl_rect.w - 106)
+        surf.blit(meta_txt, (id_pill.right + 8, id_y + 2))
 
         stat_y = tbl_rect.bottom - 26
         for bi, (lbl, val) in enumerate((("SPD", cur_entry["speed"]), ("PWR", cur_entry["power"]))):
             bx = tbl_rect.x + 14 + bi * 200
-            surf.blit(self.badge_font.render(lbl, True, (176, 186, 198)), (bx, stat_y + 4))
-            pygame.draw.rect(surf, (12, 14, 20), (bx + 36, stat_y + 6, 146, 10), border_radius=3)
+            surf.blit(font(10).render(lbl, True, THEME["dim"]), (bx, stat_y + 4))
             pct = max(0.25, min(1.0, (val - 0.80) / 0.50))
-            pygame.draw.rect(surf, cur_entry["color"], (bx + 36, stat_y + 6, int(146 * pct), 10), border_radius=3)
+            segs = 12
+            sw = 146 // segs
+            for k in range(segs):
+                on = (k + 0.5) / segs <= pct
+                draw_slant(surf, pygame.Rect(bx + 36 + k * sw, stat_y + 6, sw - 2, 10), cur_entry["color"] if on else (36, 38, 48), 3)
 
-        # ---- RIGHT PANEL: 24-LEGEND 6x4 32-BIT HEADSHOT GRID ----
+        # ---- RIGHT PANEL: 32-BIT LEGEND HEADSHOT GRID (5x5 / 6x6 / 8x6) ----
         grid_x0, grid_y0 = 454, 68
         grid_w, grid_h = WINDOW_W - grid_x0 - 18, 608
-        gap_x, gap_y = 8, 8
+        compact_grid = self.grid_cols >= 8 or self.grid_rows >= 6
+        gap_x, gap_y = (6, 6) if compact_grid else (8, 8)
         card_w = (grid_w - (self.grid_cols - 1) * gap_x) // self.grid_cols
         card_h = (grid_h - (self.grid_rows - 1) * gap_y) // self.grid_rows
 
         active_slots = self.fighter_slot_count
         slot_meta = self.slot_labels()
         cur_slot = self.current_pick_slot
+        hover_rect: pygame.Rect | None = None
 
         for i, entry in enumerate(ROSTER):
             col = i % self.grid_cols
@@ -682,55 +717,69 @@ class WrestlerSelectScreen:
             is_hovered = self.in_roster_pick and (self.picks[cur_slot] == i)
             is_lit = is_hovered or bool(owners)
 
-            bg_col = (38, 44, 62) if is_hovered else ((28, 34, 48) if owners else (20, 24, 34))
-            pygame.draw.rect(surf, bg_col, rect, border_radius=7)
+            surf.blit(self._tile_bg(accent, card_w, card_h, is_lit), rect.topleft)
 
             hsz = self.head_sz
-            pbox = pygame.Rect(cx + (card_w - hsz) // 2, cy + 6, hsz, hsz)
-            tint = (accent[0] // 5 + 14, accent[1] // 5 + 16, accent[2] // 5 + 22)
-            pygame.draw.rect(surf, tint if is_lit else (14, 17, 24), pbox, border_radius=5)
-            pygame.draw.rect(surf, accent if is_lit else (42, 48, 62), pbox, 2, border_radius=5)
-
+            pbox = pygame.Rect(cx + (card_w - hsz) // 2, cy + (4 if compact_grid else 6), hsz, hsz)
             head = self._card_heads[entry["id"]]
             bob = -2 if (is_hovered and int(self.anim_time * 5.5) % 2 == 0) else 0
             surf.blit(head, (pbox.x, pbox.y + bob))
 
-            line_y = pbox.bottom + 5
-            pygame.draw.line(surf, accent if (self.in_roster_pick or is_lit) else (58, 66, 82), (cx + 8, line_y), (cx + card_w - 8, line_y), 2)
-            ntxt = _render_fit(self.name_font, entry["name"], (248, 248, 248) if (self.in_roster_pick or is_lit) else (176, 184, 198), card_w - 10)
-            surf.blit(ntxt, (cx + card_w // 2 - ntxt.get_width() // 2, line_y + 4))
-            ftxt = _render_fit(self.nick_font, entry["finisher"], accent, card_w - 10)
-            surf.blit(ftxt, (cx + card_w // 2 - ftxt.get_width() // 2, line_y + 20))
+            line_y = pbox.bottom + (3 if compact_grid else 5)
+            pygame.draw.rect(surf, accent if (self.in_roster_pick or is_lit) else (58, 60, 72), (cx, line_y, card_w, 2))
+            ntxt = render_fit(font(12), entry["name"].upper(), THEME["text"] if (self.in_roster_pick or is_lit) else THEME["dim"], card_w - 8)
+            surf.blit(ntxt, (cx + card_w // 2 - ntxt.get_width() // 2, line_y + (2 if compact_grid else 4)))
+            ftxt = render_fit(font(9), entry["finisher"].upper(), accent, card_w - 8)
+            surf.blit(ftxt, (cx + card_w // 2 - ftxt.get_width() // 2, line_y + (17 if compact_grid else 20)))
 
-            border_col = (44, 52, 66)
-            border_w = 1
             if is_hovered:
-                border_col, border_w = (255, 224, 72), 3
+                hover_rect = rect
             elif owners:
-                border_col, border_w = slot_meta[owners[-1]][2], 3
-            pygame.draw.rect(surf, border_col, rect, border_w, border_radius=7)
+                pygame.draw.rect(surf, slot_meta[owners[-1]][2], rect, 3)
+            else:
+                pygame.draw.rect(surf, (44, 46, 58), rect, 1)
 
-            # Crisp team/slot badges on card top corners
+            # Slot badges on card top corners
             for b_idx, s_i in enumerate(owners):
                 _, tag_str, tag_col = slot_meta[s_i]
-                pill = pygame.Rect(cx + 4 + b_idx * 34, cy + 4, 30, 16)
-                pygame.draw.rect(surf, tag_col, pill, border_radius=3)
-                bt = self.badge_font.render(tag_str, True, (255, 255, 255))
-                surf.blit(bt, (pill.centerx - bt.get_width() // 2, pill.centery - bt.get_height() // 2))
+                pw, ph = (28, 14) if compact_grid else (32, 16)
+                pill = pygame.Rect(cx + 3 + b_idx * (pw + 2), cy + 3, pw, ph)
+                draw_slant(surf, pill, tag_col, 5)
+                bt = font(9).render(tag_str, True, (255, 255, 255))
+                surf.blit(bt, bt.get_rect(center=pill.center))
 
-        # Subtle dim overlay over roster while configuring Steps 1-4 so focus stays razor-clear on the Setup Table!
+        if hover_rect is not None:
+            pygame.draw.rect(surf, acc, hover_rect.inflate(6, 6), 2)
+            pygame.draw.rect(surf, THEME["select"], hover_rect, 3)
+
+        # Dim overlay over roster while configuring Steps 1-4 so focus stays on the Setup Table
         if not self.in_roster_pick:
             dim = pygame.Surface((grid_w, grid_h), pygame.SRCALPHA)
-            dim.fill((8, 10, 18, 68))
+            dim.fill((6, 6, 9, 110))
             surf.blit(dim, (grid_x0, grid_y0))
 
         # Bottom Controls Bar
-        hint = (
-            "UP/DOWN: Row/Grid  |  LEFT/RIGHT: Option/Grid  |  "
-            "A/ENTER: Confirm  |  U / RB: Custom Rules  |  B/ESC: Back  |  F8/F9: Audio"
+        draw_prompt_bar(
+            surf,
+            [("move", "ROW / GRID"), ("confirm", "CONFIRM"), ("back", "BACK")],
+            y=WINDOW_H - 34,
+            right_text="LEFT/RIGHT: OPTION   U / RB: CUSTOM RULES   F8/F9: AUDIO",
         )
-        htxt = self.nick_font.render(hint, True, (166, 178, 192))
-        surf.blit(htxt, (WINDOW_W // 2 - htxt.get_width() // 2, 690))
 
         if self.rules_modal.active:
             self.rules_modal.draw(surf, self.match_mode)
+
+    def _tile_bg(self, accent, w: int, h: int, lit: bool) -> pygame.Surface:
+        """Cached roster tile background (accent-tinted gradient + stripe texture)."""
+        key = (tuple(accent[:3]), w, h, lit)
+        cache = self.__dict__.setdefault("_tile_cache", {})
+        s = cache.get(key)
+        if s is None:
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            top = tuple(min(255, int(v * (0.45 if lit else 0.18)) + 10) for v in accent[:3])
+            draw_vgrad(s, s.get_rect(), top, (10, 10, 14), 235, 245)
+            for x in range(-h, w, 9):
+                pygame.draw.line(s, (255, 255, 255, 9 if lit else 5), (x, h), (x + h, 0), 1)
+            pygame.draw.polygon(s, (*accent[:3], 36 if lit else 16), [(w * 0.6, 0), (w, 0), (w, h * 0.4)])
+            cache[key] = s
+        return s

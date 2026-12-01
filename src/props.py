@@ -212,7 +212,7 @@ class LadderProp:
             if cl is not None:
                 launched.append(cl)
                 cl.start_state("fall")
-                cl.damage = min(100.0, cl.damage + 10.5)
+                cl.damage = min(100.0, cl.damage + cl.sim_dmg_scale * (10.5))
                 cl.vx = self.tip_dir * 310.0 + (-75.0 if cl is self.climber_left else 75.0)
                 cl.vy = 55.0
                 cl.vz = 265.0
@@ -244,7 +244,11 @@ class LadderProp:
             self.tip_timer += dt
             self.tip_angle = min(88.0, (self.tip_timer / 0.38) * 88.0) * self.tip_dir
             if self.tip_timer >= 0.42:
-                self.x = max(250.0, min(1030.0, self.x + self.tip_dir * 68.0))
+                if getattr(ring, "sim_style", "") == "sim3d":
+                    lo_x, hi_x = ring.bounds_at_y(self.y)
+                    self.x = max(lo_x, min(hi_x, self.x + self.tip_dir * 68.0))
+                else:
+                    self.x = max(250.0, min(1030.0, self.x + self.tip_dir * 68.0))
                 self.state = "floor_flat"
                 self.tip_angle = 0.0
                 sfx.play("ladder_crash", x=self.x)
@@ -323,34 +327,35 @@ class LadderProp:
             self._draw_stepladder_32(surf, sx, sy, angle_deg=self.tip_angle)
 
     def draw_ui(self, screen: pygame.Surface, font: pygame.font.Font, belt: ChampionshipBelt) -> None:
-        """Draw floating Unhook Belt Meter & Climb prompts cleanly on 1280x720 screen."""
+        """Draw floating Unhook Belt Meter & Climb prompts (angled broadcast plates) on the 1280x720 screen."""
         if belt.taken:
             return
+        from ui_kit import THEME, draw_slant, font as ui_font
         top_climbers = [c for c in (self.climber_left, self.climber_right) if c is not None and c.state == "ladder_top"]
+        gold = (255, 204, 46)
+
+        def _plate(text: str, y: int) -> None:
+            lbl = ui_font(13).render(text, True, THEME["text"])
+            tp = pygame.Rect(WINDOW_W // 2 - lbl.get_width() // 2 - 26, y, lbl.get_width() + 52, 22)
+            draw_slant(screen, tp, (8, 8, 12), 8, alpha=226)
+            draw_slant(screen, pygame.Rect(tp.x, tp.y, 14, tp.h), gold, 8)
+            screen.blit(lbl, (tp.x + 30, tp.centery - lbl.get_height() // 2))
+
         if top_climbers and self.under_belt():
-            bw, bh = 250, 16
+            bw, bh = 250, 14
             bx, by = WINDOW_W // 2 - bw // 2, 424
             dual = len([c for c in (self.climber_left, self.climber_right) if c is not None]) >= 2
-            lbl_s = "LADDER BRAWL! A: PUNCH RIVAL  |  X: UNHOOK BELT!" if dual else "REACH FOR THE GOLD! — HOLD / MASH A OR X  |  B: LADDER DIVE!"
-            lbl = font.render(lbl_s, True, (255, 236, 96))
-            tp = pygame.Rect(WINDOW_W // 2 - lbl.get_width() // 2 - 10, by - 24, lbl.get_width() + 20, 20)
-            pygame.draw.rect(screen, (14, 18, 28), tp, border_radius=4)
-            pygame.draw.rect(screen, (244, 202, 48), tp, 1, border_radius=4)
-            screen.blit(lbl, (tp.x + 10, tp.y + 2))
-
-            pygame.draw.rect(screen, (14, 18, 26), (bx - 3, by - 3, bw + 6, bh + 6), border_radius=5)
-            pygame.draw.rect(screen, (244, 202, 48), (bx - 3, by - 3, bw + 6, bh + 6), 2, border_radius=5)
-            pygame.draw.rect(screen, (28, 32, 44), (bx, by, bw, bh), border_radius=3)
+            lbl_s = "LADDER BRAWL!  A: PUNCH RIVAL  |  X: UNHOOK BELT!" if dual else "REACH FOR THE GOLD!  HOLD / MASH A OR X  |  B: LADDER DIVE!"
+            _plate(lbl_s, by - 28)
+            back = pygame.Rect(bx - 4, by - 3, bw + 8, bh + 6)
+            draw_slant(screen, back, (8, 8, 12), 7, alpha=230)
+            draw_slant(screen, pygame.Rect(bx, by, bw, bh), (34, 34, 42), 6)
             fill = int(bw * max(0.0, min(1.0, belt.unhook_prog)))
-            if fill > 0:
-                pygame.draw.rect(screen, (252, 214, 52), (bx, by, fill, bh), border_radius=3)
+            if fill > 6:
+                draw_slant(screen, pygame.Rect(bx, by, fill, bh), gold, 6)
             # Show retained 40% looseness floor tick!
             if belt.belt_floor > 0.02:
                 fx = bx + int(bw * belt.belt_floor)
-                pygame.draw.line(screen, (255, 116, 76), (fx, by - 2), (fx, by + bh + 2), 2)
+                pygame.draw.line(screen, THEME["accent"], (fx, by - 3), (fx, by + bh + 2), 2)
         elif top_climbers:
-            lbl = font.render("TOP OF THE LADDER! — B: SUPERFLY LADDER DIVE!!   |   DOWN: CLIMB DOWN", True, (255, 232, 96))
-            tp = pygame.Rect(WINDOW_W // 2 - lbl.get_width() // 2 - 10, 110, lbl.get_width() + 20, 22)
-            pygame.draw.rect(screen, (14, 18, 28), tp, border_radius=4)
-            pygame.draw.rect(screen, (255, 214, 64), tp, 1, border_radius=4)
-            screen.blit(lbl, (tp.x + 10, tp.y + 3))
+            _plate("TOP OF THE LADDER!  B: SUPERFLY LADDER DIVE!!   |   DOWN: CLIMB DOWN", 110)

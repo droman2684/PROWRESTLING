@@ -152,6 +152,19 @@ LEGEND_FINISHER_LINES: dict[str, tuple[str, str]] = {
     "ddp":      ("BANG!! DIAMOND CUTTER OUTTA NOWHERE!!", "BRAIN: WHERE DID THAT COME FROM?! HE NEVER SAW IT COMING!"),
     "rude":     ("THE RAVISHING ONE HITS THE RUDE AWAKENING!!", "BRAIN: WHAT A NECKBREAKER! KEEP THE CAMERAS ON RICK RUDE!"),
     "booker":   ("CAN YOU DIG IT?! SCISSOR KICK CONNECTS!!", "BRAIN: FIVE-TIME CHAMP JUST DROVE {b}'S FACE INTO THE MAT!"),
+    "andre":    ("THE EIGHTH WONDER OF THE WORLD — GIANT ELBOW DROP!!", "BRAIN: CALL A STRUCTURAL ENGINEER, MONSOON! THE RING JUST BUCKLED!"),
+    "goldberg": ("SPEAR AND THE JACKHAMMER!! WHO'S NEXT?!", "BRAIN: NOBODY ON EARTH KICKS OUT OF THAT! PURE DESTRUCTION!"),
+    "lesnar":   ("THE BEAST INCARNATE CONNECTS WITH THE F5!!", "BRAIN: {b} JUST TOOK A ONE-WAY FLIGHT TO SUPLEX CITY!"),
+    "angle":    ("OLYMPIC GOLD MEDALIST LOCKS IN THE ANKLE LOCK!!", "BRAIN: HE'S GONNA SNAP THAT ANKLE CLEAN IN HALF! TAP OUT!"),
+    "triple_h": ("DOUBLE UNDERHOOK — THE PEDIGREE!!", "BRAIN: GAME OVER, MONSOON! {b}'S FACE JUST MET THE CANVAS!"),
+    "kane":     ("STRAIGHT FROM THE DEPTHS OF HELL — CHOKESLAM!!", "BRAIN: THE BIG RED MACHINE JUST BURIED {b} SIX FEET UNDER!"),
+    "mankind":  ("THE MANDIBLE CLAW IS LOCKED IN!!", "BRAIN: GET THAT FILTHY HAND OUT OF {b}'S MOUTH, REF!"),
+    "cmpunk":   ("UP ON THE SHOULDERS — GO TO SLEEP!!", "BRAIN: GOODNIGHT {b}! THE BEST IN THE WORLD JUST STRUCK!"),
+    "razor":    ("THE BAD GUY HOISTS HIM HIGH — RAZOR'S EDGE!!", "BRAIN: SAY GOODNIGHT TO {b}, CHICO!"),
+    "diesel":   ("BIG DADDY COOL WITH THE JACKKNIFE POWERBOMB!!", "BRAIN: SEVEN FEET OF POWER JUST DROPPED {b} THROUGH THE MAT!"),
+    "hollywood_hogan": ("HOLLYWOOD LEG DROP FOR THE nWo!!", "BRAIN: NEW WORLD ORDER 4-LIFE, MONSOON! LOVE IT!"),
+    "bulldog":  ("DAVEY BOY SMITH HOISTS HIM UP — RUNNING POWERSLAM!!", "BRAIN: WHAT INCREDIBLE POWER FROM THE BRITISH BULLDOG!"),
+    "doink":    ("DOINK FROM THE TOP WITH THE WHOOPIE CUSHION!!", "BRAIN: HAHAHA! THE JOKE'S ON {b} TONIGHT!"),
 }
 
 
@@ -266,35 +279,42 @@ class CommentaryEngine:
         """Render a crisp translucent lower-third PPV broadcast commentary ticker above hints."""
         if not self.enabled or self.current is None:
             return
+        from ui_kit import THEME, draw_slant, font as _uifont, render_spaced
         if self._speaker_font is None:
-            self._speaker_font = pygame.font.SysFont("segoeui", 11, bold=True)
-            self._text_font = pygame.font.SysFont("segoeui", 13, bold=True)
+            self._speaker_font = _uifont(11)
+            self._text_font = _uifont(14)
 
         alpha = max(0, min(255, int(255 * min(1.0, self.timer / 0.30))))
+        ck = (self.current.speaker, self.current.text, y_bottom)
+        cached = getattr(self, "_pill_cache", None)
+        if cached is not None and cached[0] == ck:
+            cached[1].set_alpha(alpha)
+            surf.blit(cached[1], cached[2])
+            return
         is_gorilla = (self.current.speaker == "GORILLA")
-        badge_bg = (244, 198, 44) if is_gorilla else (204, 48, 86)
-        badge_fg = (14, 14, 18) if is_gorilla else (252, 248, 255)
-        border_c = (244, 198, 44) if is_gorilla else (218, 76, 128)
+        badge_bg = THEME["gold"] if is_gorilla else THEME["accent"]
+        badge_fg = (14, 14, 18) if is_gorilla else (255, 255, 255)
 
-        max_w = 880
-        bar_h = 26
-        spk_s = self._speaker_font.render(self.current.speaker, True, badge_fg)
-        txt_s = self._text_font.render(self.current.text, True, (246, 248, 252))
-        badge_w = spk_s.get_width() + 14
-        max_tw = max_w - badge_w - 28
+        max_w = 900
+        bar_h = 28
+        skew = 10
+        spk_s = render_spaced(self._speaker_font, self.current.speaker.upper(), badge_fg, 2)
+        txt_s = self._text_font.render(self.current.text, True, (246, 246, 250))
+        badge_w = spk_s.get_width() + 30
+        max_tw = max_w - badge_w - 36
         if txt_s.get_width() > max_tw > 0:
             nh = max(8, int(round(txt_s.get_height() * (max_tw / float(txt_s.get_width())))))
             txt_s = pygame.transform.smoothscale(txt_s, (max_tw, nh))
-        bar_w = min(max_w, badge_w + txt_s.get_width() + 26)
+        bar_w = min(max_w, badge_w + txt_s.get_width() + 36)
         bx = WINDOW_W // 2 - bar_w // 2
         by = y_bottom - bar_h
 
-        pill = pygame.Surface((bar_w, bar_h), pygame.SRCALPHA)
-        pygame.draw.rect(pill, (10, 14, 24, int(218 * alpha / 255.0)), (0, 0, bar_w, bar_h), border_radius=6)
-        pygame.draw.rect(pill, (*border_c, alpha), (0, 0, bar_w, bar_h), 1, border_radius=6)
-        pygame.draw.rect(pill, (*badge_bg, alpha), (4, 4, badge_w, bar_h - 8), border_radius=4)
-        spk_s.set_alpha(alpha)
-        txt_s.set_alpha(alpha)
-        pill.blit(spk_s, (4 + (badge_w - spk_s.get_width()) // 2, (bar_h - spk_s.get_height()) // 2))
-        pill.blit(txt_s, (badge_w + 14, (bar_h - txt_s.get_height()) // 2))
+        pill = pygame.Surface((bar_w + 2, bar_h + 2), pygame.SRCALPHA)
+        draw_slant(pill, pygame.Rect(0, 0, bar_w, bar_h), (8, 8, 12), skew, alpha=220)
+        pygame.draw.rect(pill, (255, 255, 255, 40), (skew, 0, bar_w - skew, 1))
+        draw_slant(pill, pygame.Rect(0, 0, badge_w, bar_h), badge_bg, skew)
+        pill.blit(spk_s, ((badge_w - spk_s.get_width()) // 2, (bar_h - spk_s.get_height()) // 2))
+        pill.blit(txt_s, (badge_w + 12, (bar_h - txt_s.get_height()) // 2))
+        self._pill_cache = (ck, pill, (bx, by))
+        pill.set_alpha(alpha)
         surf.blit(pill, (bx, by))

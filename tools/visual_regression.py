@@ -1,0 +1,105 @@
+"""3D visual regression: render fixed, deterministic scenes and compare with stored references.
+
+    python tools/visual_regression.py            # compare (exit 1 on a regression)
+    python tools/visual_regression.py --update   # accept the current renders as the references
+
+Scenes are built from poses / choreography directly (no live simulation), so they are fully
+deterministic: the ten legends' lineup, strikes at contact, finisher key frames, a submission hold,
+a pin with the referee counting and the broadcast view of the ring. A scene regresses when its mean
+absolute pixel difference exceeds TOLERANCE (GPU / driver differences stay far below it).
+References live in tests/visual_refs/.
+"""
+from __future__ import annotations
+
+import math
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+os.environ.pop("FPSPW_FULL_ROSTER", None)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+REFS = ROOT / "tests" / "visual_refs"
+OUT = ROOT / "screenshots" / "3d" / "regression"
+TOLERANCE = 3.0          # mean |diff| per channel (0..255)
+SIZE = (480, 360)
+
+
+def _scenes(r):
+    from render3d import choreo, move_poses as MP, poses as P
+    from render3d import ring_spec as RS
+    from render3d.appearance import look_for_entry
+    from render3d.renderer import Actor, Camera
+    from render3d.sim_bridge import REF_LOOK
+    from roster import ROSTER, ROSTER_BY_ID
+    L = lambda rid: look_for_entry(ROSTER_BY_ID[rid], overrides={})  # noqa: E731
+    out = {}
+
+    def shot(name, actors, cam, world=True):
+        r.render(cam, actors, draw_world=world, clear=None if world else (0.55, 0.6, 0.65, 1.0))
+        out[name] = r.read_pixels()
+
+    acts = [Actor(L(e["id"]), P.wrestling_stance(0.5, i), (i - 4.5) * 24.0, 0.0, 0.0, math.radians(-62))
+            for i, e in enumerate(ROSTER)]
+    shot("lineup", acts, Camera(target=(0.0, 0.0, RS.MAT_H + 36.0), half_height=60.0, elevation_deg=22.0))
+    for nm in ("chop", "big_boot", "superkick", "haymaker"):
+        shot(f"strike_{nm}", [Actor(L("hogan"), getattr(P, nm)(0.30), 0, 0, 0, math.radians(90))],
+             Camera(target=(0.0, 0.0, RS.MAT_H + 38.0), half_height=46.0, elevation_deg=12.0, azimuth_deg=0.0),
+             world=False)
+    for mv, p in (("BODY SLAM", 0.6), ("VERTICAL SUPLEX", 0.6), ("ATOMIC LEG DROP", 0.82), ("STONE COLD STUNNER", 1.0),
+                  ("ROCK BOTTOM", 0.7), ("GORILLA PRESS", 0.6)):
+        a, v = choreo.actors(mv, p, (0, 0, 0, math.pi / 2), (0, 26, 0, -math.pi / 2), L("warrior"), L("rock"))
+        shot("move_" + mv.lower().replace(" ", "_"), [a, v],
+             Camera(target=(0.0, 12.0, RS.MAT_H + 34.0), half_height=56.0, elevation_deg=24.0, azimuth_deg=-62.0))
+    vj, aj, pts, off = MP.hold_poses("SHARPSHOOTER", 1.0)
+    shot("hold_sharpshooter", [Actor(L("rock"), vj, 0, 0, 0, 0.0), Actor(L("bret"), aj, -10, 0, 0, 0.0)],
+         Camera(target=(-6.0, 0.0, RS.MAT_H + 20.0), half_height=40.0, elevation_deg=30.0))
+    vj, aj, _ = MP.cover_poses()
+    shot("pin_count", [Actor(L("austin"), vj, 0, 0, 0, 0.0), Actor(L("rock"), aj, 0, 6, 0, 0.0),
+                       Actor(REF_LOOK, P.ref_count(0.05), 22, 20, 0, math.radians(-120))],
+         Camera(target=(6.0, 6.0, RS.MAT_H + 20.0), half_height=46.0, elevation_deg=30.0))
+    shot("broadcast", [Actor(L("hogan"), P.wrestling_stance(0.2, 1), -30, 0, 0, 0.0),
+                       Actor(L("macho"), P.wrestling_stance(0.2, 2), 30, 0, 0, math.pi)],
+         Camera(half_height=120.0))
+    return out
+
+
+def run(update: bool = False) -> dict:
+    import moderngl
+    import numpy as np
+    import pygame
+    pygame.init()
+    from render3d.renderer import WrestlingRenderer
+    ctx = moderngl.create_standalone_context(require=330)
+    r = WrestlingRenderer(ctx, size=SIZE)
+    shots = _scenes(r)
+    REFS.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for name, data in shots.items():
+        img = pygame.transform.flip(pygame.image.frombytes(data, SIZE, "RGB"), False, True)
+        pygame.image.save(img, str(OUT / f"{name}.png"))
+        ref = REFS / f"{name}.png"
+        if update or not ref.exists():
+            pygame.image.save(img, str(ref))
+            results[name] = 0.0
+            continue
+        a = pygame.surfarray.array3d(img).astype(np.int32)
+        b = pygame.surfarray.array3d(pygame.image.load(str(ref))).astype(np.int32)
+        results[name] = float(np.abs(a - b).mean()) if a.shape == b.shape else 255.0
+    return results
+
+
+def main(argv) -> int:
+    res = run(update="--update" in argv)
+    bad = {k: v for k, v in res.items() if v > TOLERANCE}
+    for k, v in sorted(res.items()):
+        print(f"  {'FAIL' if v > TOLERANCE else 'ok  '} {k:28s} {v:6.2f}")
+    print(f"{len(res)} scenes, {len(bad)} regressed (tolerance {TOLERANCE})")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

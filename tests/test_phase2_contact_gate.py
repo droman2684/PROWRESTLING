@@ -161,10 +161,12 @@ def test_2_swept_ccd_fast_crossing_and_airborne() -> None:
     hit_air, toi_air = swept_box3d_overlap(d0, d1, v_narrow, v_narrow)
     assert hit_air and 0.40 <= toi_air <= 0.60, f"Swept airborne depth-band crossing missed: {hit_air}, {toi_air}"
 
-    # 2C. Head-on fast running collision catches runners passing right past each other in 1 tick!
+    # 2C. Head-on fast running collision catches equal-power runners passing right past each other in 1 tick!
     sim2, sfx2 = _make_sim(seed=12)
     sim2.start_match({"roster_ids": ["macho", "bret"], "p2_is_human": True, "match_mode": "SINGLES"}, sfx2, seed=12)
     r1, r2 = sim2.wrestlers[0], sim2.wrestlers[1]
+    # Equalize power_mult so Pack 02 shoulder-block clash resolves as symmetric double_knockdown
+    r1.power_mult = r2.power_mult = 1.0
     r1.start_state("rope_rebound"); r1.rope_dir = 1.0; r1.vx = 490.0
     r2.start_state("rope_rebound"); r2.rope_dir = -1.0; r2.vx = -490.0
     r1.prev_x, r1.prev_y, r1.x, r1.y = 560.0, 380.0, 680.0, 380.0

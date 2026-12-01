@@ -23,6 +23,18 @@ import pygame
 
 from match_rating import draw_star_rating, grade_for_stars
 from menu_system import read_menu_pad_dir
+from ui_kit import (
+    THEME,
+    display_font,
+    draw_backdrop,
+    draw_panel,
+    draw_prompt_bar,
+    draw_section_label,
+    draw_select_bar,
+    draw_slant,
+    render_spaced,
+)
+from ui_kit import font as ui_font
 from ring import RING_THEMES
 from roster import ROSTER, ROSTER_BY_ID
 
@@ -32,6 +44,14 @@ KOTR_SIZES: tuple[int, ...] = (8, 16)
 KOTR_CARRYOVER_OPTS: tuple[int, ...] = (0, 25, 50)
 KOTR_DIFF_OPTS: tuple[str, ...] = ("EASY", "NORMAL", "HARD")
 KOTR_GRAPPLE_OPTS: tuple[str, ...] = ("MASH", "TIMING")
+
+
+
+def _glyph_safe(text: str) -> str:
+    """Modern UI faces lack ★/►: render star ratings as '4.00 STARS' and drop arrow glyphs."""
+    import re as _re
+    s = _re.sub(r"(\d)\s*★", lambda m: m.group(1) + " STARS", str(text))
+    return s.replace("★", "").replace("►", "").replace("▶", "")
 
 
 def _render_fit(font: pygame.font.Font, text: str, color: tuple[int, int, int], max_w: int) -> pygame.Surface:
@@ -168,7 +188,7 @@ class TournamentState:
         seed: int | None = None,
     ) -> None:
         pid = player_id if player_id in ROSTER_BY_ID else "bret"
-        sz = 16 if int(size) >= 16 else 8
+        sz = 16 if (int(size) >= 16 and len(ROSTER) >= 16) else 8   # 16-man needs a 16-legend active roster
         self.active = True
         self.size = sz
         self.player_id = pid
@@ -488,7 +508,8 @@ class TournamentHubScreen:
     def _adjust_setup(self, delta: int) -> str:
         rk = self.SETUP_ROWS[self.setup_cursor]
         if rk == "size":
-            self.sel_size_idx = (self.sel_size_idx + delta) % len(KOTR_SIZES)
+            n_sizes = sum(1 for z in KOTR_SIZES if z <= max(8, len(ROSTER)))   # sizes the active roster fills
+            self.sel_size_idx = (self.sel_size_idx + delta) % n_sizes
             return "move"
         if rk == "player":
             self.sel_player_idx = (self.sel_player_idx + delta) % len(ROSTER)
@@ -606,17 +627,17 @@ class TournamentHubScreen:
                     self.axis_cooldown = 0.20
 
     def draw(self, surf: pygame.Surface) -> None:
-        surf.fill((10, 12, 22))
-        pygame.draw.rect(surf, (8, 10, 18), (0, 0, WINDOW_W, 64))
-        pygame.draw.line(surf, (248, 210, 52), (0, 64), (WINDOW_W, 64), 3)
+        gold = THEME["gold"]
+        draw_backdrop(surf, gold, self.anim_time)
+        band = pygame.Surface((WINDOW_W, 66), pygame.SRCALPHA)
+        band.fill((0, 0, 0, 160))
+        surf.blit(band, (0, 0))
+        pygame.draw.rect(surf, gold, (0, 65, WINDOW_W, 2))
         draw_kotr_crown(surf, pygame.Rect(18, 10, 56, 44), lit=True)
-        ht = self.hero_font.render("KING OF THE RING — CHAMPIONSHIP TOURNAMENT", True, (255, 236, 120))
-        surf.blit(ht, (86, 8))
-        sub = self.small_font.render(
-            "SINGLE-ELIMINATION 8-MAN OR 16-MAN BRACKET  •  OPTIONAL DAMAGE CARRYOVER  •  CLAIM THE CROWN!",
-            True, (186, 206, 236),
-        )
-        surf.blit(sub, (88, 44))
+        surf.blit(render_spaced(ui_font(10), "SINGLE-ELIMINATION 8 OR 16-MAN BRACKET  /  OPTIONAL DAMAGE CARRYOVER", THEME["dim"], 2), (90, 8))
+        ht = _render_fit(display_font(32), "KING OF THE RING", THEME["text"], 600)
+        surf.blit(ht, (88, 20))
+        surf.blit(render_spaced(ui_font(12), "CHAMPIONSHIP TOURNAMENT", gold, 3), (98 + ht.get_width(), 36))
 
         if self.subview == "setup":
             self._draw_setup(surf)
@@ -624,14 +645,14 @@ class TournamentHubScreen:
             self._draw_bracket(surf)
 
     def _draw_setup(self, surf: pygame.Surface) -> None:
+        gold = THEME["gold"]
         ent = ROSTER[self.sel_player_idx]
-        lp = pygame.Rect(42, 88, 690, 568)
-        rp = pygame.Rect(754, 88, 484, 568)
-        for p, bd in ((lp, (248, 210, 52)), (rp, ent["color"])):
-            pygame.draw.rect(surf, (16, 20, 32), p, border_radius=10)
-            pygame.draw.rect(surf, bd, p, 2, border_radius=10)
+        lp = pygame.Rect(42, 84, 690, 580)
+        rp = pygame.Rect(754, 84, 484, 580)
+        draw_panel(surf, lp, accent=gold)
+        draw_panel(surf, rp, accent=ent["color"])
 
-        surf.blit(self.title_font.render("TOURNAMENT CONFIGURATION", True, (255, 236, 128)), (lp.x + 20, lp.y + 16))
+        draw_section_label(surf, lp.x + 20, lp.y + 16, "TOURNAMENT CONFIGURATION", gold)
         rows = [
             ("size", "BRACKET SIZE", f"{KOTR_SIZES[self.sel_size_idx]}-LEGEND SINGLE ELIMINATION", "3 rounds (8-Man) or 4 rounds (16-Man)"),
             ("player", "YOUR SUPERSTAR", ent["name"], f"{ent['nickname']} • {ent['finisher']}"),
@@ -642,65 +663,79 @@ class TournamentHubScreen:
             ("start", "GENERATE BRACKET & BEGIN!", "ENTER THE TOURNAMENT", "Seed the bracket and begin Round 1"),
             ("back", "RETURN TO HOME", "", "Go back to main title hub"),
         ]
-        y0 = lp.y + 58
+        y0 = lp.y + 44
         for idx, (rk, lbl, val, desc) in enumerate(rows):
             sel = (idx == self.setup_cursor)
-            rr = pygame.Rect(lp.x + 18, y0 + idx * 60, lp.w - 36, 52)
+            rr = pygame.Rect(lp.x + 18, y0 + idx * 65, lp.w - 36, 57)
             is_go = (rk == "start")
-            bg = (54, 46, 20) if (sel and is_go) else ((36, 48, 76) if sel else (20, 24, 38))
-            bd = (255, 224, 68) if sel else ((148, 122, 42) if is_go else (48, 58, 82))
-            pygame.draw.rect(surf, bg, rr, border_radius=7)
-            pygame.draw.rect(surf, bd, rr, 2 if sel else 1, border_radius=7)
-            pref = "> " if sel else "  "
-            surf.blit(self.sec_font.render(pref + lbl, True, (255, 240, 128) if sel else (232, 238, 248)), (rr.x + 12, rr.y + 6))
+            if sel:
+                draw_select_bar(surf, rr, gold, self.anim_time)
+            else:
+                draw_slant(surf, rr, (0, 0, 0), 12, alpha=120)
+                if is_go:
+                    draw_slant(surf, pygame.Rect(rr.x, rr.y, 18, rr.h), gold, 12)
+            tcol = THEME["select_text"] if sel else THEME["text"]
+            tx = rr.x + 30
+            surf.blit(ui_font(16).render(lbl, True, tcol), (tx, rr.y + 7))
             if val:
-                vd = f"< {val} >" if (sel and rk not in ("start", "back")) else val
-                vt = _render_fit(self.sec_font, vd, (255, 255, 255) if sel else (152, 218, 252), 290)
-                surf.blit(vt, (rr.right - vt.get_width() - 14, rr.y + 6))
-            surf.blit(_render_fit(self.small_font, desc, (176, 192, 214), rr.w - 28), (rr.x + 22, rr.y + 30))
+                vd = f"<  {val}  >" if (sel and rk not in ("start", "back")) else val
+                vt = _render_fit(ui_font(15), vd.upper(), (150, 20, 34) if sel else gold, 300)
+                surf.blit(vt, (rr.right - vt.get_width() - 22, rr.y + 8))
+            surf.blit(_render_fit(self.small_font, desc.upper(), (70, 72, 84) if sel else THEME["dim"], rr.w - 50), (tx, rr.y + 33))
 
         # Right preview card: Superstar + KOTR Crown
         draw_kotr_crown(surf, pygame.Rect(rp.centerx - 64, rp.y + 24, 128, 92), lit=True)
-        surf.blit(self.title_font.render("THE KING'S THRONE", True, (255, 232, 108)), (rp.centerx - 102, rp.y + 126))
-        hbox = pygame.Rect(rp.centerx - 52, rp.y + 174, 104, 104)
-        pygame.draw.rect(surf, (10, 12, 20), hbox, border_radius=8)
+        tt = display_font(26).render("THE KING'S THRONE", True, gold)
+        surf.blit(tt, (rp.centerx - tt.get_width() // 2, rp.y + 120))
+        hbox = pygame.Rect(rp.centerx - 52, rp.y + 170, 104, 104)
+        draw_slant(surf, hbox.inflate(24, 0), ent["color"], 14, alpha=80)
         if ent["id"] in self._heads:
             surf.blit(self._heads[ent["id"]], (hbox.x + 4, hbox.y + 4))
-        pygame.draw.rect(surf, ent["color"], hbox, 3, border_radius=8)
+        pygame.draw.rect(surf, ent["color"], (hbox.x - 12, hbox.bottom - 3, hbox.w + 24, 3))
 
-        nt = _render_fit(self.title_font, ent["name"], (255, 255, 255), rp.w - 36)
-        surf.blit(nt, (rp.centerx - nt.get_width() // 2, hbox.bottom + 14))
-        st = _render_fit(self.row_font, f"{ent['nickname']}  •  {ent['finisher']}", ent["color"], rp.w - 36)
-        surf.blit(st, (rp.centerx - st.get_width() // 2, hbox.bottom + 46))
-        tr = _render_fit(self.small_font, f"TRAIT: {ent.get('trait_label', 'LEGEND')}", (142, 234, 178), rp.w - 36)
+        nt = _render_fit(display_font(28), ent["name"].upper(), THEME["text"], rp.w - 36)
+        surf.blit(nt, (rp.centerx - nt.get_width() // 2, hbox.bottom + 10))
+        st = _render_fit(self.row_font, f"{ent['nickname']}  •  {ent['finisher']}".upper(), ent["color"], rp.w - 36)
+        surf.blit(st, (rp.centerx - st.get_width() // 2, hbox.bottom + 48))
+        tr = _render_fit(self.small_font, f"TRAIT: {ent.get('trait_label', 'LEGEND')}".upper(), THEME["live"], rp.w - 36)
         surf.blit(tr, (rp.centerx - tr.get_width() // 2, hbox.bottom + 74))
 
         info_lines = [
-            f"FORMAT:  {KOTR_SIZES[self.sel_size_idx]}-Man Single-Elimination Bracket",
-            f"ROUNDS TO CROWN:  {3 if KOTR_SIZES[self.sel_size_idx] == 8 else 4} Consecutive Victories",
-            f"DAMAGE CARRYOVER:  {KOTR_CARRYOVER_OPTS[self.sel_carry_idx]}% of ending damage",
-            "OPPOSITE BRACKET:  Seeded CPU results + 5-Star Ratings",
+            ("FORMAT", f"{KOTR_SIZES[self.sel_size_idx]}-Man Single-Elimination Bracket"),
+            ("ROUNDS TO CROWN", f"{3 if KOTR_SIZES[self.sel_size_idx] == 8 else 4} Consecutive Victories"),
+            ("DAMAGE CARRYOVER", f"{KOTR_CARRYOVER_OPTS[self.sel_carry_idx]}% of ending damage"),
+            ("OPPOSITE BRACKET", "Seeded CPU results + 5-Star Ratings"),
         ]
-        iy = hbox.bottom + 114
-        for ln in info_lines:
-            surf.blit(_render_fit(self.row_font, ln, (206, 218, 238), rp.w - 44), (rp.x + 22, iy))
-            iy += 28
+        iy = hbox.bottom + 110
+        for k, v in info_lines:
+            surf.blit(render_spaced(ui_font(10), k, THEME["dim"], 2), (rp.x + 24, iy))
+            surf.blit(_render_fit(self.row_font, v.upper(), THEME["text"], rp.w - 210), (rp.x + 190, iy - 1))
+            pygame.draw.line(surf, (44, 46, 58), (rp.x + 24, iy + 22), (rp.right - 24, iy + 22), 1)
+            iy += 30
 
-        foot = self.small_font.render("UP/DOWN: Option  |  LEFT/RIGHT: Change  |  A / ENTER: Confirm  |  B / ESC: Home", True, (164, 180, 204))
-        surf.blit(foot, (WINDOW_W // 2 - foot.get_width() // 2, WINDOW_H - 26))
+        draw_prompt_bar(
+            surf,
+            [("move", "Option"), ("confirm", "Confirm"), ("back", "Home")],
+            right_text="LEFT / RIGHT  CHANGE VALUE",
+        )
 
     def _draw_bracket(self, surf: pygame.Surface) -> None:
+        gold = THEME["gold"]
         st = self.state
-        # Top Status Ribbon
-        sb = pygame.Rect(24, 74, WINDOW_W - 48, 34)
-        pygame.draw.rect(surf, (20, 26, 42), sb, border_radius=6)
-        pygame.draw.rect(surf, (248, 210, 52) if st.completed else (72, 132, 218), sb, 2, border_radius=6)
-        bt = _render_fit(self.row_font, st.last_banner or "KING OF THE RING BRACKET", (255, 236, 128), sb.w - 28)
-        surf.blit(bt, (sb.centerx - bt.get_width() // 2, sb.centery - bt.get_height() // 2))
+        # Top status ticker
+        sb = pygame.Rect(24, 76, WINDOW_W - 48, 32)
+        tick = pygame.Surface(sb.size, pygame.SRCALPHA)
+        tick.fill((0, 0, 0, 170))
+        surf.blit(tick, sb.topleft)
+        lab = pygame.Rect(sb.x, sb.y, 120, sb.h)
+        draw_slant(surf, lab, gold if st.completed else THEME["accent"], 10)
+        lt = self.badge_font.render("CROWNED" if st.completed else "BRACKET", True, THEME["select_text"] if st.completed else THEME["text"])
+        surf.blit(lt, lt.get_rect(center=lab.center))
+        bt = _render_fit(self.row_font, _glyph_safe(st.last_banner or "KING OF THE RING BRACKET").upper(), THEME["text"], sb.w - 150)
+        surf.blit(bt, (lab.right + 12, sb.centery - bt.get_height() // 2))
 
-        # Bracket Columns (left-to-right rounds into Champion Throne on the right!)
         n_rounds = max(1, st.total_rounds)
-        area = pygame.Rect(24, 118, WINDOW_W - 48, 504)
+        area = pygame.Rect(24, 118, WINDOW_W - 48, 500)
         champ_w = 216
         cols_w = area.w - champ_w - 16
         col_w = cols_w // n_rounds
@@ -708,10 +743,11 @@ class TournamentHubScreen:
         for r_i, matches in enumerate(st.rounds):
             cx = area.x + r_i * col_w
             cw = col_w - 14
-            # Column Round Header
             rlbl = _round_label(r_i, n_rounds).replace("KING OF THE RING ", "KOTR ")
-            rt = _render_fit(self.small_font, rlbl, (248, 214, 58) if r_i == st.current_round else (158, 178, 208), cw)
-            surf.blit(rt, (cx + cw // 2 - rt.get_width() // 2, area.y))
+            is_cur_r = (r_i == st.current_round)
+            rt = _render_fit(ui_font(11), rlbl.upper(), gold if is_cur_r else THEME["dim"], cw - 10)
+            surf.blit(rt, (cx + 4, area.y))
+            pygame.draw.rect(surf, gold if is_cur_r else (52, 54, 66), (cx, area.y + 16, cw, 2))
 
             m_cnt = len(matches)
             slot_h = (area.h - 24) / float(max(1, m_cnt))
@@ -721,10 +757,13 @@ class TournamentHubScreen:
                 mr = pygame.Rect(cx, cy, cw, box_h)
                 is_p_cur = (r_i == st.current_round and not m["winner_id"] and st.player_id in (m["a_id"], m["b_id"]))
                 is_done = bool(m["winner_id"])
-                bg = (48, 42, 20) if is_p_cur else ((20, 28, 40) if is_done else (16, 20, 30))
-                bd = (255, 224, 68) if is_p_cur else ((74, 176, 118) if is_done else (52, 62, 84))
-                pygame.draw.rect(surf, bg, mr, border_radius=6)
-                pygame.draw.rect(surf, bd, mr, 2 if is_p_cur else 1, border_radius=6)
+                mb = pygame.Surface(mr.size, pygame.SRCALPHA)
+                mb.fill((255, 255, 255, 26) if is_p_cur else (0, 0, 0, 150))
+                surf.blit(mb, mr.topleft)
+                edge = gold if is_p_cur else (THEME["live"] if is_done else (60, 62, 76))
+                pygame.draw.rect(surf, edge, (mr.x, mr.y, 3, mr.h))
+                if is_p_cur:
+                    pygame.draw.rect(surf, gold, mr, 2)
 
                 half_h = box_h // 2
                 for side_i, wid in enumerate((m["a_id"], m["b_id"])):
@@ -733,71 +772,84 @@ class TournamentHubScreen:
                         nm = ROSTER_BY_ID[wid]["name"]
                         is_w = (m["winner_id"] == wid)
                         is_pl = (wid == st.player_id)
-                        col = (255, 236, 108) if (is_w or is_pl) else ((122, 134, 152) if is_done else (228, 236, 246))
+                        if is_w:
+                            hl = pygame.Surface((mr.w - 3, half_h), pygame.SRCALPHA)
+                            hl.fill((*gold, 34))
+                            surf.blit(hl, (mr.x + 3, sy))
+                        col = gold if (is_w or is_pl) else (THEME["faint"] if is_done else THEME["text"])
                         if box_h >= 56 and wid in self._mini:
-                            surf.blit(self._mini[wid], (mr.x + 4, sy + max(1, (half_h - 28) // 2)))
-                            tx = mr.x + 36
+                            surf.blit(self._mini[wid], (mr.x + 6, sy + max(1, (half_h - 28) // 2)))
+                            tx = mr.x + 38
                         else:
-                            tx = mr.x + 8
-                        prefix = "★ " if is_w else ("► " if is_pl else "")
-                        nt = _render_fit(self.small_font if box_h < 60 else self.row_font, prefix + nm, col, mr.right - tx - 6)
+                            tx = mr.x + 10
+                        mcy = sy + half_h // 2
+                        if is_w:
+                            draw_slant(surf, pygame.Rect(tx, mcy - 5, 9, 10), gold, 4)
+                            tx += 14
+                        elif is_pl:
+                            pygame.draw.polygon(surf, THEME["accent"], [(tx, mcy - 5), (tx + 8, mcy), (tx, mcy + 5)])
+                            tx += 13
+                        nt = _render_fit(self.small_font if box_h < 60 else self.row_font, nm.upper(), col, mr.right - tx - 6)
                         surf.blit(nt, (tx, sy + max(2, (half_h - nt.get_height()) // 2)))
                     else:
-                        surf.blit(self.badge_font.render("TBD", True, (96, 108, 128)), (mr.x + 10, sy + half_h // 2 - 6))
-                pygame.draw.line(surf, (46, 56, 76), (mr.x + 6, mr.y + half_h), (mr.right - 6, mr.y + half_h), 1)
+                        surf.blit(self.badge_font.render("TBD", True, THEME["faint"]), (mr.x + 10, sy + half_h // 2 - 6))
+                pygame.draw.line(surf, (46, 48, 60), (mr.x + 6, mr.y + half_h), (mr.right - 6, mr.y + half_h), 1)
 
                 if is_done and m.get("stars", 0.0) > 0.0 and box_h >= 54:
-                    st_lbl = self.badge_font.render(f"{m['stars']:.2f}★", True, (255, 218, 68))
+                    st_lbl = self.badge_font.render(f"{m['stars']:.2f} STARS", True, gold)
                     surf.blit(st_lbl, (mr.right - st_lbl.get_width() - 6, mr.y + 3))
 
-                # Connector line to next round
                 if r_i < n_rounds - 1:
-                    pygame.draw.line(surf, (76, 92, 122), (mr.right, mr.centery), (mr.right + 14, mr.centery), 2)
+                    pygame.draw.line(surf, (80, 82, 98), (mr.right, mr.centery), (mr.right + 14, mr.centery), 2)
 
-        # Rightmost KOTR Champion Throne Card
+        # Champion throne card
         throne = pygame.Rect(area.right - champ_w, area.y + 22, champ_w, area.h - 28)
-        pygame.draw.rect(surf, (22, 22, 34), throne, border_radius=10)
-        pygame.draw.rect(surf, (255, 218, 64) if st.completed else (84, 76, 46), throne, 3 if st.completed else 2, border_radius=10)
+        draw_panel(surf, throne, accent=gold)
+        if st.completed:
+            pygame.draw.rect(surf, gold, throne, 2)
         draw_kotr_crown(surf, pygame.Rect(throne.centerx - 52, throne.y + 22, 104, 76), lit=bool(st.champion_id))
-        cl = self.sec_font.render("KING OF THE RING", True, (255, 232, 108))
+        cl = render_spaced(ui_font(12), "KING OF THE RING", gold, 2)
         surf.blit(cl, (throne.centerx - cl.get_width() // 2, throne.y + 108))
 
         if st.champion_id and st.champion_id in ROSTER_BY_ID:
             ce = ROSTER_BY_ID[st.champion_id]
             hb = pygame.Rect(throne.centerx - 50, throne.y + 146, 100, 100)
-            pygame.draw.rect(surf, (10, 12, 20), hb, border_radius=8)
+            draw_slant(surf, hb.inflate(20, 0), gold, 12, alpha=70)
             if st.champion_id in self._heads:
                 surf.blit(self._heads[st.champion_id], (hb.x + 2, hb.y + 2))
-            pygame.draw.rect(surf, (255, 218, 64), hb, 3, border_radius=8)
-            cn = _render_fit(self.title_font, ce["name"], (255, 244, 152), throne.w - 20)
-            surf.blit(cn, (throne.centerx - cn.get_width() // 2, hb.bottom + 14))
+            pygame.draw.rect(surf, gold, (hb.x - 10, hb.bottom - 3, hb.w + 20, 3))
+            cn = _render_fit(display_font(24), ce["name"].upper(), THEME["text"], throne.w - 20)
+            surf.blit(cn, (throne.centerx - cn.get_width() // 2, hb.bottom + 12))
             sub_c = "NEW KING CROWNED!!" if st.champion_id == st.player_id else "TOURNAMENT WINNER"
-            sc = self.small_font.render(sub_c, True, (118, 244, 168) if st.champion_id == st.player_id else (216, 224, 240))
+            sc = self.small_font.render(sub_c, True, THEME["live"] if st.champion_id == st.player_id else THEME["dim"])
             surf.blit(sc, (throne.centerx - sc.get_width() // 2, hb.bottom + 46))
         else:
-            tbd = self.row_font.render("CROWN AWAITS...", True, (158, 172, 196))
-            surf.blit(tbd, (throne.centerx - tbd.get_width() // 2, throne.y + 178))
-            carry_s = f"CARRYOVER: {st.carryover_pct}%"
-            surf.blit(self.small_font.render(carry_s, True, (192, 206, 226)), (throne.x + 20, throne.y + 224))
+            tbd = display_font(20).render("CROWN AWAITS...", True, THEME["dim"])
+            surf.blit(tbd, (throne.centerx - tbd.get_width() // 2, throne.y + 170))
+            rows = [("CARRYOVER", f"{st.carryover_pct}%", THEME["text"])]
             if st.player_damage_carryover > 0.5:
-                dmg_s = f"P1 START DMG: {st.player_damage_carryover:.0f}%"
-                surf.blit(self.small_font.render(dmg_s, True, (255, 164, 96)), (throne.x + 20, throne.y + 248))
-            surf.blit(_render_fit(self.small_font, f"ARENA: {st.ring_theme}", (152, 212, 252), throne.w - 30), (throne.x + 20, throne.y + 276))
+                rows.append(("P1 START DMG", f"{st.player_damage_carryover:.0f}%", (255, 164, 96)))
+            rows.append(("ARENA", str(st.ring_theme), THEME["text"]))
+            ry = throne.y + 218
+            for k, v, c in rows:
+                surf.blit(render_spaced(ui_font(9), k, THEME["dim"], 2), (throne.x + 18, ry))
+                surf.blit(_render_fit(self.small_font, v.upper(), c, throne.w - 36), (throne.x + 18, ry + 14))
+                ry += 40
 
-        # Action Buttons Strip at Bottom
+        # Action buttons
         acts = self._bracket_actions()
-        btn_y = WINDOW_H - 82
+        btn_y = WINDOW_H - 94
         gap = 14
         btn_w = (WINDOW_W - 48 - (len(acts) - 1) * gap) // max(1, len(acts))
         for idx, (aid, label) in enumerate(acts):
             sel = (idx == self.bracket_cursor)
-            br = pygame.Rect(24 + idx * (btn_w + gap), btn_y, btn_w, 42)
-            bg = (54, 46, 20) if (sel and idx == 0) else ((36, 50, 82) if sel else (20, 24, 38))
-            bd = (255, 224, 68) if sel else (56, 68, 96)
-            pygame.draw.rect(surf, bg, br, border_radius=7)
-            pygame.draw.rect(surf, bd, br, 3 if sel else 1, border_radius=7)
-            bt = _render_fit(self.sec_font, ("> " if sel else "") + label, (255, 242, 138) if sel else (222, 232, 246), btn_w - 18)
-            surf.blit(bt, (br.centerx - bt.get_width() // 2, br.centery - bt.get_height() // 2))
+            br = pygame.Rect(24 + idx * (btn_w + gap), btn_y, btn_w, 44)
+            if sel:
+                draw_select_bar(surf, br, gold, self.anim_time)
+            else:
+                draw_slant(surf, br, (0, 0, 0), 12, alpha=150)
+                draw_slant(surf, br, (62, 64, 78), 12, width=1)
+            bt = _render_fit(ui_font(15), label.upper(), THEME["select_text"] if sel else THEME["text"], btn_w - 40)
+            surf.blit(bt, (br.centerx - bt.get_width() // 2 + 6, br.centery - bt.get_height() // 2))
 
-        foot = self.small_font.render("LEFT/RIGHT: Choose Action  |  A / ENTER: Confirm  |  B / ESC: Home", True, (164, 180, 204))
-        surf.blit(foot, (WINDOW_W // 2 - foot.get_width() // 2, WINDOW_H - 26))
+        draw_prompt_bar(surf, [("move", "Choose Action"), ("confirm", "Confirm"), ("back", "Home")])

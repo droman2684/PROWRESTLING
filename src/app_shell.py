@@ -10,9 +10,11 @@ Coordinates all player-facing screens cleanly with full keyboard + gamepad parit
 from __future__ import annotations
 
 import os
+import random
 from typing import Any, Callable
 import pygame
 
+from booking_mode import BookingScreen, BookingState
 from career_mode import CAREER_LADDERS, CareerHubScreen, CareerState
 from custom_legends import CreateLegendScreen, CustomLegendStore, recolor_gear_surface
 from event_presentation import EntranceSequence, MatchResultsOverlay, build_event_context
@@ -29,12 +31,28 @@ from opening_scene import OpeningScene
 from ppv_show_mode import PPVShowScreen, PPVShowState
 from records_exporter import export_full_dossier_markdown, export_match_telemetry_json, export_records_csv
 from ring import RING_THEMES
+from roster import ROSTER
 from select_screen import WrestlerSelectScreen
 from settings_store import SettingsStore
 from tournament_mode import TournamentHubScreen, TournamentState
+from ui_kit import INPUT
 
 WINDOW_W, WINDOW_H = 1280, 720
 
+
+
+def apply_match_view(cfg: dict, settings) -> dict:
+    """Stamp a match cfg with its sim style from the MATCH VIEW setting (Classic 2D or Sim 3D).
+    An explicit cfg["sim_style"] (e.g. a rematch) wins. Sim 3D falls back to Classic when the
+    3D renderer is unavailable (no OpenGL 3.3 / missing models)."""
+    out = dict(cfg)
+    if "sim_style" not in out:
+        want_3d = getattr(settings, "match_view", "CLASSIC 2D") == "SIM 3D"
+        if want_3d:
+            import present3d
+            want_3d = present3d.available()
+        out["sim_style"] = "sim3d" if want_3d else "classic"
+    return out
 
 class AppShell:
     """Testable, controller-first application navigation and match lifecycle coordinator."""
@@ -54,6 +72,7 @@ class AppShell:
         ppv_state: PPVShowState | None = None,
         records_store: MatchRecordsStore | None = None,
         custom_legends: CustomLegendStore | None = None,
+        booking_state: BookingState | None = None,
     ) -> None:
         self.sim = sim
         self.sfx = sfx
@@ -85,16 +104,26 @@ class AppShell:
         else:
             self.ppv_state = PPVShowState(os.path.join(save_dir, "ppv_show_save.json") if save_dir else None)
             self.ppv_state.load()
+        if booking_state is not None:
+            self.booking_state = booking_state
+        else:
+            self.booking_state = BookingState(os.path.join(save_dir, "booking_save.json") if save_dir else None)
+            self.booking_state.load()
 
         # Apply persisted user preferences immediately on startup
         self.settings_store.apply_to_runtime(sim=self.sim, sfx=self.sfx, presenter=self.display_presenter)
 
         self.home_ui = HomeScreen(portraits, career_state=career_state, settings_store=settings_store)
+        self.home_ui.booking_state = self.booking_state
+        self.home_ui.tournament_state = self.tournament_state
+        self.home_ui.ppv_state = self.ppv_state
+        self.home_ui.refresh(reset_focus=True)
         self.opening_ui = OpeningScene(portraits, reduced_motion=settings_store.settings.reduced_motion)
         self.select_ui = WrestlerSelectScreen(portraits, p2_is_human=p2_is_human, career_state=career_state)
         self.career_ui = CareerHubScreen(portraits, career_state)
         self.tournament_ui = TournamentHubScreen(portraits, self.tournament_state)
         self.ppv_ui = PPVShowScreen(portraits, self.ppv_state)
+        self.booking_ui = BookingScreen(portraits, self.booking_state, career_state=career_state)
         self.create_legend_ui = CreateLegendScreen(portraits, self.custom_legends)
         self.hof_ui = HallOfFameScreen(portraits, career_state=career_state, records_store=self.records_store)
         self.options_ui = OptionsScreen(settings_store, from_pause=False, presenter=display_presenter)
@@ -110,6 +139,7 @@ class AppShell:
         self.career_match_recorded: bool = False
         self.tournament_match_recorded: bool = False
         self.ppv_match_recorded: bool = False
+        self.booking_match_recorded: bool = False
         self.records_match_recorded: bool = False
         self.last_career_outcome: dict[str, Any] | None = None
         self.last_tournament_outcome: dict[str, Any] | None = None
@@ -142,11 +172,13 @@ class AppShell:
         self._input_guard_timer = 0.14
         if mode in ("intro", "home"):
             self._mode_stack.clear()
+        if mode == "home" and hasattr(self, "home_ui"):
+            self.home_ui.refresh()  # CONTINUE + status chips reflect the latest saves
         if mode == "intro":
             self.pause_ui.close()
             self.sim.clock.paused = False
             self.sfx.set_mode("intro")
-        elif mode in ("home", "select", "career", "tournament", "ppv_show", "create_legend", "hall_of_fame", "options", "controls"):
+        elif mode in ("home", "select", "career", "tournament", "ppv_show", "booking", "create_legend", "hall_of_fame", "options", "controls"):
             self.pause_ui.close()
             self.sim.clock.paused = False
             self.sfx.set_mode("select")
@@ -227,9 +259,11 @@ class AppShell:
             self._request_new_career(cfg)
             return
 
+        cfg = apply_match_view(cfg, self.settings_store.settings)
         self.career_match_recorded = False
         self.tournament_match_recorded = False
         self.ppv_match_recorded = False
+        self.booking_match_recorded = False
         self.records_match_recorded = False
         self.last_career_outcome = None
         self.last_tournament_outcome = None
@@ -241,6 +275,7 @@ class AppShell:
         # Start authoritative match simulation cleanly (may defer opening bell if M3 entrance runs)
         use_entrance = (
             (not skip_entrance)
+            and cfg.get("sim_style") != "sim3d"          # 3D matches open straight on the broadcast view
             and self.entrance_seq is not None
             and self.settings_store.settings.entrances_mode != "OFF"
             and cfg.get("match_mode") != "TRAINING"
@@ -303,6 +338,9 @@ class AppShell:
         elif target == "tournament" or (target == "auto" and getattr(self.sim, "tournament_meta", None) is not None):
             self.tournament_ui.open()
             self.set_mode("tournament")
+        elif target == "booking" or (target == "auto" and getattr(self.sim, "booking_meta", None) is not None):
+            self.booking_ui.open()
+            self.set_mode("booking")
         elif target == "ppv_show" or (target == "auto" and getattr(self.sim, "ppv_meta", None) is not None):
             self.ppv_ui.open()
             self.set_mode("ppv_show")
@@ -342,6 +380,8 @@ class AppShell:
     def _exit_target_label(self) -> str:
         if getattr(self.sim, "tournament_meta", None) is not None:
             return "King of the Ring Bracket"
+        if getattr(self.sim, "booking_meta", None) is not None:
+            return "Booking Desk"
         if getattr(self.sim, "ppv_meta", None) is not None:
             return "PPV Show Card"
         if self.sim.career_meta is not None and self.career_state.active:
@@ -364,7 +404,45 @@ class AppShell:
         elif res == "changed":
             self.sfx.play("ui_move")
 
+    def quick_match_cfg(self, seed: int | None = None) -> dict[str, Any]:
+        """Two random legends, a random arena, singles, current CPU difficulty."""
+        rng = random.Random(seed)
+        ids = rng.sample([r["id"] for r in ROSTER], 2)
+        return {
+            "roster_ids": ids,
+            "p2_is_human": False,
+            "tag_control_mode": "1P_CPU",
+            "match_mode": "SINGLES",
+            "ring_theme": rng.choice(RING_THEMES),
+            "grapple_mode": "MASH",
+            "ai_difficulty": self.settings_store.settings.ai_difficulty,
+        }
+
     def _activate_home_action(self, act: str) -> None:
+        if act == "continue":
+            tgt = self.home_ui.continue_target()
+            act = tgt["action"] if tgt else "play"
+        if act == "quick_match":
+            self.sfx.play("ui_start_match")
+            self.launch_match(self.quick_match_cfg())
+            return
+        if act == "new_universe":
+            if self.booking_state.active:
+                self.sfx.play("ui_confirm")
+                self.modal_confirm = ConfirmDialog(
+                    "START A NEW UNIVERSE?",
+                    ["Your current universe (champions, rankings, history) will be replaced.",
+                     "Rankings and champions are seeded again from your career save."],
+                    confirm_label="START NEW",
+                    action_id="confirm_new_universe",
+                )
+                return
+            act = "booking"
+        if act == "new_career":
+            self.sfx.play("ui_confirm")
+            self.select_ui.configure_for_mode("CAREER", jump_to_fighters=False)
+            self.set_mode("select")
+            return
         if act == "play":
             self.sfx.play("ui_confirm")
             self.select_ui.reset_to_setup(jump_to_fighters=False)
@@ -395,6 +473,14 @@ class AppShell:
             self.sfx.play("ui_confirm")
             self.ppv_ui.open()
             self.set_mode("ppv_show")
+        elif act == "booking":
+            self.sfx.play("ui_confirm")
+            self.booking_ui.open()
+            self.set_mode("booking")
+        elif act == "universe_hub":
+            self.sfx.play("ui_confirm")
+            self.booking_ui.open(view="HUB")
+            self.set_mode("booking")
         elif act == "create_legend":
             self.sfx.play("ui_confirm")
             self.set_mode("create_legend")
@@ -426,6 +512,70 @@ class AppShell:
         elif act == "quit":
             self.running = False
 
+    def _apply_booking_action(self, b_act: str, b_cfg: dict[str, Any] | None) -> None:
+        if b_act == "move":
+            self.sfx.play("ui_move")
+        elif b_act == "stay":
+            self.sfx.play("ui_confirm")
+        elif b_act == "launch" and b_cfg is not None:
+            self.sfx.play("ui_start_match")
+            self.launch_match(b_cfg)
+        elif b_act == "back":
+            self.sfx.play("ui_cancel")
+            self.set_mode("home")
+
+    def logical_mouse_pos(self, pos: tuple[int, int]) -> tuple[int, int]:
+        """Map window pixel coords to the 1280x720 logical canvas (handles scaling & letterbox)."""
+        pres = self.display_presenter
+        rect = getattr(pres, "_last_present_rect", None) if pres is not None else None
+        if rect is None or rect.w <= 0 or rect.h <= 0:
+            return int(pos[0]), int(pos[1])
+        lw, lh = pres.canvas.get_size()
+        return int((pos[0] - rect.x) * lw / rect.w), int((pos[1] - rect.y) * lh / rect.h)
+
+    # Menu screens where a right-click acts like ESC / B (back one step).
+    _RIGHT_CLICK_BACK_MODES = (
+        "select", "career", "tournament", "ppv_show", "booking", "create_legend", "hall_of_fame", "options", "controls",
+    )
+
+    def _handle_mouse_event(self, event: pygame.event.Event, pad1=None, pad2=None) -> None:
+        mode = self.app_mode
+        if mode in ("match", "entrance"):
+            return
+        is_click = event.type == pygame.MOUSEBUTTONDOWN
+        button = int(getattr(event, "button", 0)) if is_click else 0
+        if is_click and button in (4, 5):
+            return  # legacy wheel buttons; MOUSEWHEEL handles scrolling
+        if mode == "intro":
+            if is_click:
+                self.set_mode("home")
+            return
+        if self.modal_confirm is not None:
+            if is_click and button == 3:
+                self.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE, "mod": 0, "unicode": "", "scancode": 0}))
+            return
+        if is_click and self._input_guard_timer > 0.0:
+            return
+        if is_click and button == 3:
+            if mode in self._RIGHT_CLICK_BACK_MODES:
+                self.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE, "mod": 0, "unicode": "", "scancode": 0}), pad1=pad1, pad2=pad2)
+            return
+        if event.type == pygame.MOUSEWHEEL:
+            pos = self.logical_mouse_pos(pygame.mouse.get_pos())
+        else:
+            pos = self.logical_mouse_pos(event.pos)
+        if mode == "home":
+            wheel = int(getattr(event, "y", 0)) if event.type == pygame.MOUSEWHEEL else 0
+            act = self.home_ui.handle_mouse(event.type, pos, button, wheel)
+            if act == "move":
+                self.sfx.play("ui_move")
+            elif act:
+                self._activate_home_action(act)
+        elif mode == "booking":
+            wheel = int(getattr(event, "y", 0)) if event.type == pygame.MOUSEWHEEL else 0
+            b_act, b_cfg = self.booking_ui.handle_mouse(event.type, pos, button, wheel)
+            self._apply_booking_action(b_act, b_cfg)
+
     def handle_focus_change(self, has_focus: bool) -> None:
         self.sim.clock.set_focus(has_focus)
         if not has_focus:
@@ -454,6 +604,7 @@ class AppShell:
         p2_human_active: bool = False,
     ) -> None:
         bindings = self.sim.bindings
+        INPUT.note_event(event)  # on-screen button prompts follow the last device used
 
         # Global Alt+Enter display mode toggle (Windowed <-> Borderless Fullscreen)
         if (
@@ -485,6 +636,11 @@ class AppShell:
             self.settings_store.sync_from_runtime(sim=self.sim, sfx=self.sfx, save=True)
             return
 
+        # Mouse: hover/click on the home hub and booking desk, right-click = back on menu screens
+        if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL):
+            self._handle_mouse_event(event, pad1=pad1, pad2=pad2)
+            return
+
         # Anti-double-input debounce right after screen switches
         if self._input_guard_timer > 0.0 and event.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN):
             return
@@ -510,6 +666,11 @@ class AppShell:
                 if aid == "confirm_new_career" and isinstance(payload, dict):
                     self.sfx.play("ui_start_match")
                     self._commit_new_career(payload)
+                elif aid == "confirm_new_universe":
+                    self.sfx.play("ui_start_match")
+                    self.booking_state.new_universe(self.career_state)
+                    self.booking_ui.open()
+                    self.set_mode("booking")
                 elif aid == "confirm_restore_career_backup":
                     if self.career_state.restore_backup():
                         self.sfx.play("ui_confirm")
@@ -814,6 +975,16 @@ class AppShell:
                 self.set_mode("home")
             return
 
+        # 6c-2. Universe Booking Desk Screen
+        if self.app_mode == "booking":
+            b_act, b_cfg = "", None
+            if event.type == pygame.KEYDOWN:
+                b_act, b_cfg = self.booking_ui.handle_key(event.key, unicode_ch=str(getattr(event, "unicode", "")))
+            elif event.type == pygame.JOYBUTTONDOWN:
+                b_act, b_cfg = self.booking_ui.handle_pad_button(bindings.action_for_pad_button(event.button))
+            self._apply_booking_action(b_act, b_cfg)
+            return
+
         # 6d. RC6 Create-a-Legend Studio Screen
         if self.app_mode == "create_legend":
             c_act, c_cfg = "", None
@@ -913,6 +1084,9 @@ class AppShell:
                 elif act_r == "ppv_show":
                     self.sfx.play("ui_confirm")
                     self.return_from_match("ppv_show")
+                elif act_r == "booking":
+                    self.sfx.play("ui_confirm")
+                    self.return_from_match("booking")
                 elif act_r == "setup":
                     self.sfx.play("ui_confirm")
                     self.return_from_match("select")
@@ -1132,6 +1306,9 @@ class AppShell:
         elif self.app_mode == "ppv_show":
             self.ppv_ui.update(dt, pad1, sfx=self.sfx)
             self.sfx.update(dt, crowd_excitement=0.0, duck_bgm=False)
+        elif self.app_mode == "booking":
+            self.booking_ui.update(dt, pad1, sfx=self.sfx)
+            self.sfx.update(dt, crowd_excitement=0.0, duck_bgm=False)
         elif self.app_mode == "create_legend":
             self.create_legend_ui.update(dt, pad1, sfx=self.sfx)
             self.sfx.update(dt, crowd_excitement=0.0, duck_bgm=False)
@@ -1167,6 +1344,19 @@ class AppShell:
                 is_title_match=is_title,
                 participants=max(2, len(getattr(self.sim, "wrestlers", []))),
             )
+            if getattr(self.sim, "sim_style", "classic") == "sim3d":
+                # 3D sim style: the star rating rewards a match that builds (sim_rating.py).
+                import dataclasses
+                import sim_rating
+                from match_rating import grade_for_stars
+                sr = getattr(self.sim.match, "sim_rating", None) or sim_rating.rate(
+                    getattr(self.sim.match, "sim_log", []), self.sim.match_elapsed)
+                self.sim.match.sim_rating = sr
+                try:
+                    self.sim.last_match_rating = dataclasses.replace(
+                        self.sim.last_match_rating, stars=sr.stars, grade=grade_for_stars(sr.stars))
+                except Exception:
+                    pass
         rating = self.sim.last_match_rating
         winner = self.sim.match.winner
         if not self.records_match_recorded and rating is not None:
@@ -1182,6 +1372,7 @@ class AppShell:
         res_c = self.record_career_once_if_needed(p1)
         self._record_tournament_once_if_needed(p1, rating)
         self._record_ppv_once_if_needed(rating)
+        self._record_booking_once_if_needed(rating)
 
         if self.results_ui is not None and not self.results_ui.armed:
             self.results_ui.arm_victory(self.sim, ctx=self.event_ctx)
@@ -1205,6 +1396,26 @@ class AppShell:
                 self.records_store.record_kotr_crown(self.tournament_state.player_id)
                 self.sim.match.flash_banner(f"ALL HAIL THE KING!!  {p1.name} WINS KING OF THE RING!!", 99.0)
             return res_t
+        return None
+
+    def _record_booking_once_if_needed(self, rating) -> dict[str, Any] | None:
+        b_meta = getattr(self.sim, "booking_meta", None)
+        if b_meta is not None and self.sim.match.is_victory and not self.booking_match_recorded:
+            self.booking_match_recorded = True
+            w = self.sim.match.winner
+            res_b = self.booking_state.record_result(
+                slot_idx=int(b_meta.get("slot_idx", 0)),
+                winner_id=w.roster_id if w is not None else "",
+                finish_reason=self.sim.telemetry.finish_reason,
+                stars=rating.stars if rating is not None else 3.0,
+                moment=rating.moment_of_match if rating is not None else "",
+                meta=b_meta,
+            )
+            if res_b.get("title_change"):
+                self.sim.match.flash_banner(self.booking_state.last_banner, 99.0)
+            if self.booking_state.last_save_error:
+                self.flash_notice(f"BOOKING SAVE ERROR: {self.booking_state.last_save_error}", 5.0)
+            return res_b
         return None
 
     def _record_ppv_once_if_needed(self, rating) -> dict[str, Any] | None:

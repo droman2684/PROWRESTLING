@@ -331,7 +331,7 @@ def test_4_stepped_cel_plateau_holds_and_legacy_timelines() -> None:
 
 def test_5_global_integrity_and_locked_slots() -> None:
     assert CACHE_VERSION == 26
-    assert len(ROSTER) == 25 and len(ROSTER_BY_ID) == 25
+    assert len(ROSTER) == 48 and len(ROSTER_BY_ID) == 48
     assert len(ROYAL_RUMBLE_STANDARD_MOVES) == 42
     for mv in PACK08_FINISHER_MOVES:
         assert mv in MOVE_DEFS and mv in PAIRED_MOVE_SPECS and mv in MOVE_LIMB_TARGET and mv in MOVE_RR_CADENCE

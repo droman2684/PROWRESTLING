@@ -185,7 +185,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name == "STONE COLD STUNNER":
+    elif fin_name in ("STONE COLD STUNNER", "X-FACTOR"):
         # Gut kick -> facelock turn -> airborne leap -> explosive sit-out jawbreaker -> rattlesnake salute!
         frames = [
             _rot(_scale_xy(ke_b, 1.04, 1.00), -4.0),  # Classic Austin gut kick!
@@ -205,7 +205,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name in ("DIAMOND CUTTER", "SNAKE DDT", "SCORPION DEATH DROP", "RUDE AWAKENING"):
+    elif fin_name in ("DIAMOND CUTTER", "SNAKE DDT", "SCORPION DEATH DROP", "RUDE AWAKENING", "SHAKE RATTLE & ROLL", "THE STROKE", "THE WRITE-OFF", "SHATTERED DREAMS", "PEDIGREE"):
         # High-velocity horizontal / arching neck-snap & DDT spike family!
         back_tilt = 1 if fin_name in ("SNAKE DDT", "SCORPION DEATH DROP") else -1
         frames = [
@@ -226,7 +226,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name == "ROCK BOTTOM":
+    elif fin_name in ("ROCK BOTTOM", "BOSS MAN SLAM", "ANVIL FLATTENER", "CHOKESLAM"):
         # Arm-under-chest scoop -> explosive high side-slam lift -> sky apex hang -> devastating mat plant!
         frames = [
             _rigid_pivot_pose(g_b, torso_deg=-10.0, lower_sy=0.94, leg_spread=0.16),
@@ -246,7 +246,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name in ("OUTSIDER'S EDGE", "JACKKNIFE POWERBOMB", "SYCHO POWERBOMB", "GORILLA PRESS", "ATTITUDE ADJUSTMENT"):
+    elif fin_name in ("OUTSIDER'S EDGE", "RAZOR'S EDGE", "JACKKNIFE POWERBOMB", "SYCHO POWERBOMB", "GORILLA PRESS", "ATTITUDE ADJUSTMENT", "F5", "GO TO SLEEP", "RUNNING POWERSLAM", "VOODOO SHOULDERBREAKER"):
         # Overhead Powerbomb / Crucifix / Gorilla Press / AA powerhouse slam family!
         is_sit = (fin_name == "SYCHO POWERBOMB")
         frames = [
@@ -267,7 +267,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name == "ATOMIC LEG DROP":
+    elif fin_name in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP"):
         # Hulk Hogan rope dash -> sky-high horizontal atomic leg swing -> seated leg-drop crash -> Hulkamania!
         leg_swing = _make_dropkick(ke_b)
         frames = [
@@ -311,7 +311,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name in ("EARTHQUAKE SPLASH", "BANZAI DROP"):
+    elif fin_name in ("EARTHQUAKE SPLASH", "BANZAI DROP", "WHOOPIE CUSHION", "GIANT ELBOW DROP"):
         # Super-heavyweight seismic stomps / corner poise -> towering seated drop -> mat crater!
         frames = [
             _rigid_pivot_pose(knee_pose, torso_deg=6.0, lower_sy=0.98),
@@ -367,7 +367,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
             ko_flip,
             ko_bounce,
         ]
-    elif fin_name == "PERFECT-PLEX":
+    elif fin_name in ("PERFECT-PLEX", "JACKHAMMER"):
         # Fisherman cradle -> high vertical suplex -> crisp arched bridging pin hold!
         frames = [
             _rigid_pivot_pose(g_b, torso_deg=-14.0, lower_sy=0.92, leg_spread=0.18),
@@ -409,7 +409,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
                 ko_flip,
                 ko_bounce,
             ]
-        elif fin_name == "FIGURE-FOUR":
+        elif fin_name in ("FIGURE-FOUR", "ANKLE LOCK"):
             frames = [
                 _rigid_pivot_pose(g_b, torso_deg=-24.0, lower_sy=0.78, leg_spread=0.22),
                 _rigid_pivot_pose(g_b, torso_deg=-18.0, lower_sy=0.82, leg_spread=0.24),
@@ -429,7 +429,7 @@ def synthesize_wrestler_finisher16(wid: str, assets_dir: str = ASSETS) -> str:
                 ko_flip,
                 ko_bounce,
             ]
-        elif fin_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM"):
+        elif fin_name in ("SLEEPER HOLD", "MILLION DOLLAR DREAM", "COBRA CLUTCH", "MANDIBLE CLAW", "CONVICT CHOKEHOLD"):
             frames = [
                 _rigid_pivot_pose(g_b, torso_deg=-10.0, lower_sy=0.94, leg_spread=0.16, arm_extend=0.12),
                 _rigid_pivot_pose(g_b, torso_deg=-6.0, lower_sy=0.92, leg_spread=0.18, arm_extend=0.06),
