@@ -275,7 +275,8 @@ def main():
     if "--proto" in sys.argv:
         import prototype
         prototype.install()
-        p1, p2, mode = "hogan", "warrior", "singles"
+        # --p1 / --p2 pick any legend with a live model (build/live/<id>.npz); default Hogan vs Warrior
+        mode = "singles"
     if "--proto" in sys.argv and "--sprites" in sys.argv:
         from render3d import choreo
         choreo.BODY_SLAM_STYLE = ""          # the baked sprite frames use the original slam
@@ -284,7 +285,12 @@ def main():
         # the prototype draws Hogan and Warrior as live skinned models (--sprites: pre-rendered frames)
         from render3d import sim_bridge as SB
         from render3d.live_rig import LIVE_DIR
-        SB.LIVE_LEGENDS = {lg for lg in ("hogan", "warrior") if (LIVE_DIR / f"{lg}.npz").exists()}
+        SB.LIVE_LEGENDS = {q.stem for q in LIVE_DIR.glob("*.npz")}
+        prototype.allow_legends(SB.LIVE_LEGENDS)
+        missing = [lg for lg in (p1, p2) if lg not in SB.LIVE_LEGENDS]
+        if missing:
+            print(f"no live model for {', '.join(missing)} (have: {', '.join(sorted(SB.LIVE_LEGENDS))})")
+            return
     rsize = int(_parse("--rumble-size", "20"))
     if shots or bench:
         run_headless([int(s) for s in shots.split(",")] if shots else [], _parse("--out", "screenshots/3d/play"),

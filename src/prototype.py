@@ -49,6 +49,14 @@ PASS_BUTTONS = {"TARGET", "GUARD", "BACK", "START"}       # non-move inputs pass
 _installed = False
 
 
+def allow_legends(ids) -> None:
+    """Make these legends playable in the prototype even when they are stored (not in
+    assets/roster_active.json): every legend with a live model can be picked with --p1 / --p2.
+    The game's own active roster is not changed."""
+    import roster
+    roster._ACTIVE_SET = frozenset(roster._ACTIVE_SET) | frozenset(ids)
+
+
 def substitute(move: str, attacker=None, btn: str = "A", defender=None) -> str:
     """Every throw in the prototype comes from GRAPPLE_TABLE (a reversal is the A move for the
     reverser against this opponent)."""
