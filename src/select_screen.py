@@ -17,7 +17,7 @@ import pygame
 from career_mode import CAREER_LADDER_ORDER, CAREER_LADDERS, draw_championship_belt
 from match_rules import CustomRulesModal, MatchRules
 from ring import RING_THEMES, RING_THEME_SPECS
-from roster import ROSTER, ROSTER_BY_ID
+from roster import SELECT_ROSTER as ROSTER, ROSTER_BY_ID   # the select grid's legends (3D-only when set)
 from rumble_manager import RUMBLE_ENTRY_SLOTS, RUMBLE_INTERVALS, RUMBLE_SIZES, available_rumble_sizes, coerce_rumble_size
 from ui_kit import (
     THEME,
@@ -116,7 +116,7 @@ class WrestlerSelectScreen:
         # Fighter pick slots:
         #   Non-Tag: [P1, Opponent]
         #   Tag Team: [Team 1 Lead (P1), Team 1 Partner, Team 2 Lead, Team 2 Partner]
-        self.picks: list[int] = [0, 1, 2, 3]
+        self.picks: list[int] = [i % len(ROSTER) for i in range(4)]   # 4 slots (tag team), wraps when fewer legends
         self.active_step = 0  # 0=Match, 1=Ring, 2=Players, 3=Grapple, 4..N=Fighter Picks!
         self.anim_time = 0.0
         self.axis_cooldown_p1 = 0.0
@@ -291,6 +291,8 @@ class WrestlerSelectScreen:
     def _ensure_unique_slot(self, slot: int) -> None:
         used = set(self.picks[:slot])
         n = len(ROSTER)
+        if len(used) >= n:
+            return                       # more slots than legends on offer (tag team with 3): repeats allowed
         while self.picks[slot] in used:
             self.picks[slot] = (self.picks[slot] + 1) % n
 

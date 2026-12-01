@@ -33,6 +33,11 @@ class Match3D:
         from render3d.renderer import WrestlingRenderer
         from render3d import sim_bridge as SB
         self.SB = SB
+        try:
+            from roster import three_d_ids
+            SB.LIVE_LEGENDS = set(three_d_ids())     # legends with a live 3D model are drawn with it
+        except Exception:
+            SB.LIVE_LEGENDS = set()
         self.presenter = presenter
         flags = pygame.OPENGL | pygame.DOUBLEBUF
         cur = pygame.display.get_surface()
@@ -74,7 +79,8 @@ class Match3D:
         r.excite = min(1.0, 0.3 + float(getattr(sim.crowd_fx, "excitement", 0.0)) * 0.7 + 0.5 * feel.crowd_excite())
         cage, props = SB.scene_props(sim)
         acts, spr = SB.scene(sim, self.director.cam)
-        r.render(self.director.cam, acts, target=self.ctx.screen, cage=cage, props=props, sprites=spr)
+        r.render(SB.kicked_camera(self.director.cam), acts, target=self.ctx.screen, cage=cage, props=props,
+                 sprites=spr, live=SB.take_live())
         counts = pygame.Surface((1280, 720), pygame.SRCALPHA)
         drew = SB.draw_count_overlay(counts, sim, self.director.cam)
         if overlay_drawn:

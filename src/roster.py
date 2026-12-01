@@ -1231,3 +1231,36 @@ def active_only(ids) -> list[str]:
 
 
 _ACTIVE_SET = frozenset(ACTIVE_ROSTER_IDS)
+
+
+# ---- 3D select roster -------------------------------------------------------------------------
+# With "select_3d_only" in assets/roster_active.json, the select screen offers only the legends that
+# have a live 3D model (build/live/<id>.npz, tools/blender3d/export_live_rig.py) - stored legends
+# among them become playable. The Sim 3D view draws them with those models (present3d).
+def three_d_ids() -> list[str]:
+    from pathlib import Path
+    live = Path(__file__).resolve().parents[1] / "build" / "live"
+    order = ("hogan", "owen", "warrior")          # the 3D legends' select order; others follow by roster order
+    have = {q.stem for q in live.glob("*.npz")} if live.exists() else set()
+    ids = [i for i in order if i in have] + [r["id"] for r in FULL_ROSTER if r["id"] in have and r["id"] not in order]
+    return [i for i in ids if i in ROSTER_BY_ID]
+
+
+def _select_3d_only() -> bool:
+    import json
+    import os
+    from pathlib import Path
+    if os.environ.get("FPSPW_FULL_ROSTER"):
+        return False
+    try:
+        path = Path(__file__).resolve().parents[1] / "assets" / "roster_active.json"
+        return bool(json.loads(path.read_text(encoding="utf-8")).get("select_3d_only", False))
+    except Exception:
+        return False
+
+
+SELECT_3D_ONLY = _select_3d_only()
+_THREE_D = three_d_ids() if SELECT_3D_ONLY else []
+SELECT_ROSTER = [ROSTER_BY_ID[i] for i in _THREE_D] or list(ROSTER)
+if _THREE_D:
+    _ACTIVE_SET = _ACTIVE_SET | frozenset(_THREE_D)

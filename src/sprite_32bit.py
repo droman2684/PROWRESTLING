@@ -947,7 +947,8 @@ def _wrestler_sig(assets_dir: str, entry: dict) -> dict:
 
 def load_32bit_portraits(assets_dir: str) -> dict[str, pygame.Surface]:
     """Ultra-fast (<0.05s cached!) 24-Legend 32-bit arcade headshot loader for the Select Screen."""
-    from roster import ROSTER
+    from roster import ROSTER as _ACTIVE, SELECT_ROSTER
+    ROSTER = list(_ACTIVE) + [r for r in SELECT_ROSTER if r not in _ACTIVE]
 
     cache_dir = os.path.join(assets_dir, "cache_32bit")
     sig: dict[str, float | int] = {"pv": 3}

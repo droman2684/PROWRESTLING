@@ -47,7 +47,8 @@ def main_gate() -> int:
     batched = [i for b in cfg["stored_batches"] for i in b]
     check(sorted(batched) == sorted(r["id"] for r in RO.STORED_ROSTER) and len(batched) == len(set(batched)),
           "every stored legend sits in exactly one batch")
-    active = set(act)
+    # playable = the active list plus, with select_3d_only, the legends that have a live 3D model
+    active = set(act) | {r["id"] for r in getattr(RO, "SELECT_ROSTER", [])}
 
     print("[2/4] Modes use only active legends")
     import career_mode as CM
@@ -98,7 +99,7 @@ def main_gate() -> int:
         t = d["body__tint"]
         ok = int(d.get("shading_version", 0)) >= 2 and t.min() < 0.6 and np.percentile(t, 50) > 0.9
         check(ok, f"{f.stem}: baked definition shading ({t.min():.2f}..{t.max():.2f})")
-    check(set(AP.LEGEND_LOOKS) == active, "signature looks for all 10 active legends")
+    check(set(AP.LEGEND_LOOKS) == set(act), "signature looks for all 10 active legends")
     looks = {i: AP.look_for_entry(RO.ROSTER_BY_ID[i], overrides={}) for i in act}
     check(looks["austin"].hair_style == "bald" and looks["hogan"].hair_style == "horseshoe"
           and looks["andre"].hair_style == "afro" and looks["warrior"].face_paint == "warrior",
