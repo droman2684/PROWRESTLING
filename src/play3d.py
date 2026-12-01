@@ -243,6 +243,10 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
                  live=SB.take_live())
         overlay.fill((0, 0, 0, 0))
         drew = SB.draw_count_overlay(overlay, sim, director.cam)
+        if "prototype" in sys.modules and overlay.get_size() == (1280, 720):
+            from render3d import hud3d
+            hud3d.draw(overlay, sim, time.perf_counter())
+            drew = True
         drew = SB.draw_result_overlay(overlay, sim) or drew
         if show_hud:
             SB.draw_hud_bars(overlay, sim)
@@ -259,7 +263,7 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
             w1, w2 = sim.wrestlers[:2]
             pygame.display.set_caption(
                 f"FPS:PW 3D   {w1.name} vs {w2.name}   {frames / (now - fps_t):.0f} fps   (F1: HUD)"
-                + ("   |  A punch  B kick  Y sprint  X lock-up (then A/B/X/Y: moves grow with his damage)  X on a downed man: cover"
+                + ("   |  A punch  B kick  Y ropes  X lock-up (mash; A/B/X, stick+A/B/X, Y whip)  X on a downed man: cover"
                    if "prototype" in sys.modules else "")
                 + ("   MATCH OVER" if sim.match.is_victory else ""))
             fps_t, frames = now, 0

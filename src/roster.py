@@ -1240,7 +1240,7 @@ _ACTIVE_SET = frozenset(ACTIVE_ROSTER_IDS)
 def three_d_ids() -> list[str]:
     from pathlib import Path
     live = Path(__file__).resolve().parents[1] / "build" / "live"
-    order = ("hogan", "owen", "perfect", "warrior")          # the 3D legends' select order; others follow by roster order
+    order = ("hogan", "bret", "owen", "perfect", "warrior")          # the 3D legends' select order; others follow by roster order
     have = {q.stem for q in live.glob("*.npz")} if live.exists() else set()
     ids = [i for i in order if i in have] + [r["id"] for r in FULL_ROSTER if r["id"] in have and r["id"] not in order]
     return [i for i in ids if i in ROSTER_BY_ID]

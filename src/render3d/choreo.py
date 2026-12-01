@@ -494,6 +494,7 @@ TEMPLATES = (
     (r"FULL NELSON", german_suplex),
     (r"GERMAN|BELLY TO BACK|BELLY-TO-BACK|BACK DROP", german_suplex),
     (r"SNAP SUPLEX|EXPLODER|BELLY TO BELLY|BELLY-TO-BELLY", lambda: vertical_suplex(1.35)),
+    (r"PERFECT-PLEX|FISHERMAN", lambda: vertical_suplex(1.15)),   # a quick suplex (the bridge pin is the cover)
     (r"SUPLEX|BRAINBUSTER|SUPERPLEX", vertical_suplex),
     (r"POWERBOMB|JACKKNIFE|LAST RIDE|SIT-OUT", powerbomb),
     (r"PILEDRIVER|TOMBSTONE", piledriver),

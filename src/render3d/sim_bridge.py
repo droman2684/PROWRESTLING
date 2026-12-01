@@ -1350,7 +1350,9 @@ LIVE_FOOTWORK = True          # live: cross-fades, smooth turning, side-steps, p
 _LIVE_FW: dict = {}           # wrestler id -> footwork.State
 
 
-PLANT_CLIPS = {"stance", "hit", "body_hit", "punch", "mv-body-slam-atk"}   # feet stay planted, steps to catch up
+PLANT_CLIPS = {"stance", "hit", "body_hit", "punch", "mv-body-slam-atk"}
+NO_PLANT_STATES = {"rope_run", "rope_rebound"}   # feet stay planted, steps to catch up
+UNLIMITED_CLIPS = {"punch", "kick"}   # authored, continuous strike paths: fast on purpose, not pops
 LIVE_STRIKES = True           # live: aimed, weight-shifting punches / kicks and matched reactions (render3d.strikes)
 HIT_STOP = 0.055              # seconds both bodies hold at the moment of contact
 
@@ -1419,6 +1421,15 @@ def _live_strike(who, clip, rig, st, foot, facing):
         dvec[2] = 0.0
         n = float(np.linalg.norm(dvec))
         return pw + (dvec / n * by if n > 1e-6 else 0.0)
+    if clip == "punch" and getattr(who, "attack_momentum", False):
+        u = te / 0.42
+        mode, j, feet = FW.locomotion(rig, st, facing, 1.0 / 60.0, rig.cycle_in("walk"),
+                                      run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
+        who.live_punch_style = "clothesline"
+        return j, SK.clothesline_hands(j, u), feet
+    if clip == "kick" and getattr(who, "attack_momentum", False):
+        who.live_kick_variant = "dropkick"
+        return SK.dropkick(te / 0.6), None, None
     if clip == "punch":
         step = 0 if getattr(who, "attack_momentum", False) else int(getattr(who, "combo_step", 0))
         if d.get("sk_style_for") != d["sk_t0"]:
@@ -1548,7 +1559,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             st.mode = ""
             st.planted.clear()
             st.step = None
-            for k in ("locks", "release", "springs", "last_feet_world", "feet_from", "lock_prev_y"):
+            for k in ("locks", "release", "springs", "last_feet_world", "feet_from", "lock_prev_y", "lim_L", "lim_t"):
                 st.__dict__.pop(k, None)
             st.facing = facing3d
             st.last_foot = np.asarray(foot_used, float)
@@ -1561,7 +1572,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             facing3d = FW.smooth_facing(st, facing3d, dt, style.get(legend, "turn_tau"))
         else:
             st.facing = facing3d                       # moves: the choreography's exact facing
-        if clip == "walk" and joints is None:
+        if clip in ("walk", "run") and joints is None:
             from sim_style import wear_of
             mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
                                                guard=_guard_up(who), wear=wear_of(who),
@@ -1611,7 +1622,8 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     if st is not None:
         from render3d import footwork as FW
         joints = FW.crossfade(st, mode, joints, foot_used, facing3d, _LIVE_T)
-        if clip in PLANT_CLIPS and feet is None:
+        if clip in PLANT_CLIPS and feet is None and str(getattr(who, "state", "")) not in NO_PLANT_STATES \
+                and not getattr(who, "attack_momentum", False):
             wid = FW.stance_width(rig) if clip in ("stance", "punch", "hit", "body_hit") else None
             if clip == "punch":                 # quick shuffle steps under a punch
                 feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.1, trigger_in=2.5,
@@ -1632,7 +1644,9 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     if st is not None:
         feet = FW.fade_feet(st, rig, joints, feet, foot_used, facing3d, _LIVE_T)
     ground = clip not in rig.noground and not clip.startswith("mv-")
-    skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands)
+    skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
+                         state=st.__dict__ if st is not None else None, now=_LIVE_T,
+                         limit=clip not in UNLIMITED_CLIPS)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
     if st is not None:
         FW.remember_feet(st, rig, foot_used, facing3d)
@@ -1718,6 +1732,52 @@ def rig_sprite(w, cam: Camera):
     clip, u, loop = _rig_clip(w)
     foot, floor = _foot_world(w.x, w.y, w.z, w.outside_ring)
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
+
+
+def _live_submission(it):
+    """Sharpshooter: the victim face down, legs crossed and bent up over his own back; the attacker
+    stands over him facing his feet, his legs locked round the victim's, sitting back and pulling.
+    A struggle sways the hold."""
+    from render3d import footwork as FW, poses as P
+    from render3d.alive import UPPER, _pitch_about
+    att, vic = it.actor, it.victim
+    t = _LIVE_T
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    head_dir = to_3d_facing(vic.facing_angle)                  # the victim's head points this way
+    pull = 0.5 + 0.5 * math.sin(t * 2.6)                         # leaning back harder, then easing
+    # victim: face down, knees bent up so the shins reach up over his back
+    vj = P.pose(lean=0, legs=((-18, 118 + 10 * pull), (-14, 124 + 10 * pull)), arms=((150, 40, 30), (150, 40, 30)),
+                stance_w=1.0, head_pitch=-30.0, ground=False)
+    vj = {n: list(v) for n, v in P.tilt(vj, 90.0).items()}
+    vj["anL"][0], vj["anR"][0] = 1.5, -1.5                       # ankles crossed
+    vfoot = (vf[0], vf[1], floor)
+    vw = FW.to_world(vj, vfoot, head_dir)
+    # attacker: stands over the victim's thighs facing his feet, sitting back toward the victim's head
+    feet_dir = head_dir + math.pi
+    hip_w = np.asarray(vw["pelvis"], float)
+    ux, uy = math.cos(feet_dir), math.sin(feet_dir)
+    afoot = (hip_w[0] + ux * 6.0, hip_w[1] + uy * 6.0, floor)
+    rig = _live_rig(att.roster_id)
+    aj = {n: list(v) for n, v in rig.clip_joints("stance", 0.0, True).items()}
+    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(22.0 + 10.0 * pull))
+    for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
+        aj[n][2] -= 6.0 + 3.0 * pull                              # knees bent: sitting into it
+        aj[n][1] -= 3.0
+    ankles = (np.asarray(vw["anL"], float) + np.asarray(vw["anR"], float)) * 0.5
+    Rt = FW._rot(feet_dir).T
+    fa = np.asarray(afoot, float)
+    hands = {"L": Rt @ (ankles + np.array((0.0, 0.0, 1.0)) - fa) + np.array((-2.5, 0.0, 0.0)),
+             "R": Rt @ (ankles + np.array((0.0, 0.0, 1.0)) - fa) + np.array((2.5, 0.0, 0.0))}
+    _, bf = FW._base_feet(rig)
+    afeet = FW.set_width(bf, 18.0)                               # straddling the victim's legs
+    out = []
+    for w, joints, foot, facing, extra in ((vic, vj, vfoot, head_dir, {}),
+                                           (att, aj, afoot, feet_dir, {"hands": hands, "feet": afeet})):
+        sp = _live_item(w.roster_id, "sub", 0.0, False, facing, foot, floor, who=w,
+                        override=dict({"joints": joints, "look": (0.0, -0.2)}, **extra))
+        if sp is not None:
+            out.append(sp)
+    return out
 
 
 LOCKUP_GAP_IN = 25.0          # pelvis to pelvis in the collar-and-elbow tie
@@ -1814,6 +1874,9 @@ def rig_pair_sprites(it, cam: Camera):
     if (it.kind == "grapple" and it.phase in ("approach", "mash", "tie", "choose") and len(parts) == 2
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in parts)):
         return _live_lockup(it, parts)
+    if (it.kind == "submission" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
+        return _live_submission(it)
     for w in parts:
         if it.kind == "pin":
             clip = "cover" if w is getattr(it, "actor", None) else "down"

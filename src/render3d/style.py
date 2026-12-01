@@ -14,17 +14,21 @@ a 79 in heavyweight both look right.
 """
 from __future__ import annotations
 
-DEFAULT = {"stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 1.0, "bounce_hz": 2.1,
+DEFAULT = {"foot_len": 1.0, "foot_h": 1.0, "stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 1.0, "bounce_hz": 2.1,
            "turn_tau": 0.075, "stride": 1.0, "kick_high": False, "chamber": 1.0}
 
 STYLES = {
     # Owen Hart: a light, springy technician-kicker - bouncy on his toes, quick short steps, snaps
     # round fast, kicks high
-    "owen": {"stance_w": 0.235, "walk_w": 0.09, "toe_out": 10.0, "bounce": 1.7, "bounce_hz": 2.6,
+    "owen": {"foot_len": 0.86, "foot_h": 0.88, "stance_w": 0.235, "walk_w": 0.09, "toe_out": 10.0, "bounce": 1.7, "bounce_hz": 2.6,
              "turn_tau": 0.05, "stride": 0.86, "kick_high": True, "chamber": 1.12},
     # Hulk Hogan: big, heavy and planted - a wide base, little bounce, slower turns, long steps
     "hogan": {"stance_w": 0.26, "walk_w": 0.11, "toe_out": 15.0, "bounce": 0.55, "bounce_hz": 1.8,
               "turn_tau": 0.09, "stride": 1.06, "chamber": 0.92},
+    # Bret Hart: the Excellence of Execution - compact and precise, a measured stance, little
+    # wasted motion, neat steps
+    "bret": {"stance_w": 0.235, "walk_w": 0.095, "toe_out": 10.0, "bounce": 0.75, "bounce_hz": 2.0,
+             "turn_tau": 0.065, "stride": 0.95, "chamber": 1.0},
     # Mr. Perfect: smooth, cocky, athletic - a balanced stance, a little swagger in the bounce,
     # quick hands, unhurried steps
     "perfect": {"stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 0.9, "bounce_hz": 2.2,

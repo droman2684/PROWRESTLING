@@ -191,7 +191,7 @@ def punch(base: dict, step: int, u: float, target_fig=None, whiff: float = 0.0, 
         T = _aim_point(target_fig, sh, 26.0, head[2] - 2.0)
         wound = _v(sh) + np.array((9.0, -4.0, -2.0))
         side = _v(sh) + np.array((14.0, 12.0, -1.0))
-        past = T + np.array((-12.0, -3.0, -3.0))
+        past = T + np.array((-9.0, -5.0, -9.0))                   # follow-through: across and down
         if p["through"] > 0.0:
             fist = _lerp(T, past, p["through"])
         elif p["arc"] > 0.0:
@@ -200,7 +200,9 @@ def punch(base: dict, step: int, u: float, target_fig=None, whiff: float = 0.0, 
             fist = _lerp(guard_R, wound, p["wind"])
         fist = _lerp(fist, guard_R, p["rec"])
         hands["R"] = _wrist_for(fist, sh)
-        j["elR"] = list(_v(sh) + np.array((10.0, 2.0, 1.0)))           # elbow up and out: a hook
+        # elbow up and out through the swing (a hook), dropping back down as he follows through
+        down = max(p["through"] * 0.6, p["rec"])
+        j["elR"] = list(_v(sh) + _lerp(np.array((10.0, 2.0, 1.0)), np.array((4.0, 4.0, -9.0)), down))
     if over > 0.0:
         # recovery after a whiff: ease the arms back to guard
         k = _ease(min(1.0, over / 0.4))
@@ -381,14 +383,14 @@ def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: boo
     return j, hands, feet
 
 
-SPIN_DUR_SCALE = 1.6            # a spinning heel kick takes this much longer than a standing kick
+SPIN_DUR_SCALE = 2.4            # a spinning heel kick: ~0.9 s, the turn itself ~0.25 s (it was a blur at 1.6)
 SPIN_KEYS = [(0.00, {"psi": 0, "ch": 0, "ext": 0, "down": 0, "lean": 0, "arms": 0}, "smooth"),
-             (0.08, {"psi": 14, "ch": 0.2, "ext": 0, "down": 0, "lean": 0, "arms": 0.3}, "out"),       # wind up
-             (0.17, {"psi": -110, "ch": 1, "ext": 0.25, "down": 0, "lean": -6, "arms": 1}, "in"),      # spin
-             (0.28, {"psi": -225, "ch": 1, "ext": 1, "down": 0, "lean": -16, "arms": 1}, "lin"),       # the heel lands
-             (0.40, {"psi": -320, "ch": 1, "ext": 0.7, "down": 0, "lean": -11, "arms": 0.8}, "out"),   # follow through
-             (0.54, {"psi": -360, "ch": 0.4, "ext": 0, "down": 0.5, "lean": -3, "arms": 0.4}, "smooth"),
-             (0.72, {"psi": -360, "ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0.15}, "smooth"),
+             (0.16, {"psi": 20, "ch": 0.2, "ext": 0, "down": 0, "lean": 0, "arms": 0.3}, "out"),       # wind up
+             (0.28, {"psi": -100, "ch": 1, "ext": 0.25, "down": 0, "lean": -6, "arms": 1}, "in"),      # spin
+             (0.42, {"psi": -225, "ch": 1, "ext": 1, "down": 0, "lean": -16, "arms": 1}, "lin"),       # the heel lands
+             (0.56, {"psi": -320, "ch": 1, "ext": 0.7, "down": 0, "lean": -11, "arms": 0.8}, "out"),   # follow through
+             (0.68, {"psi": -360, "ch": 0.4, "ext": 0, "down": 0.5, "lean": -3, "arms": 0.4}, "smooth"),
+             (0.82, {"psi": -360, "ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0.15}, "smooth"),
              (1.00, {"psi": -360, "ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0}, "smooth")]
 SPIN_LEG_ANGLE = -135.0          # the kicking leg leaves the body to its right rear (deg, + = to the left)
 
@@ -450,6 +452,32 @@ def spin_kick(base: dict, base_feet: dict, u: float, target_fig=None, legs=None,
         k = whiff * math.sin(math.pi * min(1.0, (u - 0.35) / 0.6))
         _add(j, UPPER, (0.0, 0.0, -1.5 * k))                  # off balance after missing
     return j, hands, feet
+
+
+def dropkick(u: float) -> dict:
+    """Running dropkick: he leaves his feet, the body lays back and both legs drive out together at
+    chest height, then he comes down flat on his back. Figure joints, lowest point on the mat (the
+    sim lifts him through the air)."""
+    from render3d import poses as P
+    k = _keyed([(0.0, {"tilt": 0, "leg": 20, "kn": 40}, "smooth"),
+                (0.18, {"tilt": -35, "leg": 70, "kn": 70}, "out"),          # take-off: knees tucked
+                (0.34, {"tilt": -28, "leg": 84, "kn": 4}, "snap"),          # both feet out, chest high
+                (0.55, {"tilt": -55, "leg": 84, "kn": 10}, "smooth"),
+                (0.85, {"tilt": -88, "leg": 30, "kn": 30}, "in"),           # down flat
+                (1.00, {"tilt": -90, "leg": 10, "kn": 20}, "smooth")], min(1.0, u))
+    j = P.pose(lean=0, legs=((k["leg"], k["kn"]), (k["leg"], k["kn"])), arms=((70, 60, 30), (70, 60, 30)),
+               stance_w=2.0, ground=False)
+    return P.tilt(j, k["tilt"], lift=-3.5)
+
+
+def clothesline_hands(j: dict, u: float):
+    """Running clothesline: the right arm swings out straight, at the opponent's neck, the left in guard."""
+    head = _v(j["head"])
+    sh = _v(j["shR"])
+    k = min(1.0, max(0.0, u / 0.3)) * (1.0 - max(0.0, (u - 0.75) / 0.25))
+    out_ = sh + np.array((20.0, 10.0, 1.0))
+    guard = head + np.array((3.0, 5.0, -6.0))
+    return {"L": head + np.array((-3.0, 5.0, -6.0)), "R": _lerp(guard, out_, k)}
 
 
 # ---- reactions -------------------------------------------------------------------------------------------

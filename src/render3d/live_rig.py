@@ -23,6 +23,56 @@ SPRITE_DIR = ROOT / "build" / "sprites"
 
 HEAD_AO_KEEP = 0.45
 TASSEL_MIN_VERTS = 120          # per arm, before arm-skinned vivid points count as tassels
+MAX_JOINT_DEG_PER_S = 3600.0    # 60 deg a frame: real fast motion (a hook ~45) passes, a joint flipping (100-180) is caught
+
+
+def _quat(R):
+    t = R[0, 0] + R[1, 1] + R[2, 2]
+    if t > 0:
+        k = math.sqrt(t + 1.0) * 2
+        q = np.array((0.25 * k, (R[2, 1] - R[1, 2]) / k, (R[0, 2] - R[2, 0]) / k, (R[1, 0] - R[0, 1]) / k))
+    elif R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        k = math.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2]) * 2
+        q = np.array(((R[2, 1] - R[1, 2]) / k, 0.25 * k, (R[0, 1] + R[1, 0]) / k, (R[0, 2] + R[2, 0]) / k))
+    elif R[1, 1] > R[2, 2]:
+        k = math.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2]) * 2
+        q = np.array(((R[0, 2] - R[2, 0]) / k, (R[0, 1] + R[1, 0]) / k, 0.25 * k, (R[1, 2] + R[2, 1]) / k))
+    else:
+        k = math.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1]) * 2
+        q = np.array(((R[1, 0] - R[0, 1]) / k, (R[0, 2] + R[2, 0]) / k, (R[1, 2] + R[2, 1]) / k, 0.25 * k))
+    return q / np.linalg.norm(q)
+
+
+def _mat(q):
+    w, x, y, z = q
+    return np.array(((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+                     (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+                     (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y))))
+
+
+def _limit_rot(prev, cur, max_rad):
+    """cur, turned at most max_rad away from prev (slerp)."""
+    qa, qb = _quat(prev), _quat(cur)
+    d = float(np.dot(qa, qb))
+    if d < 0.0:
+        qb, d = -qb, -d
+    ang = 2.0 * math.acos(min(1.0, d))
+    if ang <= max_rad or ang < 1e-6:
+        return cur
+    k = max_rad / ang
+    om = math.acos(min(1.0, d))
+    q = (math.sin((1 - k) * om) * qa + math.sin(k * om) * qb) / math.sin(om)
+    return _mat(q / np.linalg.norm(q))
+
+
+CHILD_LIMBS = {"LeftForeArm", "RightForeArm", "LeftHand", "RightHand", "LeftLeg", "RightLeg",
+               "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase"}
+# Anatomy: feet, hands and heads are scaled (about the ankle / wrist / neck joint) toward typical adult
+# male proportions of the wrestler's height. Image-to-3D models come out with oversized boots, hands
+# and heads in varying amounts; this evens them out. (fraction of height, typical; clamp on the scale)
+ANATOMY_TARGET = {"foot": 0.152, "foot_w": 0.055 * 1.08, "hand": 0.108, "head": 0.130 * 1.08}
+# (feet: boots allowed a little extra width; head: slightly heroic)
+ANATOMY_CLAMP = (0.80, 1.20)
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
@@ -125,6 +175,7 @@ class LiveRig:
         tas, tch = self._tassel_mask()
         self.dangle = np.maximum(hair, tas).astype(np.float32)
         self.height = float(np.ptp(self.pos[:, 2]))                      # inches, feet to crown
+        self.anatomy = self._anatomy_scales()
         self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
         # sole sample (every 7th vertex, like the sprite renderer's ground())
         self._sub = np.arange(0, len(self.pos), 47)
@@ -203,6 +254,68 @@ class LiveRig:
                 ch = np.where(ch == side, 0, ch)
         return m.astype(np.float32), ch
 
+    def _dom(self, names, wmin=0.5):
+        ids = [self.idx[n] for n in names if n in self.idx]
+        w = np.zeros(len(self.pos))
+        for k in range(4):
+            w += np.where(np.isin(self.bi[:, k], ids), self.bw[:, k], 0.0)
+        return w >= wmin
+
+    def anatomy_measure(self) -> dict:
+        """Rest-pose sizes in inches: foot length (heel to toe), hand length (wrist to fingertip),
+        head height (chin to crown, approximated from the neck joint), and the height."""
+        P = self.pos.astype(float)
+        H = float(np.ptp(P[:, 2]))
+        z0 = float(P[:, 2].min())
+        head = lambda n: (self.A @ self.rest[self.idx[n]])[:3, 3]
+        foot, foot_w, hand = [], [], []
+        self._foot_axes = {}
+        for pre in ("Left", "Right"):
+            a = head(pre + "Foot")
+            d = head(pre + "ToeBase") - a
+            d[2] = 0.0
+            d /= max(1e-6, float(np.linalg.norm(d)))
+            across = np.array((-d[1], d[0], 0.0))
+            self._foot_axes[pre] = (across, d)
+            # the whole boot: every vertex below the ankle on this side (heels are often skinned to the shin)
+            fp = P[(P[:, 2] < a[2]) & (np.sign(P[:, 0] - (head("Hips")[0])) == np.sign(a[0] - head("Hips")[0]))]
+            if len(fp):
+                foot.append(float(np.ptp(fp @ d)))
+                foot_w.append(float(np.ptp(fp @ across)))
+            hp = P[self._dom((pre + "Hand",))]
+            hd = head(pre + "Hand") - head(pre + "ForeArm")
+            hd /= max(1e-6, float(np.linalg.norm(hd)))
+            if len(hp):
+                hand.append(float(((hp - head(pre + "Hand")) @ hd).max()))
+        return {"height": H, "foot": float(np.mean(foot)) if foot else 0.0,
+                "foot_w": float(np.mean(foot_w)) if foot_w else 0.0,
+                "hand": float(np.mean(hand)) if hand else 0.0,
+                "head": float(P[:, 2].max() - head("Neck")[2]) * 0.86}
+
+    def _anatomy_scales(self) -> list:
+        """[(bone indices, pivot (rest world), scale)] for feet, hands and head."""
+        if not all(n in self.idx for n in ("LeftFoot", "LeftHand", "Head", "Neck")):
+            return []
+        m = self.anatomy_measure()
+        H = m["height"]
+        lo, hi = ANATOMY_CLAMP
+        sc = {k: max(lo, min(hi, ANATOMY_TARGET[k] * H / m[k])) if m[k] > 0 else 1.0 for k in ANATOMY_TARGET}
+        self.anatomy_scale = sc
+        head = lambda n: (self.A @ self.rest[self.idx[n]])[:3, 3]
+        out = []
+        for pre in ("Left", "Right"):
+            across, along = self._foot_axes[pre]
+            Rf = np.column_stack((across, along, (0.0, 0.0, 1.0)))
+            from render3d import style
+            fl, fh = style.get(self.legend, "foot_len"), style.get(self.legend, "foot_h")
+            # length and width toward typical; a per-wrestler extra (style: foot_len / foot_h)
+            k = Rf @ np.diag((sc["foot_w"] * fl, sc["foot"] * fl, fh)) @ Rf.T
+            out.append(([self.idx[n] for n in (pre + "Foot", pre + "ToeBase") if n in self.idx], head(pre + "Foot"), k))
+            out.append(([self.idx[pre + "Hand"]], head(pre + "Hand"), sc["hand"]))
+        out.append(([self.idx[n] for n in ("Head", "HeadTop_End", "headfront") if n in self.idx], head("Head"), sc["head"]))
+        return [(ids, piv, k if np.ndim(k) == 2 else np.eye(3) * k) for ids, piv, k in out
+                if np.ndim(k) == 2 or abs(k - 1.0) > 0.01]
+
     def bone_world(self, name: str, skin: np.ndarray, M: np.ndarray) -> np.ndarray:
         b = self.idx[name]
         return (M @ skin[b] @ (self.A @ self.rest[b])[:, 3])[:3]
@@ -278,6 +391,32 @@ class LiveRig:
         hips = idx["Hips"]
         self._hip_s = (self.A @ np.append(R[hips][:3, 3], 1.0))[2] / max(1e-6, self.fig_pelvis_z)
 
+    def limit_speed(self, posed: np.ndarray, state: dict, now: float, active: bool = True) -> np.ndarray:
+        """Joint speed limit across drawn frames: each bone's rotation relative to its parent turns at
+        most MAX_JOINT_DEG_PER_S since the last drawn pose (a pose that would snap - an elbow
+        straightening in one frame, a knee flipping side - is caught up over a few frames instead).
+        Positions follow the limited rotations down the chain. state: per-wrestler dict."""
+        prev = state.get("lim_L")
+        last_t = state.get("lim_t")
+        dt = (now - last_t) if last_t is not None else None
+        out = posed.copy()
+        L_now = {}
+        for b in self.order:
+            p = int(self.parents[b])
+            if p < 0:
+                continue
+            L = posed[p][:3, :3].T @ posed[b][:3, :3]
+            if active and prev is not None and dt is not None and 0.0 <= dt <= 0.1 and b in prev:
+                # (drawn twice in one frame - a move ending - still counts as a frame's worth of motion)
+                L = _limit_rot(prev[b], L, math.radians(MAX_JOINT_DEG_PER_S) * max(dt, 1.0 / 60.0))
+            L_now[b] = L
+            M = out[p] @ (self.rest_inv[p] @ self.rest[b])
+            out[b][:3, 3] = M[:3, 3]
+            out[b][:3, :3] = out[p][:3, :3] @ L
+        state["lim_L"] = L_now
+        state["lim_t"] = now
+        return out
+
     def bone_mats(self, joints: dict, look=None, feet=None, hands=None) -> np.ndarray:
         """Armature-space posed matrices (n, 4, 4), port of render_sprites_rig.pose_to.
         look: (yaw, pitch) head turn in radians relative to the chest (the neck takes 35 %).
@@ -308,7 +447,13 @@ class LiveRig:
                     Rd = self._look_rot(joints, look[0] * share, look[1] * share) @ Rd
             elif kind == "L":
                 a, t, leg = ref
-                R1 = base.get("Hips" if leg else "Spine2", eye3) @ C
+                if n in CHILD_LIMBS:
+                    # forearm / hand / shin / foot / toe: start from the parent bone's posed frame and swing
+                    # the shortest way onto the target - the joint bends like a hinge and never gathers
+                    # twist (a hand that follows its forearm can't spin round; the elbow can't corkscrew)
+                    R1 = follow[:3, :3]
+                else:
+                    R1 = base.get("Hips" if leg else "Spine2", eye3) @ C
                 dirv = Ja[t] - Ja[a]
                 if leg and (feet or AUTO_LEG_IK):
                     if n.endswith("UpLeg"):
@@ -405,8 +550,10 @@ class LiveRig:
             wk = min(1.0, km / (0.25 * fig_len))                         # a clearly bent figure knee counts
             if kp is not None and fp is not None:
                 pole = _unit(kp * (0.35 + 0.65 * wk) + fp * (1.0 - 0.5 * wk))
-                if float(np.dot(pole, fp)) < 0.0:
-                    pole = fp                                            # never behind the foot
+                if float(np.dot(pole, fp)) < 0.0 and wk < 0.5:
+                    pole = fp            # a nearly straight leg: the knee may not point back past the foot
+                # (a clearly bent figure knee - kneeling, sitting, getting up with the toes pointing back -
+                #  keeps its own direction; forcing it after the foot flipped the knee every frame)
             else:
                 pole = kp if kp is not None else fp
             if pole is None:
@@ -465,13 +612,22 @@ class LiveRig:
         floors[clip] = float(min(min(a[2], b[2]) for a, b in pts))     # lowest ankle over the cycle
         return cache[clip]
 
-    def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None) -> np.ndarray:
-        """World(figure)-space skinning matrices (n, 4, 4): rest world vertex -> posed figure space."""
+    def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None,
+                  state: dict | None = None, now: float = 0.0, limit: bool = True) -> np.ndarray:
+        """World(figure)-space skinning matrices (n, 4, 4): rest world vertex -> posed figure space.
+        state / now: per-wrestler memory for the joint speed limit (None: no limit)."""
         posed = self.bone_mats(joints, look, feet, hands)
+        if state is not None and MAX_JOINT_DEG_PER_S:
+            posed = self.limit_speed(posed, state, now, limit)
         L, Rn = self._legs["L"]["names"], self._legs["R"]["names"]
         self.last_feet = {s_: ((self.A @ posed[self.idx[n[2]]])[:3, 3].copy(), (self.A @ posed[self.idx[n[3]]])[:3, 3].copy())
                           for s_, n in (("L", L), ("R", Rn))}     # figure space, before grounding
         S = self.A @ posed @ self.rest_inv @ self.Ainv
+        for ids, piv, k in getattr(self, "anatomy", ()):
+            Sc = np.eye(4)
+            Sc[:3, :3] = k
+            Sc[:3, 3] = piv - k @ piv                                    # scale about the joint
+            S[ids] = S[ids] @ Sc
         if ground:
             sub = self._sub
             p = np.append(self.pos[sub], np.ones((len(sub), 1), np.float32), axis=1).astype(np.float64)

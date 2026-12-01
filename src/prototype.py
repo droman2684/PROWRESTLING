@@ -1,10 +1,13 @@
 """Hogan vs Warrior prototype: a complete SIM 3D match drawn entirely with the pre-rendered 3D
 characters (build/sprites/<legend>_rig, tools/blender3d/render_sprites_rig.py).
 
-The move set:
-    A  punch            B  kick            X  grapple (lock-up)       Y  sprint
-    in the lock-up: A / B / X / Y throw a move that grows with the opponent's damage
-                    (GRAPPLE_TABLE: fresh < 25 %, worn 25-50 %, beaten 50 %+)
+The move set (classic controls):
+    A  punch            B  kick            X  grapple (lock-up)       Y  run the ropes (stick: direction)
+    running:  A clothesline   B dropkick   X catch a runner          (Y again: stop)
+    in the lock-up: MASH any button to win the tug-of-war; the winner's last button is the move -
+        A / B / X throw a move that grows with the opponent's damage (GRAPPLE_TABLE), stick toward the
+        opponent + A / B / X the TOWARD_TABLE move, Y the Irish whip; X with a full SPECIAL meter is
+        the wrestler's finisher
     opponent down:   X  cover       (A / B still punch and kick)
 No running, Irish whips, drops, stomps, holds, top rope or finishers, for the player or the CPU.
 
@@ -26,12 +29,28 @@ GRAPPLE_TABLE = {
     "A": ("BODY SLAM",   "BODY SLAM",       "BACKBREAKER"),
     "B": ("SNAPMARE",    "VERTICAL SUPLEX", "GERMAN SUPLEX"),
     "X": ("ARM DRAG",    "HIP TOSS",        "PILEDRIVER"),
-    "Y": ("HEADBUTT",    "DDT",             "POWERBOMB"),
 }
+# stick toward the opponent + A / B / X (the old Y column)
+TOWARD_TABLE = ("HEADBUTT", "DDT", "POWERBOMB")
+WHIP = "IRISH WHIP"
+# a runner caught or countered (match_manager.try_running_catch_grapple / try_counter_running)
+RUNNING_MOVES = {"SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "BACK DROP", "RUNNING BULLDOG", "DIAMOND CUTTER",
+                 "HIP TOSS", "ARM DRAG"}
+RUNNING_SUBSTITUTE = {"LOU THESZ PRESS": "SCOOP POWERSLAM"}
 DAMAGE_PHASES = (25.0, 50.0)
 PHASE_TIER = ("weak", "medium", "strong")
-ALLOWED = {m for row in GRAPPLE_TABLE.values() for m in row}
-CPU_GRAPPLE_WEIGHTS = (("A", 0.30), ("B", 0.27), ("X", 0.23), ("Y", 0.20))   # the CPU's lock-up buttons
+ALLOWED = ({m for row in GRAPPLE_TABLE.values() for m in row} | set(TOWARD_TABLE) | {WHIP} | RUNNING_MOVES)
+FINISHER_TIER = "medium"              # finisher on a fresh opponent: needs him a little worn
+FINISHER_SURE_DMG = 35.0              # from this damage on, a full meter's finisher lands
+# the CPU's lock-up buttons (T = stick toward the opponent)
+CPU_GRAPPLE_WEIGHTS = (("A", 0.24), ("B", 0.22), ("X", 0.18), ("TA", 0.16), ("Y", 0.20))
+GRAPPLE_BUTTONS = ("A", "B", "X", "Y")
+
+# ---- the mash lock-up (classic tug-of-war) ----
+MASH_PER_PRESS = 0.24                 # meter per button press (a full meter is 1.0 either way)
+MASH_CPU_RATE = 5.2                   # CPU presses per second, before strength and wear
+MASH_TIMEOUT = 4.0                    # seconds of tug-of-war before the referee breaks it up
+MASH_GRACE = 0.25                     # seconds after the tie-up before pushing counts
 
 
 def damage_phase(defender) -> int:
@@ -40,10 +59,28 @@ def damage_phase(defender) -> int:
     return 0 if d < DAMAGE_PHASES[0] else (1 if d < DAMAGE_PHASES[1] else 2)
 
 
-def grapple_move(btn: str, defender) -> tuple[str, str]:
-    """(move, success tier) for a lock-up button against this opponent."""
+def grapple_move(btn: str, defender, attacker=None) -> tuple[str, str]:
+    """(move, success tier) for a lock-up button against this opponent. btn: A / B / X, "T"+button
+    (stick toward the opponent) or Y (the Irish whip). X with a full special meter: the finisher."""
     ph = damage_phase(defender)
+    if btn == "Y":
+        return WHIP, "weak"
+    if btn == "X" and attacker is not None and float(getattr(attacker, "momentum", 0.0)) >= 100.0:
+        # a full meter's finisher lands on a worn opponent; on a fresh one it can still be fought off
+        return "__FINISHER__", ("weak" if float(getattr(defender, "damage", 0.0)) >= FINISHER_SURE_DMG else FINISHER_TIER)
+    if btn.startswith("T") and len(btn) == 2:
+        return TOWARD_TABLE[ph], PHASE_TIER[ph]
     return GRAPPLE_TABLE.get(btn, GRAPPLE_TABLE["A"])[ph], PHASE_TIER[ph]
+
+
+def lockup_hint(defender, attacker=None) -> list[tuple[str, str]]:
+    """What each lock-up input does right now (for the HUD)."""
+    out = []
+    for b in ("A", "B", "X"):
+        out.append((b, grapple_move(b, defender, attacker)[0]))
+    out.append(("->+A/B/X", grapple_move("TA", defender)[0]))
+    out.append(("Y", WHIP))
+    return [(b, attacker.finisher_name if m == "__FINISHER__" and attacker is not None else m) for b, m in out]
 LEGENDS = ("hogan", "warrior")
 PASS_BUTTONS = {"TARGET", "GUARD", "BACK", "START"}       # non-move inputs pass straight through
 _installed = False
@@ -58,9 +95,11 @@ def allow_legends(ids) -> None:
 
 
 def substitute(move: str, attacker=None, btn: str = "A", defender=None) -> str:
-    """Every throw in the prototype comes from GRAPPLE_TABLE (a reversal is the A move for the
-    reverser against this opponent)."""
-    if move in ALLOWED:
+    """Every throw in the prototype comes from the tables (a reversal is the A move for the reverser
+    against this opponent); finishers and the running counters stay as they are."""
+    if move in RUNNING_SUBSTITUTE:
+        return RUNNING_SUBSTITUTE[move]
+    if move in ALLOWED or move == str(getattr(attacker, "finisher_name", "")):
         return move
     if defender is not None:
         return grapple_move(btn, defender)[0]
@@ -114,6 +153,12 @@ def sprint_speed(sim) -> None:
         w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
 
 
+# CPU fighting style overrides for the prototype. Mr. Perfect's "technical" style makes the CPU lock
+# up almost every exchange; with the basics move set that meant long chains of low-damage takedowns
+# and 13-minute matches (others ~8). As an all-rounder he still wins plenty, in ~9.5.
+CPU_STYLE = {"perfect": "allrounder"}
+HEAL_KEEP = 0.8                       # resting can heal at most 20 % of the damage taken
+CPU_DROPPED_BUTTONS = {"TAUNT", "RING"}   # CPU decisions with no move in the prototype (FIN becomes a lock-up)
 SPIN_KICKERS = {"owen"}               # B is a spinning heel kick for these legends
 CPU_GUARD_UP_PER_S = 0.55             # chance per second of covering up with the opponent close
 CPU_GUARD_HOLD = (0.5, 1.0)           # seconds the guard stays up
@@ -166,6 +211,92 @@ def cpu_guard_tactics(w, dec, rng=None):
     return dec
 
 
+CPU_COVER_FROM_DMG = 50.0             # the CPU covers a downed opponent this beaten ...
+CPU_COVER_PER_S = 1.2                 # ... about this often per second once standing over him
+
+
+def cpu_cover(w, dec, rng=None):
+    """Go for the pin on a downed, beaten opponent (the game's own ground logic waits for the last act
+    of the match and prefers drops / holds the prototype doesn't have, so matches dragged)."""
+    import random as _random
+    r = rng or _random
+    t = getattr(w, "target", None)
+    if (t is None or dec.btn or str(w.state) not in ("idle", "walk") or str(t.state) != "down"
+            or float(getattr(t, "damage", 0.0)) < CPU_COVER_FROM_DMG or not w.near_downed(t)):
+        return dec
+    if r.random() < CPU_COVER_PER_S / 60.0:
+        dec.btn = "X"
+        dec.move_x = dec.move_y = 0.0
+    return dec
+
+
+def mash_strength(w) -> float:
+    """How hard a wrestler pushes in the tug-of-war: power, less as he wears down and tires."""
+    from sim_grapple import wear
+    return float(getattr(w, "power_mult", 1.0)) * (1.0 - 0.45 * wear(w)) * (0.75 + 0.25 * float(getattr(w, "stamina", 100.0)) / 100.0)
+
+
+def _toward(it, who, sx, sy) -> bool:
+    other = it.p2 if who is it.p1 else it.p1
+    dx, dy = other.x - who.x, other.y - who.y
+    d = (dx * dx + dy * dy) ** 0.5 or 1.0
+    return (sx * dx + sy * dy) / d > 0.5
+
+
+def mash_press(it, who, btn, sx, sy) -> None:
+    """A player's button press in the lock-up: pushes the meter his way; the last button (and whether
+    the stick was toward the opponent) is the move he goes for when he wins."""
+    if it.sim_tie_t < MASH_GRACE:
+        return
+    sign = 1.0 if who is it.p1 else -1.0
+    it.proto_mash = max(-1.0, min(1.0, it.proto_mash + sign * MASH_PER_PRESS * mash_strength(who)))
+    it.proto_last[id(who)] = ("T" + btn) if (btn in ("A", "B", "X") and _toward(it, who, sx, sy)) else btn
+    if it.p1.control != "CPU" and it.p2.control != "CPU":
+        pass
+
+
+def mash_update(it, dt, sfx, manager, callouts, sg) -> None:
+    it.sim_tie_t += dt
+    for w in (it.p1, it.p2):
+        w.pose_override = "grapple_lock"
+    if it.sim_tie_t >= MASH_GRACE:
+        for w, sign in ((it.p1, 1.0), (it.p2, -1.0)):
+            if w.control == "CPU":
+                rate = MASH_CPU_RATE * (1.0 + (it.proto_noise if sign > 0 else -it.proto_noise))
+                it.proto_mash += sign * rate * dt * MASH_PER_PRESS * mash_strength(w)
+                plan = it.sim_cpu_plan.get(id(w))
+                if plan is not None:
+                    it.proto_last.setdefault(id(w), plan[1])
+        it.proto_mash = max(-1.0, min(1.0, it.proto_mash))
+    if abs(it.proto_mash) >= 1.0:
+        win = it.p1 if it.proto_mash > 0 else it.p2
+        lose = it.p2 if win is it.p1 else it.p1
+        btn = it.proto_last.get(id(win), "A")
+        sg.execute(it, win, lose, btn, 0.0, sfx, manager, callouts)
+        return
+    if it.sim_tie_t >= MASH_TIMEOUT:
+        it.sim_result = "stalemate"
+        it._break_stalemate(sfx, manager, callouts=callouts)
+
+
+def run_ropes(w, stick_x: float, stick_y: float, sfx) -> None:
+    """Run the ropes: off in the stick's direction (or straight ahead), rebound and come back.
+    Corners are never climbed in the prototype (no top-rope moves); Y while running stops."""
+    import math as _m
+    st = str(w.state)
+    if st in ("rope_run", "rope_rebound"):
+        w.start_state("idle")
+        return
+    if st not in ("idle", "walk", "run", "block") or w.outside_ring:
+        return
+    mag = _m.hypot(stick_x, stick_y)
+    vx_, vy_ = (stick_x / mag, stick_y / mag) if mag > 0.25 else w.forward()
+    w.rope_vec = (vx_, vy_)
+    w.rope_dir = 1.0 if vx_ >= 0.0 else -1.0
+    w.set_facing_angle(_m.atan2(vy_, vx_))
+    w.start_state("rope_run")
+
+
 def keep_spacing(sim) -> None:
     """Push two free-standing wrestlers apart to SPACING_IN (strikes land at arm's length instead of
     chest to chest). Lock-ups, throws, pins and downed bodies are left alone."""
@@ -216,15 +347,18 @@ def filter_action(sim, actor, btn: str):
     if sim.match.is_busy(actor):
         it = _interaction_of(sim.match, actor)
         if it is not None and it.kind == "grapple" and getattr(it, "phase", "") == "tie":
-            return ("pass", btn) if btn in GRAPPLE_TABLE else (None, btn)
+            return ("pass", btn) if btn in GRAPPLE_BUTTONS else (None, btn)
         if it is not None and it.kind == "grapple":
             return None, btn                          # mid-move: nothing to press
         return "pass", btn                            # pins: kick-out presses
-    if btn == "Y" and actor.control != "CPU":
-        return "sprint", btn                          # Y: sprint (no rope runs, no running attacks)
+    downed = _downed_near(sim, actor)
+    if btn == "Y":
+        if downed is not None:
+            return None, btn                          # no drops off the ropes onto a downed man (yet)
+        return "ropes", btn                           # Y: run the ropes (Y again stops)
     if btn not in ("A", "B", "X"):
-        return None, btn                              # FIN, the CPU's Y (whips / drops / rope runs): gone
-    if _downed_near(sim, actor) is not None:
+        return None, btn                              # FIN: gone
+    if downed is not None:
         return {"A": "punch", "B": "kick", "X": "pin"}[btn], btn
     if btn == "X" and actor.control == "CPU":
         # pacing: the CPU works the opponent over with strikes between lock-ups
@@ -303,16 +437,45 @@ def install() -> None:
 
     def begin_tie(it, manager):
         orig_begin(it, manager)
-        it.sim_cpu_plan = {k: (p[0], _cpu_button(it.rng), 0.0, 0.0) for k, p in it.sim_cpu_plan.items()}
+        plan = {}
+        for k, p_ in it.sim_cpu_plan.items():
+            w = it.p1 if id(it.p1) == k else it.p2
+            other = it.p2 if w is it.p1 else it.p1
+            # the CPU saves its finisher for a worn opponent (where it lands); until then, X is only an X move
+            ready = (float(getattr(w, "momentum", 0.0)) >= 100.0
+                     and float(getattr(other, "damage", 0.0)) >= FINISHER_SURE_DMG)
+            b = "X" if ready else _cpu_button(it.rng)
+            if b == "X" and not ready and float(getattr(w, "momentum", 0.0)) >= 100.0:
+                b = "A"
+            plan[k] = (p_[0], b, 0.0, 0.0)
+        it.sim_cpu_plan = plan
         it.sim_cpu_move = {}
+        it.proto_mash = 0.0                       # + : p1 winning, - : p2 winning
+        it.proto_last = {}                        # id -> the last button pressed (with toward)
+        it.proto_noise = it.rng.uniform(0.25, 0.6) * (1 if it.rng.random() < 0.5 else -1)   # one CPU leans in harder
 
     def press(it, who, btn, sx, sy):
-        if btn in GRAPPLE_TABLE:
-            orig_press(it, who, btn, sx, sy)
+        if btn not in GRAPPLE_BUTTONS:
+            return
+        if getattr(it, "phase", "") == "tie" and it.sim_rear_lead is None and hasattr(it, "proto_mash"):
+            mash_press(it, who, btn, sx, sy)
+            return
+        orig_press(it, who, btn, sx, sy)
 
     def pick_move(it, winner, loser, btn, sx, manager):
-        return grapple_move(btn, loser)
+        return grapple_move(btn, loser, winner)
+
+    orig_update_tie = sim_grapple.update_tie
+
+    def update_tie(it, dt, sfx, manager, callouts):
+        if it.sim_rear_lead is not None or not hasattr(it, "proto_mash"):
+            return orig_update_tie(it, dt, sfx, manager, callouts)
+        mash_update(it, dt, sfx, manager, callouts, sim_grapple)
+    sim_grapple.update_tie = update_tie
     sim_grapple.begin_tie, sim_grapple.press, sim_grapple.pick_move = begin_tie, press, pick_move
+    import match_manager as _MM
+    if hasattr(_MM, "sim_grapple"):
+        _MM.sim_grapple.update_tie = update_tie
 
     from render3d import choreo
     choreo.SUPLEX_DELAYED = True              # the held, Fire Pro style delayed suplex the sprites show
@@ -337,8 +500,8 @@ def install() -> None:
         kind, b = filter_action(self, actor, btn)
         if kind == "pass":
             return orig_handle(self, actor, b, stick_x, stick_y, sfx, *args, **kwargs)
-        if kind == "sprint":
-            actor.proto_sprint_until = float(getattr(self, "match_elapsed", 0.0)) + SPRINT_TIME
+        if kind == "ropes":
+            run_ropes(actor, stick_x, stick_y, sfx)
         elif kind == "punch":
             actor.trigger_punch(sfx)
         elif kind == "kick":
@@ -420,10 +583,18 @@ def install() -> None:
 
     def update(self, *a, **k):
         _upd["w"] = self
+        before = float(getattr(self, "damage", 0.0))
         try:
             return orig_update(self, *a, **k)
         finally:
             _upd["w"] = None
+            # resting heals some of a beating, not all of it: damage can't recover below
+            # HEAL_KEEP x the most it has been (a good defender can't reset to fresh forever)
+            peak = max(float(getattr(self, "proto_peak_damage", 0.0)), before, float(self.damage))
+            self.proto_peak_damage = peak
+            floor = HEAL_KEEP * peak
+            if self.damage < before and self.damage < floor:
+                self.damage = min(before, floor)
     AM.strike_window_from_manifest = strike_window_from_manifest
     main.strike_total_duration = strike_total_duration
     W.update = update
@@ -432,8 +603,18 @@ def install() -> None:
     orig_decide = main.decide_ai
 
     def decide_ai(w, *args, **kwargs):
+        cd0 = float(getattr(w, "ai_attack_cooldown", 0.0))
         dec = orig_decide(w, *args, **kwargs)
-        return cpu_guard_tactics(w, dec, kwargs.get("rng"))
+        if dec.btn in CPU_DROPPED_BUTTONS:
+            # a taunt / ring exit / rope run the prototype doesn't have: drop it, and give
+            # back the cooldown it cost, so the CPU carries on instead of standing around (a heel
+            # who "taunts" over a downed man every few seconds would otherwise stall and heal)
+            dec.btn = ""
+            w.ai_attack_cooldown = min(float(getattr(w, "ai_attack_cooldown", 0.0)), cd0)
+            if hasattr(w, "ai_bailout_stall_t"):
+                w.ai_bailout_stall_t = 0.0
+            w._heel_bailout_pending = False
+        return cpu_cover(w, cpu_guard_tactics(w, dec, kwargs.get("rng")), kwargs.get("rng"))
     main.decide_ai = decide_ai
 
     # --- strike reach: longer, to match the wider fighting distance (not the classic numbers) -------
@@ -456,6 +637,9 @@ def install() -> None:
         sprint_speed(self)
         for w in self.wrestlers:
             w.proto_clock = float(getattr(self, "match_elapsed", 0.0))
+            cs = CPU_STYLE.get(str(getattr(w, "roster_id", "")))
+            if cs and w.control == "CPU" and getattr(w, "ai_style", "") != cs:
+                w.ai_style = cs
         from render3d import choreo as _ch
         throwing = [it for it in self.match.interactions
                     if not it.done and it.kind == "grapple" and it.phase == "throw"
@@ -495,11 +679,15 @@ def install() -> None:
 
     def _no(*_a, **_k):
         return False
-    for name in ("trigger_rope_or_corner", "trigger_dive", "trigger_stomp", "trigger_elbow_drop",
+
+    def trigger_rope_or_corner(self, stick_x, ring, sfx, stick_y=0.0):
+        run_ropes(self, stick_x, stick_y, sfx)
+    W.trigger_rope_or_corner = trigger_rope_or_corner
+    for name in ("trigger_dive", "trigger_stomp", "trigger_elbow_drop",
                  "trigger_knee_drop", "trigger_leg_drop", "trigger_fist_drop"):
         setattr(W, name, _no)
     from match_manager import MatchManager
     for name in ("try_finisher", "try_midmatch_submission", "try_hair_pullup", "try_corner_interaction",
-                 "try_running_catch_grapple", "try_counter_running", "try_tag_double_team"):
+                 "try_tag_double_team"):
         if hasattr(MatchManager, name):
             setattr(MatchManager, name, _no)
