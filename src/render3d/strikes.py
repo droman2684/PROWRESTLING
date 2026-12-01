@@ -262,43 +262,77 @@ def block(base: dict, jolt: float = 0.0):
 
 
 # ---- kicks -------------------------------------------------------------------------------------------
-FRONT = [(0.00, {"ch": 0, "ext": 0, "down": 0, "lean": 0, "arms": 0}, "smooth"),
-         (0.12, {"ch": 1, "ext": 0, "down": 0, "lean": -4, "arms": 0.6}, "out"),
-         (0.26, {"ch": 1, "ext": 1, "down": 0, "lean": -14, "arms": 1}, "snap"),
-         (0.40, {"ch": 1, "ext": 0.85, "down": 0, "lean": -12, "arms": 1}, "smooth"),
-         (0.56, {"ch": 1, "ext": 0, "down": 0, "lean": -4, "arms": 0.6}, "smooth"),
-         (0.78, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0.2}, "smooth"),
-         (1.00, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "arms": 0}, "smooth")]
+FRONT = [(0.00, {"ch": 0, "ext": 0, "down": 0, "lean": 0, "push": 0, "arms": 0}, "smooth"),
+         (0.13, {"ch": 1, "ext": 0, "down": 0, "lean": -5, "push": 0, "arms": 0.6}, "out"),
+         (0.26, {"ch": 1, "ext": 1, "down": 0, "lean": -17, "push": 1, "arms": 1}, "snap"),
+         (0.40, {"ch": 1, "ext": 0.85, "down": 0, "lean": -14, "push": 0.8, "arms": 1}, "smooth"),
+         (0.56, {"ch": 1, "ext": 0, "down": 0, "lean": -5, "push": 0.2, "arms": 0.6}, "smooth"),
+         (0.78, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "push": 0, "arms": 0.2}, "smooth"),
+         (1.00, {"ch": 0, "ext": 0, "down": 1, "lean": 0, "push": 0, "arms": 0}, "smooth")]
 ROUND = [(0.00, {"ch": 0, "arc": 0, "down": 0, "roll": 0, "piv": 0, "arms": 0, "tw": 0}, "smooth"),
-         (0.14, {"ch": 1, "arc": 0, "down": 0, "roll": -10, "piv": 1, "arms": 0.7, "tw": 10}, "out"),
-         (0.30, {"ch": 1, "arc": 1, "down": 0, "roll": -24, "piv": 1, "arms": 1, "tw": -30}, "in"),
-         (0.42, {"ch": 1, "arc": 1.12, "down": 0, "roll": -22, "piv": 1, "arms": 1, "tw": -38}, "out"),
-         (0.62, {"ch": 1, "arc": 0.2, "down": 0, "roll": -8, "piv": 0.6, "arms": 0.5, "tw": -10}, "smooth"),
+         (0.14, {"ch": 1, "arc": 0, "down": 0, "roll": -12, "piv": 1, "arms": 0.7, "tw": 18}, "out"),
+         (0.30, {"ch": 1, "arc": 1, "down": 0, "roll": -26, "piv": 1, "arms": 1, "tw": -28}, "in"),
+         (0.42, {"ch": 1, "arc": 1.12, "down": 0, "roll": -24, "piv": 1, "arms": 1, "tw": -40}, "out"),
+         (0.62, {"ch": 1, "arc": 0.15, "down": 0, "roll": -8, "piv": 0.6, "arms": 0.5, "tw": -8}, "smooth"),
          (0.82, {"ch": 0, "arc": 0, "down": 1, "roll": 0, "piv": 0.2, "arms": 0.1, "tw": 0}, "smooth"),
          (1.00, {"ch": 0, "arc": 0, "down": 1, "roll": 0, "piv": 0, "arms": 0, "tw": 0}, "smooth")]
 
 
+def _rotz(v, deg):
+    a = math.radians(deg)
+    c, s_ = math.cos(a), math.sin(a)
+    return np.array((v[0] * c - v[1] * s_, v[0] * s_ + v[1] * c, v[2]))
+
+
+def _slerp_dir(a, b, k):
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    dot = float(np.clip(np.dot(a, b), -1.0, 1.0))
+    om = math.acos(dot)
+    if om < 1e-4:
+        return a
+    return (math.sin((1 - k) * om) * a + math.sin(k * om) * b) / math.sin(om)
+
+
 def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: bool = False,
-         support_fig=None, whiff: float = 0.0):
-    """(joints, hands, feet) for a kick with the rear (right) leg. base_feet: the MODEL's stance feet
-    {"L"/"R": (ankle, toe)}; support_fig: the planted left foot (ankle, toe) in figure space."""
+         support_fig=None, whiff: float = 0.0, legs=None, chamber: float = 1.0):
+    """(joints, hands, feet) for a kick with the rear (right) leg, built from the MODEL's own right
+    hip and leg lengths (legs = (hip, thigh, shin) in figure space; see LiveRig.leg_info) so it
+    reads from every camera side:
+
+      front kick   the knee comes up to hip height (chamber x), the hips drive in and the shoulders
+                   lean back as the sole drives out into the target, re-chamber, step down a little ahead
+      roundhouse   the knee comes up and round from the side at waist height, the shin whips across
+                   the front of the target (instep), the support foot pivots 90 deg, the body leans away
+
+    base_feet: the model's stance feet {"L"/"R": (ankle, toe)}; support_fig: the planted left foot."""
     j = {n: list(v) for n, v in base.items()}
     pelvis = list(j["pelvis"])
     p = _keyed(ROUND if roundhouse else FRONT, min(1.0, u))
-    hipR = _v(j["hipR"])
+    if legs is not None:
+        H, th, sh = _v(legs[0]), float(legs[1]), float(legs[2])
+    else:
+        H, th, sh = _v(j["hipR"]), 17.0, 17.0
     a0, t0 = _v(base_feet["R"][0]), _v(base_feet["R"][1])
-    fwd_dir = np.array((0.0, 1.0, 0.0))
     if roundhouse:
-        T = _v(target_fig) if target_fig is not None else hipR + np.array((-4.0, 30.0, 6.0))
-        rad = max(18.0, float(np.linalg.norm((T - hipR)[:2])))
-        h = T[2]
-        ang_t = math.atan2(T[0] - hipR[0], T[1] - hipR[1])         # from forward toward +x
-        ang = ang_t + math.radians(75.0) * (1.0 - p["arc"])           # swing in from his right side
-        arc_pt = hipR + np.array((math.sin(ang) * rad, math.cos(ang) * rad, h - hipR[2]))
-        chamber = hipR + np.array((10.0, 6.0, -10.0))
-        ankle = _lerp(_lerp(a0, chamber, p["ch"]), arc_pt, min(1.0, p["arc"]))
-        tang = np.array((-math.cos(ang), math.sin(ang), 0.0))       # direction of travel (toward -x)
-        toe = ankle + tang * 5.0 + np.array((0.0, 0.0, -1.0))
+        T = _v(target_fig) if target_fig is not None else H + np.array((-4.0, 30.0, 12.0))
+        to_t = T - H
+        hdir = np.array((to_t[0], to_t[1], 0.0))
+        hdir = hdir / max(1e-6, float(np.linalg.norm(hdir)))
+        kdir = _rotz(hdir, -55.0)                                 # the knee comes round from his right
+        K = H + th * (kdir * 0.93 + np.array((0.0, 0.0, -0.36)))
+        fold = _rotz(hdir, -165.0) + np.array((0.0, 0.0, -0.2))   # shin cocked back, nearly level
+        ext = T - K
+        arc = min(1.0, p["arc"])
+        sd = _slerp_dir(fold, ext, arc)
+        if p["arc"] > 1.0:                                        # follow-through past the target
+            sd = _rotz(sd, 120.0 * (p["arc"] - 1.0))
+        sd = sd / np.linalg.norm(sd)
+        swing = K + sh * sd
+        tucked = K + sh * (fold / np.linalg.norm(fold))
+        ankle = _lerp(_lerp(a0, tucked, p["ch"]), swing, arc)
+        lift = max(p["ch"], arc)
+        toe = _lerp(t0 + (ankle - a0), ankle + sd * 5.0, lift)   # toes pointed once off the mat: the instep leads
+        pole = K - H if lift > 0.1 else None
         if p["down"]:
             ankle = _lerp(ankle, a0, p["down"])
             toe = _lerp(toe, t0, p["down"])
@@ -307,20 +341,24 @@ def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: boo
         _roll(j, UPPER, pelvis, math.radians(p["roll"]))
         _twist(j, ("hipL", "hipR"), pelvis, tw * 0.5)
     else:
-        T = _v(target_fig) if target_fig is not None else hipR + np.array((0.0, 30.0, 4.0))
-        chamber = hipR + np.array((0.0, 9.0, -13.0))
-        ankle = _lerp(a0, chamber, p["ch"])
-        to_t = T - hipR
-        n = float(np.linalg.norm(to_t))
-        d = to_t / max(1e-6, n)
-        ext_pt = T - d * 4.0
-        ankle = _lerp(ankle, ext_pt, p["ext"])
-        # sole into the target: toes up during the drive, pointing ahead while chambered
-        toe = ankle + _lerp(fwd_dir * 5.0 + np.array((0.0, 0.0, -1.5)), d * 2.0 + np.array((0.0, 0.0, 4.5)), p["ext"])
+        T = _v(target_fig) if target_fig is not None else H + np.array((0.0, 30.0, 4.0))
+        theta = math.radians(min(95.0, 76.0 * chamber))          # thigh lifted forward (90 = level)
+        K = H + th * np.array((0.0, math.sin(theta), -math.cos(theta)))
+        cham = K + sh * np.array((0.0, 0.22, -0.975))             # shin hanging, foot cocked
+        to_t = T - H
+        d = to_t / max(1e-6, float(np.linalg.norm(to_t)))
+        ext_pt = T - d * 3.5
+        ankle = _lerp(_lerp(a0, cham, p["ch"]), ext_pt, p["ext"])
+        lift = max(p["ch"], p["ext"])
+        toe = ankle + _lerp(np.array((0.0, 4.5, -2.0)), d * 1.5 + np.array((0.0, 0.0, 4.6)), p["ext"])  # sole leads
+        toe = _lerp(t0 + (ankle - a0), toe, lift)
+        pole = _lerp(np.array((0.0, 1.0, 0.35)), np.array((0.0, 0.3, 1.0)), p["ext"]) if lift > 0.1 else None
         if p["down"]:
             plant_a, plant_t = a0 + np.array((0.0, 4.0, 0.0)), t0 + np.array((0.0, 4.0, 0.0))
             ankle = _lerp(ankle, plant_a, p["down"])
             toe = _lerp(toe, plant_t, p["down"])
+        # the hips drive in behind the kick
+        _add(j, UPPER + ("pelvis", "belly", "hipL", "hipR"), (0.0, 3.0 * p["push"], 0.0))
     lean = math.radians(p.get("lean", 0.0))
     if lean:
         _pitch_about(j, UPPER, pelvis, lean)
@@ -333,13 +371,13 @@ def kick(base: dict, base_feet: dict, u: float, target_fig=None, roundhouse: boo
         k = whiff * math.sin(math.pi * min(1.0, (u - 0.3) / 0.9))
         _add(j, UPPER, (0.0, 2.5 * k, 0.0))
     sup = support_fig or base_feet["L"]
-    feet = {"L": (sup[0], sup[1]), "R": (ankle, toe)}
+    feet = {"L": (sup[0], sup[1]), "R": (ankle, toe, pole if p["down"] < 0.6 else None)}
     if roundhouse and p["piv"]:
-        # the support foot pivots out: its toe swings round about the ankle
+        # the support foot pivots out on the ball of the foot: its toe swings round about the ankle
         sa, st = _v(sup[0]), _v(sup[1])
         dvec = st - sa
-        c, s = math.cos(math.radians(-55.0 * p["piv"])), math.sin(math.radians(-55.0 * p["piv"]))
-        feet["L"] = (sa, sa + np.array((dvec[0] * c - dvec[1] * s, dvec[0] * s + dvec[1] * c, dvec[2])))
+        c, s_ = math.cos(math.radians(-90.0 * p["piv"])), math.sin(math.radians(-90.0 * p["piv"]))
+        feet["L"] = (sa, sa + np.array((dvec[0] * c - dvec[1] * s_, dvec[0] * s_ + dvec[1] * c, dvec[2])))
     return j, hands, feet
 
 

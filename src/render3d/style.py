@@ -1,0 +1,36 @@
+"""Per-wrestler motion style for live characters (render3d.live_rig): how each legend stands, walks,
+turns and kicks. Lengths are fractions of the wrestler's own height, so a 70 in cruiserweight and
+a 79 in heavyweight both look right.
+
+    stance_w     feet apart in the fighting stance (ankle to ankle)
+    walk_w       feet apart while walking (each foot tracks under its hip, not on a tightrope)
+    toe_out      degrees each foot turns out in the stance
+    bounce       light bounce on the toes when squared up (x the default)
+    bounce_hz    its rate
+    turn_tau     seconds: how quickly the body turns to a new facing
+    stride       walk step length (x); shorter means quicker steps at the same speed
+    kick_high    front kick to the chest instead of the gut
+    chamber      how high the knee comes up in a front kick (x hip height)
+"""
+from __future__ import annotations
+
+DEFAULT = {"stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 1.0, "bounce_hz": 2.1,
+           "turn_tau": 0.075, "stride": 1.0, "kick_high": False, "chamber": 1.0}
+
+STYLES = {
+    # Owen Hart: a light, springy technician-kicker - bouncy on his toes, quick short steps, snaps
+    # round fast, kicks high
+    "owen": {"stance_w": 0.235, "walk_w": 0.09, "toe_out": 10.0, "bounce": 1.7, "bounce_hz": 2.6,
+             "turn_tau": 0.05, "stride": 0.86, "kick_high": True, "chamber": 1.12},
+    # Hulk Hogan: big, heavy and planted - a wide base, little bounce, slower turns, long steps
+    "hogan": {"stance_w": 0.26, "walk_w": 0.11, "toe_out": 15.0, "bounce": 0.55, "bounce_hz": 1.8,
+              "turn_tau": 0.09, "stride": 1.06, "chamber": 0.92},
+    # Ultimate Warrior: explosive and restless - wide, bouncing, quick to turn
+    "warrior": {"stance_w": 0.25, "walk_w": 0.10, "toe_out": 13.0, "bounce": 1.3, "bounce_hz": 2.4,
+                "turn_tau": 0.06, "stride": 1.0},
+}
+
+
+def get(legend, key: str):
+    st = STYLES.get(str(legend), {})
+    return st.get(key, DEFAULT[key])

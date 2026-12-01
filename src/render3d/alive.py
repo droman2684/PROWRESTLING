@@ -149,13 +149,15 @@ def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: flo
             _add(j, n, dz=-2.2 * h * (1.0 if n.startswith("ha") else 0.5))
     # ---- squared up: a light bounce on the balls of the feet (knees give, fists bob) --------------
     if clip == "stance" and guard > 0.0:
-        g = guard * max(0.0, 1.0 - f * 1.4) * max(0.0, 1.0 - winded)
-        bb = 0.5 - 0.5 * math.cos(2.0 * math.pi * (2.1 + 0.3 * sd) * t)
+        from render3d import style
+        g = guard * max(0.0, 1.0 - f * 1.4) * max(0.0, 1.0 - winded) * style.get(key, "bounce")
+        hz = style.get(key, "bounce_hz") + 0.3 * sd
+        bb = 0.5 - 0.5 * math.cos(2.0 * math.pi * hz * t)
         dz = -0.9 * g * bb
         for n in UPPER + HIPS:
             _add(j, n, dz=dz)
         for n in ("haL", "haR"):
-            _add(j, n, dz=0.4 * g * math.sin(2.0 * math.pi * (2.1 + 0.3 * sd) * t + 0.8))
+            _add(j, n, dz=0.4 * g * math.sin(2.0 * math.pi * hz * t + 0.8))
         for n in ("knL", "knR"):
             _add(j, n, dy=-0.6 * dz, dz=0.5 * dz)
     # ---- idle business ----------------------------------------------------------------------------

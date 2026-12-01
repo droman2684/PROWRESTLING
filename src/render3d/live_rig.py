@@ -22,6 +22,7 @@ LIVE_DIR = ROOT / "build" / "live"
 SPRITE_DIR = ROOT / "build" / "sprites"
 
 HEAD_AO_KEEP = 0.45
+AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
 STANCE_GUARD = 0.85              # live stance: hands in a relaxed fighter's guard (0 = the clip's arms)
@@ -122,6 +123,7 @@ class LiveRig:
         hair = self._hair_mask()
         tas, tch = self._tassel_mask()
         self.dangle = np.maximum(hair, tas).astype(np.float32)
+        self.height = float(np.ptp(self.pos[:, 2]))                      # inches, feet to crown
         self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
         # sole sample (every 7th vertex, like the sprite renderer's ground())
         self._sub = np.arange(0, len(self.pos), 47)
@@ -254,7 +256,10 @@ class LiveRig:
                 "l1": float(np.linalg.norm(head(pre + "Leg") - head(pre + "UpLeg"))),
                 "l2": float(np.linalg.norm(head(pre + "Foot") - head(pre + "Leg"))),
                 "knee_j": jn["kn" + side], "hip_j": jn["hip" + side],
+                "an_j": jn["an" + side], "to_j": jn["to" + side],
+                "lf": float(np.linalg.norm(head(pre + "ToeBase") - head(pre + "Foot"))),
             }
+        self._up_a = _unit(self.Ainv[:3, :3] @ np.array((0.0, 0.0, 1.0)))   # world up, in armature space
         self._arms = {}
         for side, pre in (("L", "Left"), ("R", "Right")):
             self._arms[side] = {
@@ -298,9 +303,9 @@ class LiveRig:
                 a, t, leg = ref
                 R1 = base.get("Hips" if leg else "Spine2", eye3) @ C
                 dirv = Ja[t] - Ja[a]
-                if feet and leg:
+                if leg and (feet or AUTO_LEG_IK):
                     if n.endswith("UpLeg"):
-                        self._leg_ik(n, follow[:3, 3], Ja, feet, ik)
+                        self._leg_ik(n, follow[:3, 3], Ja, feet or {}, ik)
                 elif hands and not leg and n in ("LeftArm", "RightArm"):
                     self._chain_ik(self._arms["L" if n.startswith("Left") else "R"], follow[:3, 3], Ja,
                                    hands.get("L" if n.startswith("Left") else "R"), ik)
@@ -345,36 +350,79 @@ class LiveRig:
         out[hd] = hand - elbow
 
     def _leg_ik(self, upleg: str, hip_arm, Ja, feet, out: dict) -> None:
+        """Two-bone leg IK on the MODEL's own thigh / shin.
+
+        Target: feet[side] = (ankle, toe[, knee direction]) in figure space, or - with no target -
+        the game figure's own ankle and toe, measured from its hip and scaled to this model's leg
+        length (so feet land where the pose means them, on legs 15-25 % shorter than the figure's).
+        Knee direction: the explicit one, else a blend of the figure's knee and the foot's forward
+        direction; it never points back past the foot (no knee flipping through a deep bend)."""
         side = "L" if upleg.startswith("Left") else "R"
-        tgt = feet.get(side)
-        if tgt is None:
-            return
         L = self._legs[side]
-        ankle = (self.Ainv @ np.append(np.asarray(tgt[0], float), 1.0))[:3]
+        l1, l2 = L["l1"], L["l2"]
+        tgt = feet.get(side)
+        pole_hint = None
+        if tgt is None:
+            fh, fk, fa, ft = Ja[L["hip_j"]], Ja[L["knee_j"]], Ja[L["an_j"]], Ja[L["to_j"]]
+            fig_len = float(np.linalg.norm(fk - fh) + np.linalg.norm(fa - fk))
+            k = (l1 + l2) / max(1e-6, fig_len)
+            ankle = hip_arm + (fa - fh) * k
+            fdir = ft - fa
+            toe_a = ankle + _unit(fdir) * L["lf"] if np.linalg.norm(fdir) > 1e-6 else None
+        else:
+            ankle = (self.Ainv @ np.append(np.asarray(tgt[0], float), 1.0))[:3]
+            toe_a = (self.Ainv @ np.append(np.asarray(tgt[1], float), 1.0))[:3] if tgt[1] is not None else None
+            if len(tgt) > 2 and tgt[2] is not None:
+                pole_hint = self.Ainv[:3, :3] @ np.asarray(tgt[2], float)
         d_vec = ankle - hip_arm
         d = float(np.linalg.norm(d_vec))
-        l1, l2 = L["l1"], L["l2"]
         reach = (l1 + l2) * 0.999
         if d > reach:
             ankle = hip_arm + d_vec / d * reach
             d = reach
         d = max(d, abs(l1 - l2) + 1e-3)
         u = (ankle - hip_arm) / max(1e-9, float(np.linalg.norm(ankle - hip_arm)))
-        pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
-        pole = pole - u * float(np.dot(pole, u))
-        pn = float(np.linalg.norm(pole))
-        pole = pole / pn if pn > 1e-9 else np.array((0.0, 0.0, 1.0))
+
+        def perp(v):
+            v = np.asarray(v, float) - u * float(np.dot(v, u))
+            n_ = float(np.linalg.norm(v))
+            return (v / n_, n_) if n_ > 1e-6 else (None, 0.0)
+        if pole_hint is not None:
+            pole, _ = perp(pole_hint)
+        else:
+            kp, km = perp(Ja[L["knee_j"]] - Ja[L["hip_j"]])
+            fwd = (toe_a - ankle) if toe_a is not None else (Ja[L["to_j"]] - Ja[L["an_j"]])
+            fwd = fwd - self._up_a * float(np.dot(fwd, self._up_a))       # the foot's heading, level
+            fp, fm = perp(fwd)
+            fig_len = float(np.linalg.norm(Ja[L["knee_j"]] - Ja[L["hip_j"]])) or 1.0
+            wk = min(1.0, km / (0.25 * fig_len))                         # a clearly bent figure knee counts
+            if kp is not None and fp is not None:
+                pole = _unit(kp * (0.35 + 0.65 * wk) + fp * (1.0 - 0.5 * wk))
+                if float(np.dot(pole, fp)) < 0.0:
+                    pole = fp                                            # never behind the foot
+            else:
+                pole = kp if kp is not None else fp
+            if pole is None:
+                pole, _ = perp(self._up_a)
+        if pole is None:
+            pole = np.array((0.0, 0.0, 1.0))
         a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
         h = math.sqrt(max(0.0, l1 * l1 - a * a))
         knee = hip_arm + u * a + pole * h
         up, lo, foot, toe = L["names"]
         out[up] = knee - hip_arm
         out[lo] = ankle - knee
-        if tgt[1] is not None:
-            toe_a = (self.Ainv @ np.append(np.asarray(tgt[1], float), 1.0))[:3]
-            if float(np.linalg.norm(toe_a - ankle)) > 1e-6:
-                out[foot] = toe_a - ankle
-                out[toe] = toe_a - ankle
+        if toe_a is not None and float(np.linalg.norm(toe_a - ankle)) > 1e-6:
+            out[foot] = toe_a - ankle
+            out[toe] = toe_a - ankle
+
+    def leg_info(self, joints: dict, side: str = "R"):
+        """(hip, thigh length, shin length) of the MODEL's leg for this pose, in figure space / inches."""
+        P = self.bone_mats(joints)
+        L = self._legs[side]
+        sc = float(np.linalg.norm(self.A[:3, 0]))
+        hip = (self.A @ P[self.idx[L["names"][0]]])[:3, 3].copy()
+        return hip, L["l1"] * sc, L["l2"] * sc
 
     def model_feet(self, joints: dict, look=None) -> dict:
         """Where the MODEL's feet are for this pose (figure space, before grounding):

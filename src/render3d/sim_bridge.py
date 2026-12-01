@@ -1454,12 +1454,18 @@ def _live_strike(who, clip, rig, st, foot, facing):
         rnd = d.get("sk_round", False)
         tgt = None
         if ow is not None:
-            tgt = fig(toward_me(np.asarray(ow["chest" if rnd else "belly"], float) + (0, 0, -3.0 if rnd else 0.0),
+            from render3d import style
+            high = rnd or style.get(rig.legend, "kick_high")
+            tgt = fig(toward_me(np.asarray(ow["chest" if high else "belly"], float) + (0, 0, -3.0 if high else 0.0),
                                 2.0 if rnd else 3.0))
         base, bfeet = FW._base_feet(rig)
         sup = d.get("sk_support")
         sup_fig = (fig(sup[0]), fig(sup[1])) if sup is not None else None
-        return SK.kick(base, bfeet, u, tgt, rnd, sup_fig, whiff)
+        from render3d import style
+        legs = rig.__dict__.get("_kick_legs")
+        if legs is None:
+            legs = rig.__dict__["_kick_legs"] = rig.leg_info(base, "R")
+        return SK.kick(base, bfeet, u, tgt, rnd, sup_fig, whiff, legs=legs, chamber=style.get(rig.legend, "chamber"))
     # reactions matched to the blow
     by = getattr(who, "struck_by", None)
     kind = getattr(who, "struck_kind", "")
@@ -1528,7 +1534,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             st.mode = ""
             st.planted.clear()
             st.step = None
-            for k in ("locks", "release", "springs", "last_feet_world", "feet_from"):
+            for k in ("locks", "release", "springs", "last_feet_world", "feet_from", "lock_prev_y"):
                 st.__dict__.pop(k, None)
             st.facing = facing3d
             st.last_foot = np.asarray(foot_used, float)
@@ -1537,7 +1543,8 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         st.t = _LIVE_T
         FW.track_velocity(st, foot_used, dt)
         if solo:
-            facing3d = FW.smooth_facing(st, facing3d, dt)
+            from render3d import style
+            facing3d = FW.smooth_facing(st, facing3d, dt, style.get(legend, "turn_tau"))
         else:
             st.facing = facing3d                       # moves: the choreography's exact facing
         if clip == "walk" and joints is None:
@@ -1591,16 +1598,19 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         from render3d import footwork as FW
         joints = FW.crossfade(st, mode, joints, foot_used, facing3d, _LIVE_T)
         if clip in PLANT_CLIPS and feet is None:
+            wid = FW.stance_width(rig) if clip in ("stance", "punch", "hit", "body_hit") else None
             if clip == "punch":                 # quick shuffle steps under a punch
-                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.1, trigger_in=2.5)
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.1, trigger_in=2.5,
+                                     width=wid)
             else:
-                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T)
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, width=wid)
         else:
             st.planted.clear()
             st.step = None
         if mode not in ("walk", "backpedal", "run"):
             st.__dict__.pop("locks", None)
             st.__dict__.pop("release", None)
+            st.__dict__.pop("lock_prev_y", None)
     look = override.get("look")
     if look is None and solo and LIVE_HEADLOOK and clip != "tie":
         from render3d import headlook

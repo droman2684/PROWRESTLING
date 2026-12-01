@@ -79,12 +79,12 @@ def to_figure(world: dict, foot, facing: float) -> dict:
 
 
 # ---- Phase 3: turning ----------------------------------------------------------------------------------
-def smooth_facing(st: State, target: float, dt: float) -> float:
+def smooth_facing(st: State, target: float, dt: float, tau: float = TURN_TAU) -> float:
     err = _wrap(target - st.facing)
     if abs(err) > math.radians(150.0) and dt > 0.0:
-        st.facing += err * min(1.0, dt / (TURN_TAU * 1.6))
+        st.facing += err * min(1.0, dt / (tau * 1.6))
     else:
-        st.facing += err * (1.0 - math.exp(-dt / TURN_TAU)) if dt > 0.0 else 0.0
+        st.facing += err * (1.0 - math.exp(-dt / tau)) if dt > 0.0 else 0.0
     st.facing = _wrap(st.facing)
     return st.facing
 
@@ -131,9 +131,14 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
         joints, feet = sidestep(rig, (st.s_lat / SIDESTEP_IN) % 1.0)
         return "sidestep", joints, feet
     speed = math.hypot(vx, vy)
+    from render3d import style
+    # stride: a shorter-striding wrestler takes smaller, quicker steps at the same speed (step length
+    # and cycle length scale together, so the planted foot still doesn't skate)
     amp = max(0.45, min(1.05, speed / WALK_SPEED_IN))
+    stride = style.get(rig.legend, "stride") if run_cycle_in is not None else 1.0
     run_k = max(0.0, min(1.0, (speed - RUN_FROM_IN) / (RUN_FULL_IN - RUN_FROM_IN)))
-    cyc = walk_cycle_in * amp + (run_cycle_in - walk_cycle_in * amp) * run_k if run_cycle_in else walk_cycle_in * amp
+    walk_cyc = walk_cycle_in * amp * stride
+    cyc = walk_cyc + (run_cycle_in - walk_cyc) * run_k if run_cycle_in else walk_cyc
     ph = st.__dict__.get("walk_ph", 0.0) + fwd * dt / cyc
     st.walk_ph = ph
     u = ph % 1.0
@@ -165,7 +170,10 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     if abs(lean) > 0.2:
         _pitch_about(j, UPPER, j["pelvis"], math.radians(lean))
     mode = "backpedal" if fwd < -MOVE_EPS else ("run" if run_k > 0.5 else "walk")
-    return mode, j, lock_feet(st, rig, j, facing, "run" if run_k > 0.5 else "walk")
+    from render3d import style
+    return mode, j, lock_feet(st, rig, j, facing, "run" if run_k > 0.5 else "walk",
+                              style.get(rig.legend, "walk_w") * rig.height * (1.0 - 0.3 * run_k),
+                              stride + (1.0 - stride) * run_k)
 
 
 CONTACT_IN = 1.0                 # a walk-cycle foot within this of the lower foot is on the ground
@@ -173,7 +181,8 @@ AIRBORNE_IN = 1.4                # the lower foot this far above the gait's floo
 RELEASE_DUR = 0.07
 
 
-def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk"):
+def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", width: float | None = None,
+              stride: float = 1.0):
     """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
     absorbs the cycle's uneven sweep); when it lifts it eases back onto the cycle's path."""
     foot = st.last_foot
@@ -181,6 +190,15 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk"):
     R, f = _rot(facing), np.asarray(foot, float)
     Rt = R.T
     mf = rig.model_feet(joints)
+    if width is not None:
+        mf = set_width(mf, width)                 # each foot under its own hip, not on a tightrope
+    if abs(stride - 1.0) > 1e-3:
+        # shorter steps: each foot's reach ahead of / behind the hips scales (the cycle length scales
+        # the same way in locomotion, so the foot on the mat stays put)
+        py = float(joints["pelvis"][1]) * rig._hip_s
+        mf = {s_: (np.array((v[0][0], py + (v[0][1] - py) * stride, v[0][2])),
+                   np.array((v[1][0], py + (v[0][1] - py) * stride + (v[1][1] - v[0][1]), v[1][2])))
+              for s_, v in mf.items()}
     # a run has moments with both feet in the air: then nothing is planted
     zmin = min(mf["L"][0][2], mf["R"][0][2])
     floor_z = getattr(rig, "gait_floor", {}).get(gait, zmin)
@@ -216,11 +234,40 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk"):
     return feet
 
 
+def set_width(feet: dict, width: float, toe_out_deg: float | None = None) -> dict:
+    """Feet {"L"/"R": (ankle, toe, ...)} moved apart / together to `width` (ankle to ankle, inches),
+    keeping their centre, stagger and height; with toe_out_deg the feet point that far outward."""
+    aL, tL = np.array(feet["L"][0], float), np.array(feet["L"][1], float)
+    aR, tR = np.array(feet["R"][0], float), np.array(feet["R"][1], float)
+    d = (width - (aR[0] - aL[0])) * 0.5
+    aL[0] -= d
+    tL[0] -= d
+    aR[0] += d
+    tR[0] += d
+    if toe_out_deg is not None:
+        a = math.radians(toe_out_deg)
+        for an, to, sg in ((aL, tL, -1.0), (aR, tR, 1.0)):
+            v = to - an
+            ln = math.hypot(v[0], v[1])
+            to[0], to[1] = an[0] + sg * math.sin(a) * ln, an[1] + math.cos(a) * ln
+    out = dict(feet)
+    out["L"] = (aL, tL) + tuple(feet["L"][2:])
+    out["R"] = (aR, tR) + tuple(feet["R"][2:])
+    return out
+
+
+def stance_width(rig) -> float:
+    from render3d import style
+    return style.get(rig.legend, "stance_w") * rig.height
+
+
 def _base_feet(rig):
     bf = rig.__dict__.get("_stance_feet")
     if bf is None:
+        from render3d import style
         base = rig.clip_joints("stance", 0.0, True)
-        bf = rig.__dict__["_stance_feet"] = (base, rig.model_feet(base))
+        feet = set_width(rig.model_feet(base), stance_width(rig), style.get(rig.legend, "toe_out"))
+        bf = rig.__dict__["_stance_feet"] = (base, feet)
     return bf
 
 
@@ -256,16 +303,21 @@ def _foot_dir(an, to):
 
 
 def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step_dur: float = STEP_DUR,
-               trigger_in: float = STEP_TRIGGER_IN) -> dict:
+               trigger_in: float = STEP_TRIGGER_IN, width: float | None = None) -> dict:
     """Model foot targets that keep the stance feet planted in the world; a foot that falls too far
     behind where the pose wants it takes a quick lifted step to catch up (one foot at a time)."""
     R, f = _rot(facing), np.asarray(foot, float)
     Rt = R.T
     mf = rig.model_feet(joints)
+    if width is not None:
+        from render3d import style
+        mf = set_width(mf, width, style.get(rig.legend, "toe_out"))
     want = {s_: (R @ mf[s_][0] + f, R @ mf[s_][1] + f) for s_ in ("L", "R")}
+    last = st.__dict__.get("last_feet_world")
     for s_ in ("L", "R"):
         if s_ not in st.planted:
-            st.planted[s_] = want[s_]
+            # coming out of a walk / a move: the feet start where they are and STEP into the stance
+            st.planted[s_] = (np.asarray(last[s_][0], float), np.asarray(last[s_][1], float)) if last else want[s_]
     if st.step is not None and (t - st.step[3]) / step_dur >= 1.0:
         st.planted[st.step[0]] = want[st.step[0]]
         st.step = None
