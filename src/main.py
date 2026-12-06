@@ -3945,8 +3945,10 @@ class MatchSimulation:
                 target_n = 3
             elif self.match_mode == "FATAL 4-WAY":
                 target_n = 4
-            elif self.match_mode == "6-MAN BRAWL":
+            elif self.match_mode in ("6-MAN BRAWL", "ELIMINATION CHAMBER", "WARGAMES"):
                 target_n = 6
+            elif self.match_mode == "SURVIVOR SERIES":
+                target_n = 8
             else:
                 target_n = 2
             roster_ids = list(base_ids[:target_n])
@@ -4042,6 +4044,9 @@ class MatchSimulation:
             self.match.flash_banner("TRAINING MODE — F2: DUMMY   F3: RESET   F4: FINISHER", 2.0)
         else:
             spawns = _spawn_formation(len(roster_ids))
+            while len(spawns) < len(roster_ids):
+                k = len(spawns)
+                spawns.append((440.0 + (k % 4) * 130.0, 310.0 + (k // 4) * 100.0, "R" if k % 2 == 0 else "L"))
             for idx, (wid, (sx, sy, fac)) in enumerate(zip(roster_ids, spawns)):
                 ctrl = "P1" if idx == 0 else ("P2" if (idx == 1 and self.p2_is_human) else "CPU")
                 self.wrestlers.append(Wrestler(f"P{idx + 1}", wid, sx, sy, fac, self.solo_anims[wid], team_id=idx, control=ctrl, rng=self.rng_hub.sim, meta_override=self._lookup_wrestler_meta(wid)))

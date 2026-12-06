@@ -62,13 +62,20 @@ MODES = {
     "fca": "FALLS COUNT ANYWHERE",
     "tables": "TABLES MATCH",
     "hiac": "HELL IN A CELL",
+    "triple": "TRIPLE THREAT",
+    "fatal4": "FATAL 4-WAY",
+    "chamber": "ELIMINATION CHAMBER",
+    "survivor": "SURVIVOR SERIES",
+    "wargames": "WARGAMES",
 }
 
 
 def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
               p1_partner: str | None = None, p2_partner: str | None = None,
               rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
-              rumble_max_active: int = 5, cpu_only: bool = False) -> dict:
+              rumble_max_active: int = 5, cpu_only: bool = False,
+              p2_is_human: bool = False, tag_control_mode: str = "1P_CPU",
+              extra_ids: list[str] | None = None) -> dict:
     from roster import ROSTER, three_d_ids
     mm = MODES.get(mode, "SINGLES")
     pool = three_d_ids() or [r["id"] for r in ROSTER]
@@ -81,8 +88,17 @@ def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
         ids = [p1, t1b, p2, t2b]
     elif mm == "ROYAL RUMBLE":
         ids = [p1]
-    return {"roster_ids": ids, "p2_is_human": False, "match_mode": mm, "sim_style": "sim3d",
-            "tag_control_mode": "1P_CPU", "cpu_only": bool(cpu_only),
+    elif mm in ("TRIPLE THREAT", "FATAL 4-WAY", "ELIMINATION CHAMBER", "SURVIVOR SERIES", "WARGAMES"):
+        want = {"TRIPLE THREAT": 3, "FATAL 4-WAY": 4, "ELIMINATION CHAMBER": 6, "SURVIVOR SERIES": 8, "WARGAMES": 6}[mm]
+        ids = [p1, p2]
+        for eid in (extra_ids or ()):
+            if eid and eid not in ids and len(ids) < want:
+                ids.append(eid)
+        for cand in pool:
+            if cand not in ids and len(ids) < want:
+                ids.append(cand)
+    return {"roster_ids": ids, "p2_is_human": bool(p2_is_human and not cpu_only), "match_mode": mm, "sim_style": "sim3d",
+            "tag_control_mode": str(tag_control_mode or "1P_CPU"), "cpu_only": bool(cpu_only),
             "rumble_size": rumble_size, "rumble_entry": rumble_entry,
             "rumble_interval": rumble_interval, "rumble_max_active": rumble_max_active,
             "rumble_pool": list(pool)}
@@ -96,7 +112,8 @@ def _display_ready() -> bool:
 def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles", rumble_size: int = 20,
                ai_difficulty: str = "NORMAL", p1_partner: str | None = None, p2_partner: str | None = None,
                rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
-               rumble_max_active: int = 5, cpu_only: bool = False, custom_rules=None):
+               rumble_max_active: int = 5, cpu_only: bool = False, custom_rules=None,
+               p2_is_human: bool = False, tag_control_mode: str = "1P_CPU", extra_ids: list[str] | None = None):
     import main
     from ai_brain import normalize_difficulty
     import feel_profile
@@ -117,7 +134,8 @@ def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles
     sim.start_match(
         match_cfg(mode, p1, p2, rumble_size, p1_partner=p1_partner, p2_partner=p2_partner,
                   rumble_entry=rumble_entry, rumble_interval=rumble_interval,
-                  rumble_max_active=rumble_max_active, cpu_only=cpu_only),
+                  rumble_max_active=rumble_max_active, cpu_only=cpu_only,
+                  p2_is_human=p2_is_human, tag_control_mode=tag_control_mode, extra_ids=extra_ids),
         sfx, seed=seed,
     )
     sim.ai_difficulty = diff

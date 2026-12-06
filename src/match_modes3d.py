@@ -564,6 +564,7 @@ class Mode3DManager:
         self.fca: Optional[FallsCountAnywhereController] = None
         self.tables: Optional[TablesMatchController] = None
         self.hiac: Optional[HellInACellController] = None
+        self.multiman = None
         if self.mode_name == "LAST MAN STANDING":
             self.lms = LastManStandingController()
         elif self.mode_name == "FALLS COUNT ANYWHERE":
@@ -572,10 +573,18 @@ class Mode3DManager:
             self.tables = TablesMatchController()
         elif self.mode_name == "HELL IN A CELL":
             self.hiac = HellInACellController()
+        else:
+            from multiman3d import MULTI_MAN_MODES, MultiManController
+            if self.mode_name in MULTI_MAN_MODES:
+                self.multiman = MultiManController(self.mode_name)
 
     @property
     def active(self) -> bool:
-        return self.lms is not None or self.fca is not None or self.tables is not None or self.hiac is not None
+        return (
+            self.lms is not None or self.fca is not None
+            or self.tables is not None or self.hiac is not None
+            or self.multiman is not None
+        )
 
     def configure(self, sim) -> None:
         if self.lms is not None:
@@ -586,6 +595,8 @@ class Mode3DManager:
             self.tables.configure_rules(sim)
         elif self.hiac is not None:
             self.hiac.configure_rules(sim)
+        elif self.multiman is not None:
+            self.multiman.configure(sim)
 
     def step(self, sim, dt: float, sfx) -> None:
         if self.lms is not None:
@@ -596,6 +607,8 @@ class Mode3DManager:
             self.tables.step(sim, dt, sfx)
         elif self.hiac is not None:
             self.hiac.step(sim, dt, sfx)
+        elif self.multiman is not None:
+            self.multiman.step(sim, dt, sfx)
 
 
 def attach_mode3d(sim) -> Mode3DManager:

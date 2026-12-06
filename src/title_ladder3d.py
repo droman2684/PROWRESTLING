@@ -32,6 +32,48 @@ CHAMPIONSHIP_NAME = "WWF WORLD HEAVYWEIGHT CHAMPIONSHIP"
 CHAMPIONSHIP_SHORT = "WWF HEAVYWEIGHT TITLE"
 CHAMPIONSHIP_SUBTITLE = "THE WINGED EAGLE  •  ROAD TO WRESTLEMANIA"
 
+# AAA-5: 3 Selectable Championship Ladders (World Heavyweight, Intercontinental & World Tag Team)
+LADDER_DIVISIONS: dict[str, dict[str, Any]] = {
+    "world": {
+        "name": "WWF WORLD HEAVYWEIGHT CHAMPIONSHIP",
+        "short": "WWF HEAVYWEIGHT TITLE",
+        "subtitle": "THE WINGED EAGLE  •  ROAD TO WRESTLEMANIA",
+        "templates": (
+            {"rank": "#7 CONTENDER", "event": "WWF SUPERSTARS", "mode": "singles", "diff": "EASY", "is_title": False},
+            {"rank": "#6 CONTENDER", "event": "MAIN EVENT", "mode": "singles", "diff": "EASY", "is_title": False},
+            {"rank": "#5 CONTENDER", "event": "IN YOUR HOUSE", "mode": "nodq", "diff": "NORMAL", "is_title": False},
+            {"rank": "#4 CONTENDER", "event": "KING OF THE RING", "mode": "singles", "diff": "NORMAL", "is_title": False},
+            {"rank": "#3 CONTENDER", "event": "SURVIVOR SERIES", "mode": "cage", "diff": "NORMAL", "is_title": False},
+            {"rank": "#1 CONTENDER", "event": "ROYAL RUMBLE", "mode": "lms", "diff": "HARD", "is_title": False},
+            {"rank": "WWF CHAMPION", "event": "WRESTLEMANIA", "mode": "singles", "diff": "LEGEND", "is_title": True},
+        ),
+    },
+    "ic": {
+        "name": "INTERCONTINENTAL CHAMPIONSHIP",
+        "short": "INTERCONTINENTAL TITLE",
+        "subtitle": "WORKHORSE LADDER  •  ROAD TO SUMMERSLAM",
+        "templates": (
+            {"rank": "#6 CONTENDER", "event": "WWF CHALLENGE", "mode": "singles", "diff": "EASY", "is_title": False},
+            {"rank": "#5 CONTENDER", "event": "PRIME TIME", "mode": "singles", "diff": "NORMAL", "is_title": False},
+            {"rank": "#4 CONTENDER", "event": "SPRING STAMPEDE", "mode": "fca", "diff": "NORMAL", "is_title": False},
+            {"rank": "#3 CONTENDER", "event": "KING OF THE RING", "mode": "singles", "diff": "HARD", "is_title": False},
+            {"rank": "#1 CONTENDER", "event": "IN YOUR HOUSE", "mode": "cage", "diff": "HARD", "is_title": False},
+            {"rank": "IC CHAMPION", "event": "SUMMERSLAM", "mode": "ladder", "diff": "LEGEND", "is_title": True},
+        ),
+    },
+    "tag": {
+        "name": "WORLD TAG TEAM CHAMPIONSHIP",
+        "short": "WORLD TAG TEAM TITLES",
+        "subtitle": "2v2 TAG GAUNTLET  •  ROAD TO SURVIVOR SERIES",
+        "templates": (
+            {"rank": "#4 TAG TEAM", "event": "WWF SUPERSTARS", "mode": "tag", "diff": "EASY", "is_title": False},
+            {"rank": "#3 TAG TEAM", "event": "BASH AT THE BEACH", "mode": "tag", "diff": "NORMAL", "is_title": False},
+            {"rank": "#2 TAG TEAM", "event": "SUMMERSLAM", "mode": "tag", "diff": "HARD", "is_title": False},
+            {"rank": "TAG CHAMPIONS", "event": "SURVIVOR SERIES", "mode": "tag", "diff": "LEGEND", "is_title": True},
+        ),
+    },
+}
+
 # Bottom-to-top prestige order across the live 3D roster.
 # Any newly exported live 3D legends not listed here slot smoothly into the mid-card.
 PRESTIGE_ORDER: tuple[str, ...] = (
@@ -110,14 +152,23 @@ def ordered_opponents(player_id: str, available_ids: list[str] | tuple[str, ...]
     return ordered
 
 
-def build_rungs(player_id: str, available_ids: list[str] | tuple[str, ...]) -> list[dict[str, Any]]:
-    """Build the clone-free championship ladder rungs for `player_id`."""
-    opps = ordered_opponents(player_id, available_ids)
-    n = len(opps)
-    if n == 0:
-        return []
-    # Always align the final rung with the WrestleMania WWF Championship template
-    templates = list(RUNG_TEMPLATES[-n:])
+def build_rungs(player_id: str, available_ids: list[str] | tuple[str, ...], division: str = "world") -> list[dict[str, Any]]:
+    """Build the clone-free championship ladder rungs for `player_id` across 'world', 'ic', or 'tag'."""
+    div_key = str(division or "world").lower()
+    if div_key != "world" and div_key in LADDER_DIVISIONS:
+        tmpls = list(LADDER_DIVISIONS[div_key]["templates"])
+        opps = ordered_opponents(player_id, available_ids)[-len(tmpls):]
+        n = len(opps)
+        if n == 0:
+            return []
+        templates = tmpls[-n:]
+    else:
+        opps = ordered_opponents(player_id, available_ids)
+        n = len(opps)
+        if n == 0:
+            return []
+        # Always align the final rung with the WrestleMania WWF Championship template
+        templates = list(RUNG_TEMPLATES[-n:])
     rungs: list[dict[str, Any]] = []
     for idx, (opp_id, tmpl) in enumerate(zip(opps, templates)):
         rungs.append({

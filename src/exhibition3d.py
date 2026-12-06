@@ -3481,10 +3481,21 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     ladder_outcome = None
     from render3d import camera as _CAM
     from render3d.replay3d import InstantReplay3D as _Replay3D
+    from multiplayer3d import (
+        LocalMultiplayerHub as _MPHub,
+        MenuStickRepeater as _StickRep,
+        CONTROL_MODE_LABELS as _CTRL_LABELS,
+        cycle_control_mode as _cycle_ctrl,
+        RUMBLE_SIZES as _RUMBLE_SIZES,
+    )
     import audio3d as _A3_init
     _bprefs = _A3_init.load_broadcast_prefs()
     replay3d = _Replay3D(enabled=_bprefs["replay"])
     commentary_enabled = _bprefs["commentary"]
+    mp_hub = _MPHub()
+    stick_rep = _StickRep()
+    ex_control_mode = "1P_CPU"
+    ex_rumble_size_idx = 1    # default 20-Man Royal Rumble (cycles 10 / 20 / 30)
     zoom_preset = _CAM.saved_zoom()           # CLOSE by default; F2 cycles and the choice is remembered
     use_hybrid_hd2d = False                   # LIVE 3D full-model wrestlers default (F6 toggles HYBRID HD-2D <-> LIVE 3D)
     toast_txt = ""
@@ -3527,12 +3538,17 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         use_rules = custom_rules if custom_rules is not None else (
             None if (is_ladder or is_fed or ex_custom_rules.is_default()) else ex_custom_rules
         )
+        use_p2_human = (not is_ladder and not is_fed and ex_control_mode in ("1P_2P", "2P_COOP_TAG") and not cpu_only)
+        use_cpu_only = bool(cpu_only or (not is_ladder and not is_fed and ex_control_mode == "CPU_CPU"))
+        use_tag_ctrl = "2P_COOP" if (use_p2_human and ex_control_mode == "2P_COOP_TAG") else "1P_CPU"
+        use_rsize = _RUMBLE_SIZES[ex_rumble_size_idx % len(_RUMBLE_SIZES)]
         sim, sfx = play3d.make_match(p1, p2, random.randrange(1 << 30), headless=False,
                                      mode=use_mode, ai_difficulty=ai_difficulty,
                                      p1_partner=p1_partner, p2_partner=p2_partner,
-                                     rumble_size=20, rumble_max_active=5,
-                                     rumble_interval="30s OFFICIAL", cpu_only=cpu_only,
-                                     custom_rules=use_rules)
+                                     rumble_size=use_rsize, rumble_max_active=5,
+                                     rumble_interval="30s OFFICIAL", cpu_only=use_cpu_only,
+                                     custom_rules=use_rules,
+                                     p2_is_human=use_p2_human, tag_control_mode=use_tag_ctrl)
         import audio3d as _A3
         _A3.apply(sfx)                        # S1: the player's saved volume / mute
         import crowd3d as _C3
@@ -3540,7 +3556,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if pure_2d:
             r2d.preload_match(sim)
         for w in sim.wrestlers:
-            if cpu_only or w.control not in ("P1",):
+            if use_cpu_only:
+                w.control = "CPU"
+            elif w.control not in ("P1", "P2"):
+                w.control = "CPU"
+            elif w.control == "P2" and not use_p2_human:
                 w.control = "CPU"
         director = CameraDirector(aspect=SIZE[0] / SIZE[1], zoom_preset=zoom_preset)
         director.snap(SB.focus_points(sim))
@@ -4638,6 +4658,14 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     and not str(state).startswith(("fed", "ladder")):
                 import difficulty3d as _D3        # menus: F5 cycles the exhibition difficulty
                 _D3.save(_D3.cycle(_D3.saved()))
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F8 and not in_live_scene \
+                    and not str(state).startswith(("fed", "ladder")):
+                ex_control_mode = _cycle_ctrl(ex_control_mode, 1)
+                toast_txt, toast_until = f"CONTROL MODE: {_CTRL_LABELS[ex_control_mode]}", now + 2.4
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F10 and not in_live_scene \
+                    and state == "type":
+                ex_rumble_size_idx = (ex_rumble_size_idx + 1) % len(_RUMBLE_SIZES)
+                toast_txt, toast_until = f"ROYAL RUMBLE SIZE: {_RUMBLE_SIZES[ex_rumble_size_idx]}-MAN", now + 2.4
             elif ev.type == pygame.MOUSEMOTION and (not in_live_scene or paused):
                 mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
             elif ev.type == pygame.MOUSEBUTTONDOWN and not in_live_scene:
@@ -4736,6 +4764,15 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif ev.type == pygame.JOYHATMOTION and not in_live_scene and ev.value[1]:
                 presses.append("up" if ev.value[1] > 0 else "down")
         was_live = in_live_scene
+        # AAA-5: Left-stick menu navigation with repeat debounce + LT/RT Federation tab switching
+        if not in_live_scene and pad is not None:
+            for sp_k in stick_rep.poll(pad, dt):
+                if sp_k == "tab_prev" and state == "fed_hub":
+                    fed_tab = (fed_tab - 1) % 6
+                elif sp_k == "tab_next" and state == "fed_hub":
+                    fed_tab = (fed_tab + 1) % 6
+                elif sp_k in ("left", "right", "up", "down"):
+                    presses.append(sp_k)
         for kind in presses:
             if kind in ("left", "right", "up", "down"):
                 _A3m.play_ui("move")
@@ -5097,6 +5134,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB:
                     sim.push_edge("P1", "TARGET", mx, my)
                 elif ev.type == pygame.KEYDOWN:
+                    p2_act = mp_hub.p2_action_for_key(ev.key) if any(getattr(w, "control", "") == "P2" for w in sim.wrestlers) else None
+                    if p2_act:
+                        p2_h = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone)
+                        sim.push_edge("P2", p2_act, p2_h[0], p2_h[1])
+                        continue
                     act = binds.action_for_p1_key(ev.key)
                     if act and act != "GUARD":
                         from combat_tactics import ensure_tactics as _etac
@@ -5187,8 +5229,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if not paused:
                     _pace = 1.12 if pure_2d else 1.0
                     acc += min(dt, 0.1) * SSTY.SIM3D_TIME_SCALE * _pace * SG.presentation_time_scale(sim)
+                p2_held = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone) if any(
+                    getattr(w, "control", "") == "P2" for w in sim.wrestlers
+                ) else (0.0, 0.0, False)
                 while acc >= DT:
-                    sim.step_fixed_tick(sim.clock.tick + 1, (mx, my, guard), (0.0, 0.0, False), sfx)
+                    sim.step_fixed_tick(sim.clock.tick + 1, (mx, my, guard), p2_held, sfx)
                     sim.clock.tick += 1
                     if smoke_check:
                         smoke_ticks += 1
