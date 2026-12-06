@@ -567,6 +567,16 @@ class EntranceDirector:
         except Exception:
             pass
 
+    def belt_props(self) -> list[tuple]:
+        """AAA-4: Return 3D Championship Belt prop carried/worn by reigning Champion during entrances."""
+        if self.done or self.phase != "entrance" or not self.slots:
+            return []
+        slot = self.slots[min(self.active_idx, len(self.slots) - 1)]
+        if not getattr(slot, "is_champion", False):
+            return []
+        fx, fy, fz = self._eval_actor_motion(slot, self.t)[0]
+        return [("belt", fx + 2.0, fy, fz + 39.0)]
+
     def skip_current(self, sfx=None) -> None:
         """Skip the currently entering wrestler to their corner and advance to next wrestler or bell."""
         if self.done:
@@ -664,12 +674,36 @@ class EntranceDirector:
                 self._fired_beats.add((self.active_idx, "theme"))
                 if self.theme_hook is not None:
                     self.theme_hook(slot.legend_id)
-            # Beat 1: stage reveal crowd pop / heel heat
+            # Beat 1: stage reveal crowd pop / heel heat + Stage Pyro + Howard Finkel ring intro!
             if self.t >= 0.15:
                 self._emit_crowd(sfx, slot.profile.alignment, 0.85, "reveal")
-            # Beat 2: TV cut to in-ring signature pose crowd pop / heel heat
+                if (self.active_idx, "pyro_reveal") not in self._fired_beats:
+                    self._fired_beats.add((self.active_idx, "pyro_reveal"))
+                    try:
+                        from render3d.impact_vfx import global_vfx
+                        global_vfx().spawn_stage_pyro((-388.0, slot.lane_y - 38.0, 26.0), color=slot.profile.accent_rgb, count=24)
+                        global_vfx().spawn_stage_pyro((-388.0, slot.lane_y + 38.0, 26.0), color=slot.profile.accent_rgb, count=24)
+                    except Exception:
+                        pass
+                    if sfx is not None and hasattr(sfx, "play"):
+                        try:
+                            sfx.play(f"intro_{slot.legend_id}")
+                        except Exception:
+                            pass
+            # Beat 1b: physical rope parting as wrestler approaches apron before TV cut
+            if ropes is not None and (RING_CUT_TIME_S - 0.45) <= self.t < RING_CUT_TIME_S:
+                ropes.part(-RS.RING_HALF, slot.lane_y, style="between_top_mid", amount=0.85, push_dir=-1.0)
+            # Beat 2: TV cut to in-ring signature pose crowd pop / heel heat + ring corner pyro
             if self.t >= RING_CUT_TIME_S + 0.10:
                 self._emit_crowd(sfx, slot.profile.alignment, 1.0, "pose")
+                if (self.active_idx, "pyro_pose") not in self._fired_beats:
+                    self._fired_beats.add((self.active_idx, "pyro_pose"))
+                    try:
+                        from render3d.impact_vfx import global_vfx
+                        global_vfx().spawn_stage_pyro((-RS.RING_HALF, -RS.RING_HALF, RS.MAT_H + 56.0), color=slot.profile.accent_rgb, count=18)
+                        global_vfx().spawn_stage_pyro((-RS.RING_HALF, RS.RING_HALF, RS.MAT_H + 56.0), color=slot.profile.accent_rgb, count=18)
+                    except Exception:
+                        pass
 
             foot, _face, _mode, _pt = self._eval_actor_motion(slot, self.t)
 

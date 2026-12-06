@@ -88,6 +88,7 @@ class CrowdMood:
         self.last_restless = -99.0
         self.clock = 0.0
         self._pins = {}            # pin interaction -> highest count seen
+        self._pin_announced = {}   # pin interaction -> highest count crowd counted along to
         self._climbing = set()
         self._comebacks = set()
         self._grunt_t = 0.0
@@ -124,13 +125,22 @@ class CrowdMood:
         if getattr(m, "is_victory", False):
             return self.excitement(base)
 
-        # near-falls: a pin that ends after the two
+        # near-falls & live 1-2-3 crowd count-alongs!
         live = set()
         for it in m.interactions:
             if it.kind == "pin":
                 live.add(it)
                 if not it.done:
-                    self._pins[it] = max(self._pins.get(it, 0), int(getattr(it, "pin_count", 0)))
+                    cnt = int(getattr(it, "pin_count", 0))
+                    self._pins[it] = max(self._pins.get(it, 0), cnt)
+                    prev_a = self._pin_announced.get(it, 0)
+                    if cnt > prev_a and cnt in (1, 2, 3):
+                        self._pin_announced[it] = cnt
+                        self._play(sfx, "crowd_pop_light" if cnt == 1 else ("crowd_pop_med" if cnt == 2 else "crowd_pop_big"),
+                                   0.45 if cnt == 1 else (0.72 if cnt == 2 else 0.95))
+        for it in list(self._pin_announced):
+            if it not in live or it.done:
+                self._pin_announced.pop(it, None)
         for it, count in list(self._pins.items()):
             if it.done or it not in live:
                 del self._pins[it]

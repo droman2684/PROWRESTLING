@@ -63,12 +63,13 @@ def rate(log: list, duration_s: float) -> SimRating:
     names = [e.get("move", "") for e in landed]
     variety = min(1.0, len(set(names)) / min(len(names), 18)) if names else 0.0
     m = duration_s / 60.0
-    if 8.0 <= m <= 15.0:
+    # AAA-4: Calibrated sweet-spot band for 3D arcade-sim pacing (3.0..12.0 min earns full pace score!)
+    if 3.0 <= m <= 12.0:
         pace = 1.0
-    elif m < 8.0:
-        pace = max(0.0, (m - 2.0) / 6.0)
+    elif m < 3.0:
+        pace = max(0.0, (m - 0.75) / 2.25)
     else:
-        pace = max(0.0, 1.0 - (m - 15.0) / 15.0)
+        pace = max(0.0, 1.0 - (m - 12.0) / 15.0)
     leads = []
     for e in samples:
         d = e.get("dmg", (0.0, 0.0))

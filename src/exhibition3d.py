@@ -3480,6 +3480,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     ladder_banner = None
     ladder_outcome = None
     from render3d import camera as _CAM
+    from render3d.replay3d import InstantReplay3D as _Replay3D
+    import audio3d as _A3_init
+    _bprefs = _A3_init.load_broadcast_prefs()
+    replay3d = _Replay3D(enabled=_bprefs["replay"])
+    commentary_enabled = _bprefs["commentary"]
     zoom_preset = _CAM.saved_zoom()           # CLOSE by default; F2 cycles and the choice is remembered
     use_hybrid_hd2d = False                   # LIVE 3D full-model wrestlers default (F6 toggles HYBRID HD-2D <-> LIVE 3D)
     toast_txt = ""
@@ -3557,6 +3562,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             if with_entrance else None
         )
         acc, over_t = 0.0, None
+        replay3d.clear()
         in_ladder_match = bool(is_ladder)
         in_fed_match = bool(is_fed)
         ladder_banner = banner
@@ -4731,6 +4737,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 presses.append("up" if ev.value[1] > 0 else "down")
         was_live = in_live_scene
         for kind in presses:
+            if kind in ("left", "right", "up", "down"):
+                _A3m.play_ui("move")
+            elif kind == "ok":
+                _A3m.play_ui("confirm")
+            elif kind == "back":
+                _A3m.play_ui("cancel")
             if menu_press(kind) == "quit":
                 running = False
         for lx, ly, btn in mouse_clicks:
@@ -4889,6 +4901,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 r.excite = entrance.excite
                 r.house_light = 0.50
                 cage, props = SB.scene_props(sim)
+                ent_belts = entrance.belt_props() if hasattr(entrance, "belt_props") else []
+                if ent_belts:
+                    props = list(props or ()) + ent_belts
                 is_rumble = str(getattr(sim, "match_mode", "")) == "ROYAL RUMBLE"
                 live_ent = entrance.build_live_items(ropes=r.ropes, include_referee=(not is_rumble))
                 has_live_ref = any(it.get("legend") == "referee" for it in live_ent)
@@ -5151,6 +5166,24 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 except Exception:
                     pass
             if state == "match":
+                if not pure_2d and replay3d.active:
+                    for ev_r in events:
+                        if (ev_r.type == pygame.KEYDOWN and ev_r.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE)) or (
+                            ev_r.type == pygame.JOYBUTTONDOWN and ev_r.button in (0, 1, 7)
+                        ):
+                            replay3d.skip()
+                    rep_step = replay3d.step(dt)
+                    if rep_step is not None:
+                        alt_cam, rep_fr = rep_step
+                        r.render(alt_cam, rep_fr.actors, target=ctx.screen, cage=rep_fr.cage,
+                                 props=rep_fr.props, live=rep_fr.live)
+                        replay3d.draw_overlay(overlay, now)
+                        r.draw_overlay(overlay, target=ctx.screen)
+                        pygame.display.flip()
+                        frame += 1
+                        if max_frames and frame >= max_frames:
+                            running = False
+                        continue
                 if not paused:
                     _pace = 1.12 if pure_2d else 1.0
                     acc += min(dt, 0.1) * SSTY.SIM3D_TIME_SCALE * _pace * SG.presentation_time_scale(sim)
@@ -5208,20 +5241,17 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                                      sprites=spr, live=SB.take_live())
                     else:
                         acts, spr = SB.scene(sim, director.cam)
+                        live_now = SB.take_live()
+                        replay3d.record(director.cam, acts, live_now, props, cage)
+                        replay3d.maybe_trigger_from_sim(sim, dt)
                         r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props,
-                                 sprites=spr, live=SB.take_live())
+                                 sprites=spr, live=live_now)
                     SB.draw_count_overlay(overlay, sim, director.cam)
                 from render3d import hud3d, studio_ui as UI
+                from render3d.broadcast3d import draw_broadcast_overlay as _draw_bcast
                 active_banner = ladder_banner if (in_ladder_match or in_fed_match) else None
-                hud3d.draw(overlay, sim, now, ladder_banner=active_banner)
-                from combat_tactics import draw_tactical_hud as _dtac
-                _dtac(overlay, sim, now)
-                _comm = getattr(sim, "commentary", None)
-                if _comm is not None and hasattr(_comm, "draw_3d"):
-                    _comm.draw_3d(overlay)
-                _atmo = getattr(sim, "atmosphere", None)
-                if _atmo is not None and hasattr(_atmo, "draw_chant_3d"):
-                    _atmo.draw_chant_3d(overlay)
+                _draw_bcast(overlay, sim, now, ladder_banner=active_banner,
+                            commentary_enabled=commentary_enabled, replay=replay3d)
                 if toast_txt and now < toast_until:
                     tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
                     UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)

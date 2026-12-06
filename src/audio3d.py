@@ -138,3 +138,80 @@ def music(scene: str | None) -> None:
         pygame.mixer.music.play(loops=0 if scene in ("entrance", "victory") else -1, fade_ms=500)
     except Exception:
         pass
+
+
+# --- AAA-4: Camera-Aligned 3D Stereo Panning & Menu UI SFX / Broadcast Toggles ---
+def screen_pan_for(world_x: float, world_y: float, cam=None, span_in: float = 160.0) -> float:
+    """Compute stereo pan in [-1.0 (left), +1.0 (right)] aligned to the active 3D camera's screen-right."""
+    import math
+    if cam is None:
+        return max(-1.0, min(1.0, float(world_x) / max(1.0, span_in)))
+    az = math.radians(float(getattr(cam, "azimuth_deg", -62.0)))
+    rx, ry = -math.sin(az), math.cos(az)
+    tx, ty = float(cam.target[0]), float(cam.target[1])
+    proj = (float(world_x) - tx) * rx + (float(world_y) - ty) * ry
+    return max(-1.0, min(1.0, proj / max(1.0, span_in)))
+
+
+def load_broadcast_prefs() -> dict[str, bool]:
+    """Load persistent commentary & instant-replay toggles from game_settings.json."""
+    try:
+        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+        return {
+            "commentary": bool(data.get("commentary_enabled", True)),
+            "replay": bool(data.get("replay_enabled", True)),
+        }
+    except Exception:
+        return {"commentary": True, "replay": True}
+
+
+def save_broadcast_prefs(*, commentary: bool | None = None, replay: bool | None = None) -> dict[str, bool]:
+    prefs = load_broadcast_prefs()
+    if commentary is not None:
+        prefs["commentary"] = bool(commentary)
+    if replay is not None:
+        prefs["replay"] = bool(replay)
+    try:
+        sp = _settings_path()
+        data = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else {}
+        data["commentary_enabled"] = prefs["commentary"]
+        data["replay_enabled"] = prefs["replay"]
+        sp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return prefs
+
+
+_UI_SFX_CACHE: dict[str, object] = {}
+
+
+def play_ui(kind: str = "move") -> None:
+    """Crisp synthesized menu navigation / confirm / cancel UI cue (respects saved volume & mute)."""
+    import pygame
+    if not pygame.mixer.get_init():
+        return
+    vol, muted = load()
+    if muted or vol <= 0.01:
+        return
+    snd = _UI_SFX_CACHE.get(kind)
+    if snd is None:
+        try:
+            import numpy as np
+            sr = 22050
+            dur = 0.045 if kind == "move" else (0.09 if kind == "confirm" else 0.075)
+            n = int(sr * dur)
+            t = np.linspace(0.0, dur, n, endpoint=False)
+            f0, f1 = (540.0, 620.0) if kind == "move" else ((520.0, 880.0) if kind == "confirm" else (420.0, 260.0))
+            freq = f0 + (f1 - f0) * (t / max(1e-4, dur))
+            env = np.exp(-t * (42.0 if kind == "move" else 22.0))
+            wave = (np.sin(2.0 * np.pi * freq * t) * env * 0.28 * 32767).astype(np.int16)
+            ch = pygame.mixer.get_init()[2]
+            arr = np.ascontiguousarray(np.repeat(wave[:, None], ch, axis=1) if ch > 1 else wave)
+            snd = _UI_SFX_CACHE[kind] = pygame.sndarray.make_sound(arr)
+        except Exception:
+            return
+    try:
+        snd.set_volume(vol * 0.45)
+        snd.play()
+    except Exception:
+        pass
