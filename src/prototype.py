@@ -1269,14 +1269,21 @@ LIVE_CROWD_AUDIO: bool = False
 ENTRANCE_SOUNDS = {
     "crowd_pop", "crowd_pop_light", "crowd_pop_med", "crowd_pop_big",
     "crowd_boo", "crowd_ooh", "crowd_roar_pop", "bell", "bell_hi", "rope",
+    "announcer_one_fall", "announcer_teamwork", "announcer_king_rumble",
+    "ui_move", "ui_confirm", "ui_cancel", "ui_start_match",
 }
 LIVE_CROWD_SOUNDS = {
     "crowd_pop", "crowd_pop_light", "crowd_pop_med", "crowd_pop_big",
     "crowd_boo", "crowd_ooh", "crowd_roar_pop",
     "bell", "bell_hi", "count_1", "count_2", "count_3", "ref_count",
     "kickout", "finisher", "finisher_ready", "hot_tag", "tag_slap", "partner_save",
-    "dizzy", "table_break", "cage_clang",
-    "announcer_top_rope", "announcer_oh_no", "crowd_clap",      # S3: the crowd module's cues
+    "dizzy", "table_break", "cage_clang", "cage_climb",
+    "chair", "chair_pickup", "ladder_pickup", "ladder_setup", "ladder_climb",
+    "ladder_bash", "ladder_crash", "belt_chain",
+    "ref_whistle", "ref_bump", "ringout_tick", "ringout_urgent", "tier_up",
+    "announcer_top_rope", "announcer_oh_no", "announcer_one_fall", "announcer_teamwork",
+    "announcer_congrats", "announcer_king_rumble", "crowd_clap",
+    "ui_move", "ui_confirm", "ui_cancel", "ui_start_match",
 }
 _ORIG_START_CROWD_BEDS = None
 
@@ -1291,15 +1298,15 @@ def sound_allowed(event_id: str) -> bool:
     if ENTRANCE_AUDIO_ACTIVE and (
         event_id in ENTRANCE_SOUNDS
         or cue in ENTRANCE_SOUNDS
-        or str(event_id).startswith(("crowd.", "match.bell"))
-        or str(cue).startswith(("crowd_", "bell"))
+        or str(event_id).startswith(("crowd.", "match.bell", "announcer.", "intro_"))
+        or str(cue).startswith(("crowd_", "bell", "intro_", "announcer_", "ui_"))
     ):
         return True
     if LIVE_CROWD_AUDIO and (
         event_id in LIVE_CROWD_SOUNDS
         or cue in LIVE_CROWD_SOUNDS
-        or str(event_id).startswith(("crowd.", "match.bell", "referee.pin."))
-        or str(cue).startswith(("crowd_", "bell", "count_"))
+        or str(event_id).startswith(("crowd.", "match.bell", "referee.pin.", "announcer.", "call_", "intro_", "chair_", "ladder_", "cage_", "menu_"))
+        or str(cue).startswith(("crowd_", "bell", "count_", "call_", "intro_", "announcer_", "ui_", "chair_", "ladder_", "cage_", "menu_"))
     ):
         return True
     return False
@@ -1578,8 +1585,12 @@ def install() -> None:
                 it_f.loser = tgt_s
                 it_f.anchor_x = (actor.x + tgt_s.x) * 0.5
                 it_f.anchor_y = (actor.y + tgt_s.y) * 0.5
-                it_f.start_throw(actor.finisher_name, sfx, self.match, input_btn="X")
+                import math as _m
+                actor.set_facing_angle(_m.atan2(tgt_s.y - actor.y, tgt_s.x - actor.x))
                 self.match.interactions.append(it_f)
+                # AAA-1 fix: route through sim_grapple._finisher so momentum resets to 0, finisher_stun_timer
+                # is set, and submission finishers lock in cleanly (closes infinite stun-finisher exploit!)
+                sim_grapple._finisher(it_f, actor, tgt_s, 0.0, sfx, self.match, None)
                 sfx.play_crowd_pop(0.95)
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
             else:
@@ -2092,7 +2103,7 @@ def install() -> None:
             # Perfect-plex: the suplex rolls straight into a bridging pin
             if it.done and it.loser is not None and str(it.loser.state) in ("down", "floor_flat") \
                     and getattr(it, "sim_result", "landed") != "reversed":
-                bridge_pin(self, it.winner, it.loser, args[-1])
+                bridge_pin(self, it.winner, it.loser, sfx_arg)
         for w in self.wrestlers:
             if getattr(w, "proto_bridge_pin", False) and not any(
                     i.kind == "pin" and not i.done and getattr(i, "actor", None) is w for i in self.match.interactions):

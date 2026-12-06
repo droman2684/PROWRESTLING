@@ -185,3 +185,30 @@ class ArenaAtmosphereController:
         pygame.draw.rect(pill, (*col, 255), (chip_w, ph - 2, pw - chip_w - 10, 2))
         pill.set_alpha(alpha)
         screen.blit(pill, (WINDOW_W // 2 - pw // 2, 114 + bob))
+
+    def draw_chant_3d(self, surf: pygame.Surface, *, reduced_motion: bool = False) -> bool:
+        """Render studio_ui broadcast crowd chant banner for the 3D overlay."""
+        if not self.active_chant or self.chant_timer <= 0.0:
+            return False
+        from render3d import studio_ui as UI
+        u = UI.scale(surf)
+        W, _H = surf.get_size()
+        prof = self.profile()
+        col = prof["chant_color"]
+        alpha = max(0, min(255, int(255 * min(1.0, self.chant_timer / 0.35))))
+        bob = 0 if reduced_motion else int((-2 if int(self.chant_timer * 7.0) % 2 == 0 else 1) * u)
+        chant_txt = str(self.active_chant).upper()
+        fs = max(12, int(15 * u))
+        lab_fs = max(9, int(10 * u))
+        chip_w = UI.text_w("CROWD", lab_fs, "ExtraBold") + int(18 * u)
+        pw = chip_w + UI.text_w(chant_txt, fs, "ExtraBold") + int(28 * u)
+        ph = max(22, int(26 * u))
+        pill = pygame.Surface((pw, ph), pygame.SRCALPHA)
+        pygame.draw.rect(pill, (10, 12, 18, 224), (0, 0, pw, ph), border_radius=int(6 * u))
+        pygame.draw.rect(pill, (*col, 255), (0, 0, chip_w, ph), border_radius=int(6 * u))
+        pygame.draw.rect(pill, (*col, 255), (0, 0, pw, ph), 1, border_radius=int(6 * u))
+        UI.text(pill, chip_w // 2, ph // 2, "CROWD", lab_fs, (12, 12, 16), "ExtraBold", anchor="center", shadow=False)
+        UI.text(pill, chip_w + int(10 * u), ph // 2, chant_txt, fs, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+        pill.set_alpha(alpha)
+        surf.blit(pill, (W // 2 - pw // 2, int(82 * u) + bob))
+        return True

@@ -32,6 +32,9 @@ MATCH_NAMES = {
     "LAST MAN STANDING": "LAST MAN STANDING",
     "FALLS COUNT ANYWHERE": "FALLS COUNT ANYWHERE",
     "TABLES MATCH": "TABLES MATCH",
+    "LADDER": "LADDER MATCH",
+    "NO DQ": "NO DQ / EXTREME",
+    "HELL IN A CELL": "HELL IN A CELL",
 }
 
 
@@ -495,6 +498,7 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
     if getattr(sim.match, "is_victory", False):
         return
     _draw_action_hud(surface, sim, ws, t)
+    _draw_live_banner(surface, sim, t)
     _draw_wrestlefest_overlays(surface, sim, t)
     for it in getattr(sim.match, "interactions", ()):
         if it.done:
@@ -583,6 +587,9 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
                     return
                 _key_row(surface, [("A/B/X", "Ringside Brawl"), ("Y", "Sprint"), ("LB / E", "Near Ring to Enter")], row_y)
                 return
+    if str(getattr(sim, "match_mode", "")) == "LADDER":
+        _draw_ladder_hud(surface, sim, ws, t)
+        return
     m3d = getattr(sim, "mode3d", None)
     if m3d is not None:
         if m3d.lms is not None:
@@ -637,6 +644,57 @@ def _draw_lms_hud(surf, ws, lms, t: float) -> None:
             anc = "midleft" if idx == 0 else "midright"
             UI.text(surf, x, r.centery, f"{str(w.name).upper()}: {cnt}/10", int(19 * u), col, "ExtraBold", anchor=anc)
         UI.tag(surf, r.centerx, r.top - int(18 * u), "DOUBLE 10-COUNT!", UI.RED, int(15 * u), anchor="center")
+
+
+def _draw_live_banner(surface: pygame.Surface, sim, t: float) -> None:
+    """Render live simulation broadcast banners (finisher impact, rope break, near-fall, hot tag, DQ warning)."""
+    m = getattr(sim, "match", None)
+    if m is None or getattr(m, "is_victory", False):
+        return
+    b_timer = float(getattr(m, "banner_timer", 0.0))
+    b_txt = str(getattr(m, "banner_text", "") or "").strip()
+    if b_timer <= 0.0 or not b_txt:
+        return
+    u = UI.scale(surface)
+    W = surface.get_width()
+    fs = max(13, int(17 * u))
+    pw = min(int(W * 0.62), max(int(260 * u), UI.text_w(b_txt.upper(), fs, "ExtraBold") + int(44 * u)))
+    ph = max(28, int(34 * u))
+    alpha = max(0, min(255, int(255 * min(1.0, b_timer / 0.25))))
+    box = pygame.Surface((pw, ph), pygame.SRCALPHA)
+    pygame.draw.rect(box, (14, 16, 26, 232), (0, 0, pw, ph), border_radius=int(7 * u))
+    pygame.draw.rect(box, (*UI.GOLD, 255), (0, 0, pw, max(2, int(3 * u))), border_top_left_radius=int(7 * u), border_top_right_radius=int(7 * u))
+    pygame.draw.rect(box, (*UI.GOLD, 210), (0, 0, pw, ph), 1, border_radius=int(7 * u))
+    UI.text(box, pw // 2, ph // 2 + int(1 * u), b_txt.upper(), fs, UI.GOLD, "ExtraBold", anchor="center", shadow=False)
+    box.set_alpha(alpha)
+    surface.blit(box, (W // 2 - pw // 2, int(112 * u)))
+
+
+def _draw_ladder_hud(surface: pygame.Surface, sim, ws, t: float) -> None:
+    """Render suspended Championship Belt unhook progress & ladder control hints in 3D Ladder Match."""
+    u = UI.scale(surface)
+    W, H = surface.get_size()
+    belt = getattr(sim, "belt", None)
+    ladder = getattr(sim, "ladder", None)
+    prog = float(getattr(belt, "unhook_prog", 0.0)) if belt is not None else 0.0
+    if prog > 0.01 or (ladder is not None and getattr(ladder, "has_climbers", lambda: False)()):
+        bw, bh = int(320 * u), int(26 * u)
+        bx, by = W // 2 - bw // 2, int(152 * u)
+        UI.panel(surface, (bx - int(12 * u), by - int(24 * u), bw + int(24 * u), bh + int(34 * u)),
+                 alpha=226, radius=int(8 * u), edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surface, W // 2, by - int(12 * u), f"UNHOOK CHAMPIONSHIP BELT   {int(prog * 100)}%",
+                int(12 * u), UI.GOLD, "ExtraBold", anchor="center", shadow=False)
+        UI.pill_bar(surface, pygame.Rect(bx, by, bw, bh), prog, UI.GOLD, segments=5, glow=(prog >= 0.70))
+    p1 = next((w for w in ws if getattr(w, "control", "") == "P1"), ws[0] if ws else None)
+    lst = str(getattr(ladder, "state", "floor_flat")) if ladder is not None else "floor_flat"
+    if p1 is not None and str(getattr(p1, "state", "")) in ("ladder_climb", "ladder_top"):
+        _key_row(surface, [("A / X", "Reach & Unhook Belt"), ("B", "Knock Off Foe"), ("Y", "Climb Down")], H - int(26 * u))
+    elif ladder is not None and getattr(ladder, "carrier", None) is p1:
+        _key_row(surface, [("A", "Ladder Bash"), ("Y / E", "Set Ladder Under Belt")], H - int(26 * u))
+    elif lst == "standing":
+        _key_row(surface, [("Y", "Climb Ladder"), ("X", "Tip Ladder Over"), ("A / B", "Strike")], H - int(26 * u))
+    else:
+        _key_row(surface, [("X / E", "Pick Up Ladder"), ("Y", "Run Ropes"), ("A / B", "Strike")], H - int(26 * u))
 
 
 def _draw_tables_hud(surf, ws, tbl_ctrl) -> None:

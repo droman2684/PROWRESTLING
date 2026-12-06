@@ -89,15 +89,20 @@ def handle_key(key: int, sfx=None) -> str | None:
 # stays music-free by design: the crowd is the soundtrack). This streams the WrestleFest pack's
 # loops through pygame.mixer.music: the title rock on the main menu, the select loop on the other
 # menus, the attract theme under the ring entrances; it fades out when the bell rings.
-MUSIC_FOR_SCENE = {"title": "wf_bgm_title.wav", "menu": "wf_bgm_menu.wav", "entrance": "wf_bgm_intro.wav"}
-MUSIC_GAIN = {"title": 0.55, "menu": 0.50, "entrance": 0.32}
+MUSIC_FOR_SCENE = {
+    "title": "wf_bgm_title.wav",
+    "menu": "wf_bgm_menu.wav",
+    "entrance": "wf_bgm_intro.wav",
+    "victory": "wf_bgm_victory.wav",
+}
+MUSIC_GAIN = {"title": 0.55, "menu": 0.50, "entrance": 0.32, "victory": 0.48}
 _music_scene = None
 _vol_cache = [-1.0, 1.0, False]          # (read at, volume, muted): the settings file, at most twice a second
 
 
-def music_scene_for(state: str) -> str | None:
+def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
     if state == "match":
-        return None
+        return "victory" if is_victory else None
     if state == "entrance":
         return "entrance"
     return "title" if state == "main" else "menu"
@@ -130,6 +135,6 @@ def music(scene: str | None) -> None:
             return
         pygame.mixer.music.load(path)
         pygame.mixer.music.set_volume(gain)
-        pygame.mixer.music.play(loops=0 if scene == "entrance" else -1, fade_ms=500)
+        pygame.mixer.music.play(loops=0 if scene in ("entrance", "victory") else -1, fade_ms=500)
     except Exception:
         pass

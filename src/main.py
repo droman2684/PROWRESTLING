@@ -4903,7 +4903,7 @@ class MatchSimulation:
                             and not w.target.outside_ring
                             and str(w.state).lower() == "idle"
                             and str(w.target.state).lower() == "idle"
-                            and dec.btn in ("GRAPPLE", "PUNCH", "KICK")
+                            and dec.btn in ("X", "A", "B", "GRAPPLE", "PUNCH", "KICK")
                         ):
                             dec.btn = None
                         sim_ai.pace_after(w, dec, act_w, self.rng_hub.sim)

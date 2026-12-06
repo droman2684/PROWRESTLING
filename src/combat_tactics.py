@@ -151,9 +151,11 @@ class TacticalCombatState:
         if p1 is None:
             return False
 
-        # 1. Heartbeat 2.99 Pin Kickout Timing!
+        # 1. Heartbeat 2.99 Pin Kickout Timing (authoritative fallback only when sim_grapple.NEEDLE_ESCAPE is off)
+        import sim_grapple as _sg
         pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
-        if pin is not None and pin.kind == "pin" and getattr(pin, "defender", None) is p1:
+        pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
+        if not getattr(_sg, "NEEDLE_ESCAPE", True) and pin is not None and pin.kind == "pin" and pin_vic is p1:
             if action in ("A", "B", "X", "Y", "FIN", "PUNCH", "KICK", "GRAPPLE", "RUN", "FINISHER") and self.pin_lockout <= 0.0:
                 dist = abs(self.pin_needle - 0.50)
                 if dist <= 0.038:
@@ -210,10 +212,10 @@ class TacticalCombatState:
                 # Showman/Giant active comeback reduces stun & shrugs off light strikes!
                 if self.comeback_timer.get(wid, 0.0) > 0.0:
                     ck = self.comeback_kind.get(wid, "")
-                    if ck == "showman" and str(getattr(w, "state", "")) == "hit":
+                    if ck in ("showman", "giant") and str(getattr(w, "state", "")) == "hit":
                         w.state = "idle"
-                        w.damage = prev_d + delta * 0.25
-                        self._flash("NO-SELL!!", (255, 224, 68), 0.65)
+                        w.damage = prev_d + delta * (0.25 if ck == "showman" else 0.35)
+                        self._flash("JUGGERNAUT ARMOR!!" if ck == "giant" else "NO-SELL!!", (255, 224, 68), 0.65)
                 opp = self._nearest_opp(w, sim)
                 mv_nm = str(getattr(opp, "live_strike_id", "") or getattr(opp, "state", "")) if opp else ""
                 for it in getattr(sim.match, "interactions", ()):
@@ -222,6 +224,12 @@ class TacticalCombatState:
                 zone = _classify_limb(mv_nm, str(getattr(w, "hit_zone", "")))
                 lb = self.get_limbs(w)
                 lb[zone] = min(100.0, lb[zone] + delta * 1.45)
+            # Sync with authoritative Wrestler limb_head / limb_torso / limb_legs so HUD never diverges!
+            lb_sync = self.get_limbs(w)
+            if hasattr(w, "limb_head"):
+                lb_sync["head"] = max(lb_sync["head"], float(getattr(w, "limb_head", 0.0)))
+                lb_sync["body"] = max(lb_sync["body"], float(getattr(w, "limb_torso", 0.0)))
+                lb_sync["legs"] = max(lb_sync["legs"], float(getattr(w, "limb_legs", 0.0)))
             self.prev_dmg[wid] = float(getattr(w, "damage", 0.0))
 
             if self.comeback_timer.get(wid, 0.0) > 0.0:
@@ -233,9 +241,11 @@ class TacticalCombatState:
         if in_tie:
             self.tie_phase = (self.tie_phase + dt * 1.65) % 1.0
 
-        # 3. Heartbeat 2.99 Pin Kickout Needle (scales tighter with damage + body limb wear!)
+        # 3. Heartbeat 2.99 Pin Kickout Needle (only active when sim_grapple.NEEDLE_ESCAPE is off)
+        import sim_grapple as _sg
         pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
-        if pin is not None and pin.kind == "pin" and p1 is not None and getattr(pin, "defender", None) is p1:
+        pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
+        if not getattr(_sg, "NEEDLE_ESCAPE", True) and pin is not None and pin.kind == "pin" and p1 is not None and pin_vic is p1:
             dmg = float(getattr(p1, "damage", 0.0))
             body_w = self.get_limbs(p1)["body"]
             self.pin_zone_half = max(0.065, 0.20 - (dmg / 100.0) * 0.095 - (body_w / 100.0) * 0.035)
@@ -340,8 +350,11 @@ class TacticalCombatState:
         started = pst in ("punch", "kick") and pst != self.p1_prev_state
         self.p1_prev_state = pst
         rng = getattr(getattr(sim, "match", None), "rng", None)
+        ad_rev = getattr(getattr(sim, "action_director", None), "reversals", None)
         for w in getattr(sim, "wrestlers", ()):
             if getattr(w, "control", "") != "CPU" or getattr(w, "role", "active") != "active":
+                continue
+            if ad_rev is not None and hasattr(ad_rev, "is_window_active") and ad_rev.is_window_active(w):
                 continue
             p = float(getattr(w, "diff_counter", 0.0))
             if p <= 0.0:
@@ -397,8 +410,10 @@ def draw_tactical_hud(overlay: pygame.Surface, sim, now: float) -> None:
     W, H = overlay.get_size()
 
     # 1. Compact H / B / L Limb Health micro-bars tucked cleanly beneath the 3-bar P1 & CPU nameplates
+    # (Hidden in Royal Rumble where 5 compact side cards occupy the top corners.)
+    mm_mode = str(getattr(sim, "match_mode", ""))
     act = [w for w in getattr(sim, "wrestlers", ()) if getattr(w, "role", "active") == "active"]
-    if len(act) >= 2:
+    if mm_mode != "ROYAL RUMBLE" and len(act) >= 2:
         for idx, (w, left) in enumerate(((act[0], True), (act[1], False))):
             lb = st.get_limbs(w)
             px = int(20 * u) if left else W - int(20 * u) - int(226 * u)
@@ -428,10 +443,18 @@ def draw_tactical_hud(overlay: pygame.Surface, sim, now: float) -> None:
 
     # 3. Lock-Up Timing Bar removed (keep pure MASH tug-of-war in hud3d._lockup!)
 
-    # 4. Heartbeat "2.99" Pin Kickout Timing Bar (when P1 is pinned!)
+    # 4. Heartbeat "2.99" Pin Kickout Timing Bar (when P1 is pinned & needle escape isn't already showing!)
+    import sim_grapple as _SG_TAC
     pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
     p1 = next((w for w in getattr(sim, "wrestlers", ()) if getattr(w, "control", "") == "P1"), None)
-    if pin is not None and pin.kind == "pin" and p1 is not None and getattr(pin, "defender", None) is p1:
+    pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
+    if (
+        pin is not None
+        and pin.kind == "pin"
+        and p1 is not None
+        and pin_vic is p1
+        and not getattr(_SG_TAC, "NEEDLE_ESCAPE", False)
+    ):
         bw, bh = int(380 * u), int(30 * u)
         bx, by = W // 2 - bw // 2, H - int(118 * u)
         UI.panel(overlay, (bx - 10, by - 26, bw + 20, bh + 38), alpha=232, radius=10, edge=UI.GOLD, top_rule=UI.RED)

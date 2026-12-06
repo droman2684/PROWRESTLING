@@ -83,6 +83,16 @@ class Match3D:
                  sprites=spr, live=SB.take_live())
         counts = pygame.Surface((1280, 720), pygame.SRCALPHA)
         drew = SB.draw_count_overlay(counts, sim, self.director.cam)
+        import time as _time
+        from render3d import hud3d
+        hud3d.draw(counts, sim, _time.perf_counter())
+        drew = True
+        comm = getattr(sim, "commentary", None)
+        if comm is not None and hasattr(comm, "draw_3d"):
+            comm.draw_3d(counts)
+        atmo = getattr(sim, "atmosphere", None)
+        if atmo is not None and hasattr(atmo, "draw_chant_3d"):
+            atmo.draw_chant_3d(counts)
         if overlay_drawn:
             counts.blit(self.overlay, (0, 0))
             drew = True

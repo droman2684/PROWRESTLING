@@ -70,18 +70,20 @@ TITLE_DEFS: dict[str, dict[str, str]] = {
     "tag":   {"id": "tag",   "name": "WORLD TAG TEAM CHAMPIONSHIP",    "short": "WORLD TAG TEAM TITLES"},
 }
 
-BOOKABLE_MODES: tuple[str, ...] = ("singles", "tag", "cage", "hiac", "lms", "fca", "tables", "rumble")
+BOOKABLE_MODES: tuple[str, ...] = ("singles", "tag", "cage", "lms", "fca", "tables", "hiac", "ladder", "nodq", "rumble")
 MODE_LABELS: dict[str, str] = {
     "singles": "SINGLES",
+    "nodq":    "NO DQ / EXTREME",
     "tag":     "TAG TEAM",
     "cage":    "STEEL CAGE",
     "lms":     "LAST MAN STANDING",
     "fca":     "FALLS COUNT ANYWHERE",
     "hiac":    "HELL IN A CELL",
+    "ladder":  "LADDER MATCH",
     "tables":  "TABLES MATCH",
     "rumble":  "20-MAN ROYAL RUMBLE",
 }
-SINGLES_TITLE_MODES: frozenset[str] = frozenset({"singles", "cage", "hiac", "lms", "fca", "tables"})
+SINGLES_TITLE_MODES: frozenset[str] = frozenset({"singles", "nodq", "cage", "hiac", "ladder", "lms", "fca", "tables"})
 TAG_TITLE_MODES: frozenset[str] = frozenset({"tag"})
 
 DEFAULT_ALIGNMENTS: dict[str, str] = {
@@ -453,6 +455,15 @@ class FederationState:
             self.ppv_ring_overrides[str(m)] = ring_id
             if self.is_ppv and self.month == m:
                 self.ring_theme = ring_id
+
+    def cycle_ppv_ring(self, month: int, step: int = 1) -> str:
+        """Cycle the promotion ring override for `month` across VALID_RING_IDS."""
+        m = max(1, min(12, int(month)))
+        cur = self.ppv_ring_for(m)
+        idx = VALID_RING_IDS.index(cur) if cur in VALID_RING_IDS else 0
+        nxt = VALID_RING_IDS[(idx + int(step)) % len(VALID_RING_IDS)]
+        self.set_ppv_ring(m, nxt)
+        return nxt
 
     def show_name(self) -> str:
         if self.is_ppv:

@@ -96,7 +96,7 @@ def _display_ready() -> bool:
 def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles", rumble_size: int = 20,
                ai_difficulty: str = "NORMAL", p1_partner: str | None = None, p2_partner: str | None = None,
                rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
-               rumble_max_active: int = 5, cpu_only: bool = False):
+               rumble_max_active: int = 5, cpu_only: bool = False, custom_rules=None):
     import main
     from ai_brain import normalize_difficulty
     import feel_profile
@@ -124,6 +124,16 @@ def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles
     sim.match.ai_difficulty = diff
     if MODES.get(mode) == "STEEL CAGE":
         sim.rules.win_cage_escape = True          # classic cage: pin him or climb out over the top
+    elif MODES.get(mode) == "NO DQ":
+        sim.rules.dq_enabled = False
+        sim.rules.countout_enabled = False
+    if custom_rules is not None:
+        from match_rules import MatchRules
+        sim.rules = MatchRules.from_dict(custom_rules)
+        sim.match.rules = sim.rules
+        if sim.rules.starting_momentum > 0.0:
+            for _w in sim.wrestlers:
+                _w.momentum = max(float(getattr(_w, "momentum", 0.0)), float(sim.rules.starting_momentum))
     import match_modes3d as M3D
     M3D.attach_mode3d(sim)
     import difficulty3d
@@ -219,6 +229,13 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
     ctx = moderngl.create_context()
     sim, sfx = make_match(p1, p2, seed, headless=False, mode=mode, rumble_size=rumble_size,
                           ai_difficulty=ai_difficulty, p1_partner=p1_partner, p2_partner=p2_partner, cpu_only=cpu_p1)
+    import audio3d as _A3
+    _A3.apply(sfx)
+    import crowd3d as _C3
+    sim._crowd3d = _C3.CrowdMood(sfx)
+    import prototype as _PR
+    _PR.LIVE_CROWD_AUDIO = True
+    _PR.set_live_crowd_bed(sfx, True)
     if cpu_p1:
         for w in sim.wrestlers:
             if w.control == "P1":
@@ -294,7 +311,12 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
             director.update(DT, SB.focus_points(sim))
             acc -= DT
         from render3d import feel as _feel
-        r.excite = min(1.0, 0.3 + sum(w.damage for w in sim.wrestlers[:2]) / 160.0 + 0.5 * _feel.crowd_excite())
+        excite_val = min(1.0, 0.3 + sum(w.damage for w in sim.wrestlers[:2]) / 160.0 + 0.5 * _feel.crowd_excite())
+        _cm = getattr(sim, "_crowd3d", None)
+        if _cm is not None:
+            excite_val = _cm.update(sim, sfx, dt, excite_val + _cm.heat_baseline(sim))
+        r.excite = excite_val
+        sfx.update(dt, crowd_excitement=excite_val)
         cage, props = SB.scene_props(sim)
         acts, spr = SB.scene(sim, director.cam)
         r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props, sprites=spr,
@@ -305,6 +327,12 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
             from render3d import hud3d
             hud3d.draw(overlay, sim, time.perf_counter())
             drew = True
+        comm = getattr(sim, "commentary", None)
+        if comm is not None and hasattr(comm, "draw_3d"):
+            drew = comm.draw_3d(overlay) or drew
+        atmo = getattr(sim, "atmosphere", None)
+        if atmo is not None and hasattr(atmo, "draw_chant_3d"):
+            drew = atmo.draw_chant_3d(overlay) or drew
         drew = SB.draw_result_overlay(overlay, sim) or drew
         if show_hud:
             SB.draw_hud_bars(overlay, sim)

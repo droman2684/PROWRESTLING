@@ -105,6 +105,13 @@ def _resolve_legend_id(raw: Any, valid_pool: list[str]) -> Optional[str]:
         "tito santana": "tito", "el matador": "tito",
         "honky tonk man": "honky", "honky tonk": "honky",
         "vader": "vader", "big van vader": "vader",
+        "jim neidhart": "anvil", "the anvil": "anvil", "neidhart": "anvil",
+        "irwin r schyster": "irs", "i r s": "irs", "mike rotunda": "irs",
+        "ric flair": "flair", "nature boy": "flair", "sting": "sting",
+        "jake roberts": "jake", "jake the snake": "jake",
+        "british bulldog": "bulldog", "davey boy smith": "bulldog",
+        "earthquake": "earthquake", "sid justice": "sid", "psycho sid": "sid",
+        "diesel": "diesel", "kevin nash": "diesel", "tatanka": "tatanka",
     }
     if norm in aliases and aliases[norm] in valid_pool:
         return aliases[norm]
@@ -158,8 +165,8 @@ def build_booker_prompt(fed_state: FED.FederationState, user_prompt: str) -> str
         "CURRENT CARD (do NOT modify PLAYED-LOCKED slots):\n  " + "\n  ".join(card_lines) + "\n"
         "ACTIVE RIVALRIES: " + ("; ".join(riv_lines) if riv_lines else "none") + "\n"
         "ACTIVE TAG TEAMS: " + ("; ".join(team_lines) if team_lines else "none") + "\n"
-        "VALID MODES: singles, tag, cage, lms, fca, tables, rumble\n"
-        "VALID TITLES: null, world, ic, tag (tag ONLY for mode=tag; world/ic ONLY for singles/cage/lms/fca/tables; champion must be in the match)\n"
+        "VALID MODES: singles, nodq, tag, cage, hiac, ladder, lms, fca, tables, rumble\n"
+        "VALID TITLES: null, world, ic, tag (tag ONLY for mode=tag; world/ic ONLY for singles/nodq/cage/hiac/ladder/lms/fca/tables; champion must be in the match)\n"
         "VALID PRE_ANGLES: none, staredown, callout, ambush\n"
         "VALID POST_ANGLES: none, handshake, beatdown, run_in\n"
         "PPV MONTHS: 1=Royal Rumble, 2=Elimination Chamber, 3=WrestleMania, 4=Spring Stampede, 5=King of the Ring, "

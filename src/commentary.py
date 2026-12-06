@@ -337,3 +337,37 @@ class CommentaryEngine:
         self._pill_cache = (ck, pill, (bx, by))
         pill.set_alpha(alpha)
         surf.blit(pill, (bx, by))
+
+    def draw_3d(self, surf: pygame.Surface, y_bottom: int | None = None) -> bool:
+        """Broadcast lower-third commentary ticker rendered in studio_ui style for the 3D overlay."""
+        if not self.enabled or self.current is None or self.timer <= 0.0:
+            return False
+        from render3d import studio_ui as UI
+        u = UI.scale(surf)
+        W, H = surf.get_size()
+        yb = int(y_bottom) if y_bottom is not None else (H - int(54 * u))
+        alpha = max(0, min(255, int(255 * min(1.0, self.timer / 0.28))))
+        spk = str(self.current.speaker or "GORILLA").upper()
+        txt = str(self.current.text or "")
+        is_gorilla = (spk == "GORILLA")
+        badge_col = UI.GOLD if is_gorilla else UI.CRIMSON
+        badge_fg = (12, 12, 16) if is_gorilla else UI.WHITE
+
+        fs = max(11, int(13 * u))
+        spk_fs = max(10, int(11 * u))
+        max_txt_w = int(W * 0.64)
+        while len(txt) > 16 and UI.text_w(txt, fs, "Bold") > max_txt_w:
+            txt = txt[:-4].rstrip() + "..."
+        badge_w = max(int(86 * u), UI.text_w(spk, spk_fs, "ExtraBold") + int(22 * u))
+        bar_w = min(int(W * 0.78), badge_w + UI.text_w(txt, fs, "Bold") + int(34 * u))
+        bar_h = max(24, int(30 * u))
+
+        pill = pygame.Surface((bar_w, bar_h), pygame.SRCALPHA)
+        pygame.draw.rect(pill, (12, 14, 22, 226), (0, 0, bar_w, bar_h), border_radius=int(6 * u))
+        pygame.draw.rect(pill, (*badge_col, 255), (0, 0, badge_w, bar_h), border_radius=int(6 * u))
+        pygame.draw.rect(pill, (*badge_col, 255), (0, 0, bar_w, bar_h), 1, border_radius=int(6 * u))
+        UI.text(pill, badge_w // 2, bar_h // 2, spk, spk_fs, badge_fg, "ExtraBold", anchor="center", shadow=False)
+        UI.text(pill, badge_w + int(12 * u), bar_h // 2, txt, fs, UI.WHITE, "Bold", anchor="midleft", shadow=False)
+        pill.set_alpha(alpha)
+        surf.blit(pill, (W // 2 - bar_w // 2, yb - bar_h))
+        return True
