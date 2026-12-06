@@ -150,6 +150,70 @@ class ImpactVFXManager:
                 kind="dust",
             ))
 
+    def spawn_wood_splinters(self, world_pos: Tuple[float, float, float]) -> None:
+        """AAA-3: Announce table / wooden table shatter splinters & dust cloud."""
+        x, y, z = float(world_pos[0]), float(world_pos[1]), float(world_pos[2])
+        self.spawn_slam_dust((x, y, z), heavy=True)
+        for _ in range(22):
+            ang = self._rng.uniform(0.0, 2.0 * math.pi)
+            spd = self._rng.uniform(55.0, 165.0)
+            self.particles.append(_Particle(
+                x=x + self._rng.uniform(-12.0, 12.0),
+                y=y + self._rng.uniform(-12.0, 12.0),
+                z=z + self._rng.uniform(4.0, 16.0),
+                vx=math.cos(ang) * spd,
+                vy=math.sin(ang) * spd,
+                vz=self._rng.uniform(65.0, 170.0),
+                age=0.0, life=self._rng.uniform(0.45, 0.85),
+                size=self._rng.uniform(3.0, 6.0),
+                color=(188, 134, 72) if self._rng.random() < 0.7 else (126, 84, 42),
+                gravity=390.0, kind="splinter",
+            ))
+
+    def spawn_stage_pyro(self, world_pos: Tuple[float, float, float], color=(255, 198, 72), count: int = 36) -> None:
+        """AAA-3: Stage entrance pyro fountains & golden sparks rendered depth-tested in 3D."""
+        x, y, z = float(world_pos[0]), float(world_pos[1]), float(world_pos[2])
+        for _ in range(int(count)):
+            ang = self._rng.uniform(0.0, 2.0 * math.pi)
+            spd = self._rng.uniform(14.0, 62.0)
+            self.particles.append(_Particle(
+                x=x + self._rng.uniform(-6.0, 6.0),
+                y=y + self._rng.uniform(-6.0, 6.0),
+                z=z,
+                vx=math.cos(ang) * spd,
+                vy=math.sin(ang) * spd,
+                vz=self._rng.uniform(120.0, 260.0),
+                age=0.0, life=self._rng.uniform(0.45, 0.95),
+                size=self._rng.uniform(3.2, 6.4),
+                color=color if self._rng.random() < 0.75 else (255, 248, 224),
+                gravity=210.0, kind="pyro",
+            ))
+
+    def gpu_particle_rows(self):
+        """Export active 3D particles as (N, 8) float32 rows: (x, y, z, size_in, r, g, b, alpha)
+        for depth-tested GPU billboard rendering inside WrestlingRenderer."""
+        import numpy as np
+        if not self.particles:
+            return np.zeros((0, 8), dtype=np.float32)
+        rows = []
+        for p in self.particles:
+            k = max(0.0, min(1.0, p.age / max(1e-4, p.life)))
+            a = (0.72 if p.kind == "dust" else 0.95) * (1.0 - k)
+            if a <= 0.02:
+                continue
+            sz = p.size * (1.2 + 0.8 * k if p.kind == "dust" else (1.0 - 0.35 * k))
+            emissive = 2.2 if p.kind == "pyro" else 1.0
+            rows.append((
+                p.x, p.y, p.z, sz,
+                p.color[0] / 255.0 * emissive,
+                p.color[1] / 255.0 * emissive,
+                p.color[2] / 255.0 * emissive,
+                a,
+            ))
+        if not rows:
+            return np.zeros((0, 8), dtype=np.float32)
+        return np.asarray(rows, dtype=np.float32)
+
     def update(self, dt: float) -> None:
         dt = max(0.0, float(dt))
         alive_p: List[_Particle] = []

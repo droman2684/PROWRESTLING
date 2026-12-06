@@ -128,6 +128,8 @@ class Camera:
     azimuth_deg: float = -62.0        # direction the camera sits, measured from +x (ccw)
     elevation_deg: float = 40.0
     half_height: float = 150.0        # ortho half-height in inches (zoom)
+    projection: str = "ortho"         # "ortho" (classic broadcast) | "perspective" (telephoto TV lens)
+    fov_deg: float = 30.0             # perspective vertical FOV (28-34 deg telephoto sports broadcast)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -550,10 +552,19 @@ STATIC_VERT = """
 in vec3 in_pos; in vec3 in_norm; in vec3 in_col; in vec2 in_uv; in float in_tex;
 out vec3 v_world; out vec3 v_norm; out vec3 v_col; out vec4 v_shadow; out vec2 v_uv; out float v_tex;
 uniform mat4 u_vp; uniform mat4 u_light_vp;
+uniform vec4 u_mat_impact;     // (ix, iy, depth_in, radius_in) spring canvas depression on heavy slams
 void main() {
-    v_world = in_pos; v_norm = in_norm; v_col = in_col; v_uv = in_uv; v_tex = in_tex;
-    v_shadow = u_light_vp * vec4(in_pos, 1.0);
-    gl_Position = u_vp * vec4(in_pos, 1.0);
+    vec3 p = in_pos;
+    if (int(in_tex + 0.5) == 1 && abs(u_mat_impact.z) > 0.005) {
+        float d = length(p.xy - u_mat_impact.xy);
+        float w = exp(-(d * d) / max(1.0, u_mat_impact.w * u_mat_impact.w));
+        // Keep ring edges bolted down while bowing the interior mat canvas
+        float edge = clamp((118.0 - max(abs(p.x), abs(p.y))) / 28.0, 0.0, 1.0);
+        p.z -= u_mat_impact.z * w * edge;
+    }
+    v_world = p; v_norm = in_norm; v_col = in_col; v_uv = in_uv; v_tex = in_tex;
+    v_shadow = u_light_vp * vec4(p, 1.0);
+    gl_Position = u_vp * vec4(p, 1.0);
 }
 """
 
@@ -667,7 +678,7 @@ CROWD_VERT = """
 #version 330
 in vec2 in_corner;
 in vec3 in_base; in float in_facing; in float in_variant; in float in_phase; in float in_scale; in float in_mode;
-out vec2 v_uv;
+out vec2 v_uv; out float v_flash; out vec2 v_local;
 uniform mat4 u_vp;
 uniform vec3 u_right; uniform vec3 u_up;
 uniform float u_view_face;   // facing angle that looks straight at the camera
@@ -689,6 +700,12 @@ void main() {
         pose_i = (active > 0.5 && sin(u_time * clap_rate * 6.28318 + in_phase) > 0.0) ? 1.0 : 0.0;
         if (u_excite > 0.85 && fract(in_phase * 5.3) < (u_excite - 0.85) * 4.0) { pose_i = 2.0; }
     }
+    // AAA-3: Classic 1990s arena camera flashbulb storm intensifying with crowd excitement!
+    float bucket = floor(u_time * 9.0 + in_phase * 13.7);
+    float h = fract(sin(bucket * 91.3458 + in_phase * 47.11) * 47453.5453);
+    float thresh = mix(0.9965, 0.978, clamp(u_excite, 0.0, 1.0));
+    v_flash = (h > thresh) ? (1.0 - fract(u_time * 9.0 + in_phase * 13.7)) : 0.0;
+    v_local = in_corner;
     float row = in_variant * u_poses + pose_i;
     vec3 p = in_base + vec3(0.0, 0.0, bob)
            + u_right * (in_corner.x - 0.5) * u_cell_in.x * in_scale
@@ -732,6 +749,7 @@ uniform float u_quant;         // 0 = continuous; >0 = color levels per channel 
 uniform float u_sat;           // post saturation boost
 uniform float u_contrast;      // post contrast boost
 uniform float u_vignette;      // subtle broadcast arena edge vignette
+uniform float u_bloom;         // 0..1 HDR broadcast bloom glow strength (pyro, lights, flashbulbs)
 void main() {
     vec2 uv = v_uv;
     if (u_pixel_h > 1.0) {
@@ -741,6 +759,21 @@ void main() {
     }
     vec4 s = texture(u_tex, uv);
     vec3 c = s.rgb;
+    if (u_bloom > 0.005) {
+        // Kawase-inspired 8-tap HDR bright-pass bloom halo for spotlights, Titantron, pyro & flashbulbs
+        vec2 px = 1.0 / max(vec2(1.0), u_res);
+        vec3 bsum = vec3(0.0);
+        vec2 offs[8] = vec2[8](
+            vec2(-2.5, -2.5), vec2(2.5, -2.5), vec2(-2.5, 2.5), vec2(2.5, 2.5),
+            vec2(-5.5, 0.0), vec2(5.5, 0.0), vec2(0.0, -5.5), vec2(0.0, 5.5)
+        );
+        for (int i = 0; i < 8; i++) {
+            vec3 smp = texture(u_tex, clamp(uv + offs[i] * px, vec2(0.001), vec2(0.999))).rgb;
+            float hi = max(max(smp.r, smp.g), smp.b);
+            bsum += smp * smoothstep(0.82, 1.35, hi);
+        }
+        c += (bsum * 0.125) * u_bloom;
+    }
     if (abs(u_contrast - 1.0) > 0.005) {
         c = clamp((c - 0.5) * u_contrast + 0.5, 0.0, 1.0);
     }
@@ -761,7 +794,7 @@ void main() {
         float vig = smoothstep(0.38, 0.95, dot(d, d));
         c *= 1.0 - u_vignette * vig;
     }
-    frag = vec4(c, s.a);
+    frag = vec4(clamp(c, 0.0, 1.0), s.a);
 }
 """
 
@@ -791,14 +824,46 @@ VISUAL_STYLES: dict[str, dict] = {
 
 CROWD_FRAG = """
 #version 330
-in vec2 v_uv;
+in vec2 v_uv; in float v_flash; in vec2 v_local;
 out vec4 frag;
 uniform sampler2D u_atlas;
 uniform float u_house;       // house-light level for the seats
 void main() {
     vec4 c = texture(u_atlas, v_uv);
     if (c.a < 0.5) discard;
-    frag = vec4(c.rgb * u_house, 1.0);
+    vec3 outc = c.rgb * u_house;
+    if (v_flash > 0.05) {
+        float d = length((v_local - vec2(0.5, 0.68)) * vec2(1.0, 1.4));
+        float bulb = exp(-d * d * 26.0) * v_flash;
+        outc += vec3(1.65, 1.62, 1.55) * bulb;
+    }
+    frag = vec4(outc, 1.0);
+}
+"""
+
+VFX_VERT = """
+#version 330
+in vec2 in_corner;
+in vec3 in_pos; in float in_size; in vec4 in_col;
+out vec2 v_loc; out vec4 v_col;
+uniform mat4 u_vp; uniform vec3 u_right; uniform vec3 u_up;
+void main() {
+    vec3 p = in_pos + u_right * ((in_corner.x - 0.5) * in_size) + u_up * ((in_corner.y - 0.5) * in_size);
+    v_loc = in_corner - 0.5;
+    v_col = in_col;
+    gl_Position = u_vp * vec4(p, 1.0);
+}
+"""
+
+VFX_FRAG = """
+#version 330
+in vec2 v_loc; in vec4 v_col;
+out vec4 frag;
+void main() {
+    float r2 = dot(v_loc, v_loc) * 4.0;
+    if (r2 > 1.0) discard;
+    float soft = (1.0 - r2);
+    frag = vec4(v_col.rgb, v_col.a * soft * soft);
 }
 """
 
@@ -832,9 +897,27 @@ def ortho(half_w, half_h, near, far) -> np.ndarray:
     return M
 
 
+def perspective(fov_deg: float, aspect: float, near: float, far: float) -> np.ndarray:
+    f = 1.0 / math.tan(math.radians(fov_deg) * 0.5)
+    M = np.zeros((4, 4), dtype=float)
+    M[0, 0] = f / max(1e-4, aspect)
+    M[1, 1] = f
+    M[2, 2] = (far + near) / (near - far)
+    M[2, 3] = (2.0 * far * near) / (near - far)
+    M[3, 2] = -1.0
+    return M
+
+
 def camera_matrices(cam: Camera, aspect: float):
     az, el = math.radians(cam.azimuth_deg), math.radians(cam.elevation_deg)
     to_cam = np.array((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)))
+    if getattr(cam, "projection", "ortho") == "perspective":
+        fov = max(18.0, min(60.0, float(getattr(cam, "fov_deg", 30.0))))
+        dist = cam.half_height / math.tan(math.radians(fov * 0.5))
+        eye = np.asarray(cam.target, float) + to_cam * dist
+        view = look_at(eye, cam.target)
+        proj = perspective(fov, aspect, max(12.0, dist * 0.05), dist + 4000.0)
+        return proj @ view, to_cam
     dist = 3000.0
     eye = np.asarray(cam.target, float) + to_cam * dist
     view = look_at(eye, cam.target)
@@ -957,8 +1040,25 @@ class WrestlingRenderer:
         self.builds.get_or_load("referee")
 
         self.prog_crowd = ctx.program(vertex_shader=CROWD_VERT, fragment_shader=CROWD_FRAG)
+        self.prog_vfx = ctx.program(vertex_shader=VFX_VERT, fragment_shader=VFX_FRAG)
         self.prog_overlay = ctx.program(vertex_shader=OVERLAY_VERT, fragment_shader=OVERLAY_FRAG)
         self.prog_post = ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
+        vfx_corners = np.array([(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)], dtype="f4")
+        self._vfx_corner_vbo = ctx.buffer(vfx_corners.tobytes())
+        self._vfx_inst_vbo = ctx.buffer(reserve=512 * 8 * 4, dynamic=True)
+        self._vfx_vao = ctx.vertex_array(
+            self.prog_vfx,
+            [
+                (self._vfx_corner_vbo, "2f", "in_corner"),
+                (self._vfx_inst_vbo, "3f 1f 4f /i", "in_pos", "in_size", "in_col"),
+            ],
+        )
+        self.hdr_bloom = True
+        self.house_light = 0.80
+        self._mat_impact_xy = (0.0, 0.0)
+        self._mat_impact_depth = 0.0
+        self._mat_impact_vel = 0.0
+        self._mat_impact_rad = 36.0
         quad = np.array([(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)], dtype="f4")
         quad_buf = ctx.buffer(quad.tobytes())
         self._overlay_vao = ctx.vertex_array(self.prog_overlay, [(quad_buf, "2f", "in_pos")])
@@ -1116,11 +1216,21 @@ class WrestlingRenderer:
                 except Exception:
                     pass
         self.size = size
-        self._msaa_col = self.ctx.renderbuffer(size, 4, samples=self.samples)
-        self._msaa_dep = self.ctx.depth_renderbuffer(size, samples=self.samples)
-        self.msaa_fbo = self.ctx.framebuffer(color_attachments=[self._msaa_col], depth_attachment=self._msaa_dep)
-        self.color_tex = self.ctx.texture(size, 4)
-        self.resolve_fbo = self.ctx.framebuffer(color_attachments=[self.color_tex])
+        # AAA-3: HDR RGBA16F render targets with graceful fallback to 8-bit on older drivers
+        try:
+            self._msaa_col = self.ctx.renderbuffer(size, 4, samples=self.samples, dtype="f2")
+            self._msaa_dep = self.ctx.depth_renderbuffer(size, samples=self.samples)
+            self.msaa_fbo = self.ctx.framebuffer(color_attachments=[self._msaa_col], depth_attachment=self._msaa_dep)
+            self.color_tex = self.ctx.texture(size, 4, dtype="f2")
+            self.resolve_fbo = self.ctx.framebuffer(color_attachments=[self.color_tex])
+            self.hdr_active = True
+        except Exception:
+            self._msaa_col = self.ctx.renderbuffer(size, 4, samples=self.samples)
+            self._msaa_dep = self.ctx.depth_renderbuffer(size, samples=self.samples)
+            self.msaa_fbo = self.ctx.framebuffer(color_attachments=[self._msaa_col], depth_attachment=self._msaa_dep)
+            self.color_tex = self.ctx.texture(size, 4)
+            self.resolve_fbo = self.ctx.framebuffer(color_attachments=[self.color_tex])
+            self.hdr_active = False
         self.post_tex = self.ctx.texture(size, 4)
         self.post_fbo = self.ctx.framebuffer(color_attachments=[self.post_tex])
 
@@ -1161,9 +1271,23 @@ class WrestlingRenderer:
         prog["u_dq_real"].write(dq_r.astype("f4").tobytes())
         prog["u_dq_dual"].write(dq_d.astype("f4").tobytes())
 
+    def trigger_mat_impact(self, x: float, y: float, strength: float = 2.6, radius: float = 42.0) -> None:
+        """AAA-3: Trigger a damped spring depression in the ring canvas under a slam/dive landing."""
+        self._mat_impact_xy = (float(x), float(y))
+        self._mat_impact_depth = max(self._mat_impact_depth, min(5.5, float(strength)))
+        self._mat_impact_vel = 14.0
+        self._mat_impact_rad = max(18.0, float(radius))
+
     def update(self, dt: float) -> None:
-        """Advance world animation (ropes, crowd clock). Call at the sim tick rate."""
+        """Advance world animation (ropes, canvas spring bounce, crowd clock). Call at the sim tick rate."""
         self.ropes.update(dt)
+        if abs(self._mat_impact_depth) > 1e-3 or abs(self._mat_impact_vel) > 1e-3:
+            acc = -260.0 * self._mat_impact_depth - 14.0 * self._mat_impact_vel
+            self._mat_impact_vel += acc * dt
+            self._mat_impact_depth += self._mat_impact_vel * dt
+            if abs(self._mat_impact_depth) < 1e-3 and abs(self._mat_impact_vel) < 0.05:
+                self._mat_impact_depth = 0.0
+                self._mat_impact_vel = 0.0
         self.time += dt
 
     def _props_vao(self, props):
@@ -1310,7 +1434,10 @@ class WrestlingRenderer:
         ctx = self.ctx
         aspect = self.size[0] / self.size[1]
         vp, to_cam = camera_matrices(cam, aspect)
-        light_vp = self._light_vp((0.0, 0.0, arena.MAT_H))
+        # AAA-3: Shadow frustum tracks camera target softly so ringside brawls cast crisp shadows too
+        sh_cx = max(-110.0, min(110.0, float(cam.target[0]) * 0.35))
+        sh_cy = max(-110.0, min(110.0, float(cam.target[1]) * 0.35))
+        light_vp = self._light_vp((sh_cx, sh_cy, arena.MAT_H))
 
         solved = []
         for a in actors:
@@ -1367,6 +1494,10 @@ class WrestlingRenderer:
         if draw_world:
             ps = self.prog_static
             ps["u_spot_r"].value = RS.BARRICADE_DIST
+            ps["u_mat_impact"].value = (
+                float(self._mat_impact_xy[0]), float(self._mat_impact_xy[1]),
+                float(self._mat_impact_depth), float(self._mat_impact_rad),
+            )
             self.tex_mat.use(location=2)
             self.tex_apron.use(location=3)
             self.tex_banner.use(location=4)
@@ -1459,6 +1590,8 @@ class WrestlingRenderer:
                             style=style_cfg)
         if sprites:
             self._draw_sprites(cam, vp, sprites)
+        if draw_world:
+            self._draw_vfx(cam, vp, to_cam)
 
         # 2b. Ink outlines (inverted hull): back faces pushed out along the normals, drawn dark.
         if self.outline_in > 0.0 and solved:
@@ -1477,9 +1610,10 @@ class WrestlingRenderer:
             ctx.cull_face = "back"
             ctx.disable(moderngl.CULL_FACE)
 
-        # 3. Resolve (+ optional video-game post-processing pass when visual_style != "standard")
-        if self.visual_style == "standard" or not draw_world:
-            ctx.copy_framebuffer(target or self.resolve_fbo, self.msaa_fbo)
+        # 3. Resolve (+ HDR bloom / post-processing pass)
+        use_post = (self.visual_style != "standard" or (self.hdr_bloom and draw_world))
+        if not use_post or not draw_world:
+            ctx.copy_framebuffer(target or self.post_fbo, self.msaa_fbo)
         else:
             ctx.copy_framebuffer(self.resolve_fbo, self.msaa_fbo)
             dest = target if target is not None else self.post_fbo
@@ -1501,10 +1635,41 @@ class WrestlingRenderer:
             pp["u_sat"].value = float(style_cfg.get("post_sat", 1.0))
             pp["u_contrast"].value = float(style_cfg.get("post_contrast", 1.0))
             pp["u_vignette"].value = float(style_cfg.get("vignette", 0.0))
+            pp["u_bloom"].value = 0.28 if self.hdr_bloom else 0.0
             self._post_vao.render(moderngl.TRIANGLES)
             ctx.enable(moderngl.DEPTH_TEST)
-            if target is None:
-                ctx.copy_framebuffer(self.resolve_fbo, self.post_fbo)
+
+    def _draw_vfx(self, cam, vp, to_cam) -> None:
+        """AAA-3: Render depth-tested 3D particles (sweat, dust, wood splinters, stage pyro) in MSAA pass."""
+        try:
+            from render3d.impact_vfx import global_vfx
+            rows = global_vfx().gpu_particle_rows()
+        except Exception:
+            return
+        n = len(rows)
+        if n <= 0:
+            return
+        if n > 512:
+            rows = rows[:512]
+            n = 512
+        self._vfx_inst_vbo.write(rows.tobytes())
+        f = -np.asarray(to_cam, float)
+        right = np.cross(f, (0.0, 0.0, 1.0))
+        rn = float(np.linalg.norm(right)) or 1.0
+        right /= rn
+        up = np.cross(right, f)
+        pv = self.prog_vfx
+        pv["u_vp"].write(_gl(vp))
+        pv["u_right"].value = tuple(float(v) for v in right)
+        pv["u_up"].value = tuple(float(v) for v in up)
+        ctx = self.ctx
+        ctx.enable(moderngl.DEPTH_TEST)
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        ctx.depth_mask = False
+        self._vfx_vao.render(moderngl.TRIANGLES, vertices=6, instances=n)
+        ctx.depth_mask = True
+        ctx.disable(moderngl.BLEND)
 
     def _draw_crowd(self, cam, vp, to_cam):
         m = self.crowd_meta
@@ -1524,7 +1689,7 @@ class WrestlingRenderer:
         pc["u_yaws"].value = float(m["yaws"])
         pc["u_poses"].value = float(m["poses"])
         pc["u_rows"].value = float(m["variants"] * m["poses"])
-        pc["u_house"].value = 0.80
+        pc["u_house"].value = float(getattr(self, "house_light", 0.80))
         self.crowd_atlas.use(location=5)
         pc["u_atlas"].value = 5
         self._crowd.render(moderngl.TRIANGLES, instances=self.crowd_count)
@@ -1539,7 +1704,7 @@ class WrestlingRenderer:
             self._overlay_tex = self.ctx.texture(size, 4)
             self._overlay_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self._overlay_tex.write(data)
-        fbo = target or self.resolve_fbo
+        fbo = target or self.post_fbo
         fbo.use()
         self.ctx.viewport = (0, 0) + tuple(self.size)
         self.ctx.disable(moderngl.DEPTH_TEST)
@@ -1552,4 +1717,4 @@ class WrestlingRenderer:
         self.ctx.enable(moderngl.DEPTH_TEST)
 
     def read_pixels(self, components: int = 3) -> bytes:
-        return self.resolve_fbo.read(components=components)
+        return self.post_fbo.read(components=components)

@@ -4887,6 +4887,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 entrance.update(step_dt, sfx=sfx, ropes=r.ropes)
                 r.update(step_dt)
                 r.excite = entrance.excite
+                r.house_light = 0.50
                 cage, props = SB.scene_props(sim)
                 is_rumble = str(getattr(sim, "match_mode", "")) == "ROYAL RUMBLE"
                 live_ent = entrance.build_live_items(ropes=r.ropes, include_referee=(not is_rumble))
@@ -5016,6 +5017,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
                     zoom_preset = _CAM.save_zoom(director.cycle_zoom())
                     toast_txt, toast_until = f"CAMERA ZOOM: {zoom_preset}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F7 and not pure_2d and director is not None:
+                    proj_nm = director.toggle_projection().upper()
+                    toast_txt, toast_until = f"CAMERA LENS: {proj_nm}", now + 2.2
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F5 and not (in_ladder_match or in_fed_match):
                     import difficulty3d as _D3
                     _lvl = _D3.apply(sim, _D3.save(_D3.cycle(_D3.label(sim))))
@@ -5160,9 +5164,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     if not pure_2d:
                         SB.feed_ropes(r.ropes, sim)
                         r.update(DT)
-                        director.update(DT, SB.focus_points(sim))
+                        director.update(DT, SB.focus_points(sim), sim=sim)
                     acc -= DT
                 from render3d import feel
+                if not pure_2d:
+                    sx_k, sy_k, _sz_k = feel.shake_offset()
+                    if abs(sx_k) + abs(sy_k) > 1.6:
+                        r.trigger_mat_impact(director.cam.target[0], director.cam.target[1], strength=min(4.0, (abs(sx_k) + abs(sy_k)) * 0.9))
                 active_w = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"][:2]
                 dmg_heat = sum(float(getattr(w, "damage", 0.0)) for w in active_w) / 180.0
                 mom_heat = max((float(getattr(w, "momentum", 0.0)) for w in active_w), default=0.0) / 100.0 * 0.25
@@ -5177,6 +5185,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     excite_val = _cm.update(sim, sfx, dt, excite_val + _cm.heat_baseline(sim))
                 if not pure_2d:
                     r.excite = excite_val
+                    r.house_light = 0.80 - 0.16 * max(0.0, excite_val - 0.35)
                 sfx.update(dt, crowd_excitement=excite_val)
                 if pure_2d:
                     cage_mode_2d = (

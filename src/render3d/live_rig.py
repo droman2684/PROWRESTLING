@@ -1052,23 +1052,71 @@ class LiveRig:
 
 
 # ---- GPU side ------------------------------------------------------------------------------------
+HAND_POSES: dict[str, tuple[float, float]] = {
+    "open": (0.0, 0.0),
+    "grip": (0.55, 0.55),
+    "fist": (1.0, 1.0),
+}
+FACIAL_EXPRESSIONS: tuple[str, ...] = ("neutral", "grit", "pain", "roar", "exhausted")
+USE_DQ_SKINNING: bool = True    # AAA-3: GPU Dual-Quaternion skinning eliminates shoulder/wrist candy-wrapper pinch!
+
+
+def _skin_mats_to_dq32(mats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Convert up to 32 (4,4) bone skin matrices to unit dual quaternions (dq_real, dq_dual) of shape (32, 4)."""
+    from render3d.rig_solver import skin_mats_to_dual_quats
+    n = min(32, len(mats))
+    padded = np.broadcast_to(np.eye(4, dtype=np.float32), (32, 4, 4)).copy()
+    padded[:n] = mats[:n]
+    r, d, _sc = skin_mats_to_dual_quats(padded)
+    return r[:32].astype(np.float32), d[:32].astype(np.float32)
+
+
 VS = """
 #version 330
 uniform mat4 u_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
+uniform vec4 u_dq_real[32];
+uniform vec4 u_dq_dual[32];
+uniform float u_use_dq;
 uniform mat4 u_light_vp;
 uniform vec3 u_dangle[3];
 uniform vec3 u_fist;          // fist amount per hand channel: (none, left, right)
 in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
 in float in_dch; in vec3 in_fist; in float in_fch;
-out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow;
+out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow; out vec3 v_world;
+void skin_dq32(in vec3 p, in vec3 n, in vec4 ji_f, in vec4 w, out vec3 po, out vec3 no) {
+    ivec4 ji = ivec4(ji_f + 0.5);
+    vec4 r0 = u_dq_real[ji.x], d0 = u_dq_dual[ji.x];
+    vec4 r1 = u_dq_real[ji.y], d1 = u_dq_dual[ji.y];
+    vec4 r2 = u_dq_real[ji.z], d2 = u_dq_dual[ji.z];
+    vec4 r3 = u_dq_real[ji.w], d3 = u_dq_dual[ji.w];
+    if (dot(r0, r1) < 0.0) { r1 = -r1; d1 = -d1; }
+    if (dot(r0, r2) < 0.0) { r2 = -r2; d2 = -d2; }
+    if (dot(r0, r3) < 0.0) { r3 = -r3; d3 = -d3; }
+    vec4 br = r0 * w.x + r1 * w.y + r2 * w.z + r3 * w.w;
+    vec4 bd = d0 * w.x + d1 * w.y + d2 * w.z + d3 * w.w;
+    float il = 1.0 / max(length(br), 1e-6);
+    br *= il; bd *= il;
+    po = p + 2.0 * cross(br.xyz, cross(br.xyz, p) + br.w * p)
+           + 2.0 * (br.w * bd.xyz - bd.w * br.xyz + cross(br.xyz, bd.xyz));
+    no = n + 2.0 * cross(br.xyz, cross(br.xyz, n) + br.w * n);
+}
 void main() {
-    mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
-           + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
-    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
+    vec3 p0 = in_pos + in_fist * u_fist[int(in_fch + 0.5)];
+    vec3 sp, sn;
+    if (u_use_dq > 0.5) {
+        skin_dq32(p0, in_norm, in_bi, in_bw, sp, sn);
+    } else {
+        mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
+               + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
+        sp = (S * vec4(p0, 1.0)).xyz;
+        sn = mat3(S) * in_norm;
+    }
+    vec4 p = u_model * vec4(sp, 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
-    v_n = normalize(mat3(u_model) * mat3(S) * in_norm);
+    v_world = p.xyz;
+    v_n = normalize(mat3(u_model) * sn);
     v_uv = in_uv;
     v_ao = in_ao;
     v_shadow = u_light_vp * p;
@@ -1088,7 +1136,8 @@ uniform float u_toon;        // 0 = smooth realistic .. 1 = crisp 3-band arcade 
 uniform float u_sat;         // saturation multiplier (1.0 normal, ~1.22 vibrant arcade)
 uniform float u_rim;         // dramatic arcade rim-light boost
 uniform float u_contour;     // soft dark Fresnel contour strength (0 = none, 1 = bold sprite edge)
-in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow;
+uniform float u_sweat;       // 0..1 progressive match sweat sheen (GGX specular)
+in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow; in vec3 v_world;
 out vec4 f_col;
 float shadow_at(vec4 sc, float ndl) {
     vec3 pr = sc.xyz / sc.w * 0.5 + 0.5;
@@ -1110,8 +1159,9 @@ void main() {
     // body-on-body shadows from the arena key light (an arm across the chest, a man carried)
     float sh = (u_shadow_on > 0.5) ? shadow_at(v_shadow, max(dot(n, u_arena_key), 0.0)) : 1.0;
     float occl = mix(0.55, 1.0, sh);
-    // Smooth baseline lighting
-    float k0 = max(dot(n, u_l0), 0.0);
+    // Smooth baseline lighting (blends studio key with world-space arena key for grounded 360 turns)
+    vec3 world_k = (u_shadow_on > 0.5) ? normalize(mix(u_l0, u_arena_key, 0.35)) : u_l0;
+    float k0 = max(dot(n, world_k), 0.0);
     float k1 = max(dot(n, u_l1), 0.0);
     float k2 = max(dot(n, u_l2), 0.0);
     vec3 lit = vec3(0.32, 0.34, 0.40) * 0.55 * ao
@@ -1119,6 +1169,14 @@ void main() {
              + vec3(0.85, 0.90, 1.0) * 1.0 / 3.14159 * k1 * ao
              + vec3(0.90, 0.95, 1.0) * 3.0 / 3.14159 * k2 * mix(0.8, 1.0, ao);
     vec3 c = alb * lit;
+    // AAA-3: GGX-style progressive sweat sheen + warm skin SSS wrap under arena overhead spots
+    vec3 Hsw = normalize(world_k + u_view);
+    float ndh = max(dot(n, Hsw), 0.0);
+    float rough_sw = mix(0.42, 0.20, clamp(u_sweat, 0.0, 1.0));
+    float a2 = rough_sw * rough_sw * rough_sw * rough_sw;
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    float ggx_d = a2 / (3.14159 * max(denom * denom, 1e-4));
+    c += vec3(1.0, 0.97, 0.92) * min(ggx_d * 0.045, 0.45) * (0.18 + 0.85 * clamp(u_sweat, 0.0, 1.0)) * k0 * occl;
 
     if (u_toon > 0.01) {
         // Stylized 3-band arcade cel shading with warm/cool hue-shifted shadow bands & crisp specular pop
@@ -1315,6 +1373,14 @@ class LiveDrawer:
             fl, fr = it.get("fist", (0.0, 0.0))
             fist_v = (0.0, float(fl), float(fr))
             pr["u_bones"].write(bones)
+            if USE_DQ_SKINNING:
+                dqr, dqd = _skin_mats_to_dq32(it["skin"])
+                pr["u_dq_real"].write(dqr.tobytes())
+                pr["u_dq_dual"].write(dqd.tobytes())
+                pr["u_use_dq"].value = 1.0
+            else:
+                pr["u_use_dq"].value = 0.0
+            pr["u_sweat"].value = float(it.get("sweat", 0.25))
             pr["u_model"].write(_gl(M))
             pr["u_dangle"].write(dangle)
             pr["u_fist"].value = fist_v

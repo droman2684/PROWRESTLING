@@ -141,18 +141,26 @@ class Ropes:
         self.vel[side] += speed * prof[None, :]
 
     def update(self, dt: float) -> None:
-        for d, v, lo, hi in (
-            (self.disp, self.vel, -10.0, MAX_DEFLECT),
-            (self.disp_z, self.vel_z, -MAX_DEFLECT_Z, MAX_DEFLECT_Z),
-        ):
-            lap = np.zeros_like(d)
-            lap[..., 1:-1] = d[..., :-2] - 2.0 * d[..., 1:-1] + d[..., 2:]
-            acc = -STIFFNESS * d + TENSION * lap / (N_NODES - 1) ** 2 * 64.0 - DAMPING * v
-            v += acc * dt
-            d += v * dt
-            d[..., 0] = d[..., -1] = 0.0
-            v[..., 0] = v[..., -1] = 0.0
-            np.clip(d, lo, hi, out=d)
+        # AAA-3: Substep wave integration (h <= 1/240s) so high-tension ropes never overshoot/explode
+        dt = max(0.0, min(0.05, float(dt)))
+        if dt <= 0.0:
+            return
+        n_sub = max(1, int(math.ceil(dt * 240.0)))
+        h = dt / float(n_sub)
+        inv_dx2 = 64.0 / float((N_NODES - 1) ** 2)
+        for _ in range(n_sub):
+            for d, v, lo, hi in (
+                (self.disp, self.vel, -10.0, MAX_DEFLECT),
+                (self.disp_z, self.vel_z, -MAX_DEFLECT_Z, MAX_DEFLECT_Z),
+            ):
+                lap = np.zeros_like(d)
+                lap[..., 1:-1] = d[..., :-2] - 2.0 * d[..., 1:-1] + d[..., 2:]
+                acc = -STIFFNESS * d + TENSION * lap * inv_dx2 - DAMPING * v
+                v += acc * h
+                d += v * h
+                d[..., 0] = d[..., -1] = 0.0
+                v[..., 0] = v[..., -1] = 0.0
+                np.clip(d, lo, hi, out=d)
 
     def energy(self) -> float:
         return float(

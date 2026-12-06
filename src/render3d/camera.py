@@ -93,6 +93,20 @@ class CameraDirector:
         self.sy = _Spring(self.cam.target[1])
         self.sz = _Spring(self.cam.half_height)
         self.sh = _Spring(self.cam.target[2])
+        self.s_az = _Spring(self.cam.azimuth_deg)
+        self.s_el = _Spring(self.cam.elevation_deg)
+        self._base_az = float(self.cam.azimuth_deg)
+        self._base_el = float(self.cam.elevation_deg)
+
+    def set_projection(self, mode: str = "perspective", fov_deg: float = 30.0) -> str:
+        """Switch between 'ortho' (classic broadcast) and 'perspective' (telephoto 28-34 deg TV lens)."""
+        self.cam.projection = "perspective" if str(mode).lower() == "perspective" else "ortho"
+        self.cam.fov_deg = max(22.0, min(48.0, float(fov_deg)))
+        return self.cam.projection
+
+    def toggle_projection(self) -> str:
+        nxt = "ortho" if getattr(self.cam, "projection", "ortho") == "perspective" else "perspective"
+        return self.set_projection(nxt)
 
     @property
     def zoom_name(self) -> str:
@@ -141,12 +155,31 @@ class CameraDirector:
         cz = sum(p[2] for p in points) / len(points) + 30.0    # aim at chest height of the action
         return cx, cy, min(MAX_HALF_H, half_h), cz
 
-    def update(self, dt: float, points) -> Camera:
+    def update(self, dt: float, points, sim=None) -> Camera:
         gx, gy, gz, gh = self.goal(points)
+        az_goal, el_goal = self._base_az, self._base_el
+        zoom_mul = 1.0
+        # AAA-3: Multi-angle Broadcast CameraDirector cuts (pin low-angle, top-rope lift, finisher punch)
+        if sim is not None:
+            m = getattr(sim, "match", None)
+            pin = m.active_pin_or_sub() if (m is not None and hasattr(m, "active_pin_or_sub")) else None
+            ws = getattr(sim, "wrestlers", ())
+            if pin is not None and pin.kind == "pin" and int(getattr(pin, "pin_count", 0)) >= 1:
+                el_goal = self._base_el - 7.5
+                zoom_mul = 0.86
+            elif any(str(getattr(w, "state", "")) in ("top_rope", "dive", "cage_top") for w in ws):
+                el_goal = self._base_el + 4.5
+                zoom_mul = 1.08
+            elif any(str(getattr(w, "state", "")) == "throw_atk" and float(getattr(w, "momentum", 0.0)) <= 1.0
+                     and float(getattr(w, "state_time", 9.0)) < 0.85 for w in ws):
+                el_goal = self._base_el - 4.0
+                zoom_mul = 0.90
         x = self.sx.step(gx, FOLLOW_HZ, dt)
         y = self.sy.step(gy, FOLLOW_HZ, dt)
-        z = self.sz.step(gz, ZOOM_HZ, dt)
+        z = self.sz.step(gz * zoom_mul, ZOOM_HZ, dt)
         h = self.sh.step(gh, FOLLOW_HZ, dt)
+        self.cam.azimuth_deg = self.s_az.step(az_goal, 1.4, dt)
+        self.cam.elevation_deg = self.s_el.step(el_goal, 1.4, dt)
         from render3d import feel
         sx, sy, sz = feel.shake_offset()
         self.cam.target = (x + sx, y + sy, h + sz)
@@ -156,6 +189,9 @@ class CameraDirector:
     def snap(self, points) -> Camera:
         gx, gy, gz, gh = self.goal(points)
         self.sx, self.sy, self.sz, self.sh = _Spring(gx), _Spring(gy), _Spring(gz), _Spring(gh)
+        self.s_az, self.s_el = _Spring(self._base_az), _Spring(self._base_el)
+        self.cam.azimuth_deg = self._base_az
+        self.cam.elevation_deg = self._base_el
         self.cam.target = (gx, gy, gh)
         self.cam.half_height = gz
         return self.cam
