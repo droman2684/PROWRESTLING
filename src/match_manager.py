@@ -324,6 +324,9 @@ class Interaction:
         if is_midmatch_sub:
             zone_w = min(0.50, zone_w * 1.18)
             speed = max(0.88, speed * 0.92)
+        if getattr(victim, "free_facing", False):
+            import difficulty3d                      # 3D difficulty: wider / narrower kick-out window
+            zone_w = max(0.04, min(0.60, zone_w * difficulty3d.zone_scale(self.actor, victim)))
         center = self.rng.uniform(0.30, 0.70)
         self.pin_zone_lo = max(0.06, center - zone_w * 0.5)
         self.pin_zone_hi = min(0.94, center + zone_w * 0.5)
@@ -594,7 +597,7 @@ class Interaction:
         self.done = True
 
     def attempt_timed_escape(self, sfx, manager: "MatchManager", was_sub: bool, callouts: list[FloatingCallout] | None = None) -> None:
-        if self.grapple_mode == sim_grapple.SIM_MODE:
+        if self.grapple_mode == sim_grapple.SIM_MODE and not sim_grapple.NEEDLE_ESCAPE:
             sim_grapple.escape_attempt(self, sfx, manager, was_sub, callouts)
             return
         if self.pin_lockout > 0.0 or self.victim is None or self.done:
@@ -1296,7 +1299,7 @@ class Interaction:
                 self.actor.draw_offset_y = -2.0
                 self.victim.pose_override = "down"
 
-            if ring.is_near_ropes(self.victim.x, self.victim.y) and self.timer >= PIN_ROPE_BREAK_TIME and not self.dirty_pin:
+            if (not self.victim.outside_ring) and ring.is_near_ropes(self.victim.x, self.victim.y) and self.timer >= PIN_ROPE_BREAK_TIME and not self.dirty_pin:
                 if ref is not None and hasattr(ref, "trigger_rope_break"):
                     ref.trigger_rope_break()
                 self._kickout(sfx, manager, callouts=callouts)
@@ -1805,6 +1808,8 @@ class Interaction:
                         v.z = 0.0
                         v.vz = 0.0
                         v.rope_dir = fdir
+                        v.whipped_run = True
+                        v.whipped_by = w
                         v.facing = "R" if fdir > 0 else "L"
                         v.start_state("rope_run")
                         v.vx = fdir * 440.0 * v.speed_mult
@@ -1868,7 +1873,7 @@ class Interaction:
                     if def_owned:
                         self._emit_vic_trail(dt, w, v, mf, trails)
 
-                    # Environmental Steel Cage Wall Slam bonus when a throw drives victim into the blue steel bars!
+                    # Environmental Steel Cage Wall Slam bonus (unified episode ownership via env_collision!)
                     if (
                         def_owned
                         and ring.steel_cage
@@ -1876,13 +1881,13 @@ class Interaction:
                         and not self.cage_wall_slammed
                         and cur_tick >= int(tick_spec.end_tick * 0.45)
                     ):
+                        from env_collision import record_throw_cage_impact
                         self.cage_wall_slammed = True
-                        v.damage = min(100.0, v.damage + v.sim_dmg_scale * (4.5))
-                        ring.trigger_cage_shake(38.0)
-                        sfx.play("cage_clang", x=v.x)
-                        sfx.play("crowd_ooh")
-                        fx_factory(sparks, waves, dusts, v.x, v.y, heavy=True)
-                        callouts.append(FloatingCallout("CAGE WALL CRASH!!", v.x, v.y - 122.0, (118, 198, 255)))
+                        ev_cage = record_throw_cage_impact(v, hit_wall, ring, sfx, attacker=w)
+                        if ev_cage is not None:
+                            sfx.play("crowd_ooh")
+                            fx_factory(sparks, waves, dusts, v.x, v.y, heavy=True)
+                            callouts.append(FloatingCallout("CAGE WALL CRASH!!", v.x, v.y - 122.0, (118, 198, 255)))
 
                     sh_ret_t, sh_ret_m = 0.0, 0.0
 
@@ -2457,24 +2462,25 @@ class Interaction:
                     return sh_ret_t, sh_ret_m
 
                 self.timer += dt
-                mdef = MOVE_DEFS[self.move_name]
+                eval_name = self.move_name if self.move_name in MOVE_DEFS else "BODY SLAM"
+                mdef = MOVE_DEFS[eval_name]
                 p = min(1.0, self.timer / mdef["dur"])
                 blend = min(1.0, self.timer / 0.09)
                 self._fire_move_sfx(p, sfx)
 
-                mf = evaluate_move_frame(self.move_name, p, atk_h_scale=w.standing_h, vic_h_scale=v.standing_h)
+                mf = evaluate_move_frame(eval_name, p, atk_h_scale=w.standing_h, vic_h_scale=v.standing_h)
                 hit_wall = self._apply_move_state(w, v, mf, ring=ring, blend=blend)
                 self._emit_vic_trail(dt, w, v, mf, trails)
 
-                # Environmental Steel Cage Wall Slam bonus when a throw drives victim into the blue steel bars!
+                # Environmental Steel Cage Wall Slam bonus (unified episode ownership via env_collision!)
                 if ring.steel_cage and hit_wall in ("left", "right", "top", "bottom") and not self.cage_wall_slammed and p >= 0.45:
+                    from env_collision import record_throw_cage_impact
                     self.cage_wall_slammed = True
-                    v.damage = min(100.0, v.damage + v.sim_dmg_scale * (4.5))
-                    ring.trigger_cage_shake(38.0)
-                    sfx.play("cage_clang", x=v.x)
-                    sfx.play("crowd_ooh")
-                    fx_factory(sparks, waves, dusts, v.x, v.y, heavy=True)
-                    callouts.append(FloatingCallout("CAGE WALL CRASH!!", v.x, v.y - 122.0, (118, 198, 255)))
+                    ev_cage = record_throw_cage_impact(v, hit_wall, ring, sfx, attacker=w)
+                    if ev_cage is not None:
+                        sfx.play("crowd_ooh")
+                        fx_factory(sparks, waves, dusts, v.x, v.y, heavy=True)
+                        callouts.append(FloatingCallout("CAGE WALL CRASH!!", v.x, v.y - 122.0, (118, 198, 255)))
 
                 if p >= mdef["impact_t"] and not self.impact_fired:
                     self.impact_fired = True
@@ -3256,13 +3262,27 @@ class MatchManager:
         it.approach_clash_t = 0.085 if used_assist else 0.055
         it.approach_dur = 0.165 if used_assist else 0.110
 
-        # Contextual Rear Waistlock detection (exact Royal Rumble 0x94 facing check: grabbing foe from behind!)
-        init_dir = 1.0 if initiator.facing == "R" else -1.0
-        is_rear_grab = (
-            not from_pullup
-            and initiator.facing == other.facing
-            and (other.x - initiator.x) * init_dir > 6.0
-        )
+        # Contextual Rear Waistlock detection (supports both 360° free-facing SIM3D and classic L/R facing!)
+        if getattr(initiator, "free_facing", False) and hasattr(initiator, "forward") and hasattr(other, "forward"):
+            dx_g, dy_g = other.x - initiator.x, other.y - initiator.y
+            d_g = math.hypot(dx_g, dy_g) or 1.0
+            ux_g, uy_g = dx_g / d_g, dy_g / d_g
+            ifx, ify = initiator.forward()
+            ofx, ofy = other.forward()
+            # Initiator faces toward victim AND victim faces away from initiator
+            is_rear_grab = (
+                not from_pullup
+                and d_g > 6.0
+                and (ux_g * ifx + uy_g * ify) > 0.35
+                and (ux_g * ofx + uy_g * ofy) > 0.35
+            )
+        else:
+            init_dir = 1.0 if initiator.facing == "R" else -1.0
+            is_rear_grab = (
+                not from_pullup
+                and initiator.facing == other.facing
+                and (other.x - initiator.x) * init_dir > 6.0
+            )
         it.grapple_stance = "rear" if is_rear_grab else "front"
         eff_bias = bias + (0.26 if is_rear_grab else 0.0)
 
@@ -3344,7 +3364,9 @@ class MatchManager:
         if not self.rules.win_pin:
             self.flash_banner("PINFALLS DISABLED BY CUSTOM RULES!", 0.95)
             return False
-        if self.is_busy(actor) or self.is_busy(victim) or actor.outside_ring or not actor.near_downed(victim):
+        allow_outside = (self.match_mode in ("FALLS COUNT ANYWHERE", "HELL IN A CELL"))
+        outside_bad = (actor.outside_ring != victim.outside_ring) if allow_outside else actor.outside_ring
+        if self.is_busy(actor) or self.is_busy(victim) or outside_bad or not actor.near_downed(victim):
             return False
         if self.match_mode == "TAG TEAM" and not (getattr(actor, "is_legal", True) and getattr(victim, "is_legal", True)):
             return False
@@ -3497,7 +3519,7 @@ class MatchManager:
                 w.vz = 0.0
                 if w.state != "celebrate":
                     w.start_state("celebrate")
-            elif w is loser and reason in ("pinfall", "submission"):
+            elif w is loser and reason in ("pinfall", "submission", "last_man_standing", "tables_match"):
                 w.z = 0.0
                 w.vz = 0.0
                 if w.state != "down":

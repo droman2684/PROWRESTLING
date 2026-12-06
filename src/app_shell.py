@@ -182,6 +182,10 @@ class AppShell:
             self.pause_ui.close()
             self.sim.clock.paused = False
             self.sfx.set_mode("select")
+        elif mode == "wrestlefest":
+            self.pause_ui.close()
+            self.sim.clock.paused = True
+            pygame.mixer.music.stop()
 
     def push_mode(self, mode: str) -> None:
         if self.app_mode != mode:
@@ -422,6 +426,10 @@ class AppShell:
         if act == "continue":
             tgt = self.home_ui.continue_target()
             act = tgt["action"] if tgt else "play"
+        if act == "wrestlefest":
+            self.sfx.play("ui_confirm")
+            self.set_mode("wrestlefest")
+            return
         if act == "quick_match":
             self.sfx.play("ui_start_match")
             self.launch_match(self.quick_match_cfg())

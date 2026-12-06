@@ -15,6 +15,7 @@ from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+os.environ.setdefault("FPSPW_FEEL", "METHODICAL")   # these gates cover the original (Methodical) tuning
 os.environ.pop("FPSPW_FULL_ROSTER", None)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -48,7 +49,8 @@ def main_gate() -> int:
             keys = choreo.keys_for(it.move_name)
             p = SB.move_progress(it)
             vic = it.loser
-            pair = choreo.actors(it.move_name, max(1.0, p), SB._xf(it.winner), SB._xf(vic), Look(), Look())
+            # the choreography plays from the throw-start frame (the attacker himself has moved by now)
+            pair = choreo.actors(it.move_name, max(1.0, p), SB._throw_origin_xf(it), SB._xf(vic), Look(), Look())
             vx, vy, _ = to_inches(vic.x, vic.y)
             if not getattr(it, "choreo_clamped", False):
                 landed.append((it.move_name, math.hypot(pair[1].x - vx, pair[1].y - vy), keys[-1], vic))

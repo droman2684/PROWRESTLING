@@ -15,10 +15,17 @@ Coordinates: inches, z up, ring centred on the origin, mat surface at arena.MAT_
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import moderngl
+if os.environ.get("FPSPW_PURE_2D") == "1":
+    moderngl = None  # Pure 2D mode never touches OpenGL/ModernGL
+else:
+    try:
+        import moderngl
+    except ImportError:
+        moderngl = None
 import numpy as np
 
 from render3d import arena, crowd
@@ -79,7 +86,6 @@ class Look:
     trunks: tuple = (0.06, 0.06, 0.07)
     boots: tuple = (0.06, 0.06, 0.07)
     kneepads: tuple = (0.06, 0.06, 0.07)
-    tape: tuple = (0.92, 0.92, 0.90)
     hair: tuple = (0.07, 0.05, 0.04)
     shirt: tuple = (0.95, 0.95, 0.95)
     sole: tuple = (0.05, 0.05, 0.05)
@@ -568,20 +574,92 @@ void main() {
     vec3 base = v_col;
     int t = int(v_tex + 0.5);
     float glow = 0.0;
-    if (t == 1) base *= texture(u_tex_mat, v_uv).rgb;
-    else if (t == 2) base *= texture(u_tex_apron, v_uv).rgb;
-    else if (t == 3) { base *= texture(u_tex_banner, v_uv).rgb; glow = 0.55; }
-    vec3 albedo = pow(base, vec3(2.2));
+    float rough = 0.58;
+    float f0 = 0.04;
+    float spec_k = 0.45;
+    if (t == 1) {
+        // Woven heavy wrestling canvas: matte cloth roughness + subtle fabric micro-bump
+        base *= texture(u_tex_mat, v_uv).rgb;
+        float gx = cos(v_world.x * 3.4) * sin(v_world.y * 3.4);
+        float gy = sin(v_world.x * 3.4) * cos(v_world.y * 3.4);
+        N = normalize(N + vec3(gx, gy, 0.0) * 0.028);
+        rough = 0.90;
+        f0 = 0.018;
+        spec_k = 0.22;
+    } else if (t == 2) {
+        // Draped fabric/vinyl apron skirt: subtle vertical pleat normal wave + matte sheen
+        base *= texture(u_tex_apron, v_uv).rgb;
+        float along = (abs(N.x) > 0.5) ? v_world.y : v_world.x;
+        float pleat = cos(along * 0.24) * 0.065;
+        vec3 tang = (abs(N.x) > 0.5) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        N = normalize(N + tang * pleat);
+        rough = 0.78;
+        f0 = 0.03;
+        spec_k = 0.30;
+    } else if (t == 3) {
+        base *= texture(u_tex_banner, v_uv).rgb;
+        glow = 0.48;
+        rough = 0.85;
+        spec_k = 0.15;
+    } else {
+        // Untextured ring/arena geometry: distinguish ringside rubber mats, steel hardware & ropes
+        float a_xy = max(abs(v_world.x), abs(v_world.y));
+        if (v_world.z < 1.2 && a_xy > 138.0 && a_xy < 245.0) {
+            // Interlocking black rubber ringside floor mats (48-in tile seams + matte rubber grain)
+            vec2 tile = abs(fract((v_world.xy + 24.0) / 48.0) - 0.5);
+            float seam = smoothstep(0.485, 0.50, max(tile.x, tile.y));
+            base *= mix(1.0, 0.62, seam);
+            float grain = sin(v_world.x * 2.1) * sin(v_world.y * 2.1) * 0.03;
+            base *= (1.0 + grain);
+            rough = 0.86;
+            f0 = 0.03;
+            spec_k = 0.25;
+        } else if (v_world.z > 42.0 && a_xy > 113.0 && a_xy < 131.0) {
+            // Corner steel posts, turnbuckle pads & chrome tensioners
+            float sat = max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b);
+            if (sat < 0.14 && base.r > 0.40) {
+                // Brushed steel / chrome turnbuckle hardware & post caps
+                rough = 0.26;
+                f0 = 0.38;
+                spec_k = 0.95;
+            } else {
+                // Padded vinyl turnbuckles & enameled steel corner posts
+                rough = 0.36;
+                f0 = 0.06;
+                spec_k = 0.65;
+            }
+        } else {
+            // Guardrails, ring steps, ropes & arena structure
+            float sat = max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b);
+            if (sat < 0.12 && base.r > 0.35 && v_world.z > 2.0) {
+                // Brushed aluminum steps & steel guardrails
+                rough = 0.30;
+                f0 = 0.32;
+                spec_k = 0.85;
+            } else {
+                rough = 0.48;
+                f0 = 0.05;
+                spec_k = 0.45;
+            }
+        }
+    }
+    vec3 albedo = pow(clamp(base, 0.0, 1.0), vec3(2.2));
     float ndl = max(dot(N, L), 0.0);
     float sh = shadow_at(v_shadow, ndl);
-    // Ring lighting pools on the ring; the crowd sits in a dimmer house light.
+    // Overhead arena truss spotlight pools dramatically on the ring; ringside & crowd sit deeper in house light
     float r = length(v_world.xy);
-    float pool = mix(0.30, 1.0, 1.0 - smoothstep(u_spot_r * 0.75, u_spot_r * 1.6, r));
-    vec3 diff = u_key_col * ndl * mix(0.30, 1.0, sh) * pool;
+    float pool = mix(0.24, 1.0, 1.0 - smoothstep(u_spot_r * 0.68, u_spot_r * 1.55, r));
+    // Extra crisp central overhead ring-rig hotspot on the canvas
+    float ring_spot = (t == 1) ? mix(0.88, 1.08, 1.0 - smoothstep(40.0, 165.0, r)) : 1.0;
+    vec3 diff = u_key_col * ndl * mix(0.26, 1.0, sh) * pool * ring_spot;
     float hemi = 0.5 + 0.5 * N.z;
-    vec3 amb = mix(vec3(0.06, 0.07, 0.09), vec3(0.22, 0.23, 0.26), hemi) * mix(0.75, 1.0, pool);
-    vec3 spec = u_key_col * ggx(N, V, L, 0.55, 0.04) * ndl * sh * pool * 0.5;
-    frag = vec4(tonemap(albedo * (amb + diff * 1.1 + glow) + spec), 1.0);
+    vec3 amb = mix(vec3(0.05, 0.06, 0.085), vec3(0.20, 0.215, 0.25), hemi) * mix(0.72, 1.0, pool);
+    vec3 spec = u_key_col * ggx(N, V, L, rough, f0) * ndl * sh * pool * spec_k;
+    // Secondary cool arena overhead fill glint on metal/ropes
+    vec3 L2 = normalize(vec3(-0.35, 0.45, 0.85));
+    float ndl2 = max(dot(N, L2), 0.0);
+    spec += vec3(0.72, 0.80, 0.96) * ggx(N, V, L2, max(0.32, rough), f0) * ndl2 * pool * spec_k * 0.35;
+    frag = vec4(tonemap(albedo * (amb + diff * 1.12 + glow) + spec), 1.0);
 }
 """
 
@@ -634,6 +712,82 @@ out vec4 frag;
 uniform sampler2D u_tex;
 void main() { frag = texture(u_tex, v_uv); }
 """
+
+POST_VERT = """
+#version 330
+in vec2 in_pos;
+out vec2 v_uv;
+void main() { v_uv = in_pos * 0.5 + 0.5; gl_Position = vec4(in_pos, 0.0, 1.0); }
+"""
+
+POST_FRAG = """
+#version 330
+in vec2 v_uv;
+out vec4 frag;
+uniform sampler2D u_tex;
+uniform vec2 u_res;
+uniform float u_pixel_h;       // 0 = native HD; >0 = virtual retro pixel height (e.g. 320 or 225)
+uniform float u_scanline;      // 0..0.3 subtle CRT scanline darkening
+uniform float u_quant;         // 0 = continuous; >0 = color levels per channel (e.g. 20 or 32)
+uniform float u_sat;           // post saturation boost
+uniform float u_contrast;      // post contrast boost
+uniform float u_vignette;      // subtle broadcast arena edge vignette
+void main() {
+    vec2 uv = v_uv;
+    if (u_pixel_h > 1.0) {
+        float aspect = u_res.x / max(1.0, u_res.y);
+        vec2 grid = vec2(floor(u_pixel_h * aspect + 0.5), u_pixel_h);
+        uv = (floor(uv * grid) + 0.5) / grid;
+    }
+    vec4 s = texture(u_tex, uv);
+    vec3 c = s.rgb;
+    if (abs(u_contrast - 1.0) > 0.005) {
+        c = clamp((c - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+    }
+    if (abs(u_sat - 1.0) > 0.005) {
+        float luma = dot(c, vec3(0.299, 0.587, 0.114));
+        c = clamp(mix(vec3(luma), c, u_sat), 0.0, 1.0);
+    }
+    if (u_quant > 1.0) {
+        c = floor(c * u_quant + 0.5) / u_quant;
+    }
+    if (u_scanline > 0.005) {
+        float row_y = (u_pixel_h > 1.0) ? (v_uv.y * u_pixel_h) : (v_uv.y * u_res.y * 0.5);
+        float sl = 0.5 + 0.5 * cos(row_y * 6.2831853);
+        c *= 1.0 - u_scanline * (1.0 - sl);
+    }
+    if (u_vignette > 0.005) {
+        vec2 d = (v_uv - 0.5) * vec2(1.15, 1.0);
+        float vig = smoothstep(0.38, 0.95, dot(d, d));
+        c *= 1.0 - u_vignette * vig;
+    }
+    frag = vec4(c, s.a);
+}
+"""
+
+VISUAL_STYLE_ORDER: tuple[str, ...] = ("cel_arcade", "retro_32bit", "arcade_sprite", "standard")
+VISUAL_STYLES: dict[str, dict] = {
+    "standard": {
+        "label": "STANDARD 3D",
+        "toon": 0.0, "sat": 1.0, "rim": 0.0, "contour": 0.0, "outline_in": 0.0,
+        "pixel_h": 0.0, "scanline": 0.0, "quant": 0.0, "post_sat": 1.0, "post_contrast": 1.0, "vignette": 0.0,
+    },
+    "cel_arcade": {
+        "label": "ARCADE CEL 3D",
+        "toon": 0.88, "sat": 1.24, "rim": 0.95, "contour": 0.55, "outline_in": 0.42,
+        "pixel_h": 0.0, "scanline": 0.0, "quant": 0.0, "post_sat": 1.18, "post_contrast": 1.08, "vignette": 0.22,
+    },
+    "retro_32bit": {
+        "label": "32-BIT RETRO 3D",
+        "toon": 0.45, "sat": 1.18, "rim": 0.45, "contour": 0.35, "outline_in": 0.26,
+        "pixel_h": 320.0, "scanline": 0.14, "quant": 32.0, "post_sat": 1.16, "post_contrast": 1.12, "vignette": 0.26,
+    },
+    "arcade_sprite": {
+        "label": "ARCADE 2.5D SPRITE",
+        "toon": 1.0, "sat": 1.30, "rim": 0.70, "contour": 0.80, "outline_in": 0.58,
+        "pixel_h": 225.0, "scanline": 0.08, "quant": 20.0, "post_sat": 1.22, "post_contrast": 1.14, "vignette": 0.18,
+    },
+}
 
 CROWD_FRAG = """
 #version 330
@@ -799,14 +953,18 @@ class WrestlingRenderer:
         self.outline_in = 0.30        # ink line width (inches)
         self.builds = _BuildCache(lambda path: _BuildMesh(ctx, self.prog_actor, self.prog_actor_sh, path,
                                                           self.prog_outline))
-        for b in BASE_BUILDS:
-            self.builds.get_or_load(b)
+        # Lazy-load procedural wrestler meshes on demand via _BuildCache.__missing__; only referee is always needed.
+        self.builds.get_or_load("referee")
 
         self.prog_crowd = ctx.program(vertex_shader=CROWD_VERT, fragment_shader=CROWD_FRAG)
         self.prog_overlay = ctx.program(vertex_shader=OVERLAY_VERT, fragment_shader=OVERLAY_FRAG)
+        self.prog_post = ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
         quad = np.array([(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)], dtype="f4")
-        self._overlay_vao = ctx.vertex_array(self.prog_overlay, [(ctx.buffer(quad.tobytes()), "2f", "in_pos")])
+        quad_buf = ctx.buffer(quad.tobytes())
+        self._overlay_vao = ctx.vertex_array(self.prog_overlay, [(quad_buf, "2f", "in_pos")])
+        self._post_vao = ctx.vertex_array(self.prog_post, [(quad_buf, "2f", "in_pos")])
         self._overlay_tex = None
+        self.visual_style = "standard"
         self._init_world()
 
         # Skin detail texture
@@ -870,18 +1028,26 @@ class WrestlingRenderer:
         arena_npz = MODELS_DIR / "arena_classic.npz"
         if arena_npz.exists():
             d = np.load(arena_npz)
-            self._world = self._static_vao((d["pos"], d["norm"], d["col"], d["uv"], d["tex"]))
+            world_arrays = arena.carve_entrance_aisle(d["pos"], d["norm"], d["col"], d["uv"], d["tex"])
+            self._world = self._static_vao(world_arrays)
         else:  # procedural Phase 1 fallback
             ring = arena.build_ring().arrays()
             world = arena.build_arena().arrays()
             self._world = self._static_vao(tuple(np.concatenate([a, b]) for a, b in zip(ring, world)))
-        self.tex_mat = self._load_tex("tex_mat.png")
-        self.tex_apron = self._load_tex("tex_apron.png")
-        self.tex_banner = self._load_tex("tex_banner.png")
+        self._ring_tex_cache = {}
+        self.ring_theme = "wwf"
+        self.tex_mat = None
+        self.tex_apron = None
+        self.tex_banner = None
+        self._rope_colors = None
         self.ropes = Ropes()
-        self._ropes = self._static_vao(self.ropes.triangles(), dynamic=True)
-        # Match-type props (cage / ladder / belt): built per frame from `props` passed to render()
+        self.set_ring_theme("wwf")
+        self._ropes = self._static_vao(self.ropes.triangles(colors=self._rope_colors), dynamic=True)
+        # Match-type props (cage / hell in a cell / ladder / belt / table) + classic entrance aisle & ring hardware
         self._cage = self._static_vao(arena.build_cage().arrays())
+        self._hiac = self._static_vao(arena.build_hell_in_a_cell().arrays())
+        self._entrance_set = self._static_vao(arena.build_entrance_set().arrays())
+        self._ring_hardware = self._static_vao(arena.build_ring_hardware().arrays())
         self._props_vbo_cap = 0
         self._props = None
         self._ropes_dirty = False
@@ -904,13 +1070,59 @@ class WrestlingRenderer:
         self.time = 0.0
         self.excite = 0.35
 
+    def set_ring_theme(self, theme_id: str | None) -> str:
+        """Swap ring mat, apron, banner textures, and rope colors to one of the 6 promotion rings."""
+        from render3d.ring_themes import get_ring_theme, ring_texture_names
+        theme = get_ring_theme(theme_id)
+        tid = theme["id"]
+        if tid == self.ring_theme and self.tex_mat is not None:
+            return tid
+        cached = self._ring_tex_cache.get(tid)
+        if cached is None:
+            m_name, a_name, b_name = ring_texture_names(tid)
+            tex_m = self._load_tex(m_name) or self._load_tex("tex_mat.png")
+            tex_a = self._load_tex(a_name) or self._load_tex("tex_apron.png")
+            tex_b = self._load_tex(b_name) or self._load_tex("tex_banner.png")
+            cached = self._ring_tex_cache[tid] = (tex_m, tex_a, tex_b)
+        self.tex_mat, self.tex_apron, self.tex_banner = cached
+        self._rope_colors = theme.get("rope_colors")
+        self._ropes_dirty = True
+        self.ring_theme = tid
+        return tid
+
+    def set_visual_style(self, style_id: str) -> str:
+        key = str(style_id or "standard").strip().lower()
+        self.visual_style = key if key in VISUAL_STYLES else "standard"
+        return self.visual_style
+
+    def cycle_visual_style(self) -> str:
+        if self.visual_style in VISUAL_STYLE_ORDER:
+            idx = (VISUAL_STYLE_ORDER.index(self.visual_style) + 1) % len(VISUAL_STYLE_ORDER)
+            self.visual_style = VISUAL_STYLE_ORDER[idx]
+        else:
+            self.visual_style = VISUAL_STYLE_ORDER[0]
+        return self.visual_style
+
+    @property
+    def visual_style_label(self) -> str:
+        return str(VISUAL_STYLES.get(self.visual_style, VISUAL_STYLES["standard"])["label"])
+
     def _alloc(self, size):
+        for attr in ("msaa_fbo", "resolve_fbo", "post_fbo", "color_tex", "post_tex", "_msaa_col", "_msaa_dep"):
+            obj = getattr(self, attr, None)
+            if obj is not None:
+                try:
+                    obj.release()
+                except Exception:
+                    pass
         self.size = size
-        self.msaa_fbo = self.ctx.framebuffer(
-            color_attachments=[self.ctx.renderbuffer(size, 4, samples=self.samples)],
-            depth_attachment=self.ctx.depth_renderbuffer(size, samples=self.samples))
+        self._msaa_col = self.ctx.renderbuffer(size, 4, samples=self.samples)
+        self._msaa_dep = self.ctx.depth_renderbuffer(size, samples=self.samples)
+        self.msaa_fbo = self.ctx.framebuffer(color_attachments=[self._msaa_col], depth_attachment=self._msaa_dep)
         self.color_tex = self.ctx.texture(size, 4)
         self.resolve_fbo = self.ctx.framebuffer(color_attachments=[self.color_tex])
+        self.post_tex = self.ctx.texture(size, 4)
+        self.post_fbo = self.ctx.framebuffer(color_attachments=[self.post_tex])
 
     def resize(self, size):
         if tuple(size) != tuple(self.size):
@@ -965,6 +1177,8 @@ class WrestlingRenderer:
                 parts.append(arena.build_ladder(*pr[1:]).arrays())
             elif kind == "belt":
                 parts.append(arena.build_belt(*pr[1:]).arrays())
+            elif kind == "table":
+                parts.append(arena.build_table(*pr[1:]).arrays())
         if not parts:
             return 0
         arrs = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
@@ -1113,14 +1327,18 @@ class WrestlingRenderer:
         if draw_world:
             moving = self.ropes.energy() > 1e-3
             if moving or self._ropes_dirty:
-                self._ropes[2].write(self._static_data(self.ropes.triangles()))
+                self._ropes[2].write(self._static_data(self.ropes.triangles(colors=self._rope_colors)))
                 self._ropes_dirty = moving   # one more rebuild after settling to land at rest
             self._world[1].render(moderngl.TRIANGLES)
+            self._ring_hardware[1].render(moderngl.TRIANGLES)
+            self._entrance_set[1].render(moderngl.TRIANGLES)
             self._ropes[1].render(moderngl.TRIANGLES)
             n_props = self._props_vao(props)
             if n_props:
                 self._props[1].render(moderngl.TRIANGLES, vertices=n_props)
-            if cage:
+            if cage == "hiac":
+                self._hiac[1].render(moderngl.TRIANGLES)
+            elif cage:
                 self._cage[1].render(moderngl.TRIANGLES)
         if live:
             if getattr(self, "_live", None) is None:
@@ -1156,10 +1374,14 @@ class WrestlingRenderer:
             ps["u_tex_apron"].value = 3
             ps["u_tex_banner"].value = 4
             self._world[0].render(moderngl.TRIANGLES)
+            self._ring_hardware[0].render(moderngl.TRIANGLES)
+            self._entrance_set[0].render(moderngl.TRIANGLES)
             self._ropes[0].render(moderngl.TRIANGLES)
             if n_props:
                 self._props[0].render(moderngl.TRIANGLES, vertices=n_props)
-            if cage:
+            if cage == "hiac":
+                self._hiac[0].render(moderngl.TRIANGLES)
+            elif cage:
                 self._cage[0].render(moderngl.TRIANGLES)
             if self._crowd is not None:
                 self._draw_crowd(cam, vp, to_cam)
@@ -1176,7 +1398,7 @@ class WrestlingRenderer:
             cols[MAT_TRUNKS] = look.trunks
             cols[MAT_BOOTS] = look.boots
             cols[MAT_KNEEPADS] = look.kneepads
-            cols[MAT_TAPE] = look.tape
+            cols[MAT_TAPE] = (0.92, 0.92, 0.90)
             cols[MAT_HAIR] = look.hair
             cols[MAT_SHIRT] = look.shirt
             cols[MAT_SOLE] = look.sole
@@ -1228,11 +1450,13 @@ class WrestlingRenderer:
 
         # 2a. Live characters (skinned image-to-3D models, render3d.live_rig), then sprite wrestlers
         #     (billboards in the 3D ring; entries with "shadow_only" just lay a contact shadow)
+        style_cfg = VISUAL_STYLES.get(self.visual_style, VISUAL_STYLES["standard"])
         if live:
             if getattr(self, "_live", None) is None:
                 from render3d.live_rig import LiveDrawer
                 self._live = LiveDrawer(ctx)
-            self._live.draw(vp, cam, live, light_vp=light_vp, shadow_tex=self.shadow_tex, key_dir=self.key_dir)
+            self._live.draw(vp, cam, live, light_vp=light_vp, shadow_tex=self.shadow_tex, key_dir=self.key_dir,
+                            style=style_cfg)
         if sprites:
             self._draw_sprites(cam, vp, sprites)
 
@@ -1253,8 +1477,34 @@ class WrestlingRenderer:
             ctx.cull_face = "back"
             ctx.disable(moderngl.CULL_FACE)
 
-        # 3. Resolve
-        ctx.copy_framebuffer(target or self.resolve_fbo, self.msaa_fbo)
+        # 3. Resolve (+ optional video-game post-processing pass when visual_style != "standard")
+        if self.visual_style == "standard" or not draw_world:
+            ctx.copy_framebuffer(target or self.resolve_fbo, self.msaa_fbo)
+        else:
+            ctx.copy_framebuffer(self.resolve_fbo, self.msaa_fbo)
+            dest = target if target is not None else self.post_fbo
+            dest.use()
+            ctx.viewport = (0, 0) + tuple(self.size)
+            ctx.disable(moderngl.DEPTH_TEST)
+            ctx.disable(moderngl.BLEND)
+            px_h = float(style_cfg.get("pixel_h", 0.0))
+            self.color_tex.filter = (
+                (moderngl.NEAREST, moderngl.NEAREST) if px_h > 1.0 else (moderngl.LINEAR, moderngl.LINEAR)
+            )
+            self.color_tex.use(location=6)
+            pp = self.prog_post
+            pp["u_tex"].value = 6
+            pp["u_res"].value = (float(self.size[0]), float(self.size[1]))
+            pp["u_pixel_h"].value = px_h
+            pp["u_scanline"].value = float(style_cfg.get("scanline", 0.0))
+            pp["u_quant"].value = float(style_cfg.get("quant", 0.0))
+            pp["u_sat"].value = float(style_cfg.get("post_sat", 1.0))
+            pp["u_contrast"].value = float(style_cfg.get("post_contrast", 1.0))
+            pp["u_vignette"].value = float(style_cfg.get("vignette", 0.0))
+            self._post_vao.render(moderngl.TRIANGLES)
+            ctx.enable(moderngl.DEPTH_TEST)
+            if target is None:
+                ctx.copy_framebuffer(self.resolve_fbo, self.post_fbo)
 
     def _draw_crowd(self, cam, vp, to_cam):
         m = self.crowd_meta

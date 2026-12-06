@@ -18,12 +18,16 @@ from __future__ import annotations
 import math
 import zlib
 
-YAW_LIMIT = math.radians(70.0)
-PITCH_UP, PITCH_DOWN = math.radians(25.0), math.radians(-45.0)
-OMEGA = 9.0                       # spring frequency (rad/s): about 0.35 s to settle
+YAW_LIMIT = math.radians(48.0)
+PITCH_UP, PITCH_DOWN = math.radians(18.0), math.radians(-28.0)
+OMEGA = 7.5                       # spring frequency (rad/s)
+ZETA = 1.05                       # slightly overdamped: smooth settle, zero neck ringing
+MAX_VEL = 4.2                     # rad/s (~240 deg/s): prevents glance / close-range neck whips
 HEAD_IN = 64.0                    # a standing wrestler's eye height (inches above his feet)
-LOOK_CLIPS = {"stance", "walk", "run", "punch", "kick", "hit", "body_hit", "cover", "taunt"}
-GLANCE_EVERY = (3.0, 6.5)         # seconds between idle glances when the opponent is far
+# Hit reactions ("hit", "body_hit") and grapples ("tie") are owned by authored choreography;
+# headlook smoothly returns to neutral (0, 0) instead of fighting or snapping.
+LOOK_CLIPS = {"stance", "walk", "run", "punch", "kick", "cover", "taunt"}
+GLANCE_EVERY = (3.5, 7.0)         # seconds between idle glances when the opponent is far
 GLANCE_FAR_IN = 140.0
 
 
@@ -103,7 +107,11 @@ def update(w, sim, clip: str, t: float, facing3d: float, foot, joints, foot_of) 
     head = _HEADS.get(key)
     if head is None:
         head = _HEADS[key] = Head(t)
-    dt = max(0.0, min(0.1, t - head.t))
+    dt = t - head.t
+    if dt < 0.0 or dt > 0.25:
+        head.vy = head.vp = 0.0
+        dt = 0.0
+    dt = max(0.0, min(0.1, dt))
     head.t = t
     w._look_facing = facing3d
     # ---- target -------------------------------------------------------------------------------------
@@ -114,31 +122,30 @@ def update(w, sim, clip: str, t: float, facing3d: float, foot, joints, foot_of) 
         a = facing3d - math.pi / 2.0
         c, s = math.cos(a), math.sin(a)
         wx, wy, wz = foot[0] + c * hx - s * hy, foot[1] + s * hx + c * hy, foot[2] + hz
-        fx, fy = _fig_dir(facing3d, pt[0] - wx, pt[1] - wy)
-        want = math.atan2(-fx, fy)
-        shl, shr = joints["shL"], joints["shR"]
-        rx, ry = shr[0] - shl[0], shr[1] - shl[1]
-        chest = math.atan2(ry, rx)                     # right axis; forward = right turned +90 deg
-        ty = max(-YAW_LIMIT, min(YAW_LIMIT, _wrap(want - chest)))
         horiz = math.hypot(pt[0] - wx, pt[1] - wy)
-        tp = max(PITCH_DOWN, min(PITCH_UP, math.atan2(pt[2] - wz, max(1.0, horiz))))
-    # ---- struck: the head snaps away from the blow ------------------------------------------------------
-    st = str(w.state)
-    if st in ("hit", "corner_stun") and head.state != st:
-        kick = getattr(w, "struck_kind", "") == "kick"
-        side = 1.0 if (id(w) + int(t * 10)) % 2 else -1.0
-        head.vy += side * (4.0 if kick else 9.0)
-        head.vp += -9.0 if kick else 10.0
-    head.state = st
-    # ---- damped spring ----------------------------------------------------------------------------------
-    for _ in range(2):
-        h = dt * 0.5
-        head.vy += (OMEGA * OMEGA * (ty - head.yaw) - 2.0 * OMEGA * head.vy) * h
-        head.vp += (OMEGA * OMEGA * (tp - head.pitch) - 2.0 * OMEGA * head.vp) * h
-        head.yaw += head.vy * h
-        head.pitch += head.vp * h
-    head.yaw = max(-1.3, min(1.3, head.yaw))
-    head.pitch = max(-0.9, min(0.6, head.pitch))
+        # Fade target smoothly at very close range so opponent pass-bys never flip atan2 by 180 deg
+        close_k = max(0.0, min(1.0, (horiz - 6.0) / 14.0))
+        if close_k > 1e-4:
+            fx, fy = _fig_dir(facing3d, pt[0] - wx, pt[1] - wy)
+            want = math.atan2(-fx, fy)
+            shl, shr = joints["shL"], joints["shR"]
+            rx, ry = shr[0] - shl[0], shr[1] - shl[1]
+            chest = math.atan2(ry, rx)                     # right axis; forward = right turned +90 deg
+            ty = max(-YAW_LIMIT, min(YAW_LIMIT, _wrap(want - chest))) * close_k
+            tp = max(PITCH_DOWN, min(PITCH_UP, math.atan2(pt[2] - wz, max(6.0, horiz)))) * close_k
+    head.state = str(w.state)
+    # ---- critically/slightly overdamped spring with velocity cap ------------------------------------
+    if dt > 1e-6:
+        for _ in range(2):
+            h = dt * 0.5
+            head.vy += (OMEGA * OMEGA * (ty - head.yaw) - 2.0 * ZETA * OMEGA * head.vy) * h
+            head.vp += (OMEGA * OMEGA * (tp - head.pitch) - 2.0 * ZETA * OMEGA * head.vp) * h
+            head.vy = max(-MAX_VEL, min(MAX_VEL, head.vy))
+            head.vp = max(-MAX_VEL, min(MAX_VEL, head.vp))
+            head.yaw += head.vy * h
+            head.pitch += head.vp * h
+    head.yaw = max(-YAW_LIMIT, min(YAW_LIMIT, head.yaw))
+    head.pitch = max(PITCH_DOWN, min(PITCH_UP, head.pitch))
     if abs(head.yaw) < 1e-4 and abs(head.pitch) < 1e-4 and pt is None:
         return None
     return head.yaw, head.pitch

@@ -12,18 +12,41 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 
-import moderngl
+if os.environ.get("FPSPW_PURE_2D") == "1":
+    moderngl = None
+else:
+    try:
+        import moderngl
+    except ImportError:
+        moderngl = None
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+try:
+    from app_paths import get_resource_root
+    ROOT = Path(get_resource_root())
+except Exception:
+    ROOT = Path(__file__).resolve().parents[2]
 LIVE_DIR = ROOT / "build" / "live"
+LIVE_CACHE_DIR = LIVE_DIR / "cache"
 SPRITE_DIR = ROOT / "build" / "sprites"
+_RIG_CACHE: dict[str, "LiveRig"] = {}
+_DERIVED_CACHE_VER = 1
+
+
+def get_live_rig(legend: str) -> "LiveRig":
+    """Return a shared CPU-side LiveRig instance (avoids reloading .npz + masks multiple times)."""
+    rig = _RIG_CACHE.get(legend)
+    if rig is None:
+        rig = _RIG_CACHE[legend] = LiveRig(legend)
+    return rig
 
 HEAD_AO_KEEP = 0.45
 TASSEL_MIN_VERTS = 120          # per arm, before arm-skinned vivid points count as tassels
 MAX_JOINT_DEG_PER_S = 3600.0    # 60 deg a frame: real fast motion (a hook ~45) passes, a joint flipping (100-180) is caught
+MAX_NECK_DEG_PER_S = 540.0      # 9 deg a frame: crisp hit snaps pass, instant 1-frame neck teleports are damped
 
 
 def _quat(R):
@@ -73,6 +96,11 @@ CHILD_LIMBS = {"LeftForeArm", "RightForeArm", "LeftHand", "RightHand", "LeftLeg"
 ANATOMY_TARGET = {"foot": 0.152, "foot_w": 0.055 * 1.08, "hand": 0.108, "head": 0.130 * 1.08}
 # (feet: boots allowed a little extra width; head: slightly heroic)
 ANATOMY_CLAMP = (0.80, 1.20)
+FIST_KNUCKLE = 0.52             # knuckles at this fraction of the hand's length from the wrist
+FIST_CURL_DEG = 250.0            # how far the fingers wrap round toward the palm
+FIST_THUMB_DEG = 70.0            # the thumb swings across the curled fingers
+ANKLE_POINT = 55.0               # degrees the foot may point past its rest angle to the shin
+ANKLE_FLEX = 32.0                # ... and flex up toward the shin (a boot stops it there)
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
@@ -80,13 +108,14 @@ STANCE_GUARD = 0.85              # live stance: hands in a relaxed fighter's gua
 
 
 def guard_pose(j: dict, k: float = 1.0) -> None:
-    """Arms into a relaxed guard: fists up by the chin (the lead / left hand a little further out),
-    elbows down and tucked in, not held out straight. In place, figure space."""
+    """Arms into a grounded pro-wrestling ready stance (WWF Attitude style): hands up in front of
+    the upper chest/sternum (lead left hand slightly forward, right hand cocked at chest/rib height),
+    elbows comfortably bent and out — ready to strike or lock up without looking like a tight boxer."""
     hd = j["head"]
-    tg = {"haL": (hd[0] - 3.5, hd[1] + 8.5, hd[2] - 7.0), "haR": (hd[0] + 3.5, hd[1] + 5.0, hd[2] - 8.0)}
+    tg = {"haL": (hd[0] - 4.4, hd[1] + 9.2, hd[2] - 10.2), "haR": (hd[0] + 4.8, hd[1] + 5.8, hd[2] - 11.4)}
     for side, sx in (("L", -1.0), ("R", 1.0)):
         sh = j["sh" + side]
-        tg["el" + side] = (sh[0] + sx * 1.0, sh[1] + 5.0, sh[2] - 10.0)
+        tg["el" + side] = (sh[0] + sx * 2.2, sh[1] + 3.6, sh[2] - 10.6)
     for n, t in tg.items():
         p = j[n]
         j[n] = [p[i] + (t[i] - p[i]) * k for i in range(3)]
@@ -181,21 +210,73 @@ class LiveRig:
         self.clips = poses["joints"]
         self.noground = set(poses.get("noground", []))
         self.fig_pelvis_z = float(poses["fig_pelvis_z"])
-        # Baked occlusion inside thick hair meshes comes out near black (Warrior's hair read much
-        # darker than his sprite): on the head and neck keep only 45 % of it.
-        hn = [self.idx[n] for n in ("Head", "Neck", "HeadTop_End") if n in self.idx]
-        wh = np.zeros(len(self.pos))
-        for k in range(4):
-            wh += np.where(np.isin(self.bi[:, k], hn), self.bw[:, k], 0.0)
-        self.ao = np.where(wh > 0.5, 1.0 - (1.0 - self.ao) * HEAD_AO_KEEP, self.ao).astype(np.float32)
-        hair = self._hair_mask()
-        tas, tch = self._tassel_mask()
-        self.dangle = np.maximum(hair, tas).astype(np.float32)
         self.height = float(np.ptp(self.pos[:, 2]))                      # inches, feet to crown
         self.anatomy = self._anatomy_scales()
-        self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
-        # sole sample (every 7th vertex, like the sprite renderer's ground())
         self._sub = np.arange(0, len(self.pos), 47)
+
+        # Load or compute & cache expensive per-vertex masks (ao, hair/tassel dangle, fist morph, boot subsamples)
+        npz_path = LIVE_DIR / f"{legend}.npz"
+        npz_stat = npz_path.stat()
+        src_sig = np.array([_DERIVED_CACHE_VER, int(npz_stat.st_mtime_ns), int(npz_stat.st_size)], dtype=np.int64)
+        cache_path = LIVE_CACHE_DIR / f"{legend}_derived_v{_DERIVED_CACHE_VER}.npz"
+        loaded_cache = False
+        if cache_path.exists():
+            try:
+                cd = np.load(cache_path)
+                if "sig" in cd.files and np.array_equal(cd["sig"], src_sig):
+                    self.ao = cd["ao"]
+                    self.dangle = cd["dangle"]
+                    self.dangle_ch = cd["dangle_ch"]
+                    self.fist_d = cd["fist_d"]
+                    self.fist_ch = cd["fist_ch"]
+                    self._foot_sub = {}
+                    for side in ("L", "R"):
+                        k_fs = f"foot_sub_{side}"
+                        if k_fs in cd.files and len(cd[k_fs]) > 0:
+                            self._foot_sub[side] = cd[k_fs]
+                    loaded_cache = True
+            except Exception:
+                loaded_cache = False
+
+        if not loaded_cache:
+            # Baked occlusion inside thick hair meshes comes out near black (Warrior's hair read much
+            # darker than his sprite): on the head and neck keep only 45 % of it.
+            hn = [self.idx[n] for n in ("Head", "Neck", "HeadTop_End") if n in self.idx]
+            wh = np.zeros(len(self.pos))
+            for k in range(4):
+                wh += np.where(np.isin(self.bi[:, k], hn), self.bw[:, k], 0.0)
+            self.ao = np.where(wh > 0.5, 1.0 - (1.0 - self.ao) * HEAD_AO_KEEP, self.ao).astype(np.float32)
+            hair = self._hair_mask()
+            tas, tch = self._tassel_mask()
+            self.dangle = np.maximum(hair, tas).astype(np.float32)
+            self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
+            self.fist_d, self.fist_ch = self._fist_morph()
+            self._foot_sub = {}
+            for side, pre in (("L", "Left"), ("R", "Right")):
+                fids = [self.idx[nm] for nm in (pre + "Foot", pre + "ToeBase") if nm in self.idx]
+                if fids:
+                    fw = np.zeros(len(self.pos))
+                    for k in range(4):
+                        fw += np.where(np.isin(self.bi[:, k], fids), self.bw[:, k], 0.0)
+                    fidx = np.nonzero(fw >= 0.45)[0]
+                    if len(fidx) > 0:
+                        step = max(1, len(fidx) // 96)
+                        self._foot_sub[side] = fidx[::step]
+            try:
+                LIVE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                np.savez(
+                    cache_path,
+                    sig=src_sig,
+                    ao=self.ao,
+                    dangle=self.dangle,
+                    dangle_ch=self.dangle_ch,
+                    fist_d=self.fist_d,
+                    fist_ch=self.fist_ch,
+                    foot_sub_L=self._foot_sub.get("L", np.empty(0, dtype=np.int64)),
+                    foot_sub_R=self._foot_sub.get("R", np.empty(0, dtype=np.int64)),
+                )
+            except Exception:
+                pass
 
     def _hair_mask(self) -> np.ndarray:
         """0..1 per vertex: hair hanging below and behind the skull (skinned to the head / neck).
@@ -309,6 +390,90 @@ class LiveRig:
                 "hand": float(np.mean(hand)) if hand else 0.0,
                 "head": float(P[:, 2].max() - head("Neck")[2]) * 0.86}
 
+    def _fist_morph(self):
+        """The models have no finger bones (one rigid open hand). A closed fist as a rest-space
+        morph: per vertex, the offset that curls the fingers about the knuckle and middle joints in
+        toward the palm and folds the thumb across them. The GPU blends it per hand (u_fist).
+        Returns (offsets (n, 3) float32, hand channel (n,) float32: 0 none, 1 left, 2 right)."""
+        n = len(self.pos)
+        D = np.zeros((n, 3), np.float32)
+        ch = np.zeros(n, np.float32)
+        need = ("LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftToeBase", "LeftFoot", "Hips")
+        if not all(k in self.idx for k in need):
+            return D, ch
+        P = self.pos.astype(float)
+        head = lambda nm: (self.A @ self.rest[self.idx[nm]])[:3, 3]
+        fwd = head("LeftToeBase") - head("LeftFoot")
+        fwd[2] = 0.0
+        fwd = _unit(fwd)
+        mid_x = head("Hips")
+
+        def rot(v, ax, a):
+            c, s_ = math.cos(a), math.sin(a)
+            return v * c + np.cross(ax, v) * s_ + np.outer(v @ ax, ax) * (1.0 - c)
+
+        def smooth(x):
+            x = np.clip(x, 0.0, 1.0)
+            return x * x * (3.0 - 2.0 * x)
+
+        for c_, pre in ((1.0, "Left"), (2.0, "Right")):
+            hi = self.idx[pre + "Hand"]
+            w = np.zeros(n)
+            for k in range(4):
+                w += np.where(self.bi[:, k] == hi, self.bw[:, k], 0.0)
+            m = w >= 0.5
+            if m.sum() < 50:
+                continue
+            wr = head(pre + "Hand")
+            d = _unit(wr - head(pre + "ForeArm"))
+            q = P[m] - wr
+            t = q @ d
+            perp = q - np.outer(t, d)
+            ev, evec = np.linalg.eigh(np.cov(perp.T))
+            wide, thin = evec[:, 2], evec[:, 1]
+            to_mid = mid_x - wr
+            to_mid -= d * float(to_mid @ d)
+            palm = thin if float(thin @ to_mid) > 0.0 else -thin           # palms face the body
+            thumb = wide if float(wide @ fwd) > 0.0 else -wide              # thumbs forward
+            L = float(t.max())
+            u_w, u_p = perp @ thumb, perp @ palm
+            half_w = float(np.percentile(np.abs(u_w), 90))
+            thick = float(np.percentile(u_p, 95) - np.percentile(u_p, 5))
+            out = q.copy()
+            # fingers: past the knuckles they wrap round a cylinder on the palm side (a bend deformer:
+            # smooth, no tearing - the fingers have no bones to bend at)
+            tk = FIST_KNUCKLE * L
+            Lf = max(1e-3, L - tk)
+            R = Lf / math.radians(FIST_CURL_DEG)                      # bend radius: curls FIST_CURL_DEG
+            sx = t - tk
+            h = u_p - float(np.median(u_p[(t > tk - 0.1 * L) & (t < tk)])) if np.any((t > tk - 0.1 * L) & (t < tk)) else u_p
+            tips = t > 0.80 * L
+            band_hi = float(np.percentile(u_w[tips], 97)) if tips.sum() > 10 else 0.5 * half_w
+            # the thumb: beside the finger band, short of the fingertips (smooth weight at its root)
+            wt = smooth((u_w - (band_hi - 0.02 * L)) / (0.06 * L)) * (t < 0.78 * L)
+            fing = (sx > 0.0) & (wt < 0.5)
+            th = sx[fing] / R
+            rho = np.maximum(0.15 * R, R - h[fing])
+            base_p = u_p[fing] - h[fing]                              # the palm-side level at the knuckles
+            centre = d * tk + np.outer(base_p + R, palm)
+            out[fing] = (centre + np.outer(rho * np.sin(th), d) - np.outer(rho * np.cos(th), palm)
+                         + np.outer(u_w[fing], thumb))
+            # thumb: swings in across the front of the curled fingers (about the palm's normal, from
+            # its root), and closes onto them
+            tz = wt > 0.0
+            pm = float(np.median(u_p[tz])) if tz.any() else 0.0
+            piv = d * (0.22 * L) + thumb * (band_hi - 0.05 * L) + palm * pm
+            ax_t = palm if float(np.cross(palm, d) @ -thumb) > 0.0 else -palm
+            v = q[tz] - piv
+            a = math.radians(FIST_THUMB_DEG) * wt[tz]
+            c_a, s_a = np.cos(a)[:, None], np.sin(a)[:, None]
+            vr = v * c_a + np.cross(ax_t, v) * s_a + np.outer(v @ ax_t, ax_t) * (1.0 - c_a)
+            out[tz] = piv + vr + np.outer(wt[tz] * 0.55 * R * 2.0 * np.clip((t[tz] - 0.3 * L) / (0.3 * L), 0, 1), palm)
+            idx = np.nonzero(m)[0]
+            D[idx] = (out - q).astype(np.float32)
+            ch[idx] = c_
+        return D, ch
+
     def _anatomy_scales(self) -> list:
         """[(bone indices, pivot (rest world), scale)] for feet, hands and head."""
         if not all(n in self.idx for n in ("LeftFoot", "LeftHand", "Head", "Neck")):
@@ -397,6 +562,20 @@ class LiveRig:
                 "lf": float(np.linalg.norm(head(pre + "ToeBase") - head(pre + "Foot"))),
             }
         self._up_a = _unit(self.Ainv[:3, :3] @ np.array((0.0, 0.0, 1.0)))   # world up, in armature space
+        # The model's foot bone (ankle -> ball) slopes steeply down on a flat foot (the ankle sits high
+        # in the boot); the game figure's ankle -> toe line is much flatter. Aiming the bone along the
+        # figure's line tipped every boot toe-up (and the ankle / toes then crumpled getting it back
+        # flat). So a figure foot direction is turned down by the difference before it aims the bone.
+        from render3d import poses as _P
+        fj = _P.pose(ground=True)
+        for side, pre in (("L", "Left"), ("R", "Right")):
+            fd = np.asarray(fj["to" + side], float) - np.asarray(fj["an" + side], float)
+            fig_pitch = math.atan2(fd[2], math.hypot(fd[0], fd[1]))
+            md = head(pre + "ToeBase") - head(pre + "Foot")
+            mod_pitch = math.asin(max(-1.0, min(1.0, float(np.dot(_unit(md), self._up_a)))))
+            self._legs[side]["foot_drop"] = fig_pitch - mod_pitch          # radians, > 0: turn down
+            sh = head(pre + "Foot") - head(pre + "Leg")
+            self._legs[side]["ankle0"] = math.acos(max(-1.0, min(1.0, float(np.dot(_unit(sh), _unit(md))))))
         self._arms = {}
         for side, pre in (("L", "Left"), ("R", "Right")):
             self._arms[side] = {
@@ -407,15 +586,38 @@ class LiveRig:
             }
         hips = idx["Hips"]
         self._hip_s = (self.A @ np.append(R[hips][:3, 3], 1.0))[2] / max(1e-6, self.fig_pelvis_z)
+        self._arm_scale = float(np.linalg.norm(self.A[:3, 0])) or 1.0
+        self._fig_to_arm_rot = self.Ainv[:3, :3] * self._arm_scale
+        self._torso_clear_r = (0.095 * self.height) / self._arm_scale
+        # Rest floor heights of left/right ankles in figure space (for support-foot-aware grounding)
+        self._rest_ankle_z = {}
+        for side, pre in (("L", "Left"), ("R", "Right")):
+            fn = pre + "Foot"
+            if fn in idx:
+                self._rest_ankle_z[side] = float((self.A @ R[idx[fn]])[2, 3])
+            else:
+                self._rest_ankle_z[side] = 3.5
 
     def limit_speed(self, posed: np.ndarray, state: dict, now: float, active: bool = True) -> np.ndarray:
         """Joint speed limit across drawn frames: each bone's rotation relative to its parent turns at
-        most MAX_JOINT_DEG_PER_S since the last drawn pose (a pose that would snap - an elbow
-        straightening in one frame, a knee flipping side - is caught up over a few frames instead).
-        Positions follow the limited rotations down the chain. state: per-wrestler dict."""
+        most MAX_JOINT_DEG_PER_S * dt for strictly advancing simulation time `dt`.
+
+        Zero-time redraws (`abs(dt) < 1e-6`) reuse the cached posed result without mutating history.
+        Negative or stale gaps (`dt < 0` or `dt > 0.25`) reset history cleanly (teleport/reset).
+        """
         prev = state.get("lim_L")
         last_t = state.get("lim_t")
         dt = (now - last_t) if last_t is not None else None
+        if active and dt is not None and abs(dt) < 1e-6 and "lim_posed" in state:
+            return state["lim_posed"].copy()
+        stale = dt is None or dt < -1e-6 or dt > 0.25
+        if stale or not active:
+            L_now = {b: posed[int(self.parents[b])][:3, :3].T @ posed[b][:3, :3]
+                     for b in self.order if int(self.parents[b]) >= 0}
+            state["lim_L"] = L_now
+            state["lim_t"] = now
+            state["lim_posed"] = posed.copy()
+            return posed.copy()
         out = posed.copy()
         L_now = {}
         for b in self.order:
@@ -423,14 +625,15 @@ class LiveRig:
             if p < 0:
                 continue
             L = posed[p][:3, :3].T @ posed[b][:3, :3]
-            if active and prev is not None and dt is not None and 0.0 <= dt <= 0.1 and b in prev:
-                # (drawn twice in one frame - a move ending - still counts as a frame's worth of motion)
-                lim = math.radians(MAX_JOINT_DEG_PER_S) * max(dt, 1.0 / 60.0)
+            if prev is not None and dt > 0.0 and b in prev:
+                bname = self.names[b]
+                max_dps = MAX_NECK_DEG_PER_S if bname in ("Neck", "Head") else MAX_JOINT_DEG_PER_S
+                lim = math.radians(max_dps) * dt
                 P0 = prev[b]
                 tr = (P0[0, 0] * L[0, 0] + P0[1, 0] * L[1, 0] + P0[2, 0] * L[2, 0] + P0[0, 1] * L[0, 1]
                       + P0[1, 1] * L[1, 1] + P0[2, 1] * L[2, 1] + P0[0, 2] * L[0, 2] + P0[1, 2] * L[1, 2]
-                      + P0[2, 2] * L[2, 2])                        # trace(P0^T L) = 1 + 2 cos(angle)
-                if tr < 1.0 + 2.0 * math.cos(lim):                 # only a joint over the limit is slerped
+                      + P0[2, 2] * L[2, 2])
+                if tr < 1.0 + 2.0 * math.cos(lim):
                     L = _limit_rot(P0, L, lim)
             L_now[b] = L
             M = out[p] @ (self.rest_inv[p] @ self.rest[b])
@@ -438,6 +641,7 @@ class LiveRig:
             out[b][:3, :3] = out[p][:3, :3] @ L
         state["lim_L"] = L_now
         state["lim_t"] = now
+        state["lim_posed"] = out.copy()
         return out
 
     def bone_mats(self, joints: dict, look=None, feet=None, hands=None) -> np.ndarray:
@@ -482,11 +686,30 @@ class LiveRig:
                     if n.endswith("UpLeg"):
                         self._leg_ik(n, follow[:3, 3], Ja, feet or {}, ik)
                 elif hands and not leg and n in ("LeftArm", "RightArm"):
-                    self._chain_ik(self._arms["L" if n.startswith("Left") else "R"], follow[:3, 3], Ja,
-                                   hands.get("L" if n.startswith("Left") else "R"), ik)
+                    side_arm = "L" if n.startswith("Left") else "R"
+                    sp1 = posed[self.idx["Spine1"]][:3, 3] if "Spine1" in self.idx else None
+                    sp2 = posed[self.idx["Spine2"]][:3, 3] if "Spine2" in self.idx else None
+                    self._chain_ik(self._arms[side_arm], follow[:3, 3], Ja,
+                                   hands.get(side_arm), ik, side=side_arm, spine_seg=(sp1, sp2))
                 if n in ik:
                     dirv = ik[n]
-                Rd = _rot_between(R1[:, 1], dirv) @ R1
+                elif n in ("LeftForeArm", "RightForeArm") and dirv is not None:
+                    # Anatomical elbow flexion guard for non-IK arms: clamp against parent upper-arm axis
+                    # so interior elbow angle stays >= ~35 deg (dot(upper_arm, forearm) >= -0.82),
+                    # preventing elbow collapse and anti-parallel _rot_between 180-deg whips.
+                    dn = float(np.linalg.norm(dirv))
+                    if dn > 1e-6:
+                        ud = dirv / dn
+                        u1 = _unit(posed[p][:3, 1]) if p >= 0 else R1[:, 1]
+                        cd = float(np.dot(u1, ud))
+                        if cd < -0.82:
+                            perp = ud - u1 * cd
+                            pn = float(np.linalg.norm(perp))
+                            if pn < 1e-6:
+                                perp = np.cross(u1, np.array((0.0, 0.0, 1.0)) if abs(u1[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
+                                pn = float(np.linalg.norm(perp))
+                            dirv = (u1 * (-0.82) + (perp / max(pn, 1e-9)) * math.sqrt(1.0 - 0.82 * 0.82)) * dn
+                Rd = R1 if dirv is None else _rot_between(R1[:, 1], dirv) @ R1
             else:
                 sh, l, r = ref
                 R1 = base.get("Spine2", eye3) @ C
@@ -497,28 +720,85 @@ class LiveRig:
             posed[b] = M
         return posed
 
-    def _chain_ik(self, L: dict, root_arm, Ja, tgt, out: dict) -> None:
-        """Two-bone IK (armature space) for an arm: root -> elbow -> hand target; the hand keeps
-        the forearm's line. tgt: figure-space hand point or None."""
+    def _chain_ik(self, L: dict, root_arm, Ja, tgt, out: dict, side: str = "R", spine_seg=None) -> None:
+        """Constrained two-bone arm IK (armature space): root -> elbow -> hand target.
+
+        Supports either:
+          - `tgt = (x, y, z)` figure-space wrist target (backward compatible), or
+          - `tgt = (wrist_xyz, elbow_pole_xyz)` with an explicit figure-space elbow bend direction.
+
+        Enforces anatomical elbow limits (~34 deg .. ~166 deg), singularity-safe pole vectors,
+        and torso-cylinder clearance so arms never snap, hyperextend, fold to 0 deg, or clip
+        through the wrestler's chest.
+        """
         if tgt is None:
             return
-        hand = (self.Ainv @ np.append(np.asarray(tgt, float), 1.0))[:3]
+        pole_fig = None
+        if isinstance(tgt, tuple) and len(tgt) == 2 and not isinstance(tgt[0], (int, float, np.floating)):
+            tgt_pt, pole_fig = tgt[0], tgt[1]
+        else:
+            tgt_pt = tgt
+        hand = (self.Ainv @ np.append(np.asarray(tgt_pt, float), 1.0))[:3]
         d_vec = hand - root_arm
         d = float(np.linalg.norm(d_vec))
         l1, l2 = L["l1"], L["l2"]
-        reach = (l1 + l2) * 0.995
-        if d > reach:
-            hand = root_arm + d_vec / d * reach
-            d = reach
-        d = max(d, abs(l1 - l2) + 1e-3)
+        # Anatomical elbow bounds: max ~166 deg (no lock/hyperextension), min ~34 deg (no collapse/flip)
+        max_reach = (l1 + l2) * 0.972
+        min_reach = math.sqrt(max(1e-6, l1 * l1 + l2 * l2 - 2.0 * l1 * l2 * math.cos(math.radians(34.0))))
+        if d < 1e-6:
+            sgn_f = 1.0 if side == "R" else -1.0
+            d_vec = self._fig_to_arm_rot @ np.array((sgn_f * 0.25, 0.9, -0.35))
+            d = float(np.linalg.norm(d_vec))
+        if d > max_reach:
+            hand = root_arm + d_vec / d * max_reach
+            d = max_reach
+        elif d < min_reach:
+            hand = root_arm + d_vec / d * min_reach
+            d = min_reach
         u = (hand - root_arm) / max(1e-9, float(np.linalg.norm(hand - root_arm)))
-        pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
-        pole = pole - u * float(np.dot(pole, u))
+        sgn = 1.0 if side == "R" else -1.0
+        fallback_pole = _unit(self._fig_to_arm_rot @ np.array((sgn * 0.62, -0.22, -0.75)))
+        if pole_fig is not None:
+            raw_pole = self._fig_to_arm_rot @ np.asarray(pole_fig, float)
+        else:
+            raw_pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
+        pole = raw_pole - u * float(np.dot(raw_pole, u))
         pn = float(np.linalg.norm(pole))
-        pole = pole / pn if pn > 1e-9 else np.array((0.0, 0.0, -1.0))
+        if pn < 0.22 * max(1e-4, float(np.linalg.norm(raw_pole))):
+            fb = fallback_pole - u * float(np.dot(fallback_pole, u))
+            fbn = float(np.linalg.norm(fb))
+            if fbn > 1e-6:
+                fb = fb / fbn
+                w_raw = min(1.0, pn / max(1e-6, 0.22 * float(np.linalg.norm(raw_pole))))
+                pole = (pole / max(pn, 1e-9)) * w_raw + fb * (1.0 - w_raw)
+                pn = float(np.linalg.norm(pole))
+        pole = pole / pn if pn > 1e-6 else _unit(fallback_pole - u * float(np.dot(fallback_pole, u)))
         a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
         h = math.sqrt(max(0.0, l1 * l1 - a * a))
         elbow = root_arm + u * a + pole * h
+
+        # Torso clearance: prevent the solved elbow from cutting through the ribcage
+        if spine_seg is not None and spine_seg[0] is not None and spine_seg[1] is not None:
+            s0, s1 = spine_seg
+            seg = s1 - s0
+            sl2 = float(np.dot(seg, seg))
+            if sl2 > 1e-8:
+                t_c = max(0.0, min(1.0, float(np.dot(elbow - s0, seg)) / sl2))
+                closest = s0 + seg * t_c
+                diff = elbow - closest
+                dist_c = float(np.linalg.norm(diff))
+                min_r = getattr(self, "_torso_clear_r", 0.0)
+                if 1e-6 < dist_c < min_r:
+                    push = diff / dist_c
+                    # Deflect pole outward away from spine center and re-solve
+                    blend = min(1.0, (min_r - dist_c) / max(1e-4, min_r * 0.5))
+                    pole2 = pole + push * (1.4 * blend)
+                    pole2 = pole2 - u * float(np.dot(pole2, u))
+                    pn2 = float(np.linalg.norm(pole2))
+                    if pn2 > 1e-6:
+                        pole = pole2 / pn2
+                        elbow = root_arm + u * a + pole * h
+
         up, lo, hd = L["names"]
         out[up] = elbow - root_arm
         out[lo] = hand - elbow
@@ -543,7 +823,8 @@ class LiveRig:
             k = (l1 + l2) / max(1e-6, fig_len)
             ankle = hip_arm + (fa - fh) * k
             fdir = ft - fa
-            toe_a = ankle + _unit(fdir) * L["lf"] if np.linalg.norm(fdir) > 1e-6 else None
+            toe_a = (ankle + self._model_foot_dir(fdir, fk - fa, L["foot_drop"]) * L["lf"]
+                     if np.linalg.norm(fdir) > 1e-6 else None)
         else:
             ankle = (self.Ainv @ np.append(np.asarray(tgt[0], float), 1.0))[:3]
             toe_a = (self.Ainv @ np.append(np.asarray(tgt[1], float), 1.0))[:3] if tgt[1] is not None else None
@@ -551,11 +832,15 @@ class LiveRig:
                 pole_hint = self.Ainv[:3, :3] @ np.asarray(tgt[2], float)
         d_vec = ankle - hip_arm
         d = float(np.linalg.norm(d_vec))
-        reach = (l1 + l2) * 0.999
+        # Anatomical knee bounds: max ~170 deg (no lock/hyperextension), min ~32 deg (no collapse)
+        reach = (l1 + l2) * 0.986
+        min_reach = math.sqrt(max(1e-6, l1 * l1 + l2 * l2 - 2.0 * l1 * l2 * math.cos(math.radians(32.0))))
         if d > reach:
             ankle = hip_arm + d_vec / d * reach
             d = reach
-        d = max(d, abs(l1 - l2) + 1e-3)
+        elif d < min_reach:
+            ankle = hip_arm + (d_vec / max(d, 1e-6)) * min_reach
+            d = min_reach
         u = (ankle - hip_arm) / max(1e-9, float(np.linalg.norm(ankle - hip_arm)))
 
         def perp(v):
@@ -590,8 +875,45 @@ class LiveRig:
         out[up] = knee - hip_arm
         out[lo] = ankle - knee
         if toe_a is not None and float(np.linalg.norm(toe_a - ankle)) > 1e-6:
+            toe_a = ankle + self._ankle_limit(toe_a - ankle, ankle - knee, L["ankle0"])
             out[foot] = toe_a - ankle
-            out[toe] = toe_a - ankle
+            out[toe] = None          # the toes keep their rest angle to the foot (a stiff boot)
+
+    def _ankle_limit(self, fvec, shin, ankle0: float) -> np.ndarray:
+        """Keep the ankle inside what a booted ankle can do: the foot may point up to ANKLE_POINT
+        past its rest angle to the shin and flex toward the shin no more than ANKLE_FLEX."""
+        n_f = float(np.linalg.norm(fvec))
+        sd, fd = _unit(np.asarray(shin, float)), np.asarray(fvec, float) / n_f
+        a = math.acos(max(-1.0, min(1.0, float(np.dot(sd, fd)))))
+        lo, hi = max(0.05, ankle0 - math.radians(ANKLE_POINT)), ankle0 + math.radians(ANKLE_FLEX)
+        if lo <= a <= hi:
+            return np.asarray(fvec, float)
+        side = fd - sd * float(np.dot(fd, sd))
+        if float(np.linalg.norm(side)) < 1e-6:
+            return np.asarray(fvec, float)
+        side = _unit(side)
+        a2 = min(hi, max(lo, a))
+        return (sd * math.cos(a2) + side * math.sin(a2)) * n_f
+
+    def _model_foot_dir(self, fdir, shin_up, drop: float) -> np.ndarray:
+        """The figure's ankle -> toe direction turned down by `drop` about the foot's own side axis,
+        so it aims the model's (steeper) ankle -> ball bone."""
+        f = _unit(np.asarray(fdir, float))
+        ax = np.cross(f, self._up_a)
+        if float(np.linalg.norm(ax)) < 0.2:                   # foot pointing straight up / down
+            ax = np.cross(f, np.asarray(shin_up, float))
+        n_ = float(np.linalg.norm(ax))
+        if n_ < 1e-6:
+            return f
+        ax = ax / n_
+        c, s_ = math.cos(-drop), math.sin(-drop)           # about (foot x up): negative turns it down
+        return f * c + np.cross(ax, f) * s_ + ax * float(np.dot(ax, f)) * (1.0 - c)
+
+    def arm_reach(self, side: str = "R") -> float:
+        """Total model shoulder-to-wrist reach (upper arm + forearm) in figure-space inches."""
+        A = self._arms[side]
+        sc = float(np.linalg.norm(self.A[:3, 0]))
+        return float((A["l1"] + A["l2"]) * sc)
 
     def leg_info(self, joints: dict, side: str = "R"):
         """(hip, thigh length, shin length) of the MODEL's leg for this pose, in figure space / inches."""
@@ -635,6 +957,15 @@ class LiveRig:
         floors[clip] = float(min(min(a[2], b[2]) for a, b in pts))     # lowest ankle over the cycle
         return cache[clip]
 
+    def model_hands(self, joints: dict, look=None) -> dict:
+        """Where the MODEL's hands (wrists) are for this pose (figure space, before grounding):
+        {"L"/"R": wrist_xyz}."""
+        P = self.bone_mats(joints, look)
+        out = {}
+        for side, (_up, _lo, hd) in ((s_, self._arms[s_]["names"]) for s_ in ("L", "R")):
+            out[side] = (self.A @ P[self.idx[hd]])[:3, 3].copy()
+        return out
+
     def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None,
                   state: dict | None = None, now: float = 0.0, limit: bool = True) -> np.ndarray:
         """World(figure)-space skinning matrices (n, 4, 4): rest world vertex -> posed figure space.
@@ -645,6 +976,9 @@ class LiveRig:
         L, Rn = self._legs["L"]["names"], self._legs["R"]["names"]
         self.last_feet = {s_: ((self.A @ posed[self.idx[n[2]]])[:3, 3].copy(), (self.A @ posed[self.idx[n[3]]])[:3, 3].copy())
                           for s_, n in (("L", L), ("R", Rn))}     # figure space, before grounding
+        AL, AR = self._arms["L"]["names"], self._arms["R"]["names"]
+        self.last_hands = {s_: (self.A @ posed[self.idx[n[2]]])[:3, 3].copy()
+                           for s_, n in (("L", AL), ("R", AR))}
         S = self.A @ posed @ self.rest_inv @ self.Ainv
         for ids, piv, k in getattr(self, "anatomy", ()):
             Sc = np.eye(4)
@@ -652,7 +986,31 @@ class LiveRig:
             Sc[:3, 3] = piv - k @ piv                                    # scale about the joint
             S[ids] = S[ids] @ Sc
         if ground:
+            hips_z = float((self.A @ posed[self.idx["Hips"]])[2, 3])
             sub = self._sub
+            # For standing poses (including single-leg kicks), ground cleanly to the lowest boot sole
+            # using dense boot vertices so a swinging toe or sparse body subsample never floats the support foot.
+            # ... but only for an upright body. A lying one whose hips ride high for a moment (a prone
+            # sell with a knee drawn up) flipped to boot grounding and back: the body sank 7 in or
+            # hovered, stepping 14 in in a frame. Lying bodies ground on the whole body, boots included.
+            head_z = float((self.A @ posed[self.idx["Head"]])[2, 3]) if "Head" in self.idx else hips_z + 30.0
+            upright = (head_z - hips_z) > 12.0
+            if not upright and self._foot_sub:
+                extra = [v for v in (self._foot_sub.get("L"), self._foot_sub.get("R")) if v is not None]
+                if extra:
+                    sub = np.concatenate([self._sub] + extra)
+            if hips_z > 22.0 and upright and self._foot_sub:
+                ank_l_z = float(self.last_feet["L"][0][2])
+                ank_r_z = float(self.last_feet["R"][0][2])
+                if abs(ank_l_z - ank_r_z) > 3.5:
+                    # Single-leg balance (kick / stomp / knee lift): ground strictly on the lower (support) boot!
+                    sup_side = "L" if ank_l_z <= ank_r_z else "R"
+                    sub = self._foot_sub.get(sup_side, self._sub)
+                else:
+                    fl = self._foot_sub.get("L")
+                    fr = self._foot_sub.get("R")
+                    if fl is not None and fr is not None:
+                        sub = np.concatenate((fl, fr))
             p = np.append(self.pos[sub], np.ones((len(sub), 1), np.float32), axis=1).astype(np.float64)
             out = np.zeros((len(sub), 3))
             for k in range(4):
@@ -660,6 +1018,9 @@ class LiveRig:
                 out += w * np.einsum("nij,nj->ni", S[self.bi[sub, k]], p)[:, :3]
             zmin = float(out[:, 2].min())
             S[:, 2, 3] -= zmin
+            self.last_ground_dz = -zmin
+        else:
+            self.last_ground_dz = 0.0
         return S
 
     def clip_joints(self, clip: str, u: float, loop: bool, smooth: bool = True) -> dict | None:
@@ -698,13 +1059,14 @@ uniform mat4 u_model;
 uniform mat4 u_bones[32];
 uniform mat4 u_light_vp;
 uniform vec3 u_dangle[3];
+uniform vec3 u_fist;          // fist amount per hand channel: (none, left, right)
 in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
-in float in_dch;
+in float in_dch; in vec3 in_fist; in float in_fch;
 out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow;
 void main() {
     mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
            + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
-    vec4 p = u_model * S * vec4(in_pos, 1.0);
+    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
     v_n = normalize(mat3(u_model) * mat3(S) * in_norm);
     v_uv = in_uv;
@@ -722,6 +1084,10 @@ uniform vec4 u_tint;
 uniform sampler2DShadow u_shadow_map;
 uniform vec3 u_arena_key;    // the arena key light (the one that casts the ring's shadows)
 uniform float u_shadow_on;
+uniform float u_toon;        // 0 = smooth realistic .. 1 = crisp 3-band arcade cel shading
+uniform float u_sat;         // saturation multiplier (1.0 normal, ~1.22 vibrant arcade)
+uniform float u_rim;         // dramatic arcade rim-light boost
+uniform float u_contour;     // soft dark Fresnel contour strength (0 = none, 1 = bold sprite edge)
 in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow;
 out vec4 f_col;
 float shadow_at(vec4 sc, float ndl) {
@@ -739,21 +1105,84 @@ void main() {
     vec3 alb = pow(texture(u_tex, v_uv).rgb, vec3(2.2));
     vec3 n = normalize(v_n);
     if (dot(n, u_view) < 0.0) n = -n;
+    float ndv = max(dot(n, u_view), 0.0);
     float ao = mix(0.38, 1.0, smoothstep(0.0, 0.9, v_ao));
     // body-on-body shadows from the arena key light (an arm across the chest, a man carried)
     float sh = (u_shadow_on > 0.5) ? shadow_at(v_shadow, max(dot(n, u_arena_key), 0.0)) : 1.0;
     float occl = mix(0.55, 1.0, sh);
-    // the sprite renders' lights: key, fill, rim (sun, camera-fixed) + grey-blue ambient
+    // Smooth baseline lighting
+    float k0 = max(dot(n, u_l0), 0.0);
+    float k1 = max(dot(n, u_l1), 0.0);
+    float k2 = max(dot(n, u_l2), 0.0);
     vec3 lit = vec3(0.32, 0.34, 0.40) * 0.55 * ao
-             + vec3(1.0, 0.97, 0.92) * 4.2 / 3.14159 * max(dot(n, u_l0), 0.0) * mix(0.7, 1.0, ao) * occl
-             + vec3(0.85, 0.90, 1.0) * 1.0 / 3.14159 * max(dot(n, u_l1), 0.0) * ao
-             + vec3(0.90, 0.95, 1.0) * 3.0 / 3.14159 * max(dot(n, u_l2), 0.0) * mix(0.8, 1.0, ao);
+             + vec3(1.0, 0.97, 0.92) * 4.2 / 3.14159 * k0 * mix(0.7, 1.0, ao) * occl
+             + vec3(0.85, 0.90, 1.0) * 1.0 / 3.14159 * k1 * ao
+             + vec3(0.90, 0.95, 1.0) * 3.0 / 3.14159 * k2 * mix(0.8, 1.0, ao);
     vec3 c = alb * lit;
-    c = c / (1.0 + c * 0.35);                         // soft shoulder, like the Standard + contrast look
+
+    if (u_toon > 0.01) {
+        // Stylized 3-band arcade cel shading with warm/cool hue-shifted shadow bands & crisp specular pop
+        float luma_k = (k0 * 0.80 * occl + k1 * 0.25 + k2 * 0.35) * mix(0.62, 1.0, ao);
+        float band = 0.44
+                   + 0.46 * smoothstep(0.18, 0.26, luma_k)
+                   + 0.28 * smoothstep(0.58, 0.66, luma_k);
+        // Warm-tinted deep shadow so skin & gear look rich like arcade illustration rather than muddy grey
+        vec3 shadow_tint = mix(vec3(0.76, 0.66, 0.78), vec3(1.0), smoothstep(0.46, 0.72, band));
+        vec3 H = normalize(normalize(u_l0) + u_view);
+        float spec_band = smoothstep(0.86, 0.91, max(dot(n, H), 0.0)) * occl * 0.28;
+        vec3 toon_c = alb * (band * 1.24 * shadow_tint) + vec3(1.0, 0.96, 0.88) * spec_band;
+        c = mix(c, toon_c, clamp(u_toon, 0.0, 1.0));
+    }
+
+    if (u_rim > 0.01) {
+        // Punchy broadcast-arena rim highlight separating wrestlers cleanly from the ring & crowd
+        float fres = pow(1.0 - ndv, 2.2);
+        vec3 rim_col = mix(vec3(0.55, 0.78, 1.0), vec3(1.0, 0.92, 0.72), k0);
+        c += rim_col * fres * (0.35 + 0.65 * k2) * u_rim * 0.65;
+    }
+
+    c = c / (1.0 + c * 0.35);
     c = pow(c, vec3(1.0 / 2.2));
-    c = clamp((c - 0.5) * 1.12 + 0.5, 0.0, 1.0);      // "Medium High Contrast"
+    c = clamp((c - 0.5) * 1.12 + 0.5, 0.0, 1.0);
+
+    if (abs(u_sat - 1.0) > 0.005) {
+        float g = dot(c, vec3(0.299, 0.587, 0.114));
+        c = clamp(mix(vec3(g), c, u_sat), 0.0, 1.0);
+    }
+    if (u_contour > 0.01) {
+        // Crisp dark inner contour rim (like hand-inked arcade sprites)
+        float edge = smoothstep(0.06, 0.32, ndv);
+        c *= mix(1.0, mix(0.22, 1.0, edge), clamp(u_contour, 0.0, 1.0));
+    }
     f_col = vec4(c * u_tint.rgb, 1.0);
 }
+"""
+
+VS_OUTLINE = """
+#version 330
+uniform mat4 u_vp;
+uniform mat4 u_model;
+uniform mat4 u_bones[32];
+uniform vec3 u_dangle[3];
+uniform vec3 u_fist;
+uniform float u_width;
+in vec3 in_pos; in vec3 in_norm; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_fist; in float in_fch;
+void main() {
+    mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
+           + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
+    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
+    p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
+    vec3 n = normalize(mat3(u_model) * mat3(S) * in_norm);
+    p.xyz += n * u_width;
+    gl_Position = u_vp * p;
+}
+"""
+
+FS_OUTLINE = """
+#version 330
+uniform vec3 u_col;
+out vec4 f_col;
+void main() { f_col = vec4(u_col, 1.0); }
 """
 
 VS_SHADOW = """
@@ -762,11 +1191,12 @@ uniform mat4 u_light_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
 uniform vec3 u_dangle[3];
-in vec3 in_pos; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch;
+uniform vec3 u_fist;
+in vec3 in_pos; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_fist; in float in_fch;
 void main() {
     mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
            + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
-    vec4 p = u_model * S * vec4(in_pos, 1.0);
+    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
     gl_Position = u_light_vp * p;
 }
@@ -793,26 +1223,31 @@ class LiveDrawer:
         self.ctx = ctx
         self.prog = ctx.program(vertex_shader=VS, fragment_shader=FS)
         self.prog_sh = ctx.program(vertex_shader=VS_SHADOW, fragment_shader="#version 330\nvoid main() {}")
+        self.prog_out = ctx.program(vertex_shader=VS_OUTLINE, fragment_shader=FS_OUTLINE)
         self.models: dict[str, tuple] = {}
 
     def model(self, legend: str):
         m = self.models.get(legend)
         if m is None:
             import pygame
-            rig = LiveRig(legend)
+            rig = get_live_rig(legend)
             data = np.hstack((rig.pos, rig.nrm, rig.uv, rig.bi.astype(np.float32), rig.bw,
-                              rig.ao[:, None], rig.dangle[:, None], rig.dangle_ch[:, None])).astype("f4")
+                              rig.ao[:, None], rig.dangle[:, None], rig.dangle_ch[:, None],
+                              rig.fist_d, rig.fist_ch[:, None])).astype("f4")
             vbo = self.ctx.buffer(data.tobytes())
-            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f", "in_pos", "in_norm", "in_uv",
-                                                     "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch")])
-            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f", "in_pos", "in_bi", "in_bw",
-                                                           "in_dangle", "in_dch")])
+            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f 3f 1f", "in_pos", "in_norm", "in_uv",
+                                                     "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch",
+                                                     "in_fist", "in_fch")])
+            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_bi",
+                                                           "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
+            vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_norm",
+                                                            "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
             surf = pygame.image.load(str(LIVE_DIR / f"{legend}_tex0.png"))
             surf = pygame.transform.flip(surf, False, True)
             tex = self.ctx.texture(surf.get_size(), 4, pygame.image.tobytes(surf, "RGBA"))
             tex.build_mipmaps()
             tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
-            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh)
+            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out)
         return m
 
     @staticmethod
@@ -832,22 +1267,30 @@ class LiveDrawer:
         ps = self.prog_sh
         ps["u_light_vp"].write(_gl(light_vp))
         for it in items:
-            _rig, _vao, _tex, n, vao_sh = self.model(it["legend"])
+            _rig, _vao, _tex, n, vao_sh, _vo = self.model(it["legend"])
             bones, M = self._bones_model(it)
             ps["u_bones"].write(bones)
             ps["u_model"].write(_gl(M))
             ps["u_dangle"].write(np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes())
+            fl, fr = it.get("fist", (0.0, 0.0))
+            ps["u_fist"].value = (0.0, float(fl), float(fr))
             vao_sh.render(moderngl.TRIANGLES, vertices=n)
 
-    def draw(self, vp: np.ndarray, cam, items: list[dict], light_vp=None, shadow_tex=None, key_dir=None) -> None:
+    def draw(self, vp: np.ndarray, cam, items: list[dict], light_vp=None, shadow_tex=None, key_dir=None,
+             style: dict | None = None) -> None:
         """items: {legend, skin (n,4,4) figure-space skinning mats, foot (x,y,z), facing, tint?}"""
         if not items:
             return
         from render3d.renderer import _gl
+        st = style or {}
         ctx, pr = self.ctx, self.prog
         ctx.enable(moderngl.DEPTH_TEST)
         ctx.disable(moderngl.CULL_FACE)
         pr["u_vp"].write(_gl(vp))
+        pr["u_toon"].value = float(st.get("toon", 0.0))
+        pr["u_sat"].value = float(st.get("sat", 1.0))
+        pr["u_rim"].value = float(st.get("rim", 0.0))
+        pr["u_contour"].value = float(st.get("contour", 0.0))
         if light_vp is not None and shadow_tex is not None:
             pr["u_light_vp"].write(_gl(light_vp))
             shadow_tex.use(location=7)
@@ -864,13 +1307,36 @@ class LiveDrawer:
             pr[name].value = tuple(float(x) for x in Rz @ _sun_dir(*sun))
         az, el = math.radians(cam.azimuth_deg), math.radians(cam.elevation_deg)
         pr["u_view"].value = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
+        prepared = []
         for it in items:
-            rig, vao, tex, n, _vsh = self.model(it["legend"])
+            rig, vao, tex, n, _vsh, vao_out = self.model(it["legend"])
             bones, M = self._bones_model(it)
+            dangle = np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes()
+            fl, fr = it.get("fist", (0.0, 0.0))
+            fist_v = (0.0, float(fl), float(fr))
             pr["u_bones"].write(bones)
             pr["u_model"].write(_gl(M))
-            pr["u_dangle"].write(np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes())
+            pr["u_dangle"].write(dangle)
+            pr["u_fist"].value = fist_v
             pr["u_tint"].value = tuple(float(x) for x in it.get("tint", (1.0, 1.0, 1.0, 1.0)))
             tex.use(location=6)
             pr["u_tex"].value = 6
             vao.render(moderngl.TRIANGLES, vertices=n)
+            prepared.append((vao_out, n, bones, M, dangle, fist_v))
+
+        outline_w = float(st.get("outline_in", 0.0))
+        if outline_w > 0.001:
+            po = self.prog_out
+            po["u_vp"].write(_gl(vp))
+            po["u_width"].value = outline_w
+            po["u_col"].value = tuple(float(x) for x in st.get("outline_col", (0.05, 0.04, 0.05)))
+            ctx.enable(moderngl.CULL_FACE)
+            ctx.cull_face = "front"
+            for vao_out, n, bones, M, dangle, fist_v in prepared:
+                po["u_bones"].write(bones)
+                po["u_model"].write(_gl(M))
+                po["u_dangle"].write(dangle)
+                po["u_fist"].value = fist_v
+                vao_out.render(moderngl.TRIANGLES, vertices=n)
+            ctx.cull_face = "back"
+            ctx.disable(moderngl.CULL_FACE)

@@ -1,0 +1,277 @@
+{
+  "tag": "meshy_walk",
+  "scenarios": [
+    {
+      "id": "B03",
+      "title": "Walk forward across ring",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.001,
+      "neck_head_ang_deg_s": {
+        "p50": 17.4,
+        "p95": 30.5,
+        "max": 52.1,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 3.9,
+        "p95": 10.3,
+        "max": 10.7
+      },
+      "arm_ang_deg_s": {
+        "p50": 70.8,
+        "p95": 191.7,
+        "max": 1040.8,
+        "spikes_gt_600": 5
+      },
+      "elbow_deg": {
+        "min": 56.3,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 116.0,
+        "p95": 577.2,
+        "max": 2001.6
+      },
+      "knee_deg": {
+        "min": 101.4,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.53,
+        "max": 14.8,
+        "samples": 232
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.1,
+        "p95": 3.55
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_walk\\B03_sheet.png"
+    },
+    {
+      "id": "B05",
+      "title": "Start/stop repeatedly",
+      "character": "hogan",
+      "frames": 240,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.002,
+      "neck_head_ang_deg_s": {
+        "p50": 11.9,
+        "p95": 35.9,
+        "max": 73.9,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 4.7,
+        "p95": 6.9,
+        "max": 6.9
+      },
+      "arm_ang_deg_s": {
+        "p50": 65.9,
+        "p95": 959.8,
+        "max": 1279.7,
+        "spikes_gt_600": 83
+      },
+      "elbow_deg": {
+        "min": 56.3,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 109.9,
+        "p95": 889.3,
+        "max": 2622.6
+      },
+      "knee_deg": {
+        "min": 98.4,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.53,
+        "p95": 47.88,
+        "max": 48.72,
+        "samples": 255
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.31,
+        "p95": 4.07
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_walk\\B05_sheet.png"
+    },
+    {
+      "id": "B06",
+      "title": "Turn 45/90/180 deg",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.002,
+      "neck_head_ang_deg_s": {
+        "p50": 27.0,
+        "p95": 91.3,
+        "max": 156.2,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 3.5,
+        "p95": 5.7,
+        "max": 6.6
+      },
+      "arm_ang_deg_s": {
+        "p50": 71.3,
+        "p95": 263.9,
+        "max": 1727.0,
+        "spikes_gt_600": 14
+      },
+      "elbow_deg": {
+        "min": 76.4,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 144.0,
+        "p95": 712.5,
+        "max": 3600.0
+      },
+      "knee_deg": {
+        "min": 101.0,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.35,
+        "p95": 57.25,
+        "max": 57.25,
+        "samples": 231
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.14,
+        "p95": 3.74
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_walk\\B06_sheet.png"
+    },
+    {
+      "id": "B18_owen",
+      "title": "Small wrestler walk (owen)",
+      "character": "owen",
+      "frames": 180,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.001,
+      "neck_head_ang_deg_s": {
+        "p50": 19.4,
+        "p95": 33.7,
+        "max": 57.6,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 4.1,
+        "p95": 8.6,
+        "max": 9.3
+      },
+      "arm_ang_deg_s": {
+        "p50": 102.7,
+        "p95": 251.3,
+        "max": 419.9,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 109.3,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 156.4,
+        "p95": 789.0,
+        "max": 1680.5
+      },
+      "knee_deg": {
+        "min": 100.4,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.07,
+        "max": 16.66,
+        "samples": 187
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.31,
+        "p95": 3.94
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_walk\\B18_owen_sheet.png"
+    },
+    {
+      "id": "B18_vader",
+      "title": "Super-heavy walk (vader)",
+      "character": "vader",
+      "frames": 180,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 17.4,
+        "p95": 30.7,
+        "max": 44.0,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 3.3,
+        "p95": 7.3,
+        "max": 8.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 77.5,
+        "p95": 181.5,
+        "max": 278.9,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 113.9,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 121.1,
+        "p95": 582.0,
+        "max": 1619.2
+      },
+      "knee_deg": {
+        "min": 100.9,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.17,
+        "max": 14.43,
+        "samples": 187
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.29,
+        "p95": 4.39
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_walk\\B18_vader_sheet.png"
+    }
+  ],
+  "fps_consistency": [],
+  "isolation": []
+}

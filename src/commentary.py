@@ -96,6 +96,25 @@ EVENT_LINES: dict[str, list[tuple[str, str, str]]] = {
     "victory": [
         ("GORILLA", "IT'S OVER!! {a} TAKES THE VICTORY HERE AT {arena}!!", "BRAIN: WHAT A BATTLE — THE CROWD GOT THEIR MONEY'S WORTH TONIGHT!"),
     ],
+    "fed_blood_feud": [
+        ("GORILLA", "THE HATRED IS PALPABLE!! {a} AND {b} COLLIDE IN THIS BITTER RIVALRY!!", "BRAIN: FORGET WRESTLING — THESE TWO WANT TO TEAR EACH OTHER APART!"),
+        ("GORILLA", "MONTHS OF BAD BLOOD BOIL OVER RIGHT NOW AT {arena}!!", "BRAIN: STAY OUT OF THEIR WAY, REF — THIS ONE'S PERSONAL!"),
+    ],
+    "fed_title_defense": [
+        ("GORILLA", "CHAMPIONSHIP GOLD IS ON THE LINE!! {move} RIGHT HERE AT {arena}!!", "BRAIN: HEAVY IS THE HEAD THAT WEARS THE CROWN, MONSOON!"),
+    ],
+    "fed_hot_streak": [
+        ("GORILLA", "{a} ENTERS RIDING AN UNSTOPPABLE WINNING STREAK!!", "BRAIN: MOMENTUM LIKE THAT MAKES {a} DANGEROUS FROM THE OPENING BELL!"),
+    ],
+    "fed_post_beatdown": [
+        ("GORILLA", "OH COME ON!! A VICIOUS POST-MATCH BEATDOWN AFTER THE BELL!!", "BRAIN: SEND A MESSAGE THEY'LL NEVER FORGET! I LOVE IT!"),
+    ],
+    "fed_post_run_in": [
+        ("GORILLA", "WAIT A SECOND!! RIVAL RUN-IN AFTER THE BELL — CHAOS IN THE RING!!", "BRAIN: SECURITY! SOMEBODY GET OUT HERE BEFORE THEY WRECK THE ARENA!"),
+    ],
+    "fed_post_handshake": [
+        ("GORILLA", "WHAT SPORTSMANSHIP! A HANDSHAKE OF MUTUAL RESPECT AFTER A WAR!!", "BRAIN: BAH! SHAKE HANDS ON YOUR OWN TIME — HIT HIM WITH A CLOTHESLINE!"),
+    ],
 }
 
 # Sprint 2: Alignment-aware Bobby "The Brain" Heenan color commentary (backs heels, roasts faces!)

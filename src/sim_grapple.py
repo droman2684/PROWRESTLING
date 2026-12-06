@@ -111,12 +111,15 @@ def size_edge(attacker, defender) -> float:
 
 
 def success_chance(tier: str, attacker, defender) -> float:
+    import difficulty3d
+    shift = difficulty3d.move_shift(attacker, defender)      # 0 unless a human attacks a CPU off NORMAL
     if tier == "weak":
-        return FLOOR["weak"]
-    need = TIER_NEED[tier] - size_edge(attacker, defender)
-    x = (wear(defender) - need) * TIER_SLOPE
-    p = 1.0 / (1.0 + math.exp(-x))
-    return max(FLOOR[tier], min(CEIL, p))
+        p = FLOOR["weak"]
+    else:
+        need = TIER_NEED[tier] - size_edge(attacker, defender)
+        x = (wear(defender) - need) * TIER_SLOPE
+        p = max(FLOOR[tier], min(CEIL, 1.0 / (1.0 + math.exp(-x))))
+    return p if not shift else max(0.05, min(0.99, p + shift))
 
 
 def roll_success(tier: str, attacker, defender, rng) -> bool:
@@ -168,7 +171,7 @@ REAR_TIMEOUT = 1.0
 SIM_TAP_DAMAGE = 70.0           # holds can only force a submission once the victim is this worn
 REVERSAL_CHANCE = 0.65          # failed move: reversed into the defender's weak move (else blocked)
 CPU_WHIP_CHANCE = 0.10
-CPU_AGGRESSION = {"EASY": 0.25, "NORMAL": 0.5, "HARD": 0.65}
+CPU_AGGRESSION = {"EASY": 0.25, "NORMAL": 0.5, "HARD": 0.65, "LEGEND": 0.78}
 
 
 # CPU move pools per tier (front grapple), drawn from the registry so matches don't loop on the
@@ -279,8 +282,9 @@ def begin_tie(it, manager) -> None:
         import sim_ai
         act = sim_ai.act_for(w, other, getattr(manager, "elapsed_s", 0.0))
         aggr = 0.5 * CPU_AGGRESSION.get(diff, 0.5) + 0.5 * sim_ai.ACT_AGGRESSION[act]
+        aggr = min(1.0, aggr + float(getattr(w, "diff_aggr", 0.0)))          # difficulty (D3)
         tier = cpu_pick_tier(w, other, it.rng, aggr)
-        cap = TIERS.index(sim_ai.TIER_CAP[act])
+        cap = min(len(TIERS) - 1, TIERS.index(sim_ai.TIER_CAP[act]) + int(getattr(w, "diff_tier_lift", 0)))
         if TIERS.index(tier) > cap:
             tier = TIERS[cap]
         if it.rng.random() < CPU_WHIP_CHANCE:
@@ -435,6 +439,7 @@ def _finisher(it, win_w, lose_w, sx, sfx, manager, callouts) -> None:
 # =============================================================================================
 # HUD-free escapes (Phase 6): the cue is the referee's hand, not a needle bar.
 # =============================================================================================
+NEEDLE_ESCAPE = False          # True (CLASSIC feel): the 2D game's kick-out needle; the 3D HUD draws it
 KICKOUT_WINDOW_SCALE = 1.4     # escape-zone width (0.11 .. 0.5) -> seconds before each count slap
 SUB_ESCAPE_SCALE = 1.6         # escape-zone width -> chance a struggle press breaks the hold
 MISS_LOCKOUT = 0.48
@@ -505,56 +510,141 @@ def presentation_time_scale(sim) -> float:
 THROW_TIME_SCALE = 0.60     # SIM 3D: throws after a lock-up play out slower and heavier
 
 
+def _clamp_sim_xy(px: float, py: float, ring, outside_ring: bool) -> tuple[float, float, bool]:
+    if ring is not None and hasattr(ring, "bounds_at_y") and not outside_ring:
+        qy = max(ring.min_y, min(ring.max_y, py))
+        lo, hi = ring.bounds_at_y(qy)
+        qx = max(lo, min(hi, px))
+        return qx, qy, (qx, qy) != (px, py)
+    if ring is not None and hasattr(ring, "clamp_ringside") and outside_ring:
+        qx, qy = ring.clamp_ringside(px, py)
+        return qx, qy, (qx, qy) != (px, py)
+    return px, py, False
+
+
+def _active_live_grapple(it, atk, vic):
+    """Return `(gdef, atk_height, vic_height)` when live 3D `grapple_library` owns this throw."""
+    try:
+        from render3d import grapple_library as GL, sim_bridge as SB
+    except Exception:
+        return None
+    if getattr(atk, "roster_id", "") not in SB.LIVE_LEGENDS or getattr(vic, "roster_id", "") not in SB.LIVE_LEGENDS:
+        return None
+    gid = GL.match_grapple_id(str(getattr(it, "move_name", "")))
+    if gid is None:
+        return None
+    try:
+        arig = SB._live_rig(atk.roster_id)
+        vrig = SB._live_rig(vic.roster_id)
+        ah, vh = float(arig.height), float(vrig.height)
+    except Exception:
+        ah = vh = float(GL.REF_HEIGHT_IN)
+    return GL.get_grapple(gid), ah, vh
+
+
 def land_on_choreography(it, ring=None) -> bool:
-    """RC3: when a choreographed throw finishes, put the sim's victim where the 3D choreography
-    landed him, so the picture and the simulation agree (no slide, no jump)."""
+    """RC3/P0: when a choreographed throw finishes, put the sim's attacker and victim where the
+    ACTIVE 3D choreography (`grapple_library` for live pairs, else `choreo`) landed them, so the
+    rendered picture and simulation roots agree with zero handoff pop."""
     atk, vic = getattr(it, "winner", None), getattr(it, "loser", None)
     if atk is None or vic is None or getattr(it, "defender_released", False):
         return False
     if not getattr(atk, "free_facing", False):
         return False
+    # Never overwrite aborted / interrupted throw outcomes (completed counter-throws with
+    # sim_result=='reversed' DO finish their choreography and impact_fired==True!)
+    if str(getattr(atk, "state", "")) == "hit":
+        return False
+    if not getattr(it, "impact_fired", True) and str(getattr(it, "move_name", "")).upper() != "IRISH WHIP":
+        return False
+    mv_name = str(getattr(it, "move_name", ""))
+    if mv_name.upper() in ("IRISH WHIP", "STINGER SPLASH", "CORNER 10-PUNCH"):
+        return False
+    import math as _m
+    from sim_style import CENTER_X, CENTER_Y, PX_PER_IN, to_3d_facing, to_inches
+
+    orig = getattr(it, "_choreo_origin", None)
+    if orig is not None:
+        ox_px, oy_px, of_sim = orig
+    else:
+        ox_px, oy_px, of_sim = float(atk.x), float(atk.y), float(atk.facing_angle)
+    ox_in, oy_in, _ = to_inches(ox_px, oy_px)
+    of_3d = to_3d_facing(of_sim)
+
+    prog_eval = None
+    try:
+        from render3d import sim_bridge as _SB
+        if getattr(it, "timer", 0.0) > 0.0:
+            prog_eval = max(0.0, float(_SB.move_progress(it)))
+    except Exception:
+        prog_eval = None
+
+    live_info = _active_live_grapple(it, atk, vic)
+    if live_info is not None:
+        from render3d import grapple_library as GL
+        gdef, ah, vh = live_info
+        ep = GL.evaluate_grapple_endpoints(gdef, ah, vh, (ox_in, oy_in, 0.0, of_3d), p=prog_eval)
+        vpx = CENTER_X + ep["vic_xy"][0] * PX_PER_IN
+        vpy = CENTER_Y - ep["vic_xy"][1] * PX_PER_IN
+        vpx, vpy, v_clamped = _clamp_sim_xy(vpx, vpy, ring, bool(vic.outside_ring))
+        apx = CENTER_X + ep["atk_xy"][0] * PX_PER_IN
+        apy = CENTER_Y - ep["atk_xy"][1] * PX_PER_IN
+        apx, apy, a_clamped = _clamp_sim_xy(apx, apy, ring, bool(atk.outside_ring))
+        it.choreo_clamped = bool(v_clamped or a_clamped)
+        vic.x, vic.y = vpx, vpy
+        atk.x, atk.y = apx, apy
+        if hasattr(atk, "set_facing_angle"):
+            atk.set_facing_angle(-ep["atk_facing"])
+        if hasattr(vic, "set_facing_angle"):
+            vic.set_facing_angle(-ep["vic_facing"])
+        if ep["vground"]:
+            vic.down_prone = bool(ep["down_prone"])
+        atk._last_reloc_reason = "throw_handoff"
+        vic._last_reloc_reason = "throw_handoff"
+        it.choreo_landed = True
+        it.choreo_source = f"grapple_library:{gdef.move_id}"
+        if ep["vground"] and str(getattr(vic, "state", "")) == "down":
+            vic.state_time = min(vic.state_time, 0.0)
+            vic.sim_seated = False
+        _after_move(it, atk, vic)
+        return True
+
     try:
         from render3d import choreo
     except Exception:
         return False
-    keys = choreo.keys_for(getattr(it, "move_name", ""))
+    keys = choreo.keys_for(mv_name)
     if not keys:
         return False
-    if not keys[-1].vground:
-        _after_move(it, atk, vic)         # standing finish (headbutt, atomic drop): no relocation
-        return True
-    import math as _m
-    from sim_style import CENTER_X, CENTER_Y, PX_PER_IN, to_3d_facing, to_inches
     last = keys[-1]
-    ax, ay, _ = to_inches(atk.x, atk.y)
     turn = _m.radians(getattr(last, "turn", 0.0))
-    f = to_3d_facing(atk.facing_angle) + turn - _m.pi / 2.0
+    f = of_3d + turn - _m.pi / 2.0
     vx, vy = last.vpos[0], last.vpos[1]
-    wx, wy = ax + vx * _m.cos(f) - vy * _m.sin(f), ay + vx * _m.sin(f) + vy * _m.cos(f)
+    wx, wy = ox_in + vx * _m.cos(f) - vy * _m.sin(f), oy_in + vx * _m.sin(f) + vy * _m.cos(f)
     px, py = CENTER_X + wx * PX_PER_IN, CENTER_Y - wy * PX_PER_IN
-    it.choreo_clamped = False
-    if ring is not None and hasattr(ring, "bounds_at_y") and not vic.outside_ring:
-        qy = max(ring.min_y, min(ring.max_y, py))
-        lo, hi = ring.bounds_at_y(qy)
-        qx = max(lo, min(hi, px))
-        it.choreo_clamped = (qx, qy) != (px, py)          # landed against the ropes: kept in the ring
-        px, py = qx, qy
+    px, py, v_clamped = _clamp_sim_xy(px, py, ring, bool(vic.outside_ring))
+    it.choreo_clamped = v_clamped
     vic.x, vic.y = px, py
-    # the victim lies along the choreographed body axis: face up/down keeps the sim's facing
-    vf = to_3d_facing(atk.facing_angle) + turn + _m.radians(last.vrot[2])
+    # Attacker endpoint: reconcile apos whenever non-zero (even when turn == 0!) so attacker never snaps back
+    apx_in, apy_in = last.apos[0], last.apos[1]
+    if apx_in or apy_in or turn:
+        wax, way = ox_in + apx_in * _m.cos(f) - apy_in * _m.sin(f), oy_in + apx_in * _m.sin(f) + apy_in * _m.cos(f)
+        ax_px, ay_px, a_clamped = _clamp_sim_xy(CENTER_X + wax * PX_PER_IN, CENTER_Y - way * PX_PER_IN, ring, bool(atk.outside_ring))
+        atk.x, atk.y = ax_px, ay_px
+        it.choreo_clamped = bool(it.choreo_clamped or a_clamped)
     if turn and hasattr(atk, "set_facing_angle"):
-        # a carry that turned: the attacker ends facing the way he turned, where he stepped to
-        apx, apy = last.apos[0], last.apos[1]
-        if apx or apy:
-            wax, way = ax + apx * _m.cos(f) - apy * _m.sin(f), ay + apx * _m.sin(f) + apy * _m.cos(f)
-            atk.x, atk.y = CENTER_X + wax * PX_PER_IN, CENTER_Y - way * PX_PER_IN
-        atk.set_facing_angle(-(to_3d_facing(atk.facing_angle) + turn))
+        atk.set_facing_angle(-(of_3d + turn))
+    # the victim lies along the choreographed body axis: face up/down keeps the sim's facing
+    vf = of_3d + turn + _m.radians(last.vrot[2])
     vic.set_facing_angle(-vf) if hasattr(vic, "set_facing_angle") else None
     if last.vground:
         pitch = last.vrot[0] % 360.0
         vic.down_prone = 45.0 < pitch < 135.0           # landed face first
+    atk._last_reloc_reason = "throw_handoff"
+    vic._last_reloc_reason = "throw_handoff"
     it.choreo_landed = True
-    if str(getattr(vic, "state", "")) == "down":
+    it.choreo_source = "choreo"
+    if last.vground and str(getattr(vic, "state", "")) == "down":
         # The knockdown clock started at impact, but the slowed throw finishes later: start the
         # knockdown from the moment the body actually comes to rest (keeps the ground game).
         vic.state_time = min(vic.state_time, 0.0)
@@ -600,7 +690,11 @@ def install_throw_pacing(Interaction) -> None:
     orig = Interaction.update
 
     def update(self, dt, *args, **kwargs):
-        throwing = getattr(self, "grapple_mode", "") == SIM_MODE and getattr(self, "phase", "") == "throw"             and not getattr(self, "done", False)
+        throwing = getattr(self, "grapple_mode", "") == SIM_MODE and getattr(self, "phase", "") == "throw" \
+            and not getattr(self, "done", False)
+        if throwing and getattr(self, "_choreo_origin", None) is None and getattr(self, "winner", None) is not None:
+            atk0 = self.winner
+            self._choreo_origin = (float(atk0.x), float(atk0.y), float(getattr(atk0, "facing_angle", 0.0)))
         if throwing:
             dt *= THROW_TIME_SCALE
         out = orig(self, dt, *args, **kwargs)

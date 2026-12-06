@@ -1,0 +1,26 @@
+{
+  "tag": "baseline",
+  "transitions": [
+    [
+      0,
+      "rope_run"
+    ],
+    [
+      34,
+      "rope_brace"
+    ],
+    [
+      48,
+      "rope_rebound"
+    ]
+  ],
+  "brace_frame_count": 14,
+  "rebound_frame_count": 47,
+  "arm_deg_s_p95": 3409.3,
+  "arm_deg_s_max": 3600.0,
+  "neck_deg_s_p95": 171.0,
+  "neck_deg_s_max": 361.2,
+  "brace_min_haR_rel_y": 0.65,
+  "rebound_min_lean_deg": -2.2,
+  "sheet": "docs\\rope_audit\\rope_baseline_sheet.png"
+}

@@ -1,0 +1,226 @@
+[
+  {
+    "move_id": "body_slam",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 5.07,
+    "max_grip_ik_err_in": 9.01,
+    "atk_min_mesh_z_in": -0.02,
+    "vic_mat_err_at_impact_in": 0.83,
+    "atk_elbow_deg": [
+      66.1,
+      153.0
+    ],
+    "atk_knee_deg": [
+      129.7,
+      160.8
+    ]
+  },
+  {
+    "move_id": "vertical_suplex",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 2.94,
+    "max_grip_ik_err_in": 8.39,
+    "atk_min_mesh_z_in": 0.0,
+    "vic_mat_err_at_impact_in": 0.83,
+    "atk_elbow_deg": [
+      34.0,
+      152.8
+    ],
+    "atk_knee_deg": [
+      101.9,
+      160.8
+    ]
+  },
+  {
+    "move_id": "ddt",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 3.28,
+    "max_grip_ik_err_in": 5.71,
+    "atk_min_mesh_z_in": -0.64,
+    "vic_mat_err_at_impact_in": 0.71,
+    "atk_elbow_deg": [
+      127.4,
+      152.8
+    ],
+    "atk_knee_deg": [
+      110.6,
+      160.8
+    ]
+  },
+  {
+    "move_id": "powerbomb",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 3.8,
+    "max_grip_ik_err_in": 8.21,
+    "atk_min_mesh_z_in": -0.03,
+    "vic_mat_err_at_impact_in": 1.04,
+    "atk_elbow_deg": [
+      57.6,
+      152.8
+    ],
+    "atk_knee_deg": [
+      127.4,
+      160.8
+    ]
+  },
+  {
+    "move_id": "piledriver",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 4.63,
+    "max_grip_ik_err_in": 20.19,
+    "atk_min_mesh_z_in": -0.58,
+    "vic_mat_err_at_impact_in": 0.71,
+    "atk_elbow_deg": [
+      76.5,
+      152.8
+    ],
+    "atk_knee_deg": [
+      128.0,
+      160.8
+    ]
+  },
+  {
+    "move_id": "german_suplex",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 0.88,
+    "max_grip_ik_err_in": 4.15,
+    "atk_min_mesh_z_in": 0.0,
+    "vic_mat_err_at_impact_in": 1.17,
+    "atk_elbow_deg": [
+      34.0,
+      152.8
+    ],
+    "atk_knee_deg": [
+      100.6,
+      160.8
+    ]
+  },
+  {
+    "move_id": "backbreaker",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 5.54,
+    "max_grip_ik_err_in": 10.99,
+    "atk_min_mesh_z_in": -0.04,
+    "vic_mat_err_at_impact_in": 15.6,
+    "atk_elbow_deg": [
+      42.1,
+      152.8
+    ],
+    "atk_knee_deg": [
+      91.5,
+      160.8
+    ]
+  },
+  {
+    "move_id": "hip_toss",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 3.55,
+    "max_grip_ik_err_in": 8.39,
+    "atk_min_mesh_z_in": -0.0,
+    "vic_mat_err_at_impact_in": 0.78,
+    "atk_elbow_deg": [
+      34.0,
+      152.8
+    ],
+    "atk_knee_deg": [
+      160.8,
+      160.8
+    ]
+  },
+  {
+    "move_id": "snapmare",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 4.68,
+    "max_grip_ik_err_in": 12.12,
+    "atk_min_mesh_z_in": -0.01,
+    "vic_mat_err_at_impact_in": 1.09,
+    "atk_elbow_deg": [
+      100.7,
+      152.8
+    ],
+    "atk_knee_deg": [
+      91.5,
+      160.8
+    ]
+  },
+  {
+    "move_id": "arm_drag",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 4.71,
+    "max_grip_ik_err_in": 8.64,
+    "atk_min_mesh_z_in": -0.01,
+    "vic_mat_err_at_impact_in": 1.09,
+    "atk_elbow_deg": [
+      34.0,
+      152.8
+    ],
+    "atk_knee_deg": [
+      88.9,
+      160.8
+    ]
+  },
+  {
+    "move_id": "spinebuster",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 4.2,
+    "max_grip_ik_err_in": 11.32,
+    "atk_min_mesh_z_in": -0.05,
+    "vic_mat_err_at_impact_in": 1.0,
+    "atk_elbow_deg": [
+      34.0,
+      152.8
+    ],
+    "atk_knee_deg": [
+      91.5,
+      160.8
+    ]
+  },
+  {
+    "move_id": "chokeslam",
+    "pair": "hogan_vs_bret",
+    "avg_grip_ik_err_in": 3.76,
+    "max_grip_ik_err_in": 8.08,
+    "atk_min_mesh_z_in": -0.05,
+    "vic_mat_err_at_impact_in": 1.0,
+    "atk_elbow_deg": [
+      46.6,
+      152.8
+    ],
+    "atk_knee_deg": [
+      127.2,
+      160.8
+    ]
+  },
+  {
+    "move_id": "body_slam",
+    "pair": "owen_vs_hogan",
+    "avg_grip_ik_err_in": 3.45,
+    "max_grip_ik_err_in": 4.71,
+    "atk_min_mesh_z_in": 0.06,
+    "vic_mat_err_at_impact_in": 0.92,
+    "atk_elbow_deg": [
+      38.6,
+      153.0
+    ],
+    "atk_knee_deg": [
+      99.8,
+      151.5
+    ]
+  },
+  {
+    "move_id": "vertical_suplex",
+    "pair": "owen_vs_hogan",
+    "avg_grip_ik_err_in": 3.43,
+    "max_grip_ik_err_in": 6.16,
+    "atk_min_mesh_z_in": -0.0,
+    "vic_mat_err_at_impact_in": 0.92,
+    "atk_elbow_deg": [
+      44.8,
+      152.8
+    ],
+    "atk_knee_deg": [
+      89.6,
+      160.8
+    ]
+  }
+]

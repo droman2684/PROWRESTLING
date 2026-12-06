@@ -20,6 +20,7 @@ from combat_rules import (
     limb_zone_for_move,
 )
 from moves import MOVE_DEFS, resolve_grapple_move
+from match_action import archetype_of
 from roster import ROSTER_BY_ID
 
 AI_DIFFICULTIES: tuple[str, ...] = ("EASY", "NORMAL", "HARD")
@@ -64,33 +65,49 @@ AI_PROFILES: dict[str, AIDifficultyProfile] = {
     ),
     "NORMAL": AIDifficultyProfile(
         name="NORMAL",
-        reaction_delay_s=0.16,
-        decision_min_s=0.20,
-        decision_max_s=0.40,
-        attack_cd_mult=1.00,
-        guard_prob=0.26,
-        max_pressure_burst=3,
-        breather_s=0.42,
-        mash_min_s=0.18,
-        mash_max_s=0.29,
-        timing_err_scale=1.00,
-        pin_save_delay_s=0.62,
-        rumble_elim_prob=0.45,
+        reaction_delay_s=0.14,
+        decision_min_s=0.18,
+        decision_max_s=0.34,
+        attack_cd_mult=0.92,
+        guard_prob=0.34,
+        max_pressure_burst=4,
+        breather_s=0.32,
+        mash_min_s=0.16,
+        mash_max_s=0.26,
+        timing_err_scale=0.95,
+        pin_save_delay_s=0.58,
+        rumble_elim_prob=0.48,
     ),
     "HARD": AIDifficultyProfile(
         name="HARD",
-        reaction_delay_s=0.10,
-        decision_min_s=0.14,
-        decision_max_s=0.28,
-        attack_cd_mult=0.78,
-        guard_prob=0.42,
-        max_pressure_burst=4,
-        breather_s=0.28,
-        mash_min_s=0.12,
-        mash_max_s=0.21,
-        timing_err_scale=0.65,
-        pin_save_delay_s=0.38,
-        rumble_elim_prob=0.62,
+        reaction_delay_s=0.09,
+        decision_min_s=0.12,
+        decision_max_s=0.24,
+        attack_cd_mult=0.72,
+        guard_prob=0.48,
+        max_pressure_burst=5,
+        breather_s=0.22,
+        mash_min_s=0.11,
+        mash_max_s=0.19,
+        timing_err_scale=0.60,
+        pin_save_delay_s=0.36,
+        rumble_elim_prob=0.66,
+    ),
+    # the 3D game's top level (the 2D game's F5 cycle stays EASY / NORMAL / HARD: AI_DIFFICULTIES)
+    "LEGEND": AIDifficultyProfile(
+        name="LEGEND",
+        reaction_delay_s=0.06,
+        decision_min_s=0.08,
+        decision_max_s=0.18,
+        attack_cd_mult=0.56,
+        guard_prob=0.60,
+        max_pressure_burst=6,
+        breather_s=0.16,
+        mash_min_s=0.09,
+        mash_max_s=0.15,
+        timing_err_scale=0.42,
+        pin_save_delay_s=0.26,
+        rumble_elim_prob=0.78,
     ),
 }
 
@@ -330,6 +347,7 @@ def decide_ai(
     tag_corner_in: dict | None = None,
     rng: random.Random | None = None,
     ref=None,
+    action_director=None,
 ) -> AIDecision:
     """Compute fair, input-equivalent Ring-General AI decision for one 60 Hz tick without mutating other actors."""
     _r = rng if rng is not None else random
@@ -388,9 +406,16 @@ def decide_ai(
     align = getattr(ai, "alignment", "face")
     trait = getattr(ai, "trait", "")
     wc = getattr(ai, "weight_class", "heavy")
+    arch = archetype_of(ai)
+    stalemate = float(action_director.pacing.stalemate_pressure) if action_director is not None else 0.0
+    spirit_on = bool(action_director is not None and action_director.pacing.has_fighting_spirit(ai))
     is_heel_or_dirty = (align == "heel" or trait == "dirty_heel" or style_s == "dirty_tech")
-    is_surging = (getattr(ai, "comeback_surge_timer", 0.0) > 0.0 or getattr(ai, "hot_tag_timer", 0.0) > 0.0)
-    cd_scale = prof.attack_cd_mult * (0.72 if is_surging else 1.0)
+    is_surging = (
+        getattr(ai, "comeback_surge_timer", 0.0) > 0.0
+        or getattr(ai, "hot_tag_timer", 0.0) > 0.0
+        or spirit_on
+    )
+    cd_scale = prof.attack_cd_mult * (0.72 if is_surging else 1.0) * (1.0 - 0.35 * stalemate)
 
     # ---- 1. LADDER MATCH OBJECTIVES (routed through standard A / B / X / Y / RING edges!) ----
     if ladder is not None and belt is not None and not belt.taken:
@@ -518,24 +543,35 @@ def decide_ai(
         mx, my = _steer_toward(dx, dy, 12.0, 10.0)
         return AIDecision(move_x=mx, move_y=my)
 
-    # ---- 5. ROYAL RUMBLE ROPE ELIMINATION PRIORITY (ELIMINATE NEAR ROPES OR ASSIST ON ROPE STRUGGLE!) ----
-    if rumble is not None and rumble.active and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
-        for e in enemies:
-            if not match.is_busy(e) and not rumble.is_in_elim(e) and rumble.rope_side_for(e, ring) is not None:
-                if _near(ai, e.x - ai.x, e.y - ai.y, 130.0, 50.0):
-                    elim_p = min(0.92, prof.rumble_elim_prob + (0.30 if e.damage >= 55.0 else 0.0))
-                    if _r.random() < elim_p:
-                        _face(ai, e.x - ai.x, e.y - ai.y)
-                        ai.target = e
-                        ai.ai_attack_cooldown = 0.72 * prof.attack_cd_mult
-                        return AIDecision(btn="X")
+    # ---- 5. ROYAL RUMBLE ROPE ELIMINATION PRIORITY (ELIMINATE NEAR ROPES, CHASE ROPE TARGETS, OR ASSIST!) ----
+    if rumble is not None and rumble.active and ai.can_act():
+        rope_targets = [
+            e for e in enemies
+            if not match.is_busy(e) and not rumble.is_in_elim(e) and rumble.rope_side_for(e, ring) is not None
+        ]
+        if rope_targets:
+            rope_targets.sort(key=lambda e: math.hypot(e.x - ai.x, e.y - ai.y) - e.damage * 1.4)
+            rt = rope_targets[0]
+            if _near(ai, rt.x - ai.x, rt.y - ai.y, 130.0, 50.0) and ai.ai_attack_cooldown <= 0.0:
+                elim_p = min(0.95, prof.rumble_elim_prob + (0.32 if rt.damage >= 50.0 else 0.0))
+                if _r.random() < elim_p:
+                    _face(ai, rt.x - ai.x, rt.y - ai.y)
+                    ai.target = rt
+                    ai.ai_attack_cooldown = 0.68 * prof.attack_cd_mult
+                    return AIDecision(btn="X")
+            elif rt.damage >= 45.0 and math.hypot(rt.x - ai.x, rt.y - ai.y) <= 290.0:
+                # Actively sprint/close in on a damaged opponent hanging near the ropes!
+                ai.target = rt
+                mx, my = _steer_toward(rt.x - ai.x, rt.y - ai.y, 12.0, 10.0)
+                return AIDecision(move_x=mx, move_y=my)
         # Opportunistically strike a wounded victim already hanging over the ropes!
-        for el in getattr(rumble, "active_elims", ()):
-            if not el.done and el.victim.team_id != ai.team_id and not el.involves(ai):
-                if _near(ai, el.victim.x - ai.x, el.victim.y - ai.y, 105.0, 44.0) and _r.random() < 0.45:
-                    _face(ai, el.victim.x - ai.x, el.victim.y - ai.y)
-                    ai.ai_attack_cooldown = 0.65 * prof.attack_cd_mult
-                    return AIDecision(btn="B")
+        if ai.ai_attack_cooldown <= 0.0:
+            for el in getattr(rumble, "active_elims", ()):
+                if not el.done and el.victim.team_id != ai.team_id and not el.involves(ai):
+                    if _near(ai, el.victim.x - ai.x, el.victim.y - ai.y, 105.0, 44.0) and _r.random() < 0.50:
+                        _face(ai, el.victim.x - ai.x, el.victim.y - ai.y)
+                        ai.ai_attack_cooldown = 0.62 * prof.attack_cd_mult
+                        return AIDecision(btn="B")
 
     # ---- 6. STANDARD TARGET SELECTION (ON-SCREEN + HYSTERESIS + FREE-ENEMY PREFERENCE) ----
     target = _choose_ai_target(ai, enemies, match, rumble, dt)
@@ -562,7 +598,7 @@ def decide_ai(
             mx, my = _steer_toward(wx - ai.x, wy - ai.y, 12.0, 10.0)
             return AIDecision(move_x=mx, move_y=my)
 
-    # Cowardly Heel Bail-Out breather on the floor before re-entering (never risks 10-count!)
+    # Cowardly Heel Bail-Out breather on the floor before re-entering (never risks count-out!)
     if ai.outside_ring and not target.outside_ring:
         ro_cnt = int(getattr(match, "ringout_count", 0))
         if ai.ai_bailout_stall_t > 0.0 and ro_cnt < 6 and ai.stamina < 72.0:
@@ -570,12 +606,56 @@ def decide_ai(
                 ai.ai_attack_cooldown = 1.3
                 return AIDecision(btn="TAUNT")
             return AIDecision()
+        if hasattr(ring, "nearest_apron_side_outside") and ring.nearest_apron_side_outside(ai.x, ai.y) is None:
+            from sim_style import CENTER_X, CENTER_Y
+            mx, my = _steer_toward(CENTER_X - ai.x, CENTER_Y - ai.y, 8.0, 8.0)
+            return AIDecision(move_x=mx, move_y=my)
         if ai.can_act() and ai.ai_attack_cooldown <= 0.0:
             ai.ai_attack_cooldown = 0.85
             return AIDecision(btn="RING")
-    elif not ai.outside_ring and target.outside_ring and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
-        ai.ai_attack_cooldown = 0.85
-        return AIDecision(btn="RING")
+    elif not ai.outside_ring and target.outside_ring:
+        # In count-out matches, if the count is already late (>= limit - 5), stay inside to win by count-out!
+        ro_cnt = int(getattr(match, "ringout_count", 0))
+        ro_lim = int(getattr(match, "ringout_limit", 20))
+        if not (getattr(getattr(match, "rules", None), "countout_enabled", False) and ro_cnt >= max(4, ro_lim - 5)):
+            if hasattr(ring, "nearest_rope_side_inside") and ring.nearest_rope_side_inside(ai.x, ai.y) is None:
+                # Walk toward the rope side closest to the opponent at ringside
+                mx, my = _steer_toward(target.x - ai.x, target.y - ai.y, 8.0, 8.0)
+                return AIDecision(move_x=mx, move_y=my)
+            if ai.can_act() and ai.ai_attack_cooldown <= 0.0:
+                ai.ai_attack_cooldown = 0.85
+                return AIDecision(btn="RING")
+    elif ai.outside_ring and target.outside_ring:
+        # If both are outside and count-out is almost up, rush back to the apron and slide in!
+        ro_cnt = int(getattr(match, "ringout_count", 0))
+        ro_lim = int(getattr(match, "ringout_limit", 20))
+        if getattr(getattr(match, "rules", None), "countout_enabled", False) and ro_cnt >= max(6, ro_lim - 4):
+            if hasattr(ring, "nearest_apron_side_outside") and ring.nearest_apron_side_outside(ai.x, ai.y) is None:
+                from sim_style import CENTER_X, CENTER_Y
+                mx, my = _steer_toward(CENTER_X - ai.x, CENTER_Y - ai.y, 8.0, 8.0)
+                return AIDecision(move_x=mx, move_y=my)
+            if ai.can_act() and ai.ai_attack_cooldown <= 0.0:
+                ai.ai_attack_cooldown = 0.85
+                return AIDecision(btn="RING")
+        # Navigate cleanly around the ring apron corners if the ring lies directly between AI and target
+        if hasattr(ring, "nearest_apron_side_outside"):
+            from sim_style import APRON_HALF, CENTER_X, CENTER_Y
+            wall = APRON_HALF + 26.0
+            mid_x, mid_y = (ai.x + target.x) * 0.5, (ai.y + target.y) * 0.5
+            if abs(mid_x - CENTER_X) < wall and abs(mid_y - CENTER_Y) < wall and math.hypot(target.x - ai.x, target.y - ai.y) > 130.0:
+                c_off = APRON_HALF + 64.0
+                corners_out = (
+                    (CENTER_X - c_off, CENTER_Y - c_off),
+                    (CENTER_X + c_off, CENTER_Y - c_off),
+                    (CENTER_X + c_off, CENTER_Y + c_off),
+                    (CENTER_X - c_off, CENTER_Y + c_off),
+                )
+                cx, cy = min(
+                    corners_out,
+                    key=lambda c: math.hypot(c[0] - ai.x, c[1] - ai.y) + math.hypot(target.x - c[0], target.y - c[1]),
+                )
+                mx, my = _steer_toward(cx - ai.x, cy - ai.y, 10.0, 10.0)
+                return AIDecision(move_x=mx, move_y=my)
 
     # Smart Top-Rope Dive check: confirm target is downed/stunned & in range instead of diving blindly!
     if ai.state == "top_rope":
@@ -592,6 +672,11 @@ def decide_ai(
             # Super-heavyweights smash with running A/B body blocks; highflyers favor B dropkicks!
             b_prob = 0.35 if wc == "super_heavy" else (0.65 if style_s == "highflyer" else 0.52)
             return AIDecision(btn="B" if _r.random() < b_prob else "A")
+        if getattr(ai, "free_facing", False):
+            if getattr(ai, "whipped_run", False):
+                return AIDecision()
+            mx, my = _steer_toward(dx, dy, 18.0, 14.0)
+            return AIDecision(move_x=mx, move_y=my)
         _, my = _steer_toward(0.0, dy, 18.0, 14.0)
         return AIDecision(move_y=my)
 
@@ -603,6 +688,8 @@ def decide_ai(
     dist = math.hypot(dx, dy)
     match_dmg = max(ai.damage, target.damage)
     act_phase = 1 if match_dmg < 33.0 else (2 if match_dmg < 72.0 else 3)
+    if action_director is not None:
+        act_phase = max(act_phase, int(action_director.pacing.act))
     act_cd_mult = cd_scale * (0.88 if act_phase == 3 else 1.0)
 
     # ---- 7. MEASURABLE REACTION DELAY DEFENSE (ZERO FRAME-1 SUPERHUMAN PARRIES!) ----
@@ -618,8 +705,18 @@ def decide_ai(
                 1.15 if style_s in ("technical", "dirty_tech")
                 else (1.08 if style_s == "striker" else (0.78 if style_s in ("brawler", "powerhouse") else 1.0))
             )
-            spam_bonus = 0.14 if (len(target.recent_attacks) >= 3 and len(set(target.recent_attacks[-3:])) == 1) else 0.0
-            p_guard = min(0.75, prof.guard_prob * style_mult + spam_bonus)
+            spam_bonus = 0.20 if (len(target.recent_attacks) >= 3 and len(set(target.recent_attacks[-3:])) == 1) else 0.0
+            # Fair timed counter-reversal attempt scaled by difficulty + TEC rating + anti-spam!
+            if action_director is not None:
+                from ratings import ratings_of
+                tec_bonus = max(-0.06, min(0.14, (ratings_of(ai).tec - 80) / 140.0))
+                base_rev = float(getattr(ai, "diff_rev_prob", 0.14 if difficulty == "NORMAL" else (0.28 if difficulty == "HARD" else (0.42 if difficulty == "LEGEND" else 0.05))))
+                p_rev = min(0.72, max(0.0, base_rev + tec_bonus + spam_bonus))
+                if _r.random() < p_rev * (dt * 12.0):
+                    if action_director.reversals.open_window(ai, has_threat=True):
+                        ai.ai_threat_seen_t = 0.0
+                        return AIDecision(blocking=True)
+            p_guard = min(0.80, prof.guard_prob * style_mult + spam_bonus)
             if _r.random() < p_guard * (dt * 10.0):
                 ai.ai_threat_seen_t = 0.0
                 ai.ai_block_timer = _r.uniform(0.18, 0.32)
@@ -737,11 +834,32 @@ def decide_ai(
     if target.state == "fall":
         return AIDecision()
 
-    # ---- 10. NEUTRAL BREATHER (AVOIDS PERMANENT PRESSURE LOOPS — BYPASSED DURING COMEBACK/HOT TAG SURGE!) ----
-    if ai.ai_breather_timer > 0.0 and not is_surging:
+    # ---- 10. NEUTRAL BREATHER / BACKPEDAL RESET (WATCHES OPPONENT WHILE STEPPING BACK!) ----
+    if ai.ai_breather_timer > 0.0 and not is_surging and stalemate < 0.4 and target.state != "dizzy":
+        if ai.free_facing and dist > 1e-4:
+            ux, uy = dx / dist, dy / dist
+            side = 1.0 if int(getattr(ai, "team_id", 0)) % 2 == 0 else -1.0
+            sx, sy = -uy * side, ux * side
+            rad = -0.68 if dist < 145.0 else (-0.15 if dist < 185.0 else 0.0)
+            mx_b = ux * rad + sx * 0.45
+            my_b = uy * rad + sy * 0.45
+            bm = math.hypot(mx_b, my_b) or 1.0
+            return AIDecision(move_x=mx_b / bm * 0.75, move_y=my_b / bm * 0.75)
         back_x = -0.55 if (dist < 105.0 and dx > 0) else (0.55 if (dist < 105.0 and dx < 0) else 0.0)
         _, my = _steer_toward(0.0, dy, 18.0, 16.0)
         return AIDecision(move_x=back_x, move_y=my * 0.5)
+
+    # ---- 10b. CONTEXTUAL IRISH-WHIP REBOUND DROPKICK OPPORTUNITY (BOUNDED AI TIMING) ----
+    if (
+        ai.ai_attack_cooldown <= 0.0
+        and hasattr(ai, "can_whip_rebound_dropkick")
+        and ai.can_whip_rebound_dropkick(target)
+        and 65.0 <= dist <= 185.0
+        and _r.random() < dt * 2.6
+    ):
+        _face(ai, dx, dy)
+        ai.ai_attack_cooldown = 0.75 * act_cd_mult
+        return AIDecision(btn="B")
 
     # ---- 11. STANDING OFFENSE (3-ACT PACING + ARCHETYPE PERSONALITIES + WEAPON SWINGS!) ----
     is_brawl = len(enemies) >= 2
@@ -760,6 +878,10 @@ def decide_ai(
     )
     if act_phase == 1 and style_s in ("technical", "allrounder"):
         grapple_bias = min(0.56, grapple_bias + 0.04)
+    if arch == "technician":
+        grapple_bias = min(0.75, grapple_bias + 0.06)
+    elif arch == "showstopper":
+        grapple_bias = max(0.14, grapple_bias - 0.05)
     if is_brawl:
         grapple_bias = max(0.14, grapple_bias - 0.09)
     has_wpn = bool(getattr(ai, "has_chair", False) or getattr(ai, "weapon_kind", ""))
@@ -791,8 +913,12 @@ def decide_ai(
         ai.ai_attack_cooldown = (0.48 if style_s == "striker" else (0.50 if is_brawl else 0.58)) * act_cd_mult
         return AIDecision(btn="B")
 
-    # Occasional rope run from long distance (higher for Highflyers & Strikers, lower for super-heavy!)
+    # Occasional rope run from long distance (higher for Highflyers & Showstoppers, lower for super-heavy!)
     run_p = 0.008 if wc == "super_heavy" else (0.028 if style_s == "highflyer" else (0.024 if style_s == "striker" else (0.022 if is_brawl else 0.014)))
+    if arch == "showstopper":
+        run_p *= 1.35
+    elif stalemate >= 0.45:
+        run_p *= 1.45
     if ai.ai_attack_cooldown <= 0.0 and not ai.outside_ring and dist > 240.0 and _r.random() < run_p:
         ai.ai_attack_cooldown = 1.6 * act_cd_mult
         return AIDecision(btn="Y", stick_x=1.0 if dx > 0 else -1.0)
@@ -806,8 +932,18 @@ def decide_ai(
             ai.ai_goal_dx = 0.0
             ai.ai_goal_dy = 1.0 if dy > 0 else -1.0
         else:
-            # Calm footsie spacing step (zero high-frequency flip-flop!)
-            ai.ai_goal_dx = 0.0 if dist >= 72.0 else (-0.45 if dx > 0 else 0.45)
-            ai.ai_goal_dy = 0.0
+            if ai.free_facing and dist > 1e-4:
+                # Calm pro-wrestling circling/backpedal spacing between exchanges (never stiff stationary freeze!)
+                ux, uy = dx / dist, dy / dist
+                side = getattr(ai, "sim_circle_side", 1.0 if int(getattr(ai, "team_id", 0)) % 2 == 0 else -1.0)
+                sx, sy = -uy * side, ux * side
+                rad = -0.55 if dist < 96.0 else 0.12
+                mx_f, my_f = sx * 0.65 + ux * rad, sy * 0.65 + uy * rad
+                fm = math.hypot(mx_f, my_f) or 1.0
+                ai.ai_goal_dx, ai.ai_goal_dy = mx_f / fm * 0.72, my_f / fm * 0.72
+            else:
+                # Calm footsie spacing step (zero high-frequency flip-flop!)
+                ai.ai_goal_dx = 0.0 if dist >= 72.0 else (-0.45 if dx > 0 else 0.45)
+                ai.ai_goal_dy = 0.0
 
     return AIDecision(move_x=ai.ai_goal_dx, move_y=ai.ai_goal_dy)

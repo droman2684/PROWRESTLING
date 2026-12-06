@@ -19,6 +19,7 @@ from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+os.environ.setdefault("FPSPW_FEEL", "METHODICAL")   # these gates cover the original (Methodical) tuning
 os.environ.pop("FPSPW_FULL_ROSTER", None)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +44,9 @@ def main_gate() -> int:
     cfg = json.loads((ROOT / "assets" / "roster_active.json").read_text(encoding="utf-8"))
     act = [r["id"] for r in RO.ROSTER]
     check(act == cfg["active"] and len(act) == 10, f"ROSTER is the active list ({len(act)})")
-    check(len(RO.FULL_ROSTER) == 48 and len(RO.ROSTER_BY_ID) == 48, "all 48 legends stay stored")
+    # the roster has grown past the original 48: nothing may be dropped and ids stay unique
+    check(len(RO.FULL_ROSTER) >= 48 and len(RO.ROSTER_BY_ID) == len(RO.FULL_ROSTER),
+          f"all {len(RO.FULL_ROSTER)} legends stay stored (48 or more)")
     batched = [i for b in cfg["stored_batches"] for i in b]
     check(sorted(batched) == sorted(r["id"] for r in RO.STORED_ROSTER) and len(batched) == len(set(batched)),
           "every stored legend sits in exactly one batch")

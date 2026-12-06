@@ -303,6 +303,64 @@ def synth_chop(seed: int = 320, pitch: float = 1.0) -> tuple[list[float], list[f
     return add_arena_reverb_stereo(out, wet=0.44, tail_sec=0.18)
 
 
+def synth_slap(seed: int = 350, pitch: float = 1.0) -> tuple[list[float], list[float]]:
+    """Crisp high-frequency open-hand face slap snap (shorter, brighter than chest chop)."""
+    rate = SAMPLE_RATE
+    n = int(rate * 0.11)
+    rng = random.Random(seed)
+    raw = [rng.random() * 2.0 - 1.0 for _ in range(n)]
+    crack = apply_biquad(raw, "bp", 3400.0 * pitch, 1.6, rate)
+    snap = apply_biquad(raw, "bp", 6200.0 * pitch, 1.9, rate)
+    out = [0.0] * n
+    for i in range(n):
+        ts = i / rate
+        out[i] = crack[i] * math.exp(-ts * 92.0) * 2.3 + snap[i] * math.exp(-ts * 145.0) * 2.0
+    out = apply_soft_clip(out, drive=1.85)
+    out = normalize_mono(out, 0.92)
+    return add_arena_reverb_stereo(out, wet=0.30, tail_sec=0.12)
+
+
+def synth_club(seed: int = 370, pitch: float = 1.0) -> tuple[list[float], list[float]]:
+    """Heavy thudding double axe-handle / overhead clubbing strike across neck & traps."""
+    rate = SAMPLE_RATE
+    n = int(rate * 0.19)
+    rng = random.Random(seed)
+    raw = [rng.random() * 2.0 - 1.0 for _ in range(n)]
+    thump = apply_biquad(raw, "lp", 340.0 * pitch, 0.9, rate)
+    smack = apply_biquad(raw, "bp", 1150.0 * pitch, 1.3, rate)
+    out = [0.0] * n
+    phase = 0.0
+    for i in range(n):
+        ts = i / rate
+        hz = (108.0 - 66.0 * min(1.0, ts * 16.0)) * pitch
+        phase += 2.0 * math.pi * hz / rate
+        body = math.sin(phase) * math.exp(-ts * 15.0) * 1.15
+        out[i] = body + thump[i] * math.exp(-ts * 20.0) * 1.3 + smack[i] * math.exp(-ts * 54.0) * 1.4
+    out = apply_soft_clip(out, drive=2.1)
+    out = normalize_mono(out, 0.96)
+    return add_arena_reverb_stereo(out, wet=0.28, tail_sec=0.11)
+
+
+def synth_body_hit(seed: int = 390, pitch: float = 1.0) -> tuple[list[float], list[float]]:
+    """Hollow solar-plexus / ribcage body-punch thump + wind expulsion."""
+    rate = SAMPLE_RATE
+    n = int(rate * 0.15)
+    rng = random.Random(seed)
+    raw = [rng.random() * 2.0 - 1.0 for _ in range(n)]
+    hollow = apply_biquad(raw, "bp", 260.0 * pitch, 2.0, rate)
+    wind = apply_biquad(raw, "bp", 880.0 * pitch, 1.2, rate)
+    out = [0.0] * n
+    phase = 0.0
+    for i in range(n):
+        ts = i / rate
+        hz = (132.0 - 78.0 * min(1.0, ts * 20.0)) * pitch
+        phase += 2.0 * math.pi * hz / rate
+        out[i] = (math.sin(phase) * 0.95 + hollow[i] * 1.35) * math.exp(-ts * 24.0) + wind[i] * math.exp(-ts * 34.0) * 0.65
+    out = apply_soft_clip(out, drive=1.7)
+    out = normalize_mono(out, 0.90)
+    return add_arena_reverb_stereo(out, wet=0.20, tail_sec=0.08)
+
+
 def synth_kick(seed: int = 112, pitch: float = 1.0) -> tuple[list[float], list[float]]:
     """Heavy boot-leather Big Boot / Running Clothesline / Dropkick impact!"""
     rate = SAMPLE_RATE
@@ -1679,6 +1737,9 @@ def build_audio_manifest() -> dict[str, tuple[callable, tuple]]:
         m[f"punch_2_{idx}"] = (synth_punch, (2, 121 + idx * 13, p))
         m[f"punch_3_{idx}"] = (synth_punch, (3, 141 + idx * 13, p))
         m[f"chop_{idx}"] = (synth_chop, (320 + idx * 17, p))
+        m[f"slap_{idx}"] = (synth_slap, (350 + idx * 17, p))
+        m[f"club_{idx}"] = (synth_club, (370 + idx * 17, p))
+        m[f"body_hit_{idx}"] = (synth_body_hit, (390 + idx * 17, p))
         m[f"kick_{idx}"] = (synth_kick, (112 + idx * 19, p))
         m[f"grunt_{idx}"] = (synth_impact_grunt, (False, 401 + idx * 17, 0.92 + idx * 0.085))
         m[f"guard_block_{idx}"] = (synth_guard_block, (44 + idx * 9, p))

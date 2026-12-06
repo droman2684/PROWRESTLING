@@ -113,6 +113,11 @@ DEFAULT_TAG_PARTNERS: dict[str, str] = {
     "kane": "mankind",
     "slaughter": "bossman",
     "andre": "dibiase",
+    "hawk": "animal",
+    "animal": "hawk",
+    "ax": "smash",
+    "smash": "ax",
+    "mountie": "bossman",
 }
 
 CAREER_LADDERS: dict[str, dict[str, Any]] = {

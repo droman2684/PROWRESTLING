@@ -26,21 +26,22 @@ from roster import ROSTER, ROSTER_BY_ID
 
 WINDOW_W, WINDOW_H = 1280, 720
 RUMBLE_ENTRY_SLOTS = ("#1 IRONMAN", "#10 MID", "#18 LATE", "RANDOM")
-RUMBLE_INTERVALS = ("20s FAST", "25s CLASSIC", "12s TURBO")
+RUMBLE_INTERVALS = ("30s OFFICIAL", "20s FAST", "25s CLASSIC", "12s TURBO")
 RUMBLE_SIZES = (10, 20, 30)            # the only Royal Rumble sizes offered
 DEFAULT_RUMBLE_SIZE = 20
 
 
-def coerce_rumble_size(value) -> int:
+def coerce_rumble_size(value, pool_len: int | None = None) -> int:
     """Snap any requested size to an allowed one (10, 20 or 30), capped by the roster size."""
     try:
         v = int(value)
     except (TypeError, ValueError):
         v = DEFAULT_RUMBLE_SIZE
+    cap = len(ROSTER) if pool_len is None else max(2, int(pool_len))
     size = min(RUMBLE_SIZES, key=lambda s: (abs(s - v), s))
-    while size > len(ROSTER) and size > RUMBLE_SIZES[0]:
+    while size > cap and size > RUMBLE_SIZES[0]:
         size = RUMBLE_SIZES[RUMBLE_SIZES.index(size) - 1]
-    return size
+    return min(size, cap)
 
 
 def available_rumble_sizes() -> tuple[int, ...]:
@@ -49,9 +50,12 @@ def available_rumble_sizes() -> tuple[int, ...]:
 
 
 def parse_rumble_interval(label: str) -> float:
-    if label.startswith("12"):
+    s = str(label or "")
+    if s.startswith("30"):
+        return 30.0
+    if s.startswith("12"):
         return 12.0
-    if label.startswith("25"):
+    if s.startswith("25"):
         return 25.0
     return 20.0
 
@@ -251,13 +255,29 @@ class RumbleManager:
         self.elim_banner = ""
         self.elim_banner_timer = 0.0
 
-    def setup(self, player_id: str, entry_slot_label: str, interval_label: str,
-              size: int = DEFAULT_RUMBLE_SIZE) -> list[tuple[int, str, str]]:
+    def setup(
+        self,
+        player_id: str,
+        entry_slot_label: str,
+        interval_label: str,
+        size: int = DEFAULT_RUMBLE_SIZE,
+        max_active: int | None = None,
+        roster_pool: list[str] | tuple[str, ...] | None = None,
+        spectate_all: bool = False,
+    ) -> list[tuple[int, str, str]]:
         """Build a 10 / 20 / 30-man shuffled queue & return the opening 2 entrants [(entry_no, wid, ctrl), ...]."""
         self.reset()
-        self.size = coerce_rumble_size(size)
+        pool = [str(w) for w in roster_pool if str(w) in ROSTER_BY_ID] if roster_pool else [r["id"] for r in ROSTER]
+        if player_id and player_id in ROSTER_BY_ID and player_id not in pool:
+            pool.insert(0, player_id)
+        if max_active is not None:
+            self.max_active = max(2, int(max_active))
+        else:
+            self.max_active = 5 if roster_pool else 6
+        self.size = coerce_rumble_size(size, pool_len=len(pool))
         self.active = True
-        self.player_id = player_id
+        self.spectating = bool(spectate_all)
+        self.player_id = "" if spectate_all else (player_id or (pool[0] if pool else "hogan"))
         self.interval = parse_rumble_interval(interval_label)
         self.countdown = self.interval
 
@@ -271,17 +291,22 @@ class RumbleManager:
             p_slot = self.rng.randint(1, self.size)
         self.player_entry_no = p_slot
 
-        others = [r["id"] for r in ROSTER if r["id"] != player_id]
-        self.rng.shuffle(others)
-        others = others[: self.size - 1]
-        order: list[str] = []
-        idx_o = 0
-        for slot in range(1, self.size + 1):
-            if slot == p_slot:
-                order.append(player_id)
-            else:
-                order.append(others[idx_o])
-                idx_o += 1
+        if self.player_id:
+            others = [w for w in pool if w != self.player_id]
+            self.rng.shuffle(others)
+            others = others[: max(0, self.size - 1)]
+            order: list[str] = []
+            idx_o = 0
+            for slot in range(1, self.size + 1):
+                if slot == p_slot:
+                    order.append(self.player_id)
+                else:
+                    order.append(others[idx_o])
+                    idx_o += 1
+        else:
+            order = list(pool)
+            self.rng.shuffle(order)
+            order = order[: self.size]
 
         self.queue = [(i + 1, wid) for i, wid in enumerate(order)]
         for eno, wid in self.queue:
@@ -297,9 +322,9 @@ class RumbleManager:
 
         # Pop opening 2 Legends (#1 and #2)
         openers: list[tuple[int, str, str]] = []
-        for _ in range(2):
+        for _ in range(min(2, len(self.queue))):
             eno, wid = self.queue.pop(0)
-            ctrl = "P1" if wid == player_id else "CPU"
+            ctrl = "P1" if (self.player_id and wid == self.player_id and not self.spectating) else "CPU"
             if ctrl == "P1":
                 self.player_entered = True
             self.stats[wid]["enter_time"] = 0.0
@@ -401,20 +426,27 @@ class RumbleManager:
         victim.role = "eliminated"
         victim.outside_ring = True
         victim.start_state("fall")
+        victim.rumble_toss_side = side
+        lo_x, hi_x = ring.bounds_at_y(victim.y)
+        # Launch OVER the top rope (arena floor = 0, mat = 44 in, top rope = 98 in; ~2.75 px/in)
         if side == "left":
-            victim.vx, victim.vy = -340.0, 95.0
-            ring.trigger_rope_bounce("left", 58.0)
+            victim.x = min(victim.x, lo_x + 12.0)
+            victim.vx, victim.vy = -370.0, self.rng.uniform(-45.0, 45.0)
+            ring.trigger_rope_bounce("left", 68.0)
         elif side == "right":
-            victim.vx, victim.vy = 340.0, 95.0
-            ring.trigger_rope_bounce("right", 58.0)
+            victim.x = max(victim.x, hi_x - 12.0)
+            victim.vx, victim.vy = 370.0, self.rng.uniform(-45.0, 45.0)
+            ring.trigger_rope_bounce("right", 68.0)
         elif side == "bottom":
-            victim.vx, victim.vy = self.rng.choice((-180.0, 180.0)), 160.0
-            ring.trigger_rope_bounce("bottom", 58.0)
+            victim.y = max(victim.y, ring.max_y - 12.0)
+            victim.vx, victim.vy = self.rng.uniform(-80.0, 80.0), 330.0
+            ring.trigger_rope_bounce("bottom", 68.0)
         else:
-            victim.vx, victim.vy = self.rng.choice((-180.0, 180.0)), -160.0
-            ring.trigger_rope_bounce("top", 58.0)
-        victim.z = 78.0
-        victim.vz = 260.0
+            victim.y = min(victim.y, ring.min_y + 12.0)
+            victim.vx, victim.vy = self.rng.uniform(-80.0, 80.0), -330.0
+            ring.trigger_rope_bounce("top", 68.0)
+        victim.z = 215.0
+        victim.vz = 290.0
 
         self.eliminations_total += 1
         vst = self.stats.get(victim.roster_id)

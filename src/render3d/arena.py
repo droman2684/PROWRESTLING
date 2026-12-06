@@ -207,6 +207,68 @@ def build_arena(seed: int = 7) -> MeshBuilder:
                 mb.box((x, y, base_z + h / 2), (15.0, 10.0, h), shirt)
                 mb.box((x, y, base_z + h + 4.5), (7.5, 8.0, 9.0), skin, top_col=rng.choice(
                     [(0.08, 0.06, 0.05), (0.30, 0.20, 0.10), (0.55, 0.45, 0.25), skin]))
+
+    # Basketball Pro-inspired Stadium Polish:
+    # 1. Padded sponsor barricade panels along all 4 ringside guardrails
+    bar_panel_col = (0.09, 0.12, 0.22)
+    bar_trim_col = (0.86, 0.68, 0.18)
+    for side in range(4):
+        if side == 0:
+            mb.box((0.0, -B - 2.0, BARRICADE_H * 0.5), (2.0 * B - 8.0, 3.0, BARRICADE_H - 4.0), bar_panel_col)
+            mb.box((0.0, -B - 2.0, BARRICADE_H - 1.5), (2.0 * B - 8.0, 3.4, 2.2), bar_trim_col)
+        elif side == 1:
+            mb.box((B + 2.0, 0.0, BARRICADE_H * 0.5), (3.0, 2.0 * B - 8.0, BARRICADE_H - 4.0), bar_panel_col)
+            mb.box((B + 2.0, 0.0, BARRICADE_H - 1.5), (3.4, 2.0 * B - 8.0, 2.2), bar_trim_col)
+        elif side == 2:
+            mb.box((0.0, B + 2.0, BARRICADE_H * 0.5), (2.0 * B - 8.0, 3.0, BARRICADE_H - 4.0), bar_panel_col)
+            mb.box((0.0, B + 2.0, BARRICADE_H - 1.5), (2.0 * B - 8.0, 3.4, 2.2), bar_trim_col)
+        else:
+            mb.box((-B - 2.0, 0.0, BARRICADE_H * 0.5), (3.0, 2.0 * B - 8.0, BARRICADE_H - 4.0), bar_panel_col)
+            mb.box((-B - 2.0, 0.0, BARRICADE_H - 1.5), (3.4, 2.0 * B - 8.0, 2.2), bar_trim_col)
+
+    # 2. Ringside Broadcast Announce Desk + Twin Monitors (far-right ringside)
+    desk_x, desk_y = B - 32.0, -B + 82.0
+    mb.box((desk_x, desk_y, 16.0), (26.0, 96.0, 32.0), (0.10, 0.11, 0.16), top_col=(0.16, 0.18, 0.24))
+    mb.box((desk_x - 13.5, desk_y, 16.0), (1.5, 92.0, 26.0), (0.78, 0.62, 0.16))
+    for my in (desk_y - 24.0, desk_y + 24.0):
+        mb.box((desk_x - 4.0, my, 36.0), (8.0, 18.0, 12.0), (0.06, 0.07, 0.10), top_col=(0.18, 0.32, 0.52))
+
+    # 3. Glowing LED Arena Ribbon Board wrapping the upper stadium bowl fascia
+    led_d = B + 40.0 + 9 * row_depth + 10.0
+    led_z = 9 * row_rise + 14.0
+    led_bg = (0.06, 0.09, 0.18)
+    led_gold = (0.94, 0.76, 0.22)
+    led_red = (0.86, 0.18, 0.20)
+    for side in range(4):
+        span_l = led_d + 24.0
+        if side == 0:
+            mb.box((0.0, -led_d, led_z), (2.0 * span_l, 6.0, 18.0), led_bg)
+            mb.box((0.0, -led_d + 3.5, led_z + 7.0), (2.0 * span_l, 1.5, 3.0), led_gold)
+            mb.box((0.0, -led_d + 3.5, led_z - 7.0), (2.0 * span_l, 1.5, 3.0), led_red)
+        elif side == 1:
+            mb.box((led_d, 0.0, led_z), (6.0, 2.0 * span_l, 18.0), led_bg)
+            mb.box((led_d - 3.5, 0.0, led_z + 7.0), (1.5, 2.0 * span_l, 3.0), led_gold)
+            mb.box((led_d - 3.5, 0.0, led_z - 7.0), (1.5, 2.0 * span_l, 3.0), led_red)
+        elif side == 2:
+            mb.box((0.0, led_d, led_z), (2.0 * span_l, 6.0, 18.0), led_bg)
+            mb.box((0.0, led_d - 3.5, led_z + 7.0), (2.0 * span_l, 1.5, 3.0), led_gold)
+            mb.box((0.0, led_d - 3.5, led_z - 7.0), (2.0 * span_l, 1.5, 3.0), led_red)
+        else:
+            mb.box((-led_d, 0.0, led_z), (6.0, 2.0 * span_l, 18.0), led_bg)
+            mb.box((-led_d + 3.5, 0.0, led_z + 7.0), (1.5, 2.0 * span_l, 3.0), led_gold)
+            mb.box((-led_d + 3.5, 0.0, led_z - 7.0), (1.5, 2.0 * span_l, 3.0), led_red)
+
+    # 4. Hanging Championship & Legend Rafter Banners above the upper bowl
+    banner_cols = ((0.84, 0.66, 0.16), (0.14, 0.24, 0.56), (0.74, 0.14, 0.18), (0.84, 0.66, 0.16), (0.14, 0.24, 0.56))
+    ban_z = led_z + 46.0
+    for idx, bcol in enumerate(banner_cols):
+        off = -240.0 + idx * 120.0
+        # Back-right & back-left rafter walls (visible in broadcast camera!)
+        mb.box((off, led_d - 8.0, ban_z), (38.0, 2.0, 56.0), bcol)
+        mb.box((off, led_d - 9.2, ban_z + 24.0), (42.0, 2.5, 4.0), led_gold)
+        mb.box((-led_d + 8.0, off, ban_z), (2.0, 38.0, 56.0), bcol)
+        mb.box((-led_d + 9.2, off, ban_z + 24.0), (2.5, 42.0, 4.0), led_gold)
+
     return mb
 
 
@@ -214,28 +276,87 @@ def build_arena(seed: int = 7) -> MeshBuilder:
 # Match-type props (Phase 10): steel cage, ladder, title belt
 # ---------------------------------------------------------------------------------------------
 CAGE_HEIGHT = 150.0
-CAGE_COL = (0.16, 0.30, 0.68)
-CAGE_FRAME = (0.30, 0.32, 0.36)
+CAGE_COL = (0.46, 0.48, 0.51)          # galvanised steel grey, bars and frame alike
+CAGE_FRAME = (0.38, 0.40, 0.43)
+CAGE_BAR_GAP = 14.0                    # inches between bars, both ways (a square steel grid)
+CAGE_BAR_R = 0.45
 
 
 def build_cage() -> MeshBuilder:
-    """Blue steel cage standing on the apron edge around all four sides."""
+    """Grey steel cage standing on the apron edge around all four sides: a square grid of vertical
+    and horizontal bars on a heavier frame (corner posts, a rail at the foot, the middle and the top)."""
     from render3d import ring_spec as RS
     mb = MeshBuilder()
     A = RS.RING_HALF + 8.0            # just outside the ropes and posts (the sim's cage walls)
     z0, z1 = RS.MAT_H, RS.MAT_H + CAGE_HEIGHT
     corners = [(-A, -A), (A, -A), (A, A), (-A, A)]
+    nz = max(1, int(round(CAGE_HEIGHT / CAGE_BAR_GAP)))
     for i in range(4):
         (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
         L = math.hypot(x1 - x0, y1 - y0)
-        n = int(L // 9.0)
-        for k in range(n + 1):
+        front_wall = i in (0, 1)
+        gap_w = CAGE_BAR_GAP * (1.65 if front_wall else 1.0)
+        bar_r = CAGE_BAR_R * (0.65 if front_wall else 1.0)
+        n = max(1, int(round(L / gap_w)))
+        nz_w = max(1, int(round(CAGE_HEIGHT / gap_w)))
+        for k in range(1, n):
             t = k / n
             x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
-            mb.cylinder((x, y, z0), (x, y, z1), 0.55, CAGE_COL, segs=5)
+            mb.cylinder((x, y, z0), (x, y, z1), bar_r, CAGE_COL, segs=5)
+        for k in range(1, nz_w):
+            zz = z0 + CAGE_HEIGHT * k / nz_w
+            mb.cylinder((x0, y0, zz), (x1, y1, zz), bar_r, CAGE_COL, segs=5)
         for zz in (z0 + 2.0, z0 + CAGE_HEIGHT * 0.5, z1):
             mb.cylinder((x0, y0, zz), (x1, y1, zz), 1.3, CAGE_FRAME, segs=6)
         mb.cylinder((x0, y0, z0), (x0, y0, z1), 2.2, CAGE_FRAME, segs=8)
+    return mb
+
+
+HIAC_HEIGHT = 176.0
+HIAC_COL = (0.34, 0.36, 0.40)          # menacing dark gunmetal chain-link steel
+HIAC_FRAME = (0.24, 0.25, 0.29)        # heavy dark steel support beams
+HIAC_ACCENT = (0.58, 0.14, 0.16)       # subtle crimson top-rail trim
+HIAC_BAR_GAP = 18.0
+HIAC_BAR_R = 0.42
+
+
+def build_hell_in_a_cell() -> MeshBuilder:
+    """Hell in a Cell: towering dark-steel enclosure standing on the arena floor around the entire
+    ring AND ringside walkway, topped with a locked steel-grid roof."""
+    from render3d import ring_spec as RS
+    mb = MeshBuilder()
+    A = RS.RING_HALF + 86.0            # encloses ring + full ringside brawling walkway
+    z0, z1 = 0.0, RS.MAT_H + HIAC_HEIGHT
+    corners = [(-A, -A), (A, -A), (A, A), (-A, A)]
+    nz = max(1, int(round((z1 - z0) / HIAC_BAR_GAP)))
+    for i in range(4):
+        (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
+        L = math.hypot(x1 - x0, y1 - y0)
+        front_wall = i in (0, 1)
+        gap_w = HIAC_BAR_GAP * (1.70 if front_wall else 1.0)
+        bar_r = HIAC_BAR_R * (0.65 if front_wall else 1.0)
+        n = max(1, int(round(L / gap_w)))
+        nz_w = max(1, int(round((z1 - z0) / gap_w)))
+        for k in range(1, n):
+            t = k / n
+            x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            mb.cylinder((x, y, z0), (x, y, z1), bar_r, HIAC_COL, segs=4)
+        for k in range(1, nz_w):
+            zz = z0 + (z1 - z0) * k / nz_w
+            mb.cylinder((x0, y0, zz), (x1, y1, zz), bar_r, HIAC_COL, segs=4)
+        for zz, r_, col in ((z0 + 3.0, 1.8, HIAC_FRAME), (z0 + (z1 - z0) * 0.5, 1.6, HIAC_FRAME), (z1, 2.2, HIAC_ACCENT)):
+            mb.cylinder((x0, y0, zz), (x1, y1, zz), r_, col, segs=6)
+        mb.cylinder((x0, y0, z0), (x0, y0, z1), 3.0, HIAC_FRAME, segs=8)
+    # Locked steel-grid roof spanning the entire Cell (wide camera-friendly spacing)
+    n_roof = max(2, int(round((2.0 * A) / (HIAC_BAR_GAP * 2.1))))
+    for k in range(1, n_roof):
+        t = -A + (2.0 * A) * k / n_roof
+        mb.cylinder((t, -A, z1), (t, A, z1), 0.42, HIAC_COL, segs=4)
+        mb.cylinder((-A, t, z1), (A, t, z1), 0.42, HIAC_COL, segs=4)
+    # Cross roof structural beams
+    for t in (-A * 0.5, 0.0, A * 0.5):
+        mb.cylinder((t, -A, z1), (t, A, z1), 1.4, HIAC_FRAME, segs=6)
+        mb.cylinder((-A, t, z1), (A, t, z1), 1.4, HIAC_FRAME, segs=6)
     return mb
 
 
@@ -263,4 +384,299 @@ def build_belt(x: float, y: float, z: float) -> MeshBuilder:
     mb.cylinder((x, y, z + 2.0), (x, y, z + 200.0), 0.3, (0.2, 0.2, 0.2), segs=4)
     mb.box((x, y, z), (16.0, 2.0, 7.0), (0.08, 0.06, 0.05))
     mb.box((x, y - 1.2, z), (8.0, 0.8, 6.0), (0.95, 0.76, 0.22))
+    return mb
+
+
+def build_table(x: float, y: float, z: float, yaw: float = 0.0, broken: bool = False) -> MeshBuilder:
+    """3D pro-wrestling folding wooden table (64 x 30 x 28 in standing; V-snapped planks when broken)."""
+    mb = MeshBuilder()
+    wood_top = (0.58, 0.39, 0.22)
+    wood_edge = (0.44, 0.29, 0.16)
+    steel = (0.26, 0.28, 0.32)
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def _pt(lx: float, ly: float, lz: float):
+        return (x + lx * c - ly * s, y + lx * s + ly * c, z + lz)
+
+    if not broken:
+        # Tabletop planks (segmented boxes rotated cleanly via yaw)
+        h_top = 28.0
+        n_seg = 6
+        seg_l = 64.0 / n_seg
+        for i in range(n_seg):
+            lx = -32.0 + (i + 0.5) * seg_l
+            mb.box(_pt(lx, 0.0, h_top), (seg_l + 0.6, 30.0, 2.4), wood_top)
+        # Perimeter steel frame rails under tabletop
+        for ly in (-13.0, 13.0):
+            mb.cylinder(_pt(-30.0, ly, h_top - 2.0), _pt(30.0, ly, h_top - 2.0), 0.85, steel, segs=6)
+        # 4 folding tubular legs + cross-braces
+        for lx in (-25.0, 25.0):
+            for ly in (-12.0, 12.0):
+                mb.cylinder(_pt(lx, ly, 0.0), _pt(lx, ly, h_top - 1.5), 0.95, steel, segs=6)
+            mb.cylinder(_pt(lx, -12.0, 7.0), _pt(lx, 12.0, 7.0), 0.7, steel, segs=5)
+        return mb
+
+    # Broken table: snapped in half in a collapsed V-shape with bent legs on the canvas!
+    for side in (-1.0, 1.0):
+        for k in range(3):
+            lx = side * (6.0 + k * 9.5)
+            lz = 1.6 + k * 2.4
+            mb.box(_pt(lx, side * 1.5, lz), (10.5, 29.0, 2.2), wood_top if k < 2 else wood_edge)
+        mb.cylinder(_pt(side * 24.0, -11.0, 1.0), _pt(side * 12.0, -11.0, 5.5), 0.85, steel, segs=5)
+        mb.cylinder(_pt(side * 24.0, 11.0, 1.0), _pt(side * 12.0, 11.0, 5.5), 0.85, steel, segs=5)
+    return mb
+
+
+RAMP_STAGE_X = -432.0
+RAMP_FLAT_X = -210.0
+RAMP_STAGE_Z = 56.0
+RAMP_FLOOR_Z = 2.0
+
+
+def entrance_ramp_z(x: float) -> float:
+    """Exact top surface z (inches) of the sloped entrance ramp at world x."""
+    if x <= RAMP_STAGE_X:
+        return RAMP_STAGE_Z
+    if x >= RAMP_FLAT_X:
+        return RAMP_FLOOR_Z
+    u = (x - RAMP_STAGE_X) / (RAMP_FLAT_X - RAMP_STAGE_X)
+    return RAMP_STAGE_Z + (RAMP_FLOOR_Z - RAMP_STAGE_Z) * u
+
+
+def carve_entrance_aisle(
+    pos: np.ndarray,
+    norm: np.ndarray,
+    col: np.ndarray,
+    uv: np.ndarray,
+    tex: np.ndarray,
+    *,
+    x_cut: float = -182.0,
+    y_half: float = 52.0,
+    z_floor: float = 1.5,
+):
+    """Split and carve a clean entrance aisle corridor (`x < x_cut`, `|y| < y_half`, `z > z_floor`)
+    out of baked arena triangles (west barricade + tiered crowd risers) while preserving every
+    other triangle untouched and keeping the flat arena floor intact."""
+    n_tris = len(pos) // 3
+    if n_tris == 0:
+        return pos, norm, col, uv, tex
+
+    p3 = pos.reshape(n_tris, 3, 3)
+    # Fast vectorized test: only triangles overlapping x < x_cut, z > z_floor, and |y| < y_half need clipping
+    need = (
+        (p3[:, :, 0].max(axis=1) < x_cut)
+        & (p3[:, :, 2].max(axis=1) > z_floor)
+        & (p3[:, :, 1].min(axis=1) < y_half)
+        & (p3[:, :, 1].max(axis=1) > -y_half)
+    )
+    if not np.any(need):
+        return pos, norm, col, uv, tex
+
+    keep_mask = np.repeat(~need, 3)
+    out_pos = [pos[keep_mask]]
+    out_nrm = [norm[keep_mask]]
+    out_col = [col[keep_mask]]
+    out_uv = [uv[keep_mask]]
+    out_tex = [tex[keep_mask]]
+
+    def _clip_poly_y(verts: list[np.ndarray], plane_y: float, keep_ge: bool) -> list[np.ndarray]:
+        """Clip polygon (list of 12-float vertex rows: pos3, nrm3, col3, uv2, tex1) to y >= plane_y or y <= plane_y."""
+        if not verts:
+            return []
+        res: list[np.ndarray] = []
+        n = len(verts)
+        for i in range(n):
+            a = verts[i]
+            b = verts[(i + 1) % n]
+            da = (a[1] - plane_y) if keep_ge else (plane_y - a[1])
+            db = (b[1] - plane_y) if keep_ge else (plane_y - b[1])
+            if da >= 0.0:
+                res.append(a)
+                if db < 0.0:
+                    t = da / (da - db)
+                    v = a + (b - a) * t
+                    v[11] = a[11]
+                    res.append(v)
+            elif db >= 0.0:
+                t = da / (da - db)
+                v = a + (b - a) * t
+                v[11] = a[11]
+                res.append(v)
+        return res
+
+    packed = np.hstack([pos, norm, col, uv, tex.reshape(-1, 1)]).astype(np.float32)
+    extra_rows: list[np.ndarray] = []
+    for ti in np.flatnonzero(need):
+        tri = [packed[ti * 3], packed[ti * 3 + 1], packed[ti * 3 + 2]]
+        for plane_y, keep_ge in ((-y_half, False), (y_half, True)):
+            poly = _clip_poly_y(tri, plane_y, keep_ge)
+            for k in range(1, len(poly) - 1):
+                extra_rows.append(poly[0])
+                extra_rows.append(poly[k])
+                extra_rows.append(poly[k + 1])
+
+    if extra_rows:
+        ex = np.vstack(extra_rows)
+        out_pos.append(ex[:, 0:3])
+        out_nrm.append(ex[:, 3:6])
+        out_col.append(ex[:, 6:9])
+        out_uv.append(ex[:, 9:11])
+        out_tex.append(ex[:, 11].reshape(tex.shape[1:] if tex.ndim > 1 else (-1,)))
+
+    return (
+        np.concatenate(out_pos, axis=0),
+        np.concatenate(out_nrm, axis=0),
+        np.concatenate(out_col, axis=0),
+        np.concatenate(out_uv, axis=0),
+        np.concatenate(out_tex, axis=0),
+    )
+
+
+def build_entrance_set() -> MeshBuilder:
+    """Classic 1990s arena entrance ramp along -x: elevated stage archway, sloped royal-blue & gold
+    carpeted ramp descending to the ringside floor, steel guardrails, and 3-tier steel ring steps."""
+    from render3d import ring_spec as RS
+    mb = MeshBuilder()
+    apron_x = -(RS.RING_HALF + RS.APRON_OUT)    # -142.0 in
+    stage_x = RAMP_STAGE_X
+    flat_x = RAMP_FLAT_X
+    aisle_hw = 38.0                             # 76 in wide carpeted ramp/aisle
+    carpet_col = (0.15, 0.24, 0.48)
+    side_col = (0.08, 0.10, 0.16)
+    trim_col = (0.94, 0.76, 0.22)
+    steel_col = (0.68, 0.71, 0.76)
+    dark_steel = (0.28, 0.32, 0.40)
+    arch_col = (0.14, 0.20, 0.36)
+
+    # Sloped entrance ramp from stage_x (z=RAMP_STAGE_Z) down to flat_x (z=RAMP_FLOOR_Z)
+    x0, x1 = stage_x - 16.0, flat_x
+    z0, z1 = RAMP_STAGE_Z, RAMP_FLOOR_Z
+    # Ramp top carpet surface + gold trim strips
+    mb.quad((x0, -aisle_hw, z0), (x1, -aisle_hw, z1), (x1, aisle_hw, z1), (x0, aisle_hw, z0), carpet_col)
+    for sy in (-1.0, 1.0):
+        ty0 = sy * (aisle_hw - 3.6)
+        ty1 = sy * (aisle_hw - 0.6)
+        ya, yb = min(ty0, ty1), max(ty0, ty1)
+        mb.quad((x0, ya, z0 + 0.25), (x1, ya, z1 + 0.25), (x1, yb, z1 + 0.25), (x0, yb, z0 + 0.25), trim_col)
+        # Solid ramp side skirt down to z=0
+        ey = sy * aisle_hw
+        if sy < 0:
+            mb.quad((x0, ey, 0.0), (x1, ey, 0.0), (x1, ey, z1), (x0, ey, z0), side_col)
+        else:
+            mb.quad((x1, ey, 0.0), (x0, ey, 0.0), (x0, ey, z0), (x1, ey, z1), side_col)
+
+    # Flat carpeted ringside apron connector from flat_x to ring steps
+    run_x1 = apron_x - 32.0
+    mb.box(((flat_x + run_x1) * 0.5, 0.0, 1.0), (run_x1 - flat_x, aisle_hw * 2.0, 2.0), carpet_col)
+    for sy in (-1.0, 1.0):
+        mb.box(((flat_x + run_x1) * 0.5, sy * (aisle_hw - 2.1), 2.2), (run_x1 - flat_x, 3.0, 0.4), trim_col)
+        # Sloped flanking steel guardrails following the ramp down to the barricade opening
+        ry = sy * (aisle_hw + 5.0)
+        rx0, rx1 = stage_x + 8.0, flat_x
+        rz0, rz1 = entrance_ramp_z(rx0), entrance_ramp_z(rx1)
+        mb.cylinder((rx0, ry, rz0 + 34.0), (rx1, ry, rz1 + 34.0), 1.1, steel_col, segs=6)
+        mb.cylinder((rx0, ry, rz0 + 18.0), (rx1, ry, rz1 + 18.0), 0.85, steel_col, segs=5)
+        for px in range(int(rx0), int(rx1) + 1, 38):
+            pz = entrance_ramp_z(float(px))
+            mb.cylinder((float(px), ry, pz - 2.0), (float(px), ry, pz + 35.0), 1.05, dark_steel, segs=6)
+
+    # Elevated backstage curtain & gold-trimmed steel truss entrance arch standing on the stage deck
+    az = RAMP_STAGE_Z
+    for sy in (-1.0, 1.0):
+        mb.box((stage_x - 6.0, sy * (aisle_hw + 10.0), az + 58.0), (16.0, 16.0, 116.0), arch_col)
+        mb.box((stage_x + 2.5, sy * (aisle_hw + 10.0), az + 58.0), (2.5, 4.5, 108.0), trim_col)
+    mb.box((stage_x - 6.0, 0.0, az + 116.0), (20.0, (aisle_hw + 18.0) * 2.0, 18.0), arch_col)
+    mb.box((stage_x + 3.5, 0.0, az + 116.0), (3.0, (aisle_hw + 14.0) * 2.0, 6.0), trim_col)
+    # Dark entrance curtain backing behind the arch
+    mb.box((stage_x - 14.0, 0.0, az + 54.0), (4.0, aisle_hw * 2.0 + 4.0, 108.0), (0.04, 0.05, 0.09))
+
+    # 3-tier heavy steel ring steps leading cleanly from floor (z=0) up to ring apron (MAT_H=44)
+    step_w = 42.0
+    step_d = 12.0
+    for k in range(3):
+        sh = (k + 1) * (RS.MAT_H / 3.2)
+        sx = apron_x - (2 - k) * step_d - step_d * 0.5
+        mb.box((sx, 0.0, sh * 0.5), (step_d, step_w, sh), steel_col, top_col=(0.76, 0.79, 0.84))
+        # Dark steel anti-slip tread ribs across top of each step
+        for tr in (-3.2, 0.0, 3.2):
+            mb.box((sx + tr, 0.0, sh + 0.18), (1.1, step_w - 4.0, 0.35), (0.34, 0.37, 0.42))
+    return mb
+
+
+def build_ring_hardware() -> MeshBuilder:
+    """Realistic 3D pro-wrestling ring structural hardware:
+      - Corner steel post base anchor flanges & brushed steel top caps
+      - Heavy metallic turnbuckle tensioners, threaded eyebolts & twin connector rings
+      - Dark heavy vinyl retention straps wrapping each padded turnbuckle cushion
+      - Under-apron metallic corner guards & lower steel ring frame trim
+      - Anti-slip tread ribs & side frame flanges on the ringside corner steel steps
+    """
+    from render3d import ring_spec as RS
+    mb = MeshBuilder()
+    H = RS.RING_HALF                  # 120.0 in
+    A = RS.RING_HALF + RS.APRON_OUT   # 142.0 in
+    Z = RS.MAT_H                      # 44.0 in
+
+    chrome = (0.78, 0.80, 0.84)
+    steel_mid = (0.52, 0.55, 0.60)
+    gunmetal = (0.16, 0.18, 0.22)
+    strap_col = (0.09, 0.095, 0.11)
+    pad_cap = (0.20, 0.22, 0.26)
+    brass = (0.82, 0.68, 0.26)
+
+    corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+    for sx, sy in corners:
+        # Match arena_classic.npz corner post center (±122.5, ±122.5) and turnbuckle pad (±118.5, ±118.5)
+        px, py = sx * 122.5, sy * 122.5
+        # Corner post heavy bolted base collar flange at canvas height
+        mb.cylinder((px, py, Z - 0.5), (px, py, Z + 2.6), 6.2, gunmetal, segs=14, caps=True)
+        mb.cylinder((px, py, Z + 2.6), (px, py, Z + 4.2), 5.5, steel_mid, segs=14, caps=True)
+        # Brushed steel top cap & rim on top of the post (z ~ 104)
+        mb.cylinder((px, py, Z + 59.0), (px, py, Z + 61.2), 5.4, chrome, segs=14, caps=True)
+        mb.cylinder((px, py, Z + 61.2), (px, py, Z + 62.2), 4.2, steel_mid, segs=14, caps=True)
+
+        # Inward diagonal unit vector from corner post toward ring center
+        ix, iy = -sx * 0.70710678, -sy * 0.70710678
+        for rh in RS.ROPE_HEIGHTS:
+            rz = Z + rh
+            # Steel mounting collar band around the corner post at each rope height
+            mb.cylinder((px, py, rz - 1.4), (px, py, rz + 1.4), 5.35, gunmetal, segs=12, caps=True)
+            # Heavy steel turnbuckle hook / threaded eyebolt bar from post into the turnbuckle pad
+            mb.cylinder((px + ix * 4.5, py + iy * 4.5, rz), (px + ix * 10.5, py + iy * 10.5, rz), 0.75, chrome, segs=8)
+            # Central turnbuckle barrel sleeve
+            mb.cylinder((px + ix * 5.8, py + iy * 5.8, rz), (px + ix * 8.4, py + iy * 8.4, rz), 1.25, steel_mid, segs=8, caps=True)
+            # Dark retention straps wrapping top & bottom of each turnbuckle pad (cleanly on cushion, never clipping post)
+            pad_x, pad_y = sx * 117.2, sy * 117.2
+            for dz_s in (-3.2, 3.2):
+                mb.box((pad_x, pad_y, rz + dz_s), (6.6, 6.6, 1.05), strap_col)
+            # Steel twin rope-anchor rings emerging from the pad toward the two adjacent rope lines
+            for tx, ty in ((sx * (H - 5.5), sy * H), (sx * H, sy * (H - 5.5))):
+                mb.cylinder((pad_x, pad_y, rz), (tx, ty, rz), 0.72, chrome, segs=8)
+                mb.cylinder((tx, ty, rz - 0.6), (tx, ty, rz + 0.6), 1.15, gunmetal, segs=8, caps=True)
+
+        # Dark gunmetal steel corner guards running down the 4 vertical apron corners
+        ax, ay = sx * (A + 0.7), sy * (A + 0.7)
+        mb.box((ax, ay, Z * 0.5 - 0.6), (2.2, 2.2, Z - 1.2), gunmetal)
+        # Corner apron-top steel bracket
+        mb.box((ax, ay, Z - 0.8), (3.4, 3.4, 2.0), steel_mid)
+
+    # Lower steel frame channel strip at base of apron skirt (grounds the ring firmly onto ringside mats)
+    for (x0, y0, x1, y1) in ((-A - 0.9, -A - 0.9, A + 0.9, -A - 0.9),
+                             (A + 0.9, -A - 0.9, A + 0.9, A + 0.9),
+                             (A + 0.9, A + 0.9, -A - 0.9, A + 0.9),
+                             (-A - 0.9, A + 0.9, -A - 0.9, -A - 0.9)):
+        mb.cylinder((x0, y0, 1.1), (x1, y1, 1.1), 1.1, gunmetal, segs=6)
+
+    # Corner steel ring steps industrial detail (anti-slip tread ribs & recessed hand-cutout plates)
+    step_cy = -108.0
+    step_span_y = 30.0
+    for sx_t, sz_t in ((177.2, 14.6), (170.5, 29.1), (150.8, 29.1), (161.0, 43.2)):
+        mb.box((sx_t, step_cy, sz_t + 0.15), (3.2, step_span_y, 0.32), (0.34, 0.37, 0.42))
+        mb.box((sx_t - 1.2, step_cy, sz_t + 0.28), (0.65, step_span_y - 2.0, 0.25), gunmetal)
+        mb.box((sx_t + 1.2, step_cy, sz_t + 0.28), (0.65, step_span_y - 2.0, 0.25), gunmetal)
+    # Recessed dark steel handle cutouts & structural corner rivets on step side faces
+    for sy_face in (-125.25, -90.75):
+        mb.box((161.0, sy_face, 35.5), (7.5, 0.5, 2.2), gunmetal)
+        mb.box((161.0, sy_face, 21.0), (10.0, 0.5, 2.4), gunmetal)
+        mb.box((161.0, sy_face, 8.0), (12.0, 0.5, 2.4), gunmetal)
     return mb

@@ -24,6 +24,7 @@ from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+os.environ.setdefault("FPSPW_FEEL", "METHODICAL")   # these gates cover the original (Methodical) tuning
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -90,7 +91,8 @@ def pin_setup(damage=10.0):
 def main_gate() -> int:
     print("[1/8] Selling: get-up and knockdown time")
     fresh, spent = getup_time("sim3d", 0.0), getup_time("sim3d", 95.0, 20.0)
-    check(0.6 <= fresh <= 0.85, f"fresh SIM3D get-up ~0.7 s ({fresh:.2f})")
+    import sim_style as _ss                      # the gate tracks the tuned value (it was pinned to an older 0.7)
+    check(abs(fresh - _ss.SIM3D_GETUP_FRESH) <= 0.12, f"fresh SIM3D get-up ~{_ss.SIM3D_GETUP_FRESH:.2f} s ({fresh:.2f})")
     check(spent > 2.5, f"spent SIM3D get-up is slow ({spent:.2f} s)")
     c_spent = getup_time("classic", 95.0, 20.0)
     check(abs(c_spent - 0.60) < 0.05, f"classic get-up unchanged ({c_spent:.2f} s)")

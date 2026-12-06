@@ -253,6 +253,8 @@ def _clamp_actor_zone(w, ring) -> None:
     """Constrain any free active actor to their legal zone without clipping walls or apron."""
     if w.state in ("cage_climb", "cage_top", "ladder_climb", "ladder_top", "top_rope"):
         return
+    if w.state == "rope_brace" and getattr(w, "free_facing", False) and getattr(w, "rope_contact_pos", None) is not None:
+        return                                       # 3D: sunk into the ropes (Wrestler.update owns the position)
     if w.outside_ring:
         w.x, w.y = ring.clamp_ringside(w.x, w.y)
     elif getattr(w, "ring_zone", "ring") in ("apron_l", "apron_r"):

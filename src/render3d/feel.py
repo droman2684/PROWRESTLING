@@ -79,6 +79,11 @@ def update(sim) -> None:
     el = float(getattr(sim, "match_elapsed", 99.0))
     st.intro_k = 1.0 + 0.9 * max(0.0, 1.0 - el / INTRO_SECONDS) ** 2       # starts wide, sweeps in
     st.excite = max(0.0, st.excite - 0.12 * max(1, steps) / 60.0)
+    try:
+        from render3d import impact_vfx as _VFX
+        _VFX.global_vfx().update(max(1, steps) / 60.0)
+    except Exception:
+        _VFX = None
     m = getattr(sim, "match", None)
     act = m.active_pin_or_sub() if m is not None and hasattr(m, "active_pin_or_sub") else None
     if act is not None and act.kind == "pin" and int(getattr(act, "pin_count", 0)) >= 2:
@@ -127,6 +132,15 @@ def update(sim) -> None:
         if size > 0.45:
             st.zoom = (tick, ZOOM_KICK * min(1.0, size))
         st.excite = min(1.0, st.excite + 0.25 + 0.5 * size)
+        if _VFX is not None:
+            from render3d import ring_spec as _RS
+            floor_z = 0.0 if getattr(w, "outside_ring", False) else _RS.MAT_H
+            if str(getattr(w, "state", "")) in _GROUND_STATES or getattr(w, "z", 0.0) > 6.0:
+                _VFX.global_vfx().spawn_slam_dust((vx, vy, floor_z), heavy=(size >= 0.45))
+            else:
+                h_z = floor_z + (42.0 if getattr(w, "struck_kind", "") == "kick" else 56.0)
+                _VFX.global_vfx().spawn_strike_impact((vx, vy, h_z), dir_xy=(direction[0], direction[1]),
+                                                      heavy=(size >= 0.55), blocked=(str(getattr(w, "state", "")) == "block"))
 
 
 def shake_amp(st: _State, tick: int) -> float:
@@ -205,6 +219,31 @@ def post(sim, w, joints: dict, facing: float) -> dict:
                 b = dz * k * 0.45
                 out = {n: (p[0], p[1], p[2] + (b if n not in _UPPER else 0.0)) for n, p in out.items()}
     return _head_lag(st, w, out)
+
+
+LIVE_RECOIL_GAIN = 1.5       # live models are larger on screen than the figures the amplitudes were tuned on
+
+
+def live_recoil(w, joints: dict, facing: float) -> dict:
+    """The standing recoil of `post` for a live model (which never went through `post`): the upper
+    body snaps away from the blow and springs back. Mat impacts are the bridge's own bounce."""
+    st = _LAST
+    if st is None or joints is None:
+        return joints
+    rc = st.recoil.get(id(w))
+    if rc is None or rc[1][2] < 0:
+        return joints
+    t = (st.tick - rc[0]) / 60.0
+    if t < 0.0 or t > 6 * RECOIL_DECAY:
+        return joints
+    k = LIVE_RECOIL_GAIN * rc[2] * math.exp(-t / RECOIL_DECAY) * math.cos(2.0 * math.pi * RECOIL_HZ * t)
+    fx, fy = _to_figure(rc[1], facing)
+    out = dict(joints)
+    for name, share in _UPPER.items():
+        if name in out:
+            p = out[name]
+            out[name] = (p[0] + fx * k * share, p[1] + fy * k * share, p[2] - abs(k) * 0.18 * share)
+    return out
 
 
 def _head_lag(st: _State, w, j: dict) -> dict:

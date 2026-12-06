@@ -68,11 +68,12 @@ def fidget(j: dict, t: float, key, amount: float) -> None:
     env = math.sin(math.pi * u) ** 2 * amount
     if kind == "shake_arms":
         for side, sgn in (("L", -1.0), ("R", 1.0)):
-            _add(j, "ha" + side, dx=sgn * 2.5 * env, dz=-6.0 * env + 1.8 * env * math.sin(t * 34.0 + (0 if sgn < 0 else 1.7)))
-            _add(j, "el" + side, dx=sgn * 1.5 * env, dz=-3.0 * env)
+            sway = 0.8 * env * math.sin(t * 11.0 + (0.0 if sgn < 0 else 1.7))
+            _add(j, "ha" + side, dx=sgn * 1.4 * env, dz=-3.0 * env + sway)
+            _add(j, "el" + side, dx=sgn * 0.9 * env, dz=-1.6 * env + 0.4 * sway)
     elif kind == "neck_roll":
-        a = 2.0 * math.pi * u * 1.5
-        _add(j, "head", dx=2.4 * env * math.cos(a), dy=1.6 * env * math.sin(a), dz=-0.8 * env)
+        a = 2.0 * math.pi * u * 1.0
+        _add(j, "head", dx=0.85 * env * math.cos(a), dy=0.55 * env * math.sin(a), dz=-0.25 * env)
     elif kind == "point":
         sh = j["shR"]
         target = [sh[0] + 2.0, sh[1] + 24.0, sh[2] + 2.0]
@@ -128,7 +129,7 @@ def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: flo
         _add(j, "shL", dx=-0.25 * amp * b)
         _add(j, "shR", dx=0.25 * amp * b)
         _add(j, "neck", dz=0.5 * amp * b)
-        _add(j, "head", dy=0.35 * amp * (lag - b), dz=0.5 * amp * lag)
+        _add(j, "head", dy=0.10 * amp * (lag - b), dz=0.5 * amp * b)
     # ---- weight shift (feet planted) ----------------------------------------------------------------
     if kw > 0.0:
         sw2 = _seed(f"{key}/shift")

@@ -85,6 +85,9 @@ def instances(seed: int = 5, n_variants: int = len(SHIRTS)) -> np.ndarray:
                 s = -span + (k + 0.5) * (2 * span / n) + rng.uniform(-2.5, 2.5)
                 lx, ly = s, -d
                 x, y = lx * ca - ly * sa, lx * sa + ly * ca
+                # Leave a clean entrance aisle corridor along the -x (camera upper-left) side
+                if x < -RS.BARRICADE_DIST and abs(y) < 55.0:
+                    continue
                 # face the ring: blend of "straight across" and "toward centre"
                 to_c = math.atan2(-y, -x)
                 facing = to_c + _wrap(ang + math.pi / 2.0 - to_c) * 0.6 + rng.uniform(-0.15, 0.15)

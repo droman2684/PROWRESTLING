@@ -24,7 +24,10 @@ from render_sprites import ELEVATION, setup_scene  # noqa: E402
 
 LEGEND_HEIGHT_IN = {"hogan": 79.0, "warrior": 74.0, "austin": 74.0, "rock": 77.0, "flair": 73.0, "hbk": 73.0,
                     "bret": 72.0, "macho": 74.0, "cena": 73.0, "andre": 88.0, "perfect": 75.0, "owen": 70.0,
-                    "dibiase": 75.0}
+                    "dibiase": 75.0, "undertaker": 82.0, "bossman": 78.0, "jannetty": 71.0, "vader": 77.0,
+                    "bundy": 77.0, "honky": 73.0, "bambam": 76.0, "duggan": 75.0, "tito": 74.0,
+                    "brutus": 75.0, "hawk": 75.0, "animal": 74.0, "ax": 75.0, "smash": 74.0,
+                    "rude": 75.0, "mountie": 74.0, "razor": 78.0, "danroman": 74.0, "anvil": 74.0, "irs": 74.0}
 
 # Mixamo bone -> how to aim it
 TORSO = {  # bone: (up from, up to, right from, right to)  (game joints)

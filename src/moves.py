@@ -603,6 +603,12 @@ def resolve_grapple_move(
             target_damage=target_damage,
             roster_entry=roster_entry,
         )
+    if stance == "front" and btn in ("A", "B", "X") and wrestler_id and (abs(stick_x) >= 0.45 or abs(stick_y) >= 0.45):
+        from movesets import resolve_directional_grapple, stick_to_direction
+        gdir = stick_to_direction(stick_x, stick_y)
+        dmv = resolve_directional_grapple(btn, gdir, wrestler_id)
+        if dmv in MOVE_DEFS:
+            return dmv
     return resolve_front_grapple_move(
         btn,
         wrestler_id=wrestler_id,

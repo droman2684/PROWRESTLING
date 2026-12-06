@@ -28,19 +28,27 @@ WALK_MARGIN = 30.0                                   # body clearance inside the
 APRON_HALF = RS.APRON_HALF * PX_PER_IN               # outer edge of the apron
 FLOOR_HALF = (RS.BARRICADE_DIST - 8.0) * PX_PER_IN   # walkable ringside floor, inside the barricade
 
-# Pace (SIM3D): deliberate walking, measured rope runs, smooth turning.
-SIM3D_WALK_SPEED = 128.0          # px/s on both axes (~47 in/s, an unhurried walk)
-SIM3D_ROPE_SPEED_MULT = 0.74      # rope run ~150 in/s
-SIM3D_TURN_RATE = math.radians(300.0)
+# Pace (SIM3D): grounded human walk cadence (~54.5 in/s -> ~1.3 cyc/s), explosive rope runs, crisp 3-5 min bouts.
+SIM3D_WALK_SPEED = 150.0          # px/s on both axes (~54.5 in/s = confident human pro-wrestling ring walk)
+SIM3D_ROPE_SPEED_MULT = 0.84      # crisp rope run & sprint charge (~173 in/s explosive burst)
+SIM3D_TURN_RATE = math.radians(480.0)
+SIM3D_ACCEL_RATE = 22.0           # 1/s frame-rate-independent walk acceleration (1 - exp(-dt * rate))
+SIM3D_BRAKE_TAU = 0.075           # s: ordinary walk braking exp(-dt/tau) (~0.17s / ~5.2 in stop across 30/60/120Hz)
+SIM3D_BLOCK_BRAKE_TAU = 0.032     # s: fast combat guard plant exp(-dt/tau) (~0.07s stop)
+SIM3D_STOP_SNAP_VEL = 22.0        # px/s (~8.0 in/s) clean idle settle threshold after braking
 SIM3D_TIME_SCALE = 1.15          # SIM 3D pace: the match clock runs 15% faster than real time
-SIM3D_RUMBLE_DAMAGE_MULT = 0.75  # Royal Rumble entrants (eliminations depend on accumulated damage)
-SIM3D_DAMAGE_MULT = 0.32          # matches last 8-15 minutes instead of 1-2
+SIM3D_RUMBLE_DAMAGE_MULT = 0.95  # Royal Rumble entrants (snappy damage build for eliminations)
+SIM3D_DAMAGE_MULT = 0.64          # crisp 3-5 minute match pacing (2x faster than legacy 0.32)
 
 # Selling (Phase 6): knockdowns last longer and get-ups slow down as a wrestler wears out, so
-# damage reads from the body instead of a health bar.
-SIM3D_DOWN_MULT = 2.2
-SIM3D_GETUP_FRESH = 0.70      # s, fresh
-SIM3D_GETUP_SPENT = 3.20      # s, fully worn
+# damage reads from the body and gives real time to climb turnbuckles, set up finishers, or pin.
+SIM3D_DOWN_MULT = 2.85
+SIM3D_ROPE_SINK = 9.0 * PX_PER_IN      # px a runner sinks into the ropes before they throw him back
+SIM3D_REBOUND_RAMP = 0.16              # s for a rebound to come up to speed off the ropes
+SIM3D_GRAVITY = 386.1 * PX_PER_IN     # px/s^2: real gravity (the 2D game used 920-1180 by move)
+SIM3D_HITSTUN_MULT = 1.35      # hit-stun x this in SIM3D (longer, heavier reactions)
+SIM3D_GETUP_FRESH = 0.95      # s, fresh
+SIM3D_GETUP_SPENT = 3.90      # s, fully worn
 
 
 def wear_of(w) -> float:
@@ -166,6 +174,34 @@ class SquareRing(WrestlingRing):
         return None
 
     # --- ringside floor -------------------------------------------------------------------
+    def nearest_rope_side_inside(self, x: float, y: float, margin: float = 64.0) -> str | None:
+        """Return the closest rope side ('left'|'right'|'top'|'bottom') when inside the ring
+        within `margin` px (~23 in) of the ropes, or None if standing too far in the center."""
+        lo_x, hi_x = self.bounds_at_y(y)
+        dists = (
+            (x - lo_x, "left"),
+            (hi_x - x, "right"),
+            (y - self.min_y, "top"),
+            (self.max_y - y, "bottom"),
+        )
+        d, side = min(dists, key=lambda item: item[0])
+        return side if d <= margin else None
+
+    def nearest_apron_side_outside(self, x: float, y: float, margin: float = 78.0) -> str | None:
+        """Return the closest apron side ('left'|'right'|'top'|'bottom') when outside the ring
+        close enough to slide back in, or None if standing out by the barricade."""
+        wall = APRON_HALF + 30.0
+        dx, dy = x - CENTER_X, y - CENTER_Y
+        adx, ady = abs(dx), abs(dy)
+        # Distance from the outer apron box `[-wall, +wall]^2`
+        ex = max(0.0, adx - wall)
+        ey = max(0.0, ady - wall)
+        if math.hypot(ex, ey) > margin:
+            return None
+        if adx >= ady:
+            return "left" if dx < 0.0 else "right"
+        return "top" if dy < 0.0 else "bottom"
+
     def clamp_ringside(self, x: float, y: float) -> tuple[float, float]:
         """Square ringside floor between the apron walls and the barricade, on all four sides."""
         x = max(CENTER_X - FLOOR_HALF, min(CENTER_X + FLOOR_HALF, x))

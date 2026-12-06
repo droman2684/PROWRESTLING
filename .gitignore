@@ -22,6 +22,8 @@ match_records.json
 controls.json
 kotr_save.json
 ppv_show_save.json
+booking_save.json
+federation_3d_save.json
 custom_legends.json
 crash_report.log
 exports/
@@ -30,6 +32,8 @@ exports/
 research/
 scratch/
 screenshots/
+refs/
+smoke_*.png
 *.bin
 *.rom
 wwfwfest.zip

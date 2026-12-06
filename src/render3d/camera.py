@@ -16,8 +16,47 @@ from dataclasses import dataclass
 from render3d import ring_spec as RS
 from render3d.renderer import Camera
 
-MIN_HALF_H = 86.0        # tightest framing (inches of half-height): wrestlers ~1/3 of the screen
+MIN_HALF_H = 86.0        # tightest framing (CLOSE preset; preserved for baseline gate compatibility)
 MAX_HALF_H = 220.0       # widest framing
+ZOOM_PRESETS: tuple[tuple[str, float], ...] = (
+    ("CLOSE", 86.0),
+    ("MEDIUM", 118.0),
+    ("WIDE", 148.0),     # default: full-ring WrestleFest / Fire Pro broadcast view
+)
+DEFAULT_ZOOM_IDX = 2
+# The game opens on the closest framing (wrestlers about as large as in the 2D game); F2 cycles the
+# presets and the choice is remembered in game_settings.json. Headless renders and the visual gates
+# keep DEFAULT_ZOOM_IDX (WIDE).
+GAME_DEFAULT_ZOOM = "CLOSE"
+ZOOM_SETTINGS_KEY = "camera3d"
+
+
+def _settings_path():
+    from pathlib import Path
+    return Path(__file__).resolve().parents[2] / "game_settings.json"
+
+
+def saved_zoom() -> str:
+    """The zoom preset the game starts a match with."""
+    import json
+    names = {n for n, _ in ZOOM_PRESETS}
+    try:
+        v = str(json.loads(_settings_path().read_text(encoding="utf-8")).get(ZOOM_SETTINGS_KEY, "")).upper()
+    except Exception:
+        v = ""
+    return v if v in names else GAME_DEFAULT_ZOOM
+
+
+def save_zoom(name: str) -> str:
+    import json
+    p = _settings_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        data[ZOOM_SETTINGS_KEY] = str(name).upper()
+        p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return str(name).upper()
 OUTSIDE_EXTRA = 26.0     # extra half-height when any focus point is outside the ring
 MARGIN = 40.0            # inches kept around the focus points
 CENTER_PULL_IN = 0.10    # pull toward ring centre while everyone is in the ring
@@ -42,13 +81,37 @@ class _Spring:
 
 
 class CameraDirector:
-    def __init__(self, cam: Camera | None = None, aspect: float = 16 / 9) -> None:
-        self.cam = cam or Camera(half_height=MIN_HALF_H + 10.0)
+    def __init__(self, cam: Camera | None = None, aspect: float = 16 / 9, zoom_preset: str = "WIDE") -> None:
+        self.zoom_idx = DEFAULT_ZOOM_IDX
+        for i, (name, _val) in enumerate(ZOOM_PRESETS):
+            if name == str(zoom_preset).upper():
+                self.zoom_idx = i
+                break
+        self.cam = cam or Camera(half_height=self.min_half_h + 10.0)
         self.aspect = aspect
         self.sx = _Spring(self.cam.target[0])
         self.sy = _Spring(self.cam.target[1])
         self.sz = _Spring(self.cam.half_height)
         self.sh = _Spring(self.cam.target[2])
+
+    @property
+    def zoom_name(self) -> str:
+        return ZOOM_PRESETS[self.zoom_idx][0]
+
+    @property
+    def min_half_h(self) -> float:
+        return ZOOM_PRESETS[self.zoom_idx][1]
+
+    def set_zoom(self, preset: str) -> str:
+        for i, (name, _val) in enumerate(ZOOM_PRESETS):
+            if name == str(preset).upper():
+                self.zoom_idx = i
+                break
+        return self.zoom_name
+
+    def cycle_zoom(self) -> str:
+        self.zoom_idx = (self.zoom_idx + 1) % len(ZOOM_PRESETS)
+        return self.zoom_name
 
     def _screen_extent(self, points):
         """Half-width/half-height (inches) the points span in the camera's screen axes."""
@@ -62,7 +125,7 @@ class CameraDirector:
 
     def goal(self, points):
         if not points:
-            return 0.0, 0.0, MIN_HALF_H, TARGET_Z
+            return 0.0, 0.0, self.min_half_h, TARGET_Z
         cx = sum(p[0] for p in points) / len(points)
         cy = sum(p[1] for p in points) / len(points)
         inside = all(max(abs(p[0]), abs(p[1])) < RS.APRON_HALF for p in points)
@@ -72,7 +135,7 @@ class CameraDirector:
         cx, cy = max(-lim, min(lim, cx)), max(-lim, min(lim, cy))
         pts3 = [(p[0], p[1], p[2] + 70.0) for p in points] + [(p[0], p[1], p[2]) for p in points]
         hw, hh = self._screen_extent(pts3)
-        half_h = max(MIN_HALF_H, hh + MARGIN, (hw + MARGIN) / self.aspect)
+        half_h = max(self.min_half_h, hh + MARGIN, (hw + MARGIN) / self.aspect)
         if not inside:
             half_h += OUTSIDE_EXTRA          # floor fights: show more of the ringside area
         cz = sum(p[2] for p in points) / len(points) + 30.0    # aim at chest height of the action

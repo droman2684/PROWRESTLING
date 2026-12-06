@@ -212,20 +212,35 @@ def stalk(phase: float, t: float = 0.0, seed: int = 0, backward: bool = False, g
 
 
 def walk(phase: float, speed: float = 1.0) -> Joints:
-    """Slow, deliberate walk cycle. phase in [0,1). speed scales stride (0.4 = stalking)."""
+    """Natural, upright athletic walk cycle matching real human biomechanics:
+    upright torso, relaxed hanging pendulum arm swing, crisp heel-first strike with
+    dorsiflexed toes, flat mid-stance roll, ball-of-foot push-off, and clean swing knee bend.
+    phase in [0,1). speed scales stride.
+    """
     p = phase * 2.0 * math.pi
-    sw = 22.0 * speed
+    sw = 28.0 * speed
     hl = sw * math.sin(p)
     hr = -sw * math.sin(p)
-    kl = 8 + 32 * max(0.0, math.sin(p + 1.7)) * speed
-    kr = 8 + 32 * max(0.0, math.sin(p + 1.7 + math.pi)) * speed
-    al = -18 * math.sin(p) * speed
-    ar = 18 * math.sin(p) * speed
-    j = pose(lean=10, legs=((hl, kl), (hr, kr)),
-             arms=((28 + al, 16, 42, 0.15), (28 + ar, 16, 42, 0.15)),
-             stance_w=1.5, twist=4.0 * math.sin(p) * speed, head_pitch=2.0)
-    # Gentle vertical bob, lowest at foot contact.
-    return shift(j, dz=-0.6 * abs(math.cos(p)))
+    # Knee: nearly straight (~5 deg) at heel-strike & push-off, ~10 deg loading cushion, ~43 deg mid-swing clearance
+    kl = 5.0 + 39.0 * (max(0.0, math.cos(p + 0.15)) ** 1.3) * speed + 5.0 * max(0.0, math.sin(p - 0.6)) * speed
+    kr = 5.0 + 39.0 * (max(0.0, math.cos(p + math.pi + 0.15)) ** 1.3) * speed + 5.0 * max(0.0, math.sin(p + math.pi - 0.6)) * speed
+    # Relaxed hanging pendulum arms: centered near 0 deg (hanging down), swinging cleanly behind & ahead of hips
+    al = -25.0 * math.sin(p) * speed
+    ar = 25.0 * math.sin(p) * speed
+    el_l = 14.0 + 8.0 * max(0.0, -math.sin(p)) * speed
+    el_r = 14.0 + 8.0 * max(0.0, math.sin(p)) * speed
+    j = pose(lean=4.5, legs=((hl, kl), (hr, kr)),
+             arms=((2.0 + al, 10.5, el_l, 0.04), (2.0 + ar, 10.5, el_r, 0.04)),
+             stance_w=2.0, twist=5.0 * math.sin(p) * speed, head_pitch=-1.0)
+    # Heel-strike dorsiflexion (toes up) & push-off plantarflexion (heel raised on ball of foot)
+    j = dict(j)
+    for side, ph_s in (("L", p), ("R", p + math.pi)):
+        hs = (max(0.0, math.sin(ph_s)) ** 1.5) * speed
+        po = (max(0.0, -math.sin(ph_s)) ** 1.5) * speed
+        tx, ty, tz = j["to" + side]
+        j["to" + side] = (tx, ty - 0.35 * hs - 0.45 * po, tz + 1.65 * hs - 1.35 * po)
+    # Natural vertical gait rhythm: highest at mid-stance, gentle dip at heel-strike/loading
+    return shift(j, dz=-0.85 * abs(math.sin(p)) * speed)
 
 
 def circle_step(phase: float, direction: int = 1) -> Joints:
@@ -406,14 +421,291 @@ WALK_CYCLE_IN = _mc.stride_in("walk", 44.0) if _mc.available("walk") else 44.0
 RUN_CYCLE_IN = _mc.stride_in("run", 70.0) if _mc.available("run") else 70.0
 
 
+def _athletic_arm_swing(j: Joints, is_run: bool) -> Joints:
+    """Layer natural counter-phase human arm pump onto mocap walk/run poses.
+
+    Derives stride sign directly from symmetric ankle fore-aft separation (anL_y - anR_y) so
+    opposite arm & leg always swing cleanly in counter-phase without mocap knee-tilt bias.
+    """
+    out = {n: list(v) for n, v in j.items()}
+    an_diff = out["anL"][1] - out["anR"][1]
+    span = 26.0 if is_run else 29.0
+    s = max(-1.0, min(1.0, an_diff / span))
+    # When walking (non-run), subtly turn torso shoulders against pelvis stride for human locomotion!
+    chest_twist = -2.2 * s if not is_run else -3.0 * s
+    if is_run:
+        # Vigorous athletic sprint pump: bent elbows (~90 deg), hands driving from hip (-6 in) to chest (+16 in)!
+        for side, sgn, drv in (("L", -1.0, -s), ("R", 1.0, s)):
+            sh = out["sh" + side]
+            sh_y = sh[1] + 2.0 * drv
+            out["sh" + side] = [sh[0], sh_y, sh[2]]
+            el_x = sh[0] + sgn * (2.4 - 0.6 * drv)
+            el_y = sh_y + (-2.5 + 8.0 * drv)
+            el_z = sh[2] - 10.8 + 2.2 * abs(drv)
+            ha_x = sh[0] + sgn * (1.8 - 2.2 * max(0.0, drv))
+            ha_y = el_y + (8.5 + 2.8 * drv)
+            ha_z = el_z + (5.2 + 4.8 * drv)
+            out["el" + side] = [el_x, el_y, el_z]
+            out["ha" + side] = [ha_x, ha_y, ha_z]
+    else:
+        # Natural relaxed human walk arm swing (matching reference biomechanics):
+        # arms hang straight down at mid-stance (drv=0) with soft ~14-18 deg elbow bend,
+        # swinging smoothly from behind the hip to ahead of the thigh without pumping up to chest height.
+        for side, sgn, drv in (("L", -1.0, -s), ("R", 1.0, s)):
+            sh = out["sh" + side]
+            sh_y = sh[1] + 1.6 * drv + (sgn * chest_twist * 0.22)
+            out["sh" + side] = [sh[0], sh_y, sh[2]]
+            el_x = sh[0] + sgn * 1.4
+            el_y = sh_y + (-0.4 + 5.6 * drv)
+            el_z = sh[2] - 12.4 + 1.1 * abs(drv)
+            ha_x = sh[0] + sgn * (1.2 - 0.5 * max(0.0, drv))
+            ha_y = el_y + (1.6 + 5.2 * drv)
+            ha_z = el_z - 10.6 + 1.8 * max(0.0, drv) + 0.7 * abs(drv)
+            out["el" + side] = [el_x, el_y, el_z]
+            out["ha" + side] = [ha_x, ha_y, ha_z]
+    # keep the figure's own arm bone lengths (the offsets above made the upper arm ~20 % short)
+    global _ARM_LEN
+    if _ARM_LEN is None:
+        ref = pose()
+        _ARM_LEN = (math.dist(ref["shL"], ref["elL"]), math.dist(ref["elL"], ref["haL"]))
+    for side in ("L", "R"):
+        sh, el, ha = out["sh" + side], out["el" + side], out["ha" + side]
+        fore = [ha[i] - el[i] for i in range(3)]
+        d = math.dist(sh, el) or 1.0
+        el = [sh[i] + (el[i] - sh[i]) * _ARM_LEN[0] / d for i in range(3)]
+        d = math.hypot(*fore) or 1.0
+        out["el" + side] = el
+        out["ha" + side] = [el[i] + fore[i] * _ARM_LEN[1] / d for i in range(3)]
+    return out
+
+
+_ARM_LEN = None
+
+
+def _amplify_walk_stride(j: Joints, stride_k: float = 1.28) -> Joints:
+    """Extend fore-aft mocap leg reach smoothly so walk cycle covers natural ~50 in,
+    with crisp heel-strike toe-up dorsiflexion and ball-of-foot push-off roll."""
+    out = {n: list(v) for n, v in j.items()}
+    py = out["pelvis"][1]
+    spread = abs(out["anL"][1] - out["anR"][1]) / 24.0
+    pel_dip = 0.55 * min(1.2, spread)
+    for k in ("pelvis", "belly", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR", "hipL", "hipR"):
+        out[k][2] -= pel_dip
+    for side in ("L", "R"):
+        kn, an, to = out["kn" + side], out["an" + side], out["to" + side]
+        kn[1] = py + (kn[1] - py) * (0.5 + 0.5 * stride_k)
+        kn[2] -= pel_dip * 0.5
+        dy_toe = to[1] - an[1]
+        an[1] = py + (an[1] - py) * stride_k
+        to[1] = an[1] + dy_toe
+        # Heel-strike dorsiflexion (front foot toe pitched up) & push-off plantarflexion (rear heel raised)
+        rel_y = (an[1] - py) / 14.0
+        if rel_y > 0.25:
+            hs = min(1.0, (rel_y - 0.25) / 0.75)
+            to[2] += 1.55 * hs
+            to[1] -= 0.30 * hs
+        elif rel_y < -0.25:
+            po = min(1.0, (-rel_y - 0.25) / 0.75)
+            to[2] -= 1.25 * po
+            to[1] -= 0.35 * po
+    return out
+
+
+def _set_fig_foot_pitch(out: Joints, side: str, pitch_deg: float, toe_out_deg: float = 7.0) -> None:
+    """Place `toL`/`toR` at exact figure-space foot length & pitch (`-14.0 deg` = flat sole on mat,
+    since `live_rig` adds `foot_drop` (~34 deg) to align the model's steeper ankle->ball bone)."""
+    an = out["an" + side]
+    sgn = 1.0 if side == "R" else -1.0
+    yaw = math.radians(sgn * toe_out_deg)
+    pit = math.radians(pitch_deg)
+    foot_len = 4.54  # exact figure-space ankle->toe length (hypot(4.4, 1.1))
+    horiz = foot_len * math.cos(pit)
+    out["to" + side] = [
+        an[0] + math.sin(yaw) * horiz,
+        an[1] + math.cos(yaw) * horiz,
+        an[2] + math.sin(pit) * foot_len,
+    ]
+
+
+def _shape_gait_legs(out: Joints, is_run: bool = False) -> None:
+    """Biomechanical lower-leg & boot-pitch shaping for `meshy_glb` walk/run clips:
+    1. Eliminates double-dropped `-80 deg` ballet tip-toeing by authoring true figure-space
+       heel-strike -> flat mid-stance (-14 deg) -> controlled toe-off pitch.
+    2. Tames excessive rear-heel butt-kick lift so heavyweights look grounded and athletic."""
+    py = out["pelvis"][1]
+    floor_z = min(out["anL"][2], out["anR"][2])
+    if is_run:
+        # Heavy pro-wrestler rope charge: cap cartoon butt-kick ankle height (~14.5 in max,
+        # never 27 in above the knee) and keep rear leg sweep compact & powerful.
+        for side in ("L", "R"):
+            an = out["an" + side]
+            kn = out["kn" + side]
+            if an[2] > 10.0:
+                excess = an[2] - 10.0
+                dz = excess * 0.72
+                an[2] -= dz
+                kn[2] += min(2.2, dz * 0.18)
+            if an[1] < py - 16.5:
+                dy_fix = (py - 16.5) - an[1]
+                an[1] += dy_fix * 0.65
+                kn[1] += dy_fix * 0.25
+        floor_z = min(out["anL"][2], out["anR"][2])
+        for side in ("L", "R"):
+            an = out["an" + side]
+            rel_y = an[1] - py
+            lift = max(0.0, an[2] - floor_z)
+            # Flat sole in figure space = -14.0 deg
+            if lift < 2.2 and rel_y > 3.0:
+                # Athletic forefoot/midfoot strike rolling flat
+                hs = min(1.0, (rel_y - 3.0) / 8.0)
+                pitch = -14.0 + 7.5 * hs
+            elif rel_y < -5.5:
+                # Controlled push-off plantarflexion (never vertical tip-toe)
+                po = min(1.0, (-rel_y - 5.5) / 10.5)
+                pitch = -14.0 - 16.0 * po
+            elif lift >= 2.2:
+                # Swing phase: slight dorsiflexion when driving forward, mild trail behind
+                pitch = -11.5 if rel_y >= -2.0 else -20.0
+            else:
+                # Full weight-bearing mid-stance: flat sole on canvas
+                pitch = -14.0
+            _set_fig_foot_pitch(out, side, pitch, toe_out_deg=5.0)
+    else:
+        # Grounded pro-wrestler walk: tame prancing high rear-heel kick (> 6.3 in)
+        for side in ("L", "R"):
+            an = out["an" + side]
+            kn = out["kn" + side]
+            if an[2] > 6.3:
+                excess = an[2] - 6.3
+                an[2] -= excess * 0.62
+                kn[2] -= excess * 0.16
+        floor_z = min(out["anL"][2], out["anR"][2])
+        for side in ("L", "R"):
+            an = out["an" + side]
+            rel_y = an[1] - py
+            lift = max(0.0, an[2] - floor_z)
+            if rel_y > 4.0:
+                # Heel-strike dorsiflexion: front heel lands first, then rolls flat into mid-stance
+                hs = min(1.0, (rel_y - 4.0) / 8.5)
+                pitch = -14.0 + 13.0 * hs * max(0.25, 1.0 - lift / 5.0)
+            elif rel_y < -4.5:
+                # Rear push-off: smooth heel peel (~14 deg), never ballet pointe
+                po = min(1.0, (-rel_y - 4.5) / 8.5)
+                pitch = -14.0 - 14.5 * po
+            elif lift >= 1.6:
+                # Mid-swing clearance: level-to-slightly-dorsiflexed boot
+                pitch = -12.0
+            else:
+                # Full weight-bearing stance: 100% flat sole on the mat
+                pitch = -14.0
+            _set_fig_foot_pitch(out, side, pitch, toe_out_deg=7.5)
+
+
 def walk(phase: float, speed: float = 1.0) -> Joints:  # noqa: F811
     if not _mc.available("walk"):
         return _proc_walk(phase, speed)
-    return _mc.sample("walk", phase)
+    meta = _mc._load().get("walk", {}).get("meta", {})
+    if meta.get("source") == "meshy_glb":
+        # Human pro-wrestling athletic walk built on the Meshy Mixamo gait:
+        # adds genuine lateral pelvic weight transfer over the planted foot, subtle athletic
+        # forward carriage & knee softness, true heel-to-toe foot mechanics, counter-rotating
+        # shoulders, and naturally bent elbows (exact bone lengths).
+        from render3d.alive import HIPS, UPPER, _pitch_about
+        j = _mc.sample("walk", phase)
+        out = {n: list(v) for n, v in j.items()}
+        py = out["pelvis"][1]
+        if speed < 0.85:
+            sk = max(0.45, speed / 0.85)
+            for side in ("L", "R"):
+                for k in ("kn" + side, "an" + side, "to" + side):
+                    out[k][1] = py + (out[k][1] - py) * sk
+        # 1. Lateral weight transfer toward the supporting foot (ph=0.0 R midstance -> +x, ph=0.5 L -> -x)
+        ph2 = 2.0 * math.pi * (phase % 1.0)
+        sway_x = 1.15 * math.cos(ph2) * max(0.35, min(1.0, speed))
+        crouch_dz = -0.65
+        for n in HIPS:
+            out[n][0] += sway_x
+            out[n][2] += crouch_dz
+        for n in UPPER:
+            out[n][0] += sway_x * 0.65
+            out[n][2] += crouch_dz
+        for n in ("knL", "knR"):
+            out[n][0] += sway_x * 0.35
+            out[n][1] += 0.65
+            out[n][2] += crouch_dz * 0.45
+        # True heel-strike -> flat -> toe-off foot pitch & grounded swing height
+        _shape_gait_legs(out, is_run=False)
+        # 2. Purposeful athletic forward torso lean (6.5 deg) & subtle hip-shoulder counter-rotation
+        _pitch_about(out, UPPER, out["pelvis"], math.radians(6.5))
+        an_diff = out["anL"][1] - out["anR"][1]
+        s_drv = max(-1.0, min(1.0, an_diff / 26.0))
+        # 3. Athletic bent-elbow natural arm swing (length-preserving; no stiff straight hanging arms!)
+        global _ARM_LEN
+        if _ARM_LEN is None:
+            ref = pose()
+            _ARM_LEN = (math.dist(ref["shL"], ref["elL"]), math.dist(ref["elL"], ref["haL"]))
+        for side, sgn, drv in (("L", -1.0, -s_drv), ("R", 1.0, s_drv)):
+            sh = out["sh" + side]
+            sh[1] += 0.85 * drv
+            el = out["el" + side]
+            ha = out["ha" + side]
+            # Keep elbows naturally bent & clear of the ribcage, hands swinging smoothly in front of hips/ribs
+            el = [el[0] + sgn * 1.15, sh[1] + (el[1] - sh[1]) * 0.92 - 0.6 + 1.2 * drv, el[2] + 0.5]
+            ha = [ha[0] + sgn * 1.10, ha[1] + 2.8 + 1.8 * drv, ha[2] + 3.2 + 1.1 * max(0.0, drv)]
+            d1 = math.dist(sh, el) or 1.0
+            el = [sh[i] + (el[i] - sh[i]) * _ARM_LEN[0] / d1 for i in range(3)]
+            fore = [ha[i] - el[i] for i in range(3)]
+            d2 = math.hypot(*fore) or 1.0
+            out["el" + side] = el
+            out["ha" + side] = [el[i] + fore[i] * _ARM_LEN[1] / d2 for i in range(3)]
+        return out
+    sk = 0.85 + 0.43 * max(0.25, min(1.15, speed))
+    return _athletic_arm_swing(_amplify_walk_stride(_mc.sample("walk", phase), sk), is_run=False)
 
 
 def run(phase: float) -> Joints:  # noqa: F811
-    return _mc.sample("run", phase) if _mc.available("run") else _proc_run(phase)
+    if _mc.available("run"):
+        meta = _mc._load().get("run", {}).get("meta", {})
+        if meta.get("source") == "meshy_glb":
+            # Heavy pro-wrestling rope run built on Meshy run legs:
+            # tames excessive track-sprinter rear butt-kick heel lift, fixes double-dropped toe
+            # pitch, adds athletic forward drive & lateral weight shift, and coordinates pumping arms.
+            from render3d.alive import HIPS, UPPER, _pitch_about
+            raw = _mc.sample("run", phase)
+            out = {n: list(v) for n, v in raw.items()}
+            _shape_gait_legs(out, is_run=True)
+            # Subtle lateral weight transfer & purposeful charging forward lean
+            ph2 = 2.0 * math.pi * (phase % 1.0)
+            sway_x = 0.90 * math.cos(ph2)
+            for n in HIPS:
+                out[n][0] += sway_x
+            for n in UPPER:
+                out[n][0] += sway_x * 0.55
+            _pitch_about(out, UPPER, out["pelvis"], math.radians(5.5))
+            an_diff = out["anL"][1] - out["anR"][1]
+            s = max(-1.0, min(1.0, an_diff / 22.0))
+            global _ARM_LEN
+            if _ARM_LEN is None:
+                ref = pose()
+                _ARM_LEN = (math.dist(ref["shL"], ref["elL"]), math.dist(ref["elL"], ref["haL"]))
+            for side, sgn, drv in (("L", -1.0, -s), ("R", 1.0, s)):
+                sh = out["sh" + side]
+                el = out["el" + side]
+                ha = out["ha" + side]
+                # Subtle counter-phase drive & lateral clearance so hands never cross torso excessively
+                el = [el[0] + sgn * 0.6, el[1] + 2.6 * drv, el[2]]
+                ha = [max(sh[0] + sgn * 0.6, ha[0]) if sgn > 0 else min(sh[0] + sgn * 0.6, ha[0]),
+                      ha[1] + 4.4 * drv,
+                      ha[2] + 1.2 * max(0.0, drv)]
+                d1 = math.dist(sh, el) or 1.0
+                el = [sh[i] + (el[i] - sh[i]) * _ARM_LEN[0] / d1 for i in range(3)]
+                fore = [ha[i] - el[i] for i in range(3)]
+                d2 = math.hypot(*fore) or 1.0
+                out["el" + side] = el
+                out["ha" + side] = [el[i] + fore[i] * _ARM_LEN[1] / d2 for i in range(3)]
+            return out
+    base = _mc.sample("run", phase) if _mc.available("run") else _proc_run(phase)
+    return _athletic_arm_swing(base, is_run=True)
 
 
 def hurt_walk(phase: float, k: float, t: float) -> Joints:  # noqa: F811

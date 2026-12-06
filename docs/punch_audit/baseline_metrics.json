@@ -1,0 +1,175 @@
+{
+  "tag": "baseline",
+  "builds": [
+    {
+      "legend": "hogan",
+      "move_id": "straight_punch",
+      "fps": 60,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 5.23,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        42.1,
+        152.8
+      ],
+      "elbow_L_deg": [
+        44.5,
+        60.3
+      ],
+      "knee_min_deg": 115.2,
+      "neck_deg_s_p95": 57.3,
+      "neck_deg_s_max": 94.5,
+      "arm_deg_s_p95": 1674.3,
+      "arm_deg_s_max": 2925.8,
+      "hand_sweep_x_in": 20.1,
+      "hand_reach_y_in": 34.9,
+      "sheets": [
+        "docs\\punch_audit\\captures\\baseline\\hogan_gameplay_3q_phases.png",
+        "docs\\punch_audit\\captures\\baseline\\hogan_side_phases.png"
+      ]
+    },
+    {
+      "legend": "owen",
+      "move_id": "straight_punch",
+      "fps": 60,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 4.87,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        42.3,
+        152.8
+      ],
+      "elbow_L_deg": [
+        45.2,
+        61.8
+      ],
+      "knee_min_deg": 115.5,
+      "neck_deg_s_p95": 55.0,
+      "neck_deg_s_max": 89.8,
+      "arm_deg_s_p95": 1596.1,
+      "arm_deg_s_max": 3257.6,
+      "hand_sweep_x_in": 19.0,
+      "hand_reach_y_in": 31.1,
+      "sheets": [
+        "docs\\punch_audit\\captures\\baseline\\owen_gameplay_3q_phases.png",
+        "docs\\punch_audit\\captures\\baseline\\owen_side_phases.png"
+      ]
+    },
+    {
+      "legend": "vader",
+      "move_id": "straight_punch",
+      "fps": 60,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 4.71,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        36.3,
+        148.6
+      ],
+      "elbow_L_deg": [
+        39.3,
+        51.9
+      ],
+      "knee_min_deg": 115.5,
+      "neck_deg_s_p95": 56.8,
+      "neck_deg_s_max": 93.4,
+      "arm_deg_s_p95": 1789.4,
+      "arm_deg_s_max": 2635.4,
+      "hand_sweep_x_in": 19.8,
+      "hand_reach_y_in": 34.0,
+      "sheets": []
+    }
+  ],
+  "fps": [
+    {
+      "legend": "hogan",
+      "move_id": "straight_punch",
+      "fps": 30,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 5.22,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        42.1,
+        152.8
+      ],
+      "elbow_L_deg": [
+        44.5,
+        60.3
+      ],
+      "knee_min_deg": 115.2,
+      "neck_deg_s_p95": 52.0,
+      "neck_deg_s_max": 65.8,
+      "arm_deg_s_p95": 1482.6,
+      "arm_deg_s_max": 2147.5,
+      "hand_sweep_x_in": 20.1,
+      "hand_reach_y_in": 34.9,
+      "sheets": []
+    },
+    {
+      "legend": "hogan",
+      "move_id": "straight_punch",
+      "fps": 60,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 5.23,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        42.1,
+        152.8
+      ],
+      "elbow_L_deg": [
+        44.5,
+        60.3
+      ],
+      "knee_min_deg": 115.2,
+      "neck_deg_s_p95": 57.3,
+      "neck_deg_s_max": 94.5,
+      "arm_deg_s_p95": 1674.3,
+      "arm_deg_s_max": 2925.8,
+      "hand_sweep_x_in": 20.1,
+      "hand_reach_y_in": 34.9,
+      "sheets": []
+    },
+    {
+      "legend": "hogan",
+      "move_id": "straight_punch",
+      "fps": 120,
+      "duration_ms": 450.0,
+      "contact_u": 0.444,
+      "nan_count": 0,
+      "lead_foot_drift_cm_max": 0.0,
+      "rear_foot_drift_cm_max": 5.23,
+      "sole_pen_cm_max": 0.0,
+      "elbow_R_deg": [
+        42.1,
+        152.8
+      ],
+      "elbow_L_deg": [
+        44.5,
+        60.3
+      ],
+      "knee_min_deg": 115.2,
+      "neck_deg_s_p95": 63.1,
+      "neck_deg_s_max": 104.4,
+      "arm_deg_s_p95": 1875.1,
+      "arm_deg_s_max": 3137.5,
+      "hand_sweep_x_in": 20.1,
+      "hand_reach_y_in": 34.9,
+      "sheets": []
+    }
+  ]
+}

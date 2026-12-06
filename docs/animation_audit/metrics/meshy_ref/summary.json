@@ -1,0 +1,331 @@
+{
+  "tag": "meshy_ref",
+  "scenarios": [
+    {
+      "id": "B03",
+      "title": "Walk forward across ring",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.002,
+      "neck_head_ang_deg_s": {
+        "p50": 17.9,
+        "p95": 31.9,
+        "max": 66.4,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.4,
+        "p95": 9.1,
+        "max": 9.9
+      },
+      "arm_ang_deg_s": {
+        "p50": 79.4,
+        "p95": 212.9,
+        "max": 863.9,
+        "spikes_gt_600": 5
+      },
+      "elbow_deg": {
+        "min": 56.3,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 104.3,
+        "p95": 669.3,
+        "max": 1801.0
+      },
+      "knee_deg": {
+        "min": 107.0,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 1.65,
+        "p95": 16.22,
+        "max": 16.22,
+        "samples": 240
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.74,
+        "p95": 4.21
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B03_sheet.png"
+    },
+    {
+      "id": "B05",
+      "title": "Start/stop repeatedly",
+      "character": "hogan",
+      "frames": 240,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.003,
+      "neck_head_ang_deg_s": {
+        "p50": 11.7,
+        "p95": 32.1,
+        "max": 60.7,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.8,
+        "p95": 6.7,
+        "max": 6.8
+      },
+      "arm_ang_deg_s": {
+        "p50": 75.4,
+        "p95": 949.5,
+        "max": 1259.7,
+        "spikes_gt_600": 83
+      },
+      "elbow_deg": {
+        "min": 56.3,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 120.6,
+        "p95": 924.6,
+        "max": 3600.0
+      },
+      "knee_deg": {
+        "min": 104.9,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 13.25,
+        "p95": 43.62,
+        "max": 43.62,
+        "samples": 278
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.8,
+        "p95": 4.3
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B05_sheet.png"
+    },
+    {
+      "id": "B07",
+      "title": "Walk to run to walk",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.003,
+      "neck_head_ang_deg_s": {
+        "p50": 11.6,
+        "p95": 31.7,
+        "max": 53.4,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.8,
+        "p95": 6.4,
+        "max": 6.7
+      },
+      "arm_ang_deg_s": {
+        "p50": 49.0,
+        "p95": 684.2,
+        "max": 3600.0,
+        "spikes_gt_600": 50
+      },
+      "elbow_deg": {
+        "min": 56.9,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 66.4,
+        "p95": 639.4,
+        "max": 3011.9
+      },
+      "knee_deg": {
+        "min": 95.7,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.41,
+        "p95": 43.73,
+        "max": 44.56,
+        "samples": 296
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.8,
+        "p95": 4.25
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B07_sheet.png"
+    },
+    {
+      "id": "B08",
+      "title": "Single punch from guard",
+      "character": "hogan",
+      "frames": 130,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 12.5,
+        "p95": 58.6,
+        "max": 80.3,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 7.0,
+        "p95": 9.2,
+        "max": 9.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 11.0,
+        "p95": 1131.9,
+        "max": 3860.3,
+        "spikes_gt_600": 55
+      },
+      "elbow_deg": {
+        "min": 43.9,
+        "max": 152.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 16.8,
+        "p95": 328.7,
+        "max": 993.4
+      },
+      "knee_deg": {
+        "min": 114.1,
+        "max": 143.5
+      },
+      "planted_foot_drift_cm": {
+        "p50": 11.31,
+        "p95": 28.29,
+        "max": 28.29,
+        "samples": 168
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.7,
+        "p95": 4.44
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B08_sheet.png"
+    },
+    {
+      "id": "B18_owen",
+      "title": "Small wrestler walk (owen)",
+      "character": "owen",
+      "frames": 180,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.001,
+      "neck_head_ang_deg_s": {
+        "p50": 21.0,
+        "p95": 37.3,
+        "max": 64.0,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.6,
+        "p95": 9.3,
+        "max": 9.7
+      },
+      "arm_ang_deg_s": {
+        "p50": 117.8,
+        "p95": 278.8,
+        "max": 423.7,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 95.0,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 146.9,
+        "p95": 841.6,
+        "max": 1919.6
+      },
+      "knee_deg": {
+        "min": 105.0,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 1.91,
+        "max": 11.31,
+        "samples": 188
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.52,
+        "p95": 4.1
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B18_owen_sheet.png"
+    },
+    {
+      "id": "B18_vader",
+      "title": "Super-heavy walk (vader)",
+      "character": "vader",
+      "frames": 180,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.001,
+      "neck_head_ang_deg_s": {
+        "p50": 19.1,
+        "p95": 32.4,
+        "max": 49.6,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 4.6,
+        "p95": 7.8,
+        "max": 8.3
+      },
+      "arm_ang_deg_s": {
+        "p50": 87.7,
+        "p95": 198.6,
+        "max": 317.2,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 110.6,
+        "max": 175.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 109.1,
+        "p95": 609.6,
+        "max": 1749.2
+      },
+      "knee_deg": {
+        "min": 106.2,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 2.88,
+        "p95": 20.92,
+        "max": 21.18,
+        "samples": 198
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 4.04,
+        "p95": 4.89
+      },
+      "capture": "docs\\animation_audit\\captures\\meshy_ref\\B18_vader_sheet.png"
+    }
+  ],
+  "fps_consistency": [],
+  "isolation": []
+}

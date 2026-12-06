@@ -50,6 +50,7 @@ SUITES = (
     "test_booking_mode_gate.py",
     "test_universe2_foundation_gate.py",
     "test_universe2_steps4_7_gate.py",
+    "test_classic_feel_gate.py",
     "test_render3d_phase1_gate.py",
     "test_render3d_phase2_gate.py",
     "test_render3d_phase3_gate.py",
@@ -67,13 +68,15 @@ SUITES = (
     "test_render3d_rc10_gate.py",
     "test_render3d_rc11_gate.py",
     "test_render3d_rc12_gate.py",
+    "test_striking_mechanics_gate.py",
+    "test_grappling_mechanics_gate.py",
 )
 
 
 # The game plays with the active roster (assets/roster_active.json, 10 legends for now). The legacy
 # content gates verify every *stored* legend's sprites, moves and data, so they run against the
 # full stored roster; the 3D gates and the active-roster gate run as the game does.
-ACTIVE_ROSTER_GATES = ("test_render3d_", "test_active_roster_gate")
+ACTIVE_ROSTER_GATES = ("test_render3d_", "test_classic_feel_gate", "test_active_roster_gate", "test_striking_mechanics_gate", "test_grappling_mechanics_gate")
 
 
 def gate_env(script: str) -> dict:

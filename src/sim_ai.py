@@ -21,7 +21,7 @@ import zlib
 ACT1_SECONDS = 75.0
 ACT3_DAMAGE = 55.0
 ACT3_SECONDS = 540.0
-ACT_GAP = {1: 3.0, 2: 2.4, 3: 1.8}             # seconds between CPU actions by act (methodical pace)
+ACT_GAP = {1: 1.25, 2: 0.90, 3: 0.65}             # seconds between CPU actions by act (competitive pace)
 TIER_CAP = {1: "medium", 2: "strong", 3: "finisher"}
 ACT_AGGRESSION = {1: 0.15, 2: 0.45, 3: 0.80}
 
@@ -37,47 +37,57 @@ def act_for(ai, target, elapsed: float) -> int:
 
 def pace_after(w, dec, act: int, rng) -> None:
     if getattr(w, "free_facing", False) and dec.btn:
-        gap = ACT_GAP.get(act, 1.15) * rng.uniform(0.8, 1.25)
+        tgt = getattr(w, "target", None)
+        follow_mult = 0.55 if (tgt is not None and str(getattr(tgt, "state", "")) in ("hit", "dizzy", "corner_stun")) else 1.0
+        gap = ACT_GAP.get(act, 0.90) * rng.uniform(0.8, 1.20) * getattr(w, "diff_gap", 1.0) * follow_mult
         w.ai_attack_cooldown = max(getattr(w, "ai_attack_cooldown", 0.0), gap)
 
 
 def feel_out_motion(w, target, dec, act: int):
-    """Act 1 with no button: circle the opponent at mid range instead of closing straight in."""
+    """Circle and feint face-to-face at mid range before committing to a lock-up!"""
+    if str(getattr(w, "state", "")) not in ("idle", "walk", "run"):
+        return dec.move_x, dec.move_y
     if act != 1 or dec.btn or target is None or not getattr(w, "free_facing", False):
         return dec.move_x, dec.move_y
-    if str(getattr(target, "state", "")) in ("down", "floor_flat", "kneel", "getup", "fall", "bumped"):
-        return dec.move_x, dec.move_y               # opponent on the mat: go to work, don't circle
+    if str(getattr(target, "state", "")) in ("down", "floor_flat", "kneel", "getup", "fall", "bumped", "punch", "kick", "dizzy"):
+        return dec.move_x, dec.move_y               # opponent on the mat or attacking: engage, don't circle!
     dx, dy = target.x - w.x, target.y - w.y
     d = math.hypot(dx, dy)
-    # Rhythm: circle for 5-7 s, then commit and close in for ~2.5 s (lock-up attempts, strikes).
+    # Rhythm: circle & backpedal-reset for ~4.5s, then step in smoothly for ~2.5s to tie up/strike.
     n = int(getattr(w, "sim_fo_ticks", 0)) + 1
     w.sim_fo_ticks = n
-    period = 330 + (zlib.crc32(str(getattr(w, "roster_id", "")).encode("utf-8")) % 90)
+    period = 390 + (zlib.crc32(str(getattr(w, "roster_id", "")).encode("utf-8")) % 90)
     if n % period > period - 150:
         return dec.move_x, dec.move_y
-    if d < 85.0 or d > 190.0:
+    if d < 78.0 or d > 235.0:
         return dec.move_x, dec.move_y
     ux, uy = dx / d, dy / d
     side = getattr(w, "sim_circle_side", None)
     if side is None:
         side = 1.0 if int(getattr(w, "team_id", 0)) % 2 == 0 else -1.0
     sx, sy = -uy * side, ux * side
-    k = 0.25 if d > 120.0 else -0.15                # drift in, or ease back when close
+    # Maintain authentic ~145 px circling pocket: drift inward from far, backpedal smoothly if crowded!
+    if d > 165.0:
+        k = 0.28
+    elif d < 126.0:
+        k = -0.35
+    else:
+        k = 0.04
     # Near the ropes: reverse the circle (remembered, so it never dithers) and drift to the middle.
     from sim_style import CENTER_X, CENTER_Y, ROPE_HALF
     cx, cy = CENTER_X - w.x, CENTER_Y - w.y
     edge = max(abs(cx), abs(cy)) / ROPE_HALF
-    if edge > 0.80 and (sx * cx + sy * cy) < 0.0:
+    if edge > 0.78 and (sx * cx + sy * cy) < 0.0:
         side = -side
         sx, sy = -sx, -sy
     w.sim_circle_side = side
-    mx, my = sx * 0.75 + ux * k, sy * 0.75 + uy * k
-    if edge > 0.72:
+    mx, my = sx * 0.85 + ux * k, sy * 0.85 + uy * k
+    if edge > 0.70:
         cn = math.hypot(cx, cy) or 1.0
-        mx += cx / cn * (edge - 0.72) * 2.0
-        my += cy / cn * (edge - 0.72) * 2.0
+        mx += cx / cn * (edge - 0.70) * 2.0
+        my += cy / cn * (edge - 0.70) * 2.0
     m = math.hypot(mx, my) or 1.0
-    return mx / m * 0.7, my / m * 0.7
+    return mx / m * 0.78, my / m * 0.78
 
 
 # ---------------------------------------------------------------------------------------------
@@ -190,6 +200,6 @@ def ground_decision(ai, target, match, rng):
         return AIDecision(move_x=mx, move_y=my)
     if getattr(ai, "ai_attack_cooldown", 0.0) > 0.0 or not ai.near_downed(target):
         return AIDecision()
-    ai.ai_attack_cooldown = ACT_GAP.get(act, 1.15)
+    ai.ai_attack_cooldown = ACT_GAP.get(act, 1.15) * getattr(ai, "diff_gap", 1.0)
     ai.sim_ground_plan = None                       # re-plan after acting
     return AIDecision(btn=btn)

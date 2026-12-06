@@ -1,0 +1,704 @@
+[
+  {
+    "move_id": "jab",
+    "rig": "hogan",
+    "frames": 20,
+    "contact_frame": 9,
+    "closest_frame": 8,
+    "active_window": [
+      8,
+      11
+    ],
+    "dist_at_contact_in": 3.97,
+    "min_dist_in": 3.76,
+    "max_bone_jump_deg": 48.5,
+    "worst_bone": "Head",
+    "elbow_R": [
+      43.8,
+      50.6
+    ],
+    "elbow_L": [
+      50.0,
+      152.8
+    ],
+    "knee_R": [
+      126.4,
+      141.5
+    ],
+    "knee_L": [
+      115.6,
+      125.2
+    ],
+    "anchor_foot": "R",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.5,
+    "pelvis_shift_xy": [
+      1.67,
+      3.98
+    ],
+    "max_hip_shoulder_sep_deg": 25.9
+  },
+  {
+    "move_id": "straight_punch",
+    "rig": "hogan",
+    "frames": 27,
+    "contact_frame": 12,
+    "closest_frame": 11,
+    "active_window": [
+      11,
+      15
+    ],
+    "dist_at_contact_in": 4.33,
+    "min_dist_in": 4.21,
+    "max_bone_jump_deg": 51.1,
+    "worst_bone": "HeadTop_End",
+    "elbow_R": [
+      42.1,
+      152.8
+    ],
+    "elbow_L": [
+      44.5,
+      60.3
+    ],
+    "knee_R": [
+      115.5,
+      138.5
+    ],
+    "knee_L": [
+      115.2,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.15,
+    "pelvis_shift_xy": [
+      3.46,
+      5.39
+    ],
+    "max_hip_shoulder_sep_deg": 24.3
+  },
+  {
+    "move_id": "left_hook",
+    "rig": "hogan",
+    "frames": 32,
+    "contact_frame": 15,
+    "closest_frame": 14,
+    "active_window": [
+      13,
+      18
+    ],
+    "dist_at_contact_in": 4.25,
+    "min_dist_in": 4.11,
+    "max_bone_jump_deg": 51.3,
+    "worst_bone": "Head",
+    "elbow_R": [
+      42.9,
+      50.6
+    ],
+    "elbow_L": [
+      59.2,
+      152.8
+    ],
+    "knee_R": [
+      126.1,
+      138.5
+    ],
+    "knee_L": [
+      110.4,
+      125.2
+    ],
+    "anchor_foot": "R",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.69,
+    "pelvis_shift_xy": [
+      4.88,
+      4.11
+    ],
+    "max_hip_shoulder_sep_deg": 31.3
+  },
+  {
+    "move_id": "right_hook",
+    "rig": "hogan",
+    "frames": 32,
+    "contact_frame": 15,
+    "closest_frame": 14,
+    "active_window": [
+      13,
+      18
+    ],
+    "dist_at_contact_in": 5.19,
+    "min_dist_in": 5.17,
+    "max_bone_jump_deg": 51.9,
+    "worst_bone": "Head",
+    "elbow_R": [
+      50.6,
+      152.8
+    ],
+    "elbow_L": [
+      44.6,
+      60.3
+    ],
+    "knee_R": [
+      111.4,
+      139.8
+    ],
+    "knee_L": [
+      114.2,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.3,
+    "pelvis_shift_xy": [
+      5.14,
+      5.14
+    ],
+    "max_hip_shoulder_sep_deg": 28.0
+  },
+  {
+    "move_id": "uppercut",
+    "rig": "hogan",
+    "frames": 37,
+    "contact_frame": 17,
+    "closest_frame": 17,
+    "active_window": [
+      15,
+      21
+    ],
+    "dist_at_contact_in": 4.49,
+    "min_dist_in": 4.49,
+    "max_bone_jump_deg": 51.8,
+    "worst_bone": "Head",
+    "elbow_R": [
+      50.6,
+      152.8
+    ],
+    "elbow_L": [
+      44.3,
+      60.3
+    ],
+    "knee_R": [
+      101.1,
+      150.0
+    ],
+    "knee_L": [
+      101.3,
+      128.4
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.97,
+    "pelvis_shift_xy": [
+      4.11,
+      4.11
+    ],
+    "max_hip_shoulder_sep_deg": 24.3
+  },
+  {
+    "move_id": "forearm_smash",
+    "rig": "hogan",
+    "frames": 30,
+    "contact_frame": 14,
+    "closest_frame": 15,
+    "active_window": [
+      12,
+      17
+    ],
+    "dist_at_contact_in": 7.32,
+    "min_dist_in": 6.93,
+    "max_bone_jump_deg": 52.2,
+    "worst_bone": "Head",
+    "elbow_R": [
+      50.6,
+      144.3
+    ],
+    "elbow_L": [
+      54.0,
+      65.2
+    ],
+    "knee_R": [
+      110.2,
+      144.6
+    ],
+    "knee_L": [
+      108.9,
+      125.2
+    ],
+    "anchor_foot": "R",
+    "anchor_xy_slide_in": 2.06,
+    "anchor_z_drift_in": 1.16,
+    "pelvis_shift_xy": [
+      4.36,
+      6.03
+    ],
+    "max_hip_shoulder_sep_deg": 28.4
+  },
+  {
+    "move_id": "backhand_chop",
+    "rig": "hogan",
+    "frames": 30,
+    "contact_frame": 14,
+    "closest_frame": 13,
+    "active_window": [
+      12,
+      17
+    ],
+    "dist_at_contact_in": 3.97,
+    "min_dist_in": 3.94,
+    "max_bone_jump_deg": 57.0,
+    "worst_bone": "RightArm",
+    "elbow_R": [
+      49.1,
+      152.8
+    ],
+    "elbow_L": [
+      55.2,
+      60.6
+    ],
+    "knee_R": [
+      114.1,
+      142.7
+    ],
+    "knee_L": [
+      117.7,
+      125.2
+    ],
+    "anchor_foot": "R",
+    "anchor_xy_slide_in": 2.06,
+    "anchor_z_drift_in": 1.17,
+    "pelvis_shift_xy": [
+      5.13,
+      5.39
+    ],
+    "max_hip_shoulder_sep_deg": 32.9
+  },
+  {
+    "move_id": "open_hand_slap",
+    "rig": "hogan",
+    "frames": 23,
+    "contact_frame": 10,
+    "closest_frame": 10,
+    "active_window": [
+      9,
+      13
+    ],
+    "dist_at_contact_in": 4.26,
+    "min_dist_in": 4.26,
+    "max_bone_jump_deg": 57.7,
+    "worst_bone": "RightArm",
+    "elbow_R": [
+      50.6,
+      152.8
+    ],
+    "elbow_L": [
+      48.4,
+      60.3
+    ],
+    "knee_R": [
+      121.8,
+      139.5
+    ],
+    "knee_L": [
+      119.0,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.92,
+    "pelvis_shift_xy": [
+      3.08,
+      3.98
+    ],
+    "max_hip_shoulder_sep_deg": 23.7
+  },
+  {
+    "move_id": "overhead_club",
+    "rig": "hogan",
+    "frames": 39,
+    "contact_frame": 19,
+    "closest_frame": 19,
+    "active_window": [
+      17,
+      23
+    ],
+    "dist_at_contact_in": 8.23,
+    "min_dist_in": 8.23,
+    "max_bone_jump_deg": 49.0,
+    "worst_bone": "RightHand",
+    "elbow_R": [
+      37.3,
+      152.8
+    ],
+    "elbow_L": [
+      46.0,
+      152.8
+    ],
+    "knee_R": [
+      122.1,
+      138.5
+    ],
+    "knee_L": [
+      102.1,
+      125.2
+    ],
+    "anchor_foot": "R",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.38,
+    "pelvis_shift_xy": [
+      0.0,
+      5.65
+    ],
+    "max_hip_shoulder_sep_deg": 11.1
+  },
+  {
+    "move_id": "body_punch",
+    "rig": "hogan",
+    "frames": 27,
+    "contact_frame": 12,
+    "closest_frame": 13,
+    "active_window": [
+      11,
+      15
+    ],
+    "dist_at_contact_in": 3.15,
+    "min_dist_in": 2.61,
+    "max_bone_jump_deg": 50.8,
+    "worst_bone": "HeadTop_End",
+    "elbow_R": [
+      50.6,
+      152.8
+    ],
+    "elbow_L": [
+      45.2,
+      60.3
+    ],
+    "knee_R": [
+      102.7,
+      138.5
+    ],
+    "knee_L": [
+      93.1,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.56,
+    "pelvis_shift_xy": [
+      3.59,
+      4.36
+    ],
+    "max_hip_shoulder_sep_deg": 23.6
+  },
+  {
+    "move_id": "front_kick",
+    "rig": "hogan",
+    "frames": 36,
+    "contact_frame": 17,
+    "closest_frame": 17,
+    "active_window": [
+      15,
+      20
+    ],
+    "dist_at_contact_in": 4.47,
+    "min_dist_in": 4.47,
+    "max_bone_jump_deg": 48.7,
+    "worst_bone": "RightToeBase",
+    "elbow_R": [
+      50.6,
+      99.4
+    ],
+    "elbow_L": [
+      40.4,
+      60.3
+    ],
+    "knee_R": [
+      60.5,
+      138.5
+    ],
+    "knee_L": [
+      113.5,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.38,
+    "pelvis_shift_xy": [
+      5.39,
+      3.34
+    ],
+    "max_hip_shoulder_sep_deg": 27.4
+  },
+  {
+    "move_id": "low_kick",
+    "rig": "hogan",
+    "frames": 27,
+    "contact_frame": 13,
+    "closest_frame": 13,
+    "active_window": [
+      11,
+      15
+    ],
+    "dist_at_contact_in": 2.38,
+    "min_dist_in": 2.38,
+    "max_bone_jump_deg": 49.8,
+    "worst_bone": "RightLeg",
+    "elbow_R": [
+      50.6,
+      113.5
+    ],
+    "elbow_L": [
+      47.2,
+      60.3
+    ],
+    "knee_R": [
+      87.9,
+      138.5
+    ],
+    "knee_L": [
+      109.4,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.68,
+    "pelvis_shift_xy": [
+      5.39,
+      3.08
+    ],
+    "max_hip_shoulder_sep_deg": 31.9
+  },
+  {
+    "move_id": "side_kick",
+    "rig": "hogan",
+    "frames": 36,
+    "contact_frame": 17,
+    "closest_frame": 16,
+    "active_window": [
+      15,
+      20
+    ],
+    "dist_at_contact_in": 2.34,
+    "min_dist_in": 2.32,
+    "max_bone_jump_deg": 90.4,
+    "worst_bone": "RightFoot",
+    "elbow_R": [
+      50.6,
+      95.8
+    ],
+    "elbow_L": [
+      52.7,
+      60.3
+    ],
+    "knee_R": [
+      56.0,
+      138.5
+    ],
+    "knee_L": [
+      116.8,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.48,
+    "pelvis_shift_xy": [
+      5.9,
+      3.08
+    ],
+    "max_hip_shoulder_sep_deg": 27.2
+  },
+  {
+    "move_id": "roundhouse_kick",
+    "rig": "hogan",
+    "frames": 39,
+    "contact_frame": 18,
+    "closest_frame": 18,
+    "active_window": [
+      16,
+      21
+    ],
+    "dist_at_contact_in": 2.51,
+    "min_dist_in": 2.51,
+    "max_bone_jump_deg": 96.4,
+    "worst_bone": "RightFoot",
+    "elbow_R": [
+      50.6,
+      114.9
+    ],
+    "elbow_L": [
+      49.9,
+      60.3
+    ],
+    "knee_R": [
+      55.7,
+      138.5
+    ],
+    "knee_L": [
+      113.3,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.23,
+    "pelvis_shift_xy": [
+      5.91,
+      2.82
+    ],
+    "max_hip_shoulder_sep_deg": 42.0
+  },
+  {
+    "move_id": "big_boot",
+    "rig": "hogan",
+    "frames": 45,
+    "contact_frame": 21,
+    "closest_frame": 21,
+    "active_window": [
+      18,
+      25
+    ],
+    "dist_at_contact_in": 8.99,
+    "min_dist_in": 8.99,
+    "max_bone_jump_deg": 79.0,
+    "worst_bone": "RightLeg",
+    "elbow_R": [
+      50.6,
+      109.6
+    ],
+    "elbow_L": [
+      44.9,
+      60.3
+    ],
+    "knee_R": [
+      48.4,
+      138.5
+    ],
+    "knee_L": [
+      110.6,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.4,
+    "pelvis_shift_xy": [
+      5.91,
+      6.68
+    ],
+    "max_hip_shoulder_sep_deg": 28.8
+  },
+  {
+    "move_id": "superkick",
+    "rig": "hogan",
+    "frames": 45,
+    "contact_frame": 20,
+    "closest_frame": 20,
+    "active_window": [
+      18,
+      24
+    ],
+    "dist_at_contact_in": 5.67,
+    "min_dist_in": 5.67,
+    "max_bone_jump_deg": 103.1,
+    "worst_bone": "RightFoot",
+    "elbow_R": [
+      50.6,
+      118.5
+    ],
+    "elbow_L": [
+      53.6,
+      70.9
+    ],
+    "knee_R": [
+      48.8,
+      138.5
+    ],
+    "knee_L": [
+      117.1,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 1.62,
+    "pelvis_shift_xy": [
+      6.41,
+      4.86
+    ],
+    "max_hip_shoulder_sep_deg": 30.8
+  },
+  {
+    "move_id": "knee_lift",
+    "rig": "hogan",
+    "frames": 28,
+    "contact_frame": 12,
+    "closest_frame": 12,
+    "active_window": [
+      10,
+      15
+    ],
+    "dist_at_contact_in": 8.7,
+    "min_dist_in": 8.7,
+    "max_bone_jump_deg": 47.3,
+    "worst_bone": "headfront",
+    "elbow_R": [
+      50.6,
+      101.7
+    ],
+    "elbow_L": [
+      58.9,
+      98.3
+    ],
+    "knee_R": [
+      37.9,
+      138.5
+    ],
+    "knee_L": [
+      110.4,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.52,
+    "pelvis_shift_xy": [
+      5.14,
+      4.11
+    ],
+    "max_hip_shoulder_sep_deg": 16.8
+  },
+  {
+    "move_id": "standing_stomp",
+    "rig": "hogan",
+    "frames": 34,
+    "contact_frame": 17,
+    "closest_frame": 17,
+    "active_window": [
+      15,
+      20
+    ],
+    "dist_at_contact_in": 1.81,
+    "min_dist_in": 1.81,
+    "max_bone_jump_deg": 47.8,
+    "worst_bone": "Head",
+    "elbow_R": [
+      47.3,
+      96.1
+    ],
+    "elbow_L": [
+      51.2,
+      82.5
+    ],
+    "knee_R": [
+      50.4,
+      138.5
+    ],
+    "knee_L": [
+      104.5,
+      125.2
+    ],
+    "anchor_foot": "L",
+    "anchor_xy_slide_in": 0.0,
+    "anchor_z_drift_in": 0.52,
+    "pelvis_shift_xy": [
+      4.88,
+      2.31
+    ],
+    "max_hip_shoulder_sep_deg": 11.2
+  }
+]

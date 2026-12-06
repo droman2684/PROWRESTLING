@@ -1,18 +1,28 @@
-"""FPS:PW 3D - Exhibition: the 3D-only version of the game.
+r"""FPS:PW 3D - Exhibition & WWF Heavyweight Championship Title Ladder.
 
-One thing, nothing else: an exhibition singles match in the live 3D presentation.
-    main menu (EXHIBITION MATCH / QUIT)  ->  pick your wrestler  ->  pick the CPU opponent  ->  match
-    ->  result (rematch / new match)
-The fighter select shows real in-ring screenshots of each wrestler, rendered live from his 3D model
-at startup (render_cards).
+The 3D-only version of Front Page Sports: Pro Wrestling, with menus in the broadcast-studio look
+of Front Page Sports Baseball Pro (render3d.studio_ui):
+    title (EXHIBITION / TITLE LADDER / QUIT)
+      - EXHIBITION   -> pick your wrestler & CPU opponent -> match type (REGULAR / STEEL CAGE) -> match
+      - TITLE LADDER -> pick your challenger -> climb 7 clone-free rungs from WWF Superstars through
+                        Survivor Series (Steel Cage) & Royal Rumble to WrestleMania for the Winged
+                        Eagle WWF World Heavyweight Championship, then defend the belt!
+
+The fighter select shows real in-ring screenshots of each wrestler, and full-length cut-outs of the
+picks, rendered live from the 3D models at startup (render_cards / render_heroes).
 
 Only legends with a live 3D model (build/live/<id>.npz, tools/blender3d/export_live_rig.py) are on
 offer; the match uses the prototype's rules and animation (src/prototype.py, render3d.live_rig):
     A punch   B kick   Y run the ropes (running: A clothesline, B dropkick)   X lock-up (mash; A / B / X,
     stick toward + A / B / X, Y Irish whip; a full SPECIAL meter puts the finisher on X)
-    X on a downed opponent: cover          Esc in a match: back to fighter select
+    X on a downed opponent: cover      Steel cage: Y at the wall climbs, mash Y on top to escape
+    Classic feel (default; F4 switches to Methodical from the next match) adds the 2D game's buttons:
+    finisher and taunt buttons, and over a downed man A pull-up, B stomp / knee drop (stick) / elbow
+    (stick down), Y elbow / fist drop (stick up) / leg drop (stick), X pin, X + stick up a hold
+    Esc in a match: back to fighter select / ladder hub
 
-    .venv\\Scripts\\python src\\exhibition3d.py            (or launch_exhibition_3d.bat)
+    .venv\Scripts\python src\exhibition3d.py             (or launch_exhibition_3d.bat)
+    .venv\Scripts\python src\exhibition3d.py --ladder    (or launch_title_ladder_3d.bat)
 """
 from __future__ import annotations
 
@@ -23,192 +33,3165 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+_SRC_DIR = Path(__file__).resolve().parent
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+try:
+    from app_paths import get_resource_root, is_frozen_bundle, install_crash_handler
+    ROOT = Path(get_resource_root())
+except Exception:
+    ROOT = Path(__file__).resolve().parents[1]
+    is_frozen_bundle = lambda: False
+    install_crash_handler = lambda: None
 
 SIZE = (1280, 720)
 DT = 1.0 / 60.0
-ACCENT = (232, 40, 52)
-GOLD = (255, 214, 72)
 
-
-MAIN_ITEMS = ("EXHIBITION MATCH", "QUIT")
-PANEL = (28, 36, 70)
-PANEL_HI = (70, 86, 140)
-PANEL_LO = (10, 12, 26)
-
-
-def bevel(surf, rect, face, hi, lo, width=3):
-    """A raised 90s-style button / panel: light top-left edge, dark bottom-right edge."""
-    import pygame as pg
-    pg.draw.rect(surf, face, rect)
-    for i in range(width):
-        pg.draw.line(surf, hi, (rect.left + i, rect.top + i), (rect.right - 1 - i, rect.top + i))
-        pg.draw.line(surf, hi, (rect.left + i, rect.top + i), (rect.left + i, rect.bottom - 1 - i))
-        pg.draw.line(surf, lo, (rect.left + i, rect.bottom - 1 - i), (rect.right - 1 - i, rect.bottom - 1 - i))
-        pg.draw.line(surf, lo, (rect.right - 1 - i, rect.top + i), (rect.right - 1 - i, rect.bottom - 1 - i))
+TITLE_TILES = (
+    ("EXHIBITION", "Pick wrestlers & match type", "exhibition"),
+    ("TITLE LADDER", "WWF Heavyweight Championship", "title_ladder"),
+    ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
+    ("QUIT", "Back to the desktop", "quit"),
+)
+MATCH_TYPES = (
+    ("REGULAR MATCH", "Pinfall or submission", "regular", "singles"),
+    ("TAG TEAM", "2v2 with hot tags & partner saves", "tag", "tag"),
+    ("ROYAL RUMBLE", "20-Man • 5 Max • 30s Intervals", "rumble", "rumble"),
+    ("STEEL CAGE", "Pin him, or climb out over the top", "cage", "cage"),
+    ("LAST MAN STANDING", "10-count knockout  •  No DQ", "lms", "lms"),
+    ("FALLS COUNT ANYWHERE", "Pin or submit anywhere  •  No DQ", "fca", "fca"),
+    ("TABLES MATCH", "Put foe through a table  •  No DQ", "tables", "tables"),
+    ("HELL IN A CELL", "Locked steel cell + roof  •  No DQ", "hiac", "hiac"),
+)
+MATCH_TYPE_LABELS = {m[3]: m[0] for m in MATCH_TYPES}
+DIFF_COLOR = {
+    "EASY": (60, 214, 120),
+    "NORMAL": (64, 140, 255),
+    "HARD": (226, 36, 52),
+}
 
 
 class Menu:
-    """Main menu and fighter select, drawn onto a transparent 1280x720 overlay."""
+    """Broadcast-studio 3D menus (Title, Select, Match Type, WWF Title Ladder Hub & Champion Hub)."""
 
-    def __init__(self, legends, cards):
+    def __init__(self, legends, cards, heroes):
         import pygame
-        import ui_kit as UI
+        from render3d import studio_ui as UI
         self.pg, self.UI = pygame, UI
         self.legends = legends                    # roster entries
         self.cards = cards                        # id -> in-ring screenshot (render_cards)
-        self.big = UI.display_font(56)
-        self.mid = UI.display_font(30)
-        self.item = UI.display_font(26)
-        self.small = UI.font(18)
-        self.tiny = UI.font(14)
+        self.heroes = heroes                      # id -> full-length cut-out, RGBA (render_heroes)
+        ids = [e["id"] for e in legends]
+        self.featured = random.sample(ids, 2) if len(ids) >= 2 else ids * 2
+        self._scaled = {}
+        from ui_mouse import UiHitMap
+        self.hits = UiHitMap()
+        self.mouse_pos = (-1, -1)
 
-    def _text(self, surf, fnt, text, col, center=None, topleft=None, shadow=True):
-        if shadow:
-            sh = fnt.render(text, True, (0, 0, 0))
-            r = sh.get_rect(center=center) if center else sh.get_rect(topleft=topleft)
-            surf.blit(sh, r.move(2, 2))
-        img = fnt.render(text, True, col)
-        r = img.get_rect(center=center) if center else img.get_rect(topleft=topleft)
-        surf.blit(img, r)
-        return r
+    def _hero(self, lid, h):
+        key = (lid, int(h))
+        img = self._scaled.get(key)
+        if img is None:
+            src = self.heroes.get(lid)
+            if src is None:
+                return None
+            w = max(1, int(src.get_width() * h / src.get_height()))
+            img = self._scaled[key] = self.pg.transform.smoothscale(src, (w, int(h)))
+        return img
 
-    def _dim(self, surf, alpha):
-        shade = self.pg.Surface(SIZE, self.pg.SRCALPHA)
-        shade.fill((0, 0, 0, alpha))
-        surf.blit(shade, (0, 0))
+    def _card_scaled(self, lid, size):
+        key = ("card", lid, size)
+        img = self._scaled.get(key)
+        if img is None:
+            src = self.cards.get(lid)
+            if src is None:
+                return None
+            img = self._scaled[key] = self.pg.transform.smoothscale(src, size)
+        return img
 
-    def draw_main(self, surf, t, cursor):
-        pg = self.pg
-        self._dim(surf, 90)
-        # masthead
-        band = pg.Rect(0, 70, SIZE[0], 120)
-        bevel(surf, band, PANEL, PANEL_HI, PANEL_LO, 4)
-        self._text(surf, self.big, "FRONT PAGE SPORTS", (255, 255, 255), center=(640, 112))
-        self._text(surf, self.mid, "PRO WRESTLING  3D", GOLD, center=(640, 160))
-        # the menu panel
-        panel = pg.Rect(440, 250, 400, 60 + 70 * len(MAIN_ITEMS))
-        bevel(surf, panel, PANEL, PANEL_HI, PANEL_LO, 4)
-        self._text(surf, self.small, "MAIN MENU", (200, 210, 240), center=(640, 278))
-        for i, name in enumerate(MAIN_ITEMS):
-            r = pg.Rect(470, 300 + 70 * i, 340, 54)
-            sel = i == cursor
-            if sel:
-                bevel(surf, r, (210, 160, 30), (255, 226, 120), (120, 80, 10))
-            else:
-                bevel(surf, r, (52, 62, 104), (110, 124, 180), (18, 22, 44))
-            self._text(surf, self.item, name, (20, 16, 8) if sel else (235, 238, 250), center=r.center, shadow=not sel)
-        self._text(surf, self.tiny, "UP / DOWN: CHOOSE      ENTER / A: SELECT      ESC: QUIT",
-                   (210, 210, 220), center=(640, 690))
+    def _ring_logo(self, theme_id, max_size):
+        key = ("ring_logo", theme_id, max_size)
+        img = self._scaled.get(key)
+        if img is None:
+            from render3d.ring_themes import ring_logo_path
+            p = ring_logo_path(theme_id)
+            if not p.exists():
+                return None
+            raw = self.pg.image.load(str(p))
+            sw, sh = raw.get_size()
+            sc = min(max_size[0] / max(1, sw), max_size[1] / max(1, sh))
+            tw, th = max(1, int(round(sw * sc))), max(1, int(round(sh * sc)))
+            out = self.pg.Surface((tw, th), self.pg.SRCALPHA)
+            out.blit(self.pg.transform.smoothscale(raw, (tw, th)), (0, 0))
+            img = self._scaled[key] = out
+        return img
 
-    def draw_select(self, surf, t, cursor, p1_pick, step):
-        pg = self.pg
-        self._dim(surf, 140)
-        band = pg.Rect(0, 40, SIZE[0], 70)
-        bevel(surf, band, PANEL, PANEL_HI, PANEL_LO, 3)
-        head = "EXHIBITION MATCH  -  CHOOSE YOUR WRESTLER" if step == 0 else "EXHIBITION MATCH  -  CHOOSE YOUR OPPONENT (CPU)"
-        self._text(surf, self.mid, head, (255, 255, 255), center=(640, 75))
+    def _name(self, lid):
+        e = next((e for e in self.legends if e["id"] == lid), {})
+        return str(e.get("name", lid)).upper(), str(e.get("nickname", "")).upper()
+
+    def _draw_roster_strip(self, surf, t, cursor, p1_pick=None, step=0, store=None, taken=None):
+        """Render all live 3D legends cleanly inside 1280px (single strip for <=12; crisp 2-row
+        broadcast grid for 13+ legends with portrait thumbnails & stacked names)."""
+        pg, UI = self.pg, self.UI
         n = len(self.legends)
-        gap = 18
-        cw = min(240, (1220 - (n - 1) * gap) // n)
-        ch = int(cw * 4 / 3) + 70
+        taken_set = set(taken or ())
+        if step == 1 and p1_pick is not None:
+            taken_set.add(p1_pick)
+        if os.environ.get("FPSPW_PURE_2D") == "1" and n > 0:
+            # Clean, clutter-free Arcade Name Cycler instead of showing all 28 portraits at once!
+            from ratings import get_ratings as _gr
+            from ui_mouse import draw_pill_button
+            e = self.legends[cursor % n]
+            prev_e = self.legends[(cursor - 1) % n]
+            next_e = self.legends[(cursor + 1) % n]
+            sel_col = UI.GOLD if step == 0 else UI.RED
+            bar = pg.Rect(150, 488, 980, 146)
+            UI.panel(surf, bar, alpha=216, radius=12, edge=sel_col, top_rule=sel_col)
+            # Clickable < PREV and NEXT > buttons
+            btn_prev = pg.Rect(bar.left + 18, bar.centery - 28, 128, 56)
+            btn_next = pg.Rect(bar.right - 146, bar.centery - 28, 128, 56)
+            draw_pill_button(surf, pg, UI, btn_prev, "<  PREV", hovered=btn_prev.collidepoint(self.mouse_pos),
+                             accent=(48, 86, 168), text_size=16, radius=8)
+            draw_pill_button(surf, pg, UI, btn_next, "NEXT  >", hovered=btn_next.collidepoint(self.mouse_pos),
+                             accent=(48, 86, 168), text_size=16, radius=8)
+            self.hits.add(btn_prev, "ex_cycle_wrestler", -1, priority=3, tooltip=f"Previous: {prev_e['name']} (Left Arrow)")
+            self.hits.add(btn_next, "ex_cycle_wrestler", 1, priority=3, tooltip=f"Next: {next_e['name']} (Right Arrow)")
+            # Subtle neighbor name hints
+            UI.text(surf, btn_prev.centerx, btn_prev.bottom + 8, str(prev_e["name"]).upper()[:16],
+                    11, UI.MUTED, "SemiBold", anchor="midtop", shadow=False)
+            UI.text(surf, btn_next.centerx, btn_next.bottom + 8, str(next_e["name"]).upper()[:16],
+                    11, UI.MUTED, "SemiBold", anchor="midtop", shadow=False)
+            # Center active wrestler name + counter + OVR + confirm button
+            rat = _gr(e["id"])
+            nm = str(e["name"]).upper()
+            nick = str(e.get("nickname", "")).upper()
+            fin = str(e.get("finisher", "")).upper()
+            UI.text(surf, bar.centerx, bar.top + 14, f"ROSTER  {cursor + 1} / {n}   •   OVR {rat.ovr}",
+                    13, UI.GOLD, "ExtraBold", anchor="midtop", shadow=False)
+            UI.text(surf, bar.centerx, bar.top + 36, nm, 34, UI.WHITE, "ExtraBold", anchor="midtop")
+            sub_line = f"{nick}   •   FINISHER: {fin}" if (nick and fin) else (nick or fin)
+            if sub_line:
+                UI.text(surf, bar.centerx, bar.top + 78, sub_line, 13, UI.MUTED, "SemiBold", anchor="midtop", shadow=False)
+            btn_ok = pg.Rect(bar.centerx - 124, bar.bottom - 38, 248, 30)
+            ok_lbl = "LOCK IN PLAYER 1  [ENTER]" if step == 0 else "CONFIRM SELECTION  [ENTER]"
+            draw_pill_button(surf, pg, UI, btn_ok, ok_lbl, hovered=btn_ok.collidepoint(self.mouse_pos),
+                             accent=(42, 146, 78), text_size=12, radius=6)
+            self.hits.add(btn_ok, "ex_pick_wrestler", cursor, priority=3, tooltip=f"Select {e['name']}")
+            return
+        if n >= 13:
+            cols = (n + 1) // 2
+            gap_x, gap_y = (5 if cols >= 10 else (6 if cols >= 9 else 8)), 8
+            cw = min(172, (1248 - (cols - 1) * gap_x) // max(1, cols))
+            ch = 104
+            y_top = 442
+            for row in range(2):
+                row_items = list(range(row * cols, min(n, (row + 1) * cols)))
+                rc = len(row_items)
+                x0 = 640 - (rc * cw + (rc - 1) * gap_x) // 2
+                ry = y_top + row * (ch + gap_y)
+                for col_i, i in enumerate(row_items):
+                    e = self.legends[i]
+                    sel = i == cursor
+                    sel_col = UI.GOLD if step == 0 else UI.RED
+                    rect = UI.card(surf, pg.Rect(x0 + col_i * (cw + gap_x), ry, cw, ch),
+                                   selected=sel, t=t, sel_col=sel_col)
+                    pic_h = rect.h - 12
+                    pic_w = min(74, int(pic_h * 0.80), int(cw * 0.41))
+                    pic = pg.Rect(rect.left + 5, rect.top + 6, pic_w, pic_h)
+                    shot = self._card_scaled(e["id"], pic.size)
+                    if shot is not None:
+                        if i in taken_set:
+                            dim = shot.copy()
+                            dim.set_alpha(110)
+                            surf.blit(dim, pic)
+                        else:
+                            surf.blit(shot, pic)
+                    pg.draw.rect(surf, (6, 10, 24), pic, 1)
+                    # Stacked crisp 2-line name on the right half of the card
+                    tx = pic.right + 5
+                    max_tw = rect.right - tx - 4
+                    words = str(e["name"]).upper().split()
+                    if len(words) >= 2:
+                        mid = max(1, len(words) // 2)
+                        lines = [" ".join(words[:mid]), " ".join(words[mid:])]
+                    else:
+                        lines = [words[0]]
+                    name_px = 14 if cols <= 8 else 12
+                    while name_px > 8 and any(UI.text_w(ln, name_px, "ExtraBold") > max_tw for ln in lines):
+                        name_px -= 1
+                    col_txt = UI.GOLD if sel else (UI.MUTED if i in taken_set else UI.WHITE)
+                    if len(lines) == 1:
+                        UI.text(surf, tx, rect.centery, lines[0], name_px, col_txt, "ExtraBold", anchor="midleft")
+                    else:
+                        UI.text(surf, tx, rect.centery - int(name_px * 0.58), lines[0], name_px,
+                                col_txt, "ExtraBold", anchor="midleft")
+                        UI.text(surf, tx, rect.centery + int(name_px * 0.58), lines[1], name_px,
+                                col_txt, "ExtraBold", anchor="midleft")
+                    if i in taken_set:
+                        t_lbl = "P1" if i == p1_pick else "PICKED"
+                        UI.tag(surf, pic.left + 4, pic.top + 12, t_lbl, UI.BLUE if i == p1_pick else (70, 86, 128), 10)
+                    elif store is not None:
+                        titles = store.champion_titles_for(e["id"])
+                        if titles > 0:
+                            UI.tag(surf, rect.right - 4, rect.top + 12, f"{titles}x", (184, 132, 20), 10, anchor="midright")
+                    from ratings import get_ratings as _gr
+                    self.hits.add(rect, "ex_pick_wrestler", i, priority=2,
+                                  tooltip=f"Click to select {e['name']}  (OVR {_gr(e['id']).ovr})")
+            return
+
+        gap = 6 if n >= 12 else (8 if n >= 10 else (12 if n >= 7 else 16))
+        cw = min(150, (1232 - (n - 1) * gap) // max(1, n))
+        ch = 192
         x0 = 640 - (n * cw + (n - 1) * gap) // 2
-        y0 = 140
+        base_px = 14 if cw < 126 else (15 if cw < 145 else 17)
         for i, e in enumerate(self.legends):
-            rect = pg.Rect(x0 + i * (cw + gap), y0, cw, ch)
-            hover = i == cursor
-            taken = step == 1 and i == p1_pick
-            bevel(surf, rect, (210, 160, 30) if hover else PANEL, (255, 226, 120) if hover else PANEL_HI,
-                  (120, 80, 10) if hover else PANEL_LO, 4)
-            shot = self.cards.get(e["id"])
-            pic = pg.Rect(rect.left + 6, rect.top + 6, cw - 12, ch - 76)
+            sel = i == cursor
+            sel_col = UI.GOLD if step == 0 else UI.RED
+            rect = UI.card(surf, pg.Rect(x0 + i * (cw + gap), 454, cw, ch), selected=sel, t=t, sel_col=sel_col)
+            pic = pg.Rect(rect.left + 6, rect.top + 6, rect.w - 12, rect.h - 42)
+            shot = self._card_scaled(e["id"], pic.size)
             if shot is not None:
-                img = pg.transform.smoothscale(shot, pic.size)
-                if taken:
-                    img.set_alpha(80)
-                surf.blit(img, pic)
-            pg.draw.rect(surf, (0, 0, 0), pic, 2)
-            col = (20, 16, 8) if hover else (255, 255, 255)
-            self._text(surf, self.small, e["name"], col, center=(rect.centerx, rect.bottom - 48), shadow=not hover)
-            self._text(surf, self.tiny, e.get("nickname", ""), (60, 40, 10) if hover else (190, 196, 220),
-                       center=(rect.centerx, rect.bottom - 24), shadow=False)
-            if taken:
-                tag = pg.Rect(pic.left + 8, pic.top + 8, 44, 26)
-                bevel(surf, tag, ACCENT, (255, 120, 120), (100, 10, 20), 2)
-                self._text(surf, self.small, "P1", (255, 255, 255), center=tag.center)
-        hint = "LEFT / RIGHT: CHOOSE    ENTER / A: CONFIRM    ESC / B: BACK"
-        self._text(surf, self.tiny, hint, (220, 220, 230), center=(640, 655))
-        ctrl = "A punch  B kick  Y run the ropes (A clothesline, B dropkick)  X lock-up: MASH, then A/B/X, stick+A/B/X, Y whip  X on a downed man: cover"
-        self._text(surf, self.tiny, ctrl, (170, 176, 196), center=(640, 685))
+                if step == 1 and p1_pick is not None and i == p1_pick:
+                    dim = shot.copy()
+                    dim.set_alpha(110)
+                    surf.blit(dim, pic)
+                else:
+                    surf.blit(shot, pic)
+            pg.draw.rect(surf, (6, 10, 24), pic, 1)
+            lbl = str(e["name"]).upper()
+            name_px = base_px
+            while name_px > 10 and UI.text_w(lbl, name_px, "ExtraBold") > cw - 8:
+                name_px -= 1
+            UI.text(surf, rect.centerx, rect.bottom - 18, lbl, name_px,
+                    UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
+            if step == 1 and p1_pick is not None and i == p1_pick:
+                UI.tag(surf, pic.left + 6, pic.top + 14, "P1", UI.BLUE, 13)
+            elif store is not None:
+                titles = store.champion_titles_for(e["id"])
+                if titles > 0:
+                    UI.tag(surf, pic.right - 4, pic.top + 13, f"{titles}x WWF", (184, 132, 20), 11, anchor="midright")
+            from ratings import get_ratings as _gr
+            self.hits.add(rect, "ex_pick_wrestler", i, priority=2,
+                          tooltip=f"Click to select {e['name']}  (OVR {_gr(e['id']).ovr})")
 
-    def draw_after(self, surf):
-        self._text(surf, self.small, "ENTER / A: REMATCH      ESC / B: NEW MATCH", (240, 240, 240), center=(640, 680))
+    # ---- title ------------------------------------------------------------------------------
+    def draw_title(self, surf, t, cursor, store=None, fed_store=None, mouse_pos=(-1, -1)):
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        if os.environ.get("FPSPW_PURE_2D") == "1":
+            # Clean, fast 2D HD Arcade Title Screen WITH the full broadcast clipart tiles!
+            UI.header(surf, "EMPIRE SPORTS PRO WRESTLING", "2D HD ARCADE EDITION")
+            UI.logo(surf, (640, 212), 450)
+            a, b = (self._name(x)[0] for x in self.featured)
+            UI.text(surf, 640, 366, f"FEATURED MATCHUP:  {a}  VS  {b}", 16, UI.GOLD, "ExtraBold", anchor="center")
+            pg.draw.line(surf, (44, 68, 118), (180, 392), (1100, 392), 1)
+            tw, th, gap = 248, 196, 18
+            total_w = len(TITLE_TILES) * tw + (len(TITLE_TILES) - 1) * gap
+            x0, y0 = 640 - total_w // 2, 418
+            for i, (title, sub, ic) in enumerate(TITLE_TILES):
+                card_r = pg.Rect(x0 + i * (tw + gap), y0, tw, th)
+                hov = card_r.collidepoint(mouse_pos)
+                sel = (i == cursor) or hov
+                rect = UI.card(surf, card_r, selected=sel, t=t)
+                self.hits.add(rect, "main_tile", i, priority=1)
+                well = pg.Rect(rect.left + 10, rect.top + 10, rect.w - 20, 116)
+                if not UI.tile_art(surf, ic, well, selected=sel, radius=8):
+                    pg.draw.rect(surf, (30, 44, 96) if sel else (20, 30, 66), well, border_radius=8)
+                    UI.icon(surf, ic, well.center, 58, UI.GOLD if sel else UI.WHITE)
+                if ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
+                    run = store.active_run
+                    badge = "CHAMPION" if run.is_champion else f"RUNG {run.current_idx + 1}/{run.total_rungs}"
+                    UI.tag(surf, well.right - 6, well.top + 14, badge,
+                           (184, 132, 20) if run.is_champion else UI.RED, 11, anchor="midright")
+                elif ic == "federation" and fed_store is not None and fed_store.state is not None:
+                    fst = fed_store.state
+                    badge = f"PPV: {fst.show_name()[:11]}" if fst.is_ppv else f"Y{fst.year} M{fst.month} W{fst.week}"
+                    UI.tag(surf, well.right - 6, well.top + 14, badge,
+                           (184, 132, 20) if fst.is_ppv else UI.BLUE, 11, anchor="midright")
+                UI.text(surf, rect.left + 12, well.bottom + 8, title, 23, UI.GOLD if sel else UI.WHITE, "ExtraBold")
+                UI.text(surf, rect.left + 12, well.bottom + 38, sub, 13, UI.MUTED, "SemiBold", shadow=False)
+            UI.hint_bar(surf, [("CLICK / ENTER", "Select"), ("ARROWS", "Navigate"), ("ESC", "Quit")])
+            return
+        UI.veil(surf, 96)
+        UI.header(surf, "EMPIRE SPORTS PRO WRESTLING", "3D CHAMPIONSHIP EDITION")
+        a, b = (self._name(x)[0] for x in self.featured)
+        UI.text(surf, 46, 90, "FEATURED MATCHUP", 18, UI.MUTED, "SemiBold")
+        UI.text(surf, 46, 112, a, 40, UI.WHITE, "ExtraBold")
+        r = UI.text(surf, 46, 162, "VS", 24, UI.GOLD, "ExtraBold")
+        UI.text(surf, r.right + 12, 156, b, 40, UI.WHITE, "ExtraBold")
+        hero = self._hero(self.featured[0], 560)
+        if hero is not None:
+            surf.blit(hero, hero.get_rect(midbottom=(1120, 684)))
+        UI.logo(surf, (640, 246), 470)
+        tw, th, gap = 224, 188, 14
+        x0, y0 = 42, 456
+        for i, (title, sub, ic) in enumerate(TITLE_TILES):
+            card_r = pg.Rect(x0 + i * (tw + gap), y0, tw, th)
+            hov = card_r.collidepoint(mouse_pos)
+            sel = (i == cursor) or hov
+            rect = UI.card(surf, card_r, selected=sel, t=t)
+            self.hits.add(rect, "main_tile", i, priority=1)
+            well = pg.Rect(rect.left + 10, rect.top + 10, rect.w - 20, 112)
+            if not UI.tile_art(surf, ic, well, selected=sel, radius=8):
+                pg.draw.rect(surf, (30, 44, 96) if sel else (20, 30, 66), well, border_radius=8)
+                UI.icon(surf, ic, well.center, 62, UI.GOLD if sel else UI.WHITE)
+            if ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
+                run = store.active_run
+                badge = "CHAMPION" if run.is_champion else f"RUNG {run.current_idx + 1}/{run.total_rungs}"
+                UI.tag(surf, well.right - 6, well.top + 14, badge,
+                       (184, 132, 20) if run.is_champion else UI.RED, 11, anchor="midright")
+            elif ic == "federation" and fed_store is not None and fed_store.state is not None:
+                fst = fed_store.state
+                badge = f"PPV: {fst.show_name()[:11]}" if fst.is_ppv else f"Y{fst.year} M{fst.month} W{fst.week}"
+                UI.tag(surf, well.right - 6, well.top + 14, badge,
+                       (184, 132, 20) if fst.is_ppv else UI.BLUE, 11, anchor="midright")
+            UI.text(surf, rect.left + 12, well.bottom + 7, title, 23, UI.GOLD if sel else UI.WHITE, "ExtraBold")
+            UI.text(surf, rect.left + 12, well.bottom + 36, sub, 13, UI.MUTED, "SemiBold", shadow=False)
+        UI.hint_bar(surf, [("CLICK / ENTER", "Select"), ("ARROWS", "Choose"), ("ESC", "Quit")])
+
+    def _draw_exhibition_toolbar(self, surf, active_step: int, mouse_pos=(-1, -1)):
+        """Desktop-app top navigation bar for Exhibition Setup (clickable steps, difficulty & quick launch)."""
+        import difficulty3d as D3
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        y_bar, h_bar = 54, 26
+        # Left: Main Menu + 3 clickable setup tabs
+        nav_btns = [
+            ("< MENU", "ex_back_main", None, 86, (56, 68, 102), False, "Return to Main Menu (ESC)"),
+            ("1. WRESTLERS", "ex_nav", "select", 122, (48, 86, 168), active_step == 1, "Pick Player 1 & CPU Opponent"),
+            ("2. MATCH TYPE", "ex_nav", "type", 128, (48, 86, 168), active_step == 2, "Choose Singles, Cage, Hell in a Cell, Tag, Ladder..."),
+            ("3. ARENA / RING", "ex_nav", "ring", 132, (48, 86, 168), active_step == 3, "Preview & select Promotion Ring"),
+        ]
+        bx = 28
+        for lbl, act, pay, bw, col, is_act, tip in nav_btns:
+            br = pg.Rect(bx, y_bar, bw, h_bar)
+            draw_pill_button(surf, pg, UI, br, lbl, hovered=br.collidepoint(mouse_pos), active=is_act,
+                             accent=(184, 132, 20) if is_act else col, text_size=10, radius=6)
+            self.hits.add(br, act, pay, priority=5, tooltip=tip)
+            bx += bw + 6
+        # Right: Clickable Difficulty selector + Quick Start Match button
+        go_r = pg.Rect(1252 - 134, y_bar, 134, h_bar)
+        draw_pill_button(surf, pg, UI, go_r, "START MATCH >", hovered=go_r.collidepoint(mouse_pos),
+                         accent=(42, 146, 78), text_size=11, radius=6)
+        self.hits.add(go_r, "ex_quick_start", None, priority=5, tooltip="Launch match immediately with current selections")
+        dif_r = pg.Rect(go_r.left - 168, y_bar, 160, h_bar)
+        draw_pill_button(surf, pg, UI, dif_r, f"AI: {D3.saved()}  v", hovered=dif_r.collidepoint(mouse_pos),
+                         accent=(72, 84, 124), text_size=10, radius=6)
+        self.hits.add(dif_r, "ex_cycle_diff", None, priority=5, tooltip="Click or press F5 to cycle AI Difficulty")
+
+    # ---- fighter select (exhibition) --------------------------------------------------------
+    def draw_select(self, surf, t, cursor, p1_pick, step, mouse_pos=(-1, -1)):
+        from ui_mouse import draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 150)
+        UI.header(surf, "EXHIBITION SETUP", "STEP 1 OF 3  \u2022  SELECT WRESTLERS")
+        self._draw_exhibition_toolbar(surf, 1, mouse_pos=mouse_pos)
+        # Face-off cycler: only the two picks are on screen. Each side steps through the roster in
+        # place (< >); no roster strip. step = the side being changed (0 = Player 1, 1 = CPU).
+        from ui_mouse import draw_pill_button
+        from ratings import get_ratings
+        ids = [e["id"] for e in self.legends]
+        n = max(1, len(ids))
+        p1_id, cpu_id = ids[p1_pick % n], ids[cursor % n]
+        for side, lid, idx, cx, label, col in ((0, p1_id, p1_pick % n, 250, "PLAYER 1", UI.BLUE),
+                                               (1, cpu_id, cursor % n, 1030, "CPU OPPONENT", UI.RED)):
+            active = step == side
+            box = pg.Rect(0, 0, 380, 380)
+            box.midtop = (cx, 96)
+            hov_b = box.collidepoint(mouse_pos)
+            UI.panel(surf, box, alpha=158 if active else 112, radius=12,
+                     edge=UI.GOLD if active else (UI.WHITE if hov_b else UI.CARD_EDGE), top_rule=col)
+            if active:
+                pg.draw.rect(surf, UI.GOLD, box.inflate(6, 6), 2, border_radius=15)
+            UI.tag(surf, box.left + 14, box.top + 20, label, col, 14)
+            rat = get_ratings(lid)
+            UI.tag(surf, box.right - 12, box.top + 20, f"OVR {rat.ovr}", UI.GOLD, 14, anchor="midright")
+            hero = self._hero(lid, 344)
+            if hero is not None:
+                if not active:
+                    hero = hero.copy()
+                    hero.set_alpha(150)
+                surf.blit(hero, hero.get_rect(midbottom=(box.centerx, box.bottom - 4)))
+            self.hits.add(box, "ex_pick_slot", side, priority=2,
+                          tooltip=f"Click to change {label.title()}  (Up / Down switches side)")
+            # < NAME > cycler under the model
+            cy = box.bottom + 36
+            prev_r = pg.Rect(box.left, cy - 24, 48, 48)
+            next_r = pg.Rect(box.right - 48, cy - 24, 48, 48)
+            acc = (48, 86, 168) if active else (56, 68, 102)
+            draw_pill_button(surf, pg, UI, prev_r, "<", hovered=prev_r.collidepoint(mouse_pos), accent=acc, text_size=22, radius=8)
+            draw_pill_button(surf, pg, UI, next_r, ">", hovered=next_r.collidepoint(mouse_pos), accent=acc, text_size=22, radius=8)
+            self.hits.add(prev_r, "ex_cycle_wrestler", (side, -1), priority=3, tooltip="Previous wrestler (Left)")
+            self.hits.add(next_r, "ex_cycle_wrestler", (side, 1), priority=3, tooltip="Next wrestler (Right)")
+            nm, nick = self._name(lid)
+            px = 30
+            while px > 16 and UI.text_w(nm, px, "ExtraBold") > box.w - 120:
+                px -= 1
+            UI.text(surf, box.centerx, cy - 6, nm, px, UI.GOLD if active else UI.WHITE, "ExtraBold", anchor="center")
+            if nick:
+                UI.text(surf, box.centerx, cy + 20, nick, 14, UI.INK if active else UI.MUTED, "SemiBold", anchor="center", shadow=False)
+            UI.text(surf, box.centerx, cy + 44, f"{idx + 1} / {len(ids)}", 12, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+        # Centre: VS, overall, mirrored ratings for the two picks only
+        prompt = "CHOOSE YOUR WRESTLER" if step == 0 else "CHOOSE YOUR OPPONENT"
+        UI.text(surf, 640, 104, prompt, 15, UI.INK, "SemiBold", anchor="center", shadow=False)
+        UI.text(surf, 640, 168, "VS", 80, UI.GOLD, "ExtraBold", anchor="center")
+        self._draw_ratings_mirror(surf, p1_id, cpu_id)
+        UI.hint_bar(surf, [("LEFT / RIGHT", "Change Wrestler"), ("UP / DOWN", "Switch Side"), ("R", "Random"),
+                           ("ENTER", "Confirm"), ("F5", "Difficulty"), ("ESC", "Back")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def _draw_ratings_compare(self, surf, p1_id, cpu_id=None):
+        """Compact 7-attribute 0–99 ratings readout between the P1/CPU cards and the roster strip."""
+        from ratings import get_ratings
+        pg, UI = self.pg, self.UI
+        r1 = get_ratings(p1_id)
+        r2 = get_ratings(cpu_id) if cpu_id is not None else None
+        panel = pg.Rect(418, 340, 444, 102)
+        UI.panel(surf, panel, alpha=165, radius=8, edge=UI.CARD_EDGE)
+        rows = r1.as_rows()
+        rows2 = r2.as_rows() if r2 is not None else None
+        col_w = (panel.w - 20) // len(rows)
+        for idx, (lbl, v1) in enumerate(rows):
+            cx = panel.left + 10 + idx * col_w + col_w // 2
+            UI.text(surf, cx, panel.top + 8, lbl, 11, UI.MUTED, "ExtraBold", anchor="midtop", shadow=False)
+            c1 = UI.GOLD if v1 >= 92 else (UI.BLUE if v1 >= 84 else UI.WHITE)
+            UI.text(surf, cx, panel.top + 24, str(v1), 17, c1, "ExtraBold", anchor="midtop", shadow=False)
+            # Mini P1 bar
+            bw = col_w - 14
+            bx = cx - bw // 2
+            pg.draw.rect(surf, (28, 36, 62), (bx, panel.top + 48, bw, 5), border_radius=2)
+            pg.draw.rect(surf, UI.BLUE, (bx, panel.top + 48, max(2, int(bw * (v1 / 99.0))), 5), border_radius=2)
+            if rows2 is not None:
+                v2 = rows2[idx][1]
+                c2 = UI.GOLD if v2 >= 92 else (UI.RED if v2 >= 84 else UI.INK)
+                pg.draw.rect(surf, (28, 36, 62), (bx, panel.top + 58, bw, 5), border_radius=2)
+                pg.draw.rect(surf, UI.RED, (bx, panel.top + 58, max(2, int(bw * (v2 / 99.0))), 5), border_radius=2)
+                UI.text(surf, cx, panel.top + 68, str(v2), 16, c2, "ExtraBold", anchor="midtop", shadow=False)
+            else:
+                UI.text(surf, cx, panel.top + 68, f"OVR {r1.ovr}" if idx == 3 else "", 13, UI.GOLD, "ExtraBold", anchor="midtop", shadow=False)
+
+    def _draw_ratings_mirror(self, surf, p1_id, cpu_id):
+        """Face-off ratings: overall on top, then each attribute as mirrored bars (P1 left, CPU right)."""
+        from ratings import get_ratings
+        pg, UI = self.pg, self.UI
+        r1, r2 = get_ratings(p1_id), get_ratings(cpu_id)
+        UI.text(surf, 470, 232, str(r1.ovr), 30, UI.BLUE, "ExtraBold", anchor="midleft")
+        UI.text(surf, 640, 232, "OVERALL", 12, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+        UI.text(surf, 810, 232, str(r2.ovr), 30, UI.RED, "ExtraBold", anchor="midright")
+        panel = pg.Rect(456, 258, 368, 236)
+        UI.panel(surf, panel, alpha=170, radius=10, edge=UI.CARD_EDGE)
+        rows1, rows2 = r1.as_rows(), r2.as_rows()
+        bar_w, mid = 104, panel.centerx
+        for i, ((lbl, v1), (_, v2)) in enumerate(zip(rows1, rows2)):
+            y = panel.top + 22 + i * 31
+            UI.text(surf, mid, y, lbl, 11, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+            for val, sign, col in ((v1, -1, UI.BLUE), (v2, 1, UI.RED)):
+                x_in = mid + sign * 26
+                track = pg.Rect(0, y - 4, bar_w, 8)
+                if sign < 0:
+                    track.right = x_in
+                else:
+                    track.left = x_in
+                pg.draw.rect(surf, (28, 36, 62), track, border_radius=3)
+                fw = max(2, int(bar_w * val / 99.0))
+                fill = pg.Rect(track.right - fw if sign < 0 else track.left, track.top, fw, 8)
+                pg.draw.rect(surf, col, fill, border_radius=3)
+                better = (val > (v2 if sign < 0 else v1))
+                tx = track.left - 8 if sign < 0 else track.right + 8
+                UI.text(surf, tx, y, str(val), 14, UI.GOLD if better else UI.WHITE, "ExtraBold",
+                        anchor="midright" if sign < 0 else "midleft", shadow=False)
+        e1 = next((e for e in self.legends if e["id"] == p1_id), {})
+        e2 = next((e for e in self.legends if e["id"] == cpu_id), {})
+        f1, f2 = str(e1.get("finisher", "")).upper(), str(e2.get("finisher", "")).upper()
+        if f1 or f2:
+            UI.text(surf, 640, 512, "FINISHERS", 11, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+            for k, (fn, col) in enumerate(((f1, UI.BLUE), (f2, UI.RED))):
+                px = 14
+                while px > 9 and UI.text_w(fn, px, "ExtraBold") > 360:
+                    px -= 1
+                UI.text(surf, 640, 534 + k * 22, fn, px, col, "ExtraBold", anchor="center", shadow=False)
+
+    # ---- challenger select (WWF Title Ladder) -----------------------------------------------
+    def draw_ladder_select(self, surf, t, cursor, store, mouse_pos=(-1, -1)):
+        import title_ladder3d as TL
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 158)
+        UI.header(surf, TL.CHAMPIONSHIP_NAME, "CHOOSE YOUR CHALLENGER  \u2022  7-RUNG LADDER")
+        bk_r = pg.Rect(28, 54, 96, 26)
+        draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
+        self.hits.add(bk_r, "ex_back_main", None, priority=5, tooltip="Return to Main Menu")
+        st_r = pg.Rect(1252 - 168, 54, 168, 26)
+        draw_pill_button(surf, pg, UI, st_r, "START LADDER >", hovered=st_r.collidepoint(mouse_pos), accent=(42, 146, 78), text_size=11)
+        self.hits.add(st_r, "ladder_start", None, priority=5, tooltip="Begin 7-Rung Title Ladder with selected Legend")
+        if store.active_run is not None and not store.active_run.reign_ended:
+            res_r = pg.Rect(st_r.left - 148, 54, 140, 26)
+            draw_pill_button(surf, pg, UI, res_r, "RESUME RUN", hovered=res_r.collidepoint(mouse_pos), accent=(184, 132, 20), text_size=10)
+            self.hits.add(res_r, "ladder_resume", None, priority=5, tooltip="Resume your saved Title Ladder run (R)")
+        ids = [e["id"] for e in self.legends]
+        p1_id = ids[cursor]
+        opps = TL.ordered_opponents(p1_id, ids)
+        champ_id = opps[-1] if opps else "hogan"
+
+        # Left panel: selected challenger
+        for side, lid, x, label, col in (
+            (0, p1_id, 228, "CHALLENGER (P1)", UI.BLUE),
+            (1, champ_id, 1052, "WWF CHAMPION (RUNG 7)", (192, 138, 22)),
+        ):
+            box = pg.Rect(0, 0, 340, 290)
+            box.midtop = (x, 84)
+            UI.panel(surf, box, alpha=158, radius=12, edge=UI.GOLD if side == 0 else (188, 144, 40), top_rule=col)
+            UI.tag(surf, box.left + 14, box.top + 20, label, col, 13)
+            from ratings import get_ratings
+            UI.tag(surf, box.right - 12, box.top + 20, f"OVR {get_ratings(lid).ovr}", UI.GOLD, 13, anchor="midright")
+            hero = self._hero(lid, 260)
+            if hero is not None:
+                surf.blit(hero, hero.get_rect(midbottom=(box.centerx, box.bottom - 4)))
+            nm, nick = self._name(lid)
+            UI.text(surf, box.centerx, box.bottom + 6, nm, 27, UI.WHITE, "ExtraBold", anchor="midtop")
+            UI.text(surf, box.centerx, box.bottom + 37, nick, 15, UI.GOLD, "SemiBold", anchor="midtop")
+
+        # Center: Winged Eagle belt + ladder overview
+        UI.winged_eagle_belt(surf, (640, 194), 300, t=t, glow=True)
+        UI.text(surf, 640, 276, "THE WINGED EAGLE", 24, UI.GOLD, "ExtraBold", anchor="center")
+        UI.text(surf, 640, 304, f"DEFEAT ALL {len(opps)} LEGENDS TO WIN THE BELT", 15, UI.INK, "SemiBold", anchor="center")
+        UI.text(surf, 640, 326, "INCLUDES SURVIVOR SERIES STEEL CAGE & WRESTLEMANIA MAIN EVENT", 13,
+                UI.MUTED, "SemiBold", anchor="center", shadow=False)
+        titles = store.champion_titles_for(p1_id)
+        if titles > 0:
+            best_def = store.best_defenses_for(p1_id)
+            UI.tag(surf, 640, 358, f"FORMER WWF CHAMPION ({titles}x  •  BEST {best_def} DEF)",
+                   (184, 132, 20), 13, anchor="center")
+
+        self._draw_roster_strip(surf, t, cursor, step=0, store=store)
+        hints = [("ENTER", "Start Title Ladder"), ("ARROWS", "Choose Legend")]
+        if store.active_run is not None and not store.active_run.reign_ended:
+            hints.append(("R", "Resume Saved Run"))
+        hints.append(("ESC", "Back"))
+        UI.hint_bar(surf, hints)
+
+    # ---- WWF Title Ladder Hub (7-rung climb) ------------------------------------------------
+    def draw_ladder_hub(self, surf, t, run, btn_cursor, mouse_pos=(-1, -1)):
+        import title_ladder3d as TL
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 162)
+        UI.header(surf, TL.CHAMPIONSHIP_NAME, TL.CHAMPIONSHIP_SUBTITLE)
+        bk_r = pg.Rect(28, 22, 92, 28)
+        draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
+        self.hits.add(bk_r, "ex_back_main", None, tooltip="Return to Main Menu")
+
+        # Left column: 7-rung championship ladder (top = Rung 7 WrestleMania, bottom = Rung 1)
+        lx, lw = 34, 588
+        rungs = list(run.rungs)
+        n = max(1, len(rungs))
+        rh = 68 if n <= 7 else max(52, 520 // n)
+        gap = 8
+        y_start = 86
+        UI.text(surf, lx + 4, 66, "CHAMPIONSHIP LADDER  (CLIMB BOTTOM TO TOP)", 13, UI.MUTED, "SemiBold", shadow=False)
+
+        for draw_row, rung in enumerate(reversed(rungs)):
+            idx = rung["index"]
+            y = y_start + draw_row * (rh + gap)
+            is_curr = (not run.is_champion) and (idx == run.current_idx)
+            is_done = bool(rung.get("completed", False))
+            is_title = bool(rung.get("is_title", False))
+
+            rect = pg.Rect(lx, y, lw, rh)
+            edge = UI.GOLD if is_curr else ((60, 180, 110) if is_done else ((176, 136, 44) if is_title else UI.CARD_EDGE))
+            top_rule = UI.GOLD if (is_curr or is_title) else (UI.GREEN if is_done else None)
+            fill = (22, 34, 72) if is_curr else ((12, 28, 44) if is_done else UI.CARD_BG)
+            UI.panel(surf, rect, alpha=232 if is_curr else (206 if is_done else 176), radius=9,
+                     edge=edge, fill=fill, top_rule=top_rule)
+            if is_curr:
+                pulse = 0.5 + 0.5 * math.sin(t * 6.0)
+                c = tuple(min(255, int(v * (0.75 + 0.25 * pulse))) for v in UI.GOLD)
+                pg.draw.rect(surf, c, rect.inflate(4, 4), 2, border_radius=11)
+
+            # Mini opponent portrait thumbnail
+            thumb = pg.Rect(rect.left + 8, rect.top + 8, 44, rh - 16)
+            shot = self._card_scaled(rung["opp_id"], thumb.size)
+            if shot is not None:
+                if not is_curr and not is_done:
+                    dim = shot.copy()
+                    dim.set_alpha(150)
+                    surf.blit(dim, thumb)
+                else:
+                    surf.blit(shot, thumb)
+            pg.draw.rect(surf, UI.GOLD if is_title else (32, 46, 84), thumb, 1)
+
+            # Rank + Opponent name + Event
+            tx = thumb.right + 12
+            rank_col = UI.GOLD if is_title else (UI.GREEN if is_done else (UI.WHITE if is_curr else UI.MUTED))
+            UI.text(surf, tx, rect.top + 8, rung["rank"], 13, rank_col, "ExtraBold", shadow=False)
+            opp_name = self._name(rung["opp_id"])[0]
+            UI.text(surf, tx, rect.top + 24, opp_name, 24, UI.WHITE if (is_curr or is_done or is_title) else UI.INK, "ExtraBold")
+            mode_txt = "STEEL CAGE" if rung["mode"] == "cage" else "SINGLES"
+            ev_txt = f"{rung['event']}  •  {mode_txt}"
+            UI.text(surf, tx, rect.bottom - 18, ev_txt, 12,
+                    UI.GOLD if (is_title and is_curr) else (UI.ORANGE if rung["mode"] == "cage" else UI.MUTED),
+                    "SemiBold", shadow=False)
+
+            # Right side: Difficulty & Status badge
+            diff = str(rung.get("diff", "NORMAL"))
+            UI.tag(surf, rect.right - 12, rect.top + 19, diff, DIFF_COLOR.get(diff, UI.BLUE), 11, anchor="midright")
+            if is_done:
+                st = float(rung.get("stars", 0.0))
+                lbl = f"WIN  {st:.1f}/5" if st > 0 else "CLEARED"
+                UI.tag(surf, rect.right - 12, rect.bottom - 18, lbl, (34, 148, 84), 12, anchor="midright")
+            elif is_curr:
+                UI.tag(surf, rect.right - 12, rect.bottom - 18, "NEXT BOUT", UI.RED, 12, anchor="midright")
+            else:
+                UI.text(surf, rect.right - 14, rect.bottom - 18, "UPCOMING", 12, (98, 114, 152),
+                        "SemiBold", anchor="midright", shadow=False)
+
+        # Right column: Winged Eagle Belt + Next Match Spotlight + Action Buttons
+        rx, rw = 644, 602
+        # Top stats & belt panel
+        top_box = pg.Rect(rx, 86, rw, 126)
+        UI.panel(surf, top_box, alpha=216, radius=11, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.winged_eagle_belt(surf, (top_box.left + 148, top_box.centery + 2), 232, t=t, glow=True)
+        sx = top_box.left + 292
+        p_name = self._name(run.player_id)[0]
+        UI.text(surf, sx, top_box.top + 14, p_name, 26, UI.WHITE, "ExtraBold")
+        UI.text(surf, sx, top_box.top + 46, f"LADDER PROGRESS:  RUNG {min(run.current_idx + 1, run.total_rungs)} OF {run.total_rungs}",
+                14, UI.GOLD, "Bold", shadow=False)
+        UI.text(surf, sx, top_box.top + 68, f"RECORD:  {run.wins}W - {run.losses}L", 14, UI.INK, "SemiBold", shadow=False)
+        avg_txt = f"{run.avg_stars:.2f} / 5.00" if run.avg_stars > 0 else "—"
+        UI.text(surf, sx, top_box.top + 90, f"AVG MATCH RATING:  {avg_txt}", 14, UI.MUTED, "SemiBold", shadow=False)
+
+        # Middle: Next Match Spotlight
+        bout = run.current_bout()
+        mid_box = pg.Rect(rx, 224, rw, 326)
+        is_title_bout = bool(bout and bout.get("is_title"))
+        UI.panel(surf, mid_box, alpha=214, radius=11,
+                 edge=UI.GOLD if is_title_bout else UI.CARD_EDGE,
+                 top_rule=UI.GOLD if is_title_bout else UI.RED)
+        if bout is not None:
+            head_lbl = "WWF WORLD HEAVYWEIGHT CHAMPIONSHIP" if is_title_bout else f"NEXT MATCH  •  {bout['rank']}"
+            UI.text(surf, mid_box.centerx, mid_box.top + 12, head_lbl, 16,
+                    UI.GOLD if is_title_bout else UI.INK, "ExtraBold", anchor="midtop")
+            UI.text(surf, mid_box.centerx, mid_box.top + 34, bout["event"], 28, UI.WHITE, "ExtraBold", anchor="midtop")
+
+            p_hero = self._hero(run.player_id, 232)
+            o_hero = self._hero(bout["opp_id"], 232)
+            if p_hero is not None:
+                surf.blit(p_hero, p_hero.get_rect(midbottom=(mid_box.left + 122, mid_box.bottom - 42)))
+            if o_hero is not None:
+                surf.blit(o_hero, o_hero.get_rect(midbottom=(mid_box.right - 122, mid_box.bottom - 42)))
+
+            UI.text(surf, mid_box.centerx, mid_box.centery + 4, "VS", 52, UI.GOLD, "ExtraBold", anchor="center")
+            stip = "STEEL CAGE MATCH" if bout["mode"] == "cage" else ("TITLE MATCH" if is_title_bout else "SINGLES MATCH")
+            UI.tag(surf, mid_box.centerx, mid_box.centery + 48, stip,
+                   UI.RED if (bout["mode"] == "cage" or is_title_bout) else (44, 64, 122), 14, anchor="center")
+            UI.text(surf, mid_box.left + 122, mid_box.bottom - 24, p_name, 19, UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, mid_box.right - 122, mid_box.bottom - 24, self._name(bout["opp_id"])[0], 19,
+                    UI.GOLD if is_title_bout else UI.WHITE, "ExtraBold", anchor="center")
+
+        # Bottom right: 2 crisp action buttons
+        btns = (("FIGHT NEXT MATCH", "Enter the ring now"), ("NEW LADDER RUN", "Pick a different legend"))
+        bw, bh, bgap = 292, 68, 18
+        for i, (bt, bs) in enumerate(btns):
+            raw_r = pg.Rect(rx + i * (bw + bgap), 564, bw, bh)
+            sel = (i == btn_cursor) or raw_r.collidepoint(mouse_pos)
+            brect = UI.card(surf, raw_r, selected=sel, t=t,
+                            sel_col=UI.GOLD if i == 0 else UI.BLUE)
+            self.hits.add(brect, "ladder_hub_btn", i, tooltip=bs)
+            UI.text(surf, brect.centerx, brect.top + 22, bt, 21, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, brect.centerx, brect.bottom - 17, bs, 13, UI.MUTED, "SemiBold", anchor="center", shadow=False)
+
+        UI.hint_bar(surf, [("CLICK / ENTER", "Confirm"), ("LEFT/RIGHT", "Choose Action"), ("ESC", "Main Menu")])
+
+    # ---- WWF Heavyweight Champion Coronation & Defense Hub ----------------------------------
+    def draw_ladder_champion(self, surf, t, run, store, btn_cursor, mouse_pos=(-1, -1)):
+        import title_ladder3d as TL
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 152)
+        if run.reign_ended:
+            UI.header(surf, "CHAMPIONSHIP REIGN COMPLETE", f"{self._name(run.player_id)[0]}  •  {run.defenses} TITLE DEFENSES")
+        else:
+            sub_tag = f"AND STILL CHAMPION ({run.defenses} DEF)" if run.defenses > 0 else "NEW WWF CHAMPION"
+            UI.header(surf, "WWF WORLD HEAVYWEIGHT CHAMPION", f"{sub_tag}  •  {self._name(run.player_id)[0]}")
+        bk_r = pg.Rect(28, 22, 92, 28)
+        draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
+        self.hits.add(bk_r, "ex_back_main", None, tooltip="Return to Main Menu")
+
+        # Left spotlight: Champion 3D hero cut-out standing cleanly above the gold nameplate
+        hero = self._hero(run.player_id, 468)
+        if hero is not None:
+            surf.blit(hero, hero.get_rect(midbottom=(248, 562)))
+        nm, nick = self._name(run.player_id)
+        UI.panel(surf, (44, 564, 408, 92), alpha=224, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, 248, 578, "WWF HEAVYWEIGHT CHAMPION" if not run.reign_ended else "FORMER WWF CHAMPION",
+                14, UI.GOLD, "ExtraBold", anchor="midtop")
+        UI.text(surf, 248, 600, nm, 32, UI.WHITE, "ExtraBold", anchor="midtop")
+        UI.text(surf, 248, 636, nick, 14, UI.MUTED, "SemiBold", anchor="midtop", shadow=False)
+
+        # Right side: Big Winged Eagle Belt + Reign Stats + Next Challenger + Buttons
+        rx, rw = 486, 756
+        belt_box = pg.Rect(rx, 86, rw, 214)
+        UI.panel(surf, belt_box, alpha=216, radius=12, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.winged_eagle_belt(surf, (belt_box.centerx, belt_box.top + 96), 372, t=t, glow=True)
+        UI.text(surf, belt_box.centerx, belt_box.bottom - 38, TL.CHAMPIONSHIP_NAME, 24, UI.GOLD, "ExtraBold", anchor="center")
+        stats_line = (
+            f"RECORD: {run.wins}W - {run.losses}L    •    TITLE DEFENSES: {run.defenses}    •    "
+            f"AVG RATING: {run.avg_stars:.2f} / 5"
+        )
+        UI.text(surf, belt_box.centerx, belt_box.bottom - 14, stats_line, 14, UI.INK, "SemiBold", anchor="center", shadow=False)
+
+        # Middle right: Next #1 Contender OR Hall of Champions summary
+        mid_box = pg.Rect(rx, 314, rw, 232)
+        UI.panel(surf, mid_box, alpha=212, radius=12, edge=UI.CARD_EDGE, top_rule=UI.RED)
+        bout = run.current_bout()
+        if bout is not None and not run.reign_ended:
+            UI.text(surf, mid_box.left + 20, mid_box.top + 14, f"NEXT TITLE DEFENSE  •  {bout['rank']}", 15, UI.GOLD, "ExtraBold")
+            UI.text(surf, mid_box.left + 20, mid_box.top + 38, bout["event"], 30, UI.WHITE, "ExtraBold")
+            opp_nm, opp_nick = self._name(bout["opp_id"])
+            UI.text(surf, mid_box.left + 20, mid_box.top + 82, f"CHALLENGER:  {opp_nm}", 24, UI.WHITE, "ExtraBold")
+            UI.text(surf, mid_box.left + 20, mid_box.top + 114, opp_nick, 15, UI.MUTED, "SemiBold")
+            stip = "STEEL CAGE TITLE MATCH" if bout["mode"] == "cage" else "WWF CHAMPIONSHIP SINGLES"
+            UI.tag(surf, mid_box.left + 20, mid_box.top + 154, stip,
+                   UI.RED if bout["mode"] == "cage" else (44, 68, 130), 14)
+            UI.tag(surf, mid_box.left + 240, mid_box.top + 154, "HARD", DIFF_COLOR["HARD"], 14)
+            UI.text(surf, mid_box.left + 20, mid_box.bottom - 22,
+                    "WIN TO EXTEND YOUR TITLE REIGN  •  LOSE AND THE BELT CHANGES HANDS!",
+                    13, UI.INK, "SemiBold", shadow=False)
+            c_hero = self._hero(bout["opp_id"], 214)
+            if c_hero is not None:
+                surf.blit(c_hero, c_hero.get_rect(midbottom=(mid_box.right - 128, mid_box.bottom - 6)))
+        else:
+            UI.text(surf, mid_box.left + 22, mid_box.top + 16, "HALL OF WWF CHAMPIONS", 22, UI.GOLD, "ExtraBold")
+            recent = list(reversed(store.hall_of_champions[-5:]))
+            for row_i, ent in enumerate(recent):
+                ry = mid_box.top + 56 + row_i * 32
+                enm = self._name(ent.get("legend_id", ""))[0]
+                UI.text(surf, mid_box.left + 26, ry, f"{row_i + 1}.  {enm}", 18, UI.WHITE, "ExtraBold")
+                UI.text(surf, mid_box.left + 320, ry + 2,
+                        f"{ent.get('wins', 0)}W-{ent.get('losses', 0)}L  •  {ent.get('defenses', 0)} DEF  •  {float(ent.get('avg_stars', 0)):.2f}/5",
+                        15, UI.INK, "SemiBold", shadow=False)
+                UI.text(surf, mid_box.right - 22, ry + 2, str(ent.get("won_at", "")), 14, UI.MUTED,
+                        "SemiBold", anchor="topright", shadow=False)
+
+        # Bottom right action buttons
+        if run.reign_ended:
+            btns = (("START NEW LADDER", "Climb again for the Winged Eagle"), ("MAIN MENU", "Return to title screen"))
+        else:
+            btns = (("DEFEND THE TITLE", "Put the Winged Eagle on the line"), ("NEW LADDER RUN", "Start fresh with any legend"))
+        bw, bh, bgap = 368, 72, 20
+        for i, (bt, bs) in enumerate(btns):
+            raw_r = pg.Rect(rx + i * (bw + bgap), 564, bw, bh)
+            sel = (i == btn_cursor) or raw_r.collidepoint(mouse_pos)
+            brect = UI.card(surf, raw_r, selected=sel, t=t,
+                            sel_col=UI.GOLD if i == 0 else UI.BLUE)
+            self.hits.add(brect, "ladder_champ_btn", i, tooltip=bs)
+            UI.text(surf, brect.centerx, brect.top + 24, bt, 22, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, brect.centerx, brect.bottom - 18, bs, 14, UI.MUTED, "SemiBold", anchor="center", shadow=False)
+
+        UI.hint_bar(surf, [("CLICK / ENTER", "Confirm"), ("LEFT/RIGHT", "Choose Action"), ("ESC", "Main Menu")])
+
+    # ---- match type (exhibition) ------------------------------------------------------------
+    def draw_type(self, surf, t, cursor, p1_id, cpu_id, mouse_pos=(-1, -1)):
+        from ui_mouse import draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 134)
+        UI.header(surf, "EXHIBITION SETUP", "STEP 2 OF 3  \u2022  MATCH TYPE")
+        self._draw_exhibition_toolbar(surf, 2, mouse_pos=mouse_pos)
+        for lid, x, anchor in ((p1_id, 24, "bottomleft"), (cpu_id, 1256, "bottomright")):
+            hero = self._hero(lid, 410)
+            if hero is not None:
+                surf.blit(hero, hero.get_rect(**{anchor: (x, 684)}))
+        a, b = self._name(p1_id)[0], self._name(cpu_id)[0]
+        UI.text(surf, 640, 96, f"{a}   VS   {b}", 32, UI.WHITE, "ExtraBold", anchor="center")
+
+        # Balanced 4-top + 3-bottom Studio UI grid for all 7 3D Exhibition match types
+        tw, th, gap_x, gap_y = 216, 206, 14, 16
+        badge_map = {
+            "tag": ("2v2 TAG", (64, 140, 255), "2v2"),
+            "rumble": ("20-MAN", (224, 168, 32), "RR"),
+            "lms": ("10-COUNT", (206, 44, 52), "10"),
+            "fca": ("NO DQ", (42, 132, 220), "FCA"),
+            "tables": ("3D PROP", (184, 118, 36), "TBL"),
+            "hiac": ("CELL+ROOF", (176, 26, 36), "HIAC"),
+        }
+        top_n = 4
+        bot_n = max(1, len(MATCH_TYPES) - top_n)
+        for i, (title, sub, ic, _mode) in enumerate(MATCH_TYPES):
+            sel = i == cursor
+            row = 0 if i < top_n else 1
+            col = i if row == 0 else (i - top_n)
+            row_n = top_n if row == 0 else bot_n
+            y = 148 + row * (th + gap_y)
+            x0 = 640 - (row_n * tw + (row_n - 1) * gap_x) // 2
+            rect = UI.card(surf, pg.Rect(x0 + col * (tw + gap_x), y, tw, th), selected=sel or pg.Rect(x0 + col * (tw + gap_x), y, tw, th).collidepoint(mouse_pos), t=t)
+            self.hits.add(rect, "ex_pick_type", i, priority=2, tooltip=f"Click to choose {title}")
+            well = pg.Rect(rect.left + 10, rect.top + 10, rect.w - 20, 118)
+            if not UI.tile_art(surf, ic, well, selected=sel, radius=8):
+                btag, bcol, glyph = badge_map.get(ic, ("3D", UI.BLUE, "3D"))
+                pg.draw.rect(surf, (32, 46, 94) if sel else (20, 30, 64), well, border_radius=8)
+                pg.draw.rect(surf, (*bcol, 220), (well.left, well.top, well.w, 6), border_top_left_radius=8, border_top_right_radius=8)
+                UI.text(surf, well.centerx, well.centery + 4, glyph, 44, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
+                UI.tag(surf, well.right - 8, well.top + 18, btag, bcol, 11, anchor="midright")
+            UI.text(surf, rect.left + 10, well.bottom + 9, title, 16 if len(title) > 15 else 19,
+                    UI.GOLD if sel else UI.WHITE, "ExtraBold")
+            UI.text(surf, rect.left + 10, well.bottom + 34, sub, 12, UI.MUTED, "SemiBold", shadow=False)
+        UI.hint_bar(surf, [("CLICK / ENTER", "Choose Ring"), ("ARROWS", "Choose"), ("ESC", "Back")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    # ---- tag team partner picker (2v2 exhibition) -------------------------------------------
+    def draw_tag_partners(self, surf, t, cursor, p1_pick, cpu_pick, p1_partner_pick, tag_step, mouse_pos=(-1, -1)):
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 152)
+        UI.header(surf, "TAG TEAM SETUP", "CHOOSE TAG TEAM PARTNERS  \u2022  2v2")
+        self._draw_exhibition_toolbar(surf, 2, mouse_pos=mouse_pos)
+        ids = [e["id"] for e in self.legends]
+        t1a = ids[p1_pick]
+        t1b = ids[p1_partner_pick] if tag_step == 1 else ids[cursor]
+        t2a = ids[cpu_pick]
+        t2b = ids[cursor] if tag_step == 1 else None
+
+        for side, members, x, label, col in (
+            (0, (t1a, t1b), 255, "TEAM 1  (P1)", UI.BLUE),
+            (1, (t2a, t2b), 1025, "TEAM 2  (CPU)", UI.RED),
+        ):
+            box = pg.Rect(0, 0, 420, 290)
+            box.midtop = (x, 84)
+            active = (tag_step == 0 and side == 0) or (tag_step == 1 and side == 1)
+            UI.panel(surf, box, alpha=156, radius=12, edge=UI.GOLD if active else UI.CARD_EDGE, top_rule=col)
+            UI.tag(surf, box.left + 14, box.top + 20, label, col, 14)
+            for m_i, lid in enumerate(members):
+                mx = box.left + (112 if m_i == 0 else 308)
+                if lid is not None:
+                    hero = self._hero(lid, 246)
+                    if hero is not None:
+                        surf.blit(hero, hero.get_rect(midbottom=(mx, box.bottom - 4)))
+                else:
+                    UI.text(surf, mx, box.centery, "?", 108, (60, 76, 130), "ExtraBold", anchor="center")
+            nm_a = self._name(members[0])[0]
+            nm_b = self._name(members[1])[0] if members[1] is not None else "PICK PARTNER"
+            UI.text(surf, box.centerx, box.bottom + 8, f"{nm_a}  &  {nm_b}", 20,
+                    UI.WHITE if members[1] is not None else UI.GOLD, "ExtraBold", anchor="midtop")
+            UI.text(surf, box.centerx, box.bottom + 36, "PRESS E NEAR OWN CORNER TO TAG", 13,
+                    UI.MUTED, "SemiBold", anchor="midtop", shadow=False)
+
+        UI.text(surf, 640, 210, "VS", 74, UI.GOLD, "ExtraBold", anchor="center")
+        prompt = "PICK YOUR TAG PARTNER" if tag_step == 0 else "PICK CPU TAG PARTNER"
+        UI.text(surf, 640, 276, prompt, 18, UI.INK, "ExtraBold", anchor="center")
+        taken = {p1_pick, cpu_pick} | ({p1_partner_pick} if tag_step == 1 else set())
+        self._draw_roster_strip(surf, t, cursor, p1_pick=p1_pick, step=tag_step, taken=taken)
+        UI.hint_bar(surf, [("ENTER", "Confirm Partner"), ("ARROWS", "Choose"), ("ESC", "Back")])
+
+    # ---- ring select (pre-match: WWF / WCW / nWo / ECW / TNA / AEW with live 3D preview) ----
+    def draw_ring(self, surf, t, ring_cursor, p1_id, cpu_id, mode_label="REGULAR MATCH",
+                  header_title="SELECT RING", header_sub="STEP 3 OF 3  \u2022  CHOOSE PROMOTION RING",
+                  mouse_pos=(-1, -1)):
+        from render3d.ring_themes import RING_THEMES
+        from ui_mouse import draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        # Light veil so the live 3D rotating ring behind the menu stays crisp and clearly visible!
+        UI.veil(surf, 68)
+        UI.header(surf, header_title, header_sub)
+        if header_title == "EXHIBITION SETUP":
+            self._draw_exhibition_toolbar(surf, 3, mouse_pos=mouse_pos)
+
+        active = RING_THEMES[ring_cursor % len(RING_THEMES)]
+        # Top compact matchup + active ring chip
+        top_bar = pg.Rect(240, 72, 800, 50)
+        UI.panel(surf, top_bar, alpha=214, radius=10, edge=active["accent"], top_rule=active["accent"])
+        a, b = self._name(p1_id)[0], self._name(cpu_id)[0]
+        UI.text(surf, top_bar.left + 18, top_bar.centery, f"{a}  VS  {b}", 22, UI.WHITE, "ExtraBold", anchor="midleft")
+        UI.tag(surf, top_bar.right - 14, top_bar.centery, f"{active['name']}  •  {mode_label}",
+               active["secondary"] if sum(active["secondary"]) > 180 else (42, 58, 110), 13, anchor="midright")
+
+        # Bottom row: 6 crisp promotion ring cards (WWF, WCW, nWo, ECW, TNA, AEW)
+        n = len(RING_THEMES)
+        gap = 12
+        cw = (1216 - (n - 1) * gap) // n
+        ch = 168
+        x0 = 640 - (n * cw + (n - 1) * gap) // 2
+        y0 = 492
+        for i, theme in enumerate(RING_THEMES):
+            sel = (i == ring_cursor) or pg.Rect(x0 + i * (cw + gap), y0, cw, ch).collidepoint(mouse_pos)
+            acc = theme["accent"]
+            rect = UI.card(surf, pg.Rect(x0 + i * (cw + gap), y0, cw, ch), selected=sel, t=t,
+                           alpha=236 if sel else 212, sel_col=acc)
+            self.hits.add(rect, "ex_pick_ring", i, priority=2, tooltip=f"Click to launch in {theme['name']} Ring")
+            well = pg.Rect(rect.left + 8, rect.top + 8, rect.w - 16, 102)
+            bg_col = theme["apron_bg"]
+            pg.draw.rect(surf, bg_col, well, border_radius=7)
+            # Subtle bottom canvas color swatch bar inside the well
+            pg.draw.rect(surf, theme["mat_color"],
+                         pg.Rect(well.left, well.bottom - 7, well.w, 7),
+                         border_bottom_left_radius=7, border_bottom_right_radius=7)
+            pg.draw.rect(surf, acc if sel else (68, 86, 130), well, 1, border_radius=7)
+            logo = self._ring_logo(theme["id"], (well.w - 16, well.h - 20))
+            if logo is not None:
+                surf.blit(logo, logo.get_rect(center=(well.centerx, well.centery - 3)))
+            UI.text(surf, rect.centerx, well.bottom + 18, theme["name"], 19,
+                    acc if sel else UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, rect.centerx, well.bottom + 40, theme["subtitle"], 12,
+                    UI.INK if sel else UI.MUTED, "SemiBold", anchor="center", shadow=False)
+
+        UI.hint_bar(surf, [("CLICK / ENTER", "Start Match"), ("LEFT/RIGHT", "Preview Ring"), ("ESC", "Back")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    # ---- federation mode: booker command center & match slot editor -------------------------
+    def _short_card_label(self, lid: str, full_name: str) -> str:
+        custom = {
+            "hogan": "HOGAN", "undertaker": "TAKER", "vader": "VADER", "bambam": "BAM BAM",
+            "bundy": "BUNDY", "bret": "BRET HART", "owen": "OWEN HART", "perfect": "PERFECT",
+            "rude": "RICK RUDE", "warrior": "WARRIOR", "bossman": "BOSS MAN", "mountie": "MOUNTIE",
+            "hawk": "HAWK", "animal": "ANIMAL", "ax": "DEM. AX", "smash": "DEM. SMASH",
+            "brutus": "BRUTUS", "duggan": "DUGGAN", "tito": "TITO", "dibiase": "DIBIASE",
+            "honky": "HONKY TONK", "hbk": "HBK", "jannetty": "JANNETTY", "macho": "MACHO MAN",
+            "razor": "RAZOR", "danroman": "DAN ROMAN", "anvil": "NEIDHART", "irs": "I.R.S.",
+        }
+        if lid in custom:
+            return custom[lid]
+        parts = str(full_name).upper().split()
+        return (parts[-1] if parts else lid.upper())[:10]
+
+    def _draw_fed_portrait_picker(
+        self,
+        surf,
+        pg,
+        UI,
+        box,
+        assigned: dict[str, str],
+        action_name: str,
+        mouse_pos: tuple[int, int],
+        priority: int = 12,
+    ) -> None:
+        """Render a clickable 2-row 24-legend portrait grid inside a Booker modal."""
+        n = len(self.legends)
+        cols = max(8, (n + 1) // 2)
+        gap_x, gap_y = 6, 8
+        cw = min(92, (box.w - (cols - 1) * gap_x) // max(1, cols))
+        ch = min(118, (box.h - gap_y) // 2)
+        total_w = cols * cw + (cols - 1) * gap_x
+        x0 = box.centerx - total_w // 2
+        y0 = box.top
+        for i, ent in enumerate(self.legends):
+            row = i // cols
+            col = i % cols
+            lid = ent["id"]
+            cr = pg.Rect(x0 + col * (cw + gap_x), y0 + row * (ch + gap_y), cw, ch)
+            hov = cr.collidepoint(mouse_pos)
+            badge = assigned.get(lid)
+            bg = (36, 54, 114, 240) if hov else ((28, 44, 86, 224) if badge else (16, 24, 52, 210))
+            ec = UI.GOLD if (hov or badge) else (62, 78, 126)
+            pg.draw.rect(surf, bg, cr, border_radius=7)
+            pg.draw.rect(surf, ec, cr, 2 if (hov or badge) else 1, border_radius=7)
+            pic = pg.Rect(cr.left + 4, cr.top + 4, cr.w - 8, cr.h - 26)
+            sh = self._card_scaled(lid, pic.size)
+            if sh is not None:
+                surf.blit(sh, pic)
+            if badge:
+                UI.tag(surf, cr.right - 3, cr.top + 11, badge, (196, 140, 22), 10, anchor="midright")
+            from ratings import get_ratings as _gr
+            ovr_v = _gr(lid).ovr
+            UI.tag(surf, cr.left + 3, cr.top + 11, str(ovr_v), (34, 52, 92), 9)
+            short_nm = self._short_card_label(lid, ent["name"])
+            UI.text(surf, cr.centerx, cr.bottom - 11, short_nm, 10,
+                    UI.GOLD if (hov or badge) else UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+            self.hits.add(cr, action_name, lid, priority=priority, tooltip=f"Click to assign {ent['name']}  (OVR {ovr_v})")
+
+    def draw_fed_hub(
+        self,
+        surf,
+        t,
+        fed_state,
+        slot_cursor: int,
+        toast: str = "",
+        tab: int = 0,
+        mouse_pos: tuple[int, int] = (-1, -1),
+        roster_subtab: int = 0,
+        sel_lid: str = "hogan",
+        almanac_month: int = 1,
+        fed_store=None,
+        settings_focus: str = "",
+        wizard_draft: dict | None = None,
+    ):
+        import federation3d as FED
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 174)
+        UI.header(surf, "FEDERATION MODE  •  BOOKER DESK", fed_state.date_label())
+
+        # ---- Top Navigation Bar (6 Mouse-Clickable Tabs + Global Booker Toolbar) ----
+        nav_y, nav_h = 64, 30
+        n_riv = len(fed_state.active_rivalries())
+        tabs = [
+            (0, "1. CARD", 88),
+            (1, f"2. FEUDS ({n_riv})", 116),
+            (2, "3. ROSTER", 98),
+            (3, "4. TITLES", 94),
+            (4, "5. CALENDAR", 112),
+            (5, "6. SETTINGS", 112),
+        ]
+        tx = 30
+        for tidx, tlbl, tw in tabs:
+            tr = pg.Rect(tx, nav_y, tw, nav_h)
+            hov = tr.collidepoint(mouse_pos)
+            draw_pill_button(
+                surf, pg, UI, tr, tlbl, hovered=hov, active=(tab == tidx),
+                accent=(184, 132, 20) if tab == tidx else (48, 86, 168), text_size=11, radius=7,
+            )
+            self.hits.add(tr, "fed_tab", tidx, priority=2, tooltip=f"Switch to {tlbl}")
+            tx += tw + 5
+
+        # Right-side global actions (including Claude CLI AI Booker!)
+        any_played = any(m.played for m in fed_state.card)
+        all_done = fed_state.card_complete()
+        toolbar = [
+            ("CLAUDE AI", "fed_claude", 106, (134, 58, 198), False, "Open Claude CLI AI Head Booker (C) — book cards & rivalries via prompts"),
+            ("AUTO-BOOK", "fed_autobook", 96, (48, 86, 168), any_played, "Re-roll unplayed card with Rivalries"),
+            ("SIM ALL", "fed_sim_all", 82, (168, 92, 34), all_done, "Quick-sim all remaining matches on tonight's show"),
+            ("NEW FED", "fed_new", 84, (156, 42, 48), False, "Start a brand-new Year 1 Federation"),
+            ("MAIN MENU", "fed_back", 96, (56, 68, 102), False, "Save & return to Main Title Menu"),
+        ]
+        bx = 1250
+        for lbl, act, bw, col, dis, tip in reversed(toolbar):
+            bx -= bw
+            br = pg.Rect(bx, nav_y, bw, nav_h)
+            hov = br.collidepoint(mouse_pos) and not dis
+            draw_pill_button(surf, pg, UI, br, lbl, hovered=hov, accent=col, disabled=dis, text_size=11, radius=6)
+            if not dis:
+                self.hits.add(br, act, None, priority=2, tooltip=tip)
+            bx -= 6
+
+        if tab == 1:
+            self._draw_fed_rivalries_tab(surf, t, fed_state, mouse_pos, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+        if tab == 2:
+            self._draw_fed_roster_tab(surf, t, fed_state, mouse_pos, roster_subtab, sel_lid, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+        if tab == 3:
+            self._draw_fed_titles_tab(surf, t, fed_state, mouse_pos, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+        if tab == 4:
+            self._draw_fed_almanac_tab(surf, t, fed_state, mouse_pos, almanac_month, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+        if tab == 5:
+            self._draw_fed_settings_tab(surf, t, fed_state, mouse_pos, fed_store, settings_focus, wizard_draft, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+
+        # ---- TAB 0: TONIGHT'S CARD  (left: running order  •  right: editor for the selected match) ----
+        card_n = len(fed_state.card)
+        is_ppv = fed_state.is_ppv
+        ppv_info = fed_state.current_ppv()
+        lx, lw = 30, 372
+        kind_col = (184, 132, 20) if is_ppv else UI.BLUE
+        UI.text(surf, lx, 104, ("SATURDAY PAY-PER-VIEW" if is_ppv else "MONDAY WEEKLY SHOW") + f"  •  {card_n} MATCHES",
+                11, kind_col, "ExtraBold", shadow=False)
+        show_nm = fed_state.show_name()
+        spx = 26
+        while spx > 14 and UI.text_w(show_nm, spx, "ExtraBold") > lw:
+            spx -= 1
+        UI.text(surf, lx, 120, show_nm, spx, UI.GOLD if is_ppv else UI.WHITE, "ExtraBold")
+        played_n = sum(1 for m in fed_state.card if m.played)
+        sub_line = f"{played_n} OF {card_n} PLAYED  •  " + (ppv_info["tagline"] if is_ppv else f"NEXT PPV: {ppv_info['name']}")
+        while len(sub_line) > 8 and UI.text_w(sub_line, 11, "SemiBold") > lw:
+            sub_line = sub_line[:-2]
+        UI.text(surf, lx, 154, sub_line, 11, UI.INK, "SemiBold", shadow=False)
+
+        def _matchup(bm):
+            if bm.mode == "rumble":
+                return f"ROYAL RUMBLE  •  {self._name(bm.p1)[0]}"
+            if bm.mode == "tag":
+                return (f"{self._name(bm.p1)[0]} & {self._name(bm.p1_partner or bm.p1)[0]}  VS  "
+                        f"{self._name(bm.p2)[0]} & {self._name(bm.p2_partner or bm.p2)[0]}")
+            return f"{self._name(bm.p1)[0]}  VS  {self._name(bm.p2)[0]}"
+
+        item_h, gap_i = 66, 6
+        y_i = 176
+        for idx, bm in enumerate(fed_state.card):
+            r_i = pg.Rect(lx, y_i, lw, item_h)
+            sel = idx == slot_cursor
+            hov = r_i.collidepoint(mouse_pos)
+            riv = fed_state.find_rivalry_for_match(bm)
+            hot = bool(bm.title_id or bm.mode == "rumble" or (riv and riv.heat >= 70))
+            rect = UI.card(surf, r_i, selected=sel, t=t, alpha=226 if (sel or hov) else (150 if bm.played else 196),
+                           accent=UI.WHITE if hov and not sel else UI.CARD_EDGE, sel_col=UI.GOLD if hot else UI.BLUE)
+            self.hits.add(rect, "fed_select_slot", idx, priority=1, tooltip="Select match  (right-click: swap sides)")
+            UI.text(surf, rect.left + 22, rect.centery, str(idx + 1), 24,
+                    UI.GOLD if sel else (UI.GREEN if bm.played else UI.MUTED), "ExtraBold", anchor="center")
+            tx = rect.left + 44
+            mw_txt = rect.right - tx - 10
+            line1 = _matchup(bm)
+            px1 = 15
+            while px1 > 10 and UI.text_w(line1, px1, "ExtraBold") > mw_txt:
+                px1 -= 1
+            UI.text(surf, tx, rect.top + 22, line1, px1, (UI.INK if bm.played else UI.WHITE), "ExtraBold",
+                    anchor="midleft", shadow=False)
+            if bm.played:
+                line2 = f"RESULT  •  {bm.stars:.2f} / 5" + ("  •  NEW CHAMPION" if bm.title_changed else "")
+                col2 = UI.GOLD if bm.title_changed else UI.GREEN
+            else:
+                bits = [bm.label, FED.MODE_LABELS.get(bm.mode, bm.mode.upper())]
+                if bm.title_id in FED.TITLE_DEFS:
+                    bits.append(FED.TITLE_DEFS[bm.title_id]["short"].replace(" TITLES", "").replace(" TITLE", "") + " TITLE")
+                if riv is not None:
+                    bits.append(f"FEUD {riv.heat}")
+                line2 = "  •  ".join(bits)
+                col2 = (248, 198, 92) if hot else UI.MUTED
+            while len(line2) > 8 and UI.text_w(line2, 11, "ExtraBold") > mw_txt:
+                line2 = line2[:-2]
+            UI.text(surf, tx, rect.top + 44, line2, 11, col2, "ExtraBold", anchor="midleft", shadow=False)
+            y_i += item_h + gap_i
+
+        if all_done:
+            adv_r = pg.Rect(lx, y_i + 4, lw, 60)
+            adv_sel = (slot_cursor == card_n) or adv_r.collidepoint(mouse_pos)
+            adv_card = UI.card(surf, adv_r, selected=adv_sel, t=t, sel_col=UI.GOLD)
+            UI.text(surf, adv_card.centerx, adv_card.top + 20, "FINISH SHOW  ->  ADVANCE CALENDAR", 15,
+                    UI.GOLD if adv_sel else UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, adv_card.centerx, adv_card.top + 42, f"SHOW RATING {fed_state.show_avg_stars():.2f} / 5", 11,
+                    UI.INK, "SemiBold", anchor="center", shadow=False)
+            self.hits.add(adv_card, "fed_advance", None, priority=3, tooltip="Archive show & advance calendar")
+            y_i += 68
+        if fed_state.news_feed and y_i < 600:
+            UI.text(surf, lx, max(y_i + 10, 600), "LATEST", 10, UI.GOLD, "ExtraBold", shadow=False)
+            news = fed_state.news_feed[0]
+            while len(news) > 8 and UI.text_w(news, 11, "SemiBold") > lw:
+                news = news[:-2]
+            UI.text(surf, lx, max(y_i + 10, 600) + 16, news, 11, UI.INK, "SemiBold", shadow=False)
+
+        # ---- Right: editor for the selected match ----
+        box = pg.Rect(418, 102, 832, 566)
+        UI.panel(surf, box, alpha=214, radius=12, edge=UI.CARD_EDGE, top_rule=UI.GOLD)
+        if not (0 <= slot_cursor < card_n):
+            UI.text(surf, box.centerx, box.centery - 30, "TONIGHT'S CARD IS COMPLETE", 26, UI.GOLD, "ExtraBold", anchor="center")
+            UI.text(surf, box.centerx, box.centery + 6, f"SHOW RATING {fed_state.show_avg_stars():.2f} / 5", 16,
+                    UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, box.centerx, box.centery + 36, "PRESS ENTER OR CLICK 'FINISH SHOW' TO ADVANCE THE CALENDAR", 12,
+                    UI.MUTED, "SemiBold", anchor="center", shadow=False)
+        else:
+            bm = fed_state.card[slot_cursor]
+            riv = fed_state.find_rivalry_for_match(bm)
+            UI.text(surf, box.left + 20, box.top + 16, f"MATCH {slot_cursor + 1}  •  {bm.label}", 20, UI.WHITE, "ExtraBold")
+            chip_x = box.right - 16
+            if riv is not None:
+                rcol = (196, 36, 46) if riv.heat >= 70 else ((204, 114, 24) if riv.heat >= 35 else (42, 112, 186))
+                chip_x = UI.tag(surf, chip_x, box.top + 30, f"{riv.intensity_label()} • HEAT {riv.heat}", rcol, 11, anchor="midright").left - 8
+            if bm.title_id in FED.TITLE_DEFS:
+                UI.tag(surf, chip_x, box.top + 30, FED.TITLE_DEFS[bm.title_id]["short"], (196, 140, 22), 11, anchor="midright")
+
+            # Face-off
+            fy = box.top + 56
+            can_edit = not bm.played
+
+            def _side(lid, partner, field, pfield, left):
+                pic = pg.Rect(0, fy, 112, 150)
+                if left:
+                    pic.left = box.left + 20
+                else:
+                    pic.right = box.right - 20
+                sh = self._card_scaled(lid, pic.size)
+                if sh is not None:
+                    surf.blit(sh, pic)
+                pg.draw.rect(surf, (6, 10, 24), pic, 1)
+                ax = pic.right + 14 if left else pic.left - 14
+                anc = "topleft" if left else "topright"
+                nm = self._name(lid)[0]
+                npx = 22
+                while npx > 12 and UI.text_w(nm, npx, "ExtraBold") > 240:
+                    npx -= 1
+                UI.text(surf, ax, fy + 4, nm, npx, UI.WHITE, "ExtraBold", anchor=anc)
+                w_r, l_r = fed_state.record_for(lid)
+                info = f"{fed_state.alignment_for(lid)}  •  {w_r}-{l_r}"
+                UI.text(surf, ax, fy + 34, info, 12, UI.MUTED, "SemiBold", anchor=anc, shadow=False)
+                by = fy + 58
+                if partner is not None:
+                    UI.text(surf, ax, fy + 54, "& " + self._name(partner)[0], 15, UI.INK, "ExtraBold", anchor=anc, shadow=False)
+                    by = fy + 80
+                if can_edit:
+                    btns = [(field, "CHANGE")] + ([(pfield, "CHANGE PARTNER")] if partner is not None else [])
+                    for bi, (fld, blbl) in enumerate(btns):
+                        bw = UI.text_w(blbl, 11, "ExtraBold") + 26
+                        br = pg.Rect(0, by + bi * 36, bw, 30)
+                        if left:
+                            br.left = ax
+                        else:
+                            br.right = ax
+                        draw_pill_button(surf, pg, UI, br, blbl, hovered=br.collidepoint(mouse_pos),
+                                         accent=(48, 86, 168), text_size=11, radius=6)
+                        self.hits.add(br, "fed_change_wrestler", fld, priority=3, tooltip="Pick from the roster")
+
+            if bm.mode == "rumble":
+                _side(bm.p1, None, "p1", None, True)
+                UI.text(surf, box.right - 24, fy + 40, "20-MAN ROYAL RUMBLE", 24, UI.GOLD, "ExtraBold", anchor="topright")
+                UI.text(surf, box.right - 24, fy + 74, "WINNER EARNS A WRESTLEMANIA TITLE SHOT", 12, UI.INK, "SemiBold",
+                        anchor="topright", shadow=False)
+            else:
+                is_tag = bm.mode == "tag"
+                _side(bm.p1, (bm.p1_partner or bm.p1) if is_tag else None, "p1", "p1_partner", True)
+                _side(bm.p2, (bm.p2_partner or bm.p2) if is_tag else None, "p2", "p2_partner", False)
+                UI.text(surf, box.centerx, fy + 75, "VS", 40, UI.GOLD, "ExtraBold", anchor="center")
+
+            ry = fy + 172
+            pg.draw.line(surf, (52, 70, 116), (box.left + 20, ry - 10), (box.right - 20, ry - 10), 1)
+            if bm.played:
+                UI.text(surf, box.centerx, ry + 40, "RESULT", 12, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+                summ = bm.summary or "MATCH COMPLETE"
+                spx2 = 20
+                while spx2 > 11 and UI.text_w(summ, spx2, "ExtraBold") > box.w - 60:
+                    spx2 -= 1
+                UI.text(surf, box.centerx, ry + 70, summ, spx2, UI.WHITE, "ExtraBold", anchor="center")
+                UI.text(surf, box.centerx, ry + 104, f"{bm.stars:.2f} / 5 STARS" + ("   •   TITLE CHANGE!" if bm.title_changed else ""),
+                        16, UI.GOLD if bm.title_changed else UI.GREEN, "ExtraBold", anchor="center")
+            else:
+                short_mode = {"singles": "SINGLES", "tag": "TAG TEAM", "cage": "STEEL CAGE", "hiac": "HELL IN A CELL",
+                              "lms": "LAST MAN STANDING", "fca": "FALLS ANYWHERE", "tables": "TABLES", "rumble": "RUMBLE"}
+                if bm.mode == "tag":
+                    title_opts = ((None, "NONE"), ("tag", "WORLD TAG TITLES"))
+                    can_title = True
+                else:
+                    title_opts = ((None, "NONE"), ("world", "WORLD"), ("ic", "INTERCONTINENTAL"))
+                    can_title = bm.mode in FED.SINGLES_TITLE_MODES
+                rows = [
+                    ("MATCH TYPE", "edit_mode", [(m, short_mode.get(m, FED.MODE_LABELS.get(m, m.upper()))) for m in FED.BOOKABLE_MODES], bm.mode, True),
+                    ("TITLE", "edit_title", list(title_opts), bm.title_id if can_title else "__none__", can_title),
+                    ("BEFORE BELL", "edit_pre_angle", [(a, FED.PRE_ANGLE_LABELS[a]) for a in FED.PRE_ANGLES], bm.pre_angle, True),
+                    ("AFTER MATCH", "edit_post_angle", [(a, FED.POST_ANGLE_LABELS[a]) for a in FED.POST_ANGLES], bm.post_angle, True),
+                ]
+                cy_r = ry
+                for rlbl, ract, opts, cur, enabled in rows:
+                    UI.text(surf, box.left + 20, cy_r + 15, rlbl, 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+                    ox = box.left + 150
+                    for okey, olbl in opts:
+                        ow = max(64, UI.text_w(olbl, 11, "ExtraBold") + 24)
+                        if ox + ow > box.right - 20:
+                            ox = box.left + 150
+                            cy_r += 36
+                        orr = pg.Rect(ox, cy_r, ow, 30)
+                        is_on = enabled and cur == okey
+                        draw_pill_button(surf, pg, UI, orr, olbl, hovered=orr.collidepoint(mouse_pos) and enabled,
+                                         active=is_on, accent=(184, 132, 20) if is_on else (48, 86, 168),
+                                         disabled=not enabled, text_size=11, radius=6)
+                        if enabled:
+                            self.hits.add(orr, ract, okey, priority=3)
+                        ox += ow + 6
+                    cy_r += 44
+
+                ay = box.bottom - 52
+                acts = [("PLAY MATCH >", "fed_play1", 140, (46, 138, 76), "Play as Side 1  (Enter)"),
+                        ("PLAY SIDE 2", "fed_play2", 112, (42, 104, 196), "Play as Side 2  (P)"),
+                        ("WATCH", "fed_watch", 84, (36, 128, 138), "Watch CPU vs CPU  (W)"),
+                        ("QUICK SIM", "fed_sim", 104, (164, 96, 36), "Instant simulation  (S)")]
+                ax_r = box.right - 20
+                for albl, aact, aw, acol, atip in acts:
+                    if bm.mode == "rumble" and aact == "fed_play2":
+                        continue
+                    ar = pg.Rect(ax_r - aw, ay, aw, 36)
+                    draw_pill_button(surf, pg, UI, ar, albl, hovered=ar.collidepoint(mouse_pos), accent=acol, text_size=12, radius=7)
+                    self.hits.add(ar, aact, slot_cursor, priority=3, tooltip=atip)
+                    ax_r -= aw + 8
+                if bm.mode != "rumble":
+                    sr = pg.Rect(box.left + 20, ay, 124, 36)
+                    draw_pill_button(surf, pg, UI, sr, "SWAP SIDES", hovered=sr.collidepoint(mouse_pos),
+                                     accent=(74, 86, 134), text_size=12, radius=7)
+                    self.hits.add(sr, "edit_swap", None, priority=3, tooltip="Swap Side 1 <-> Side 2")
+
+        if toast:
+            tr = pg.Rect(box.left + 16, box.bottom - 96, box.w - 32, 32)
+            UI.panel(surf, tr, alpha=236, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("UP / DOWN", "Select Match"), ("LEFT / RIGHT", "Match Type"), ("ENTER", "Play"),
+            ("S", "Quick-Sim"), ("1 - 6", "Tabs"), ("C", "Claude AI Booker"),
+        ])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def _draw_fed_rivalries_tab(self, surf, t, fed_state, mouse_pos: tuple[int, int], toast: str = "") -> None:
+        import federation3d as FED
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        rivs = fed_state.active_rivalries()
+
+        # Header strip for Rivalries Desk
+        top_r = pg.Rect(30, 102, 1220, 40)
+        UI.panel(surf, top_r, alpha=210, radius=8, edge=UI.RED, top_rule=UI.RED)
+        UI.text(surf, top_r.left + 14, top_r.centery,
+                f"ACTIVE RIVALRIES ({len(rivs)} / {FED.MAX_ACTIVE_RIVALRIES})   •   HIGH HEAT BOOSTS MATCH STARS, CROWD ROAR & PPV GIMMICKS",
+                13, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+        new_r = pg.Rect(top_r.right - 166, top_r.top + 6, 154, 28)
+        can_add = len(rivs) < FED.MAX_ACTIVE_RIVALRIES
+        draw_pill_button(surf, pg, UI, new_r, "+ NEW RIVALRY", hovered=new_r.collidepoint(mouse_pos) and can_add,
+                         accent=(196, 44, 52), disabled=not can_add, text_size=12, radius=6)
+        if can_add:
+            self.hits.add(new_r, "fed_new_rivalry", None, priority=3, tooltip="Create a Singles or Tag Team feud")
+
+        # 2-column x 3-row Active Rivalry Cards
+        if not rivs:
+            empty_r = pg.Rect(30, 154, 1220, 396)
+            UI.panel(surf, empty_r, alpha=190, radius=10, edge=UI.CARD_EDGE)
+            UI.text(surf, empty_r.centerx, empty_r.centery - 14, "NO ACTIVE RIVALRIES BOOKED", 24, UI.MUTED, "ExtraBold", anchor="center")
+            UI.text(surf, empty_r.centerx, empty_r.centery + 18, "Click '+ NEW RIVALRY' above to ignite a Singles or Tag Team feud!", 15, UI.INK, "SemiBold", anchor="center")
+        else:
+            cw, ch, gx, gy = 602, 130, 16, 10
+            for ri, riv in enumerate(rivs[:6]):
+                row, col = ri // 2, ri % 2
+                cr = pg.Rect(30 + col * (cw + gx), 150 + row * (ch + gy), cw, ch)
+                hov = cr.collidepoint(mouse_pos)
+                rcol = (204, 38, 48) if riv.heat >= 70 else ((210, 124, 26) if riv.heat >= 35 else (44, 118, 198))
+                UI.panel(surf, cr, alpha=224 if hov else 206, radius=10, edge=UI.GOLD if hov else rcol, top_rule=rcol)
+
+                # Portraits (1 each for singles, 2 mini portraits each for tag!)
+                def _draw_side_pics(lids: list[str], x_start: int, y_top: int):
+                    if len(lids) >= 2:
+                        for si, lid in enumerate(lids[:2]):
+                            pr = pg.Rect(x_start + si * 34, y_top, 32, 46)
+                            sh = self._card_scaled(lid, pr.size)
+                            if sh is not None:
+                                surf.blit(sh, pr)
+                            pg.draw.rect(surf, (12, 18, 36), pr, 1)
+                    elif lids:
+                        pr = pg.Rect(x_start, y_top, 44, 56)
+                        sh = self._card_scaled(lids[0], pr.size)
+                        if sh is not None:
+                            surf.blit(sh, pr)
+                        pg.draw.rect(surf, (12, 18, 36), pr, 1)
+
+                _draw_side_pics(riv.side_a, cr.left + 12, cr.top + 30)
+                _draw_side_pics(riv.side_b, cr.right - (80 if len(riv.side_b) >= 2 else 56), cr.top + 30)
+
+                # Top metadata row
+                UI.tag(surf, cr.left + 12, cr.top + 15, f"{riv.intensity_label()}  •  HEAT {riv.heat}", rcol, 10)
+                ppv_tgt = FED.PPV_CALENDAR[(riv.target_ppv_month - 1) % 12]["name"]
+                UI.tag(surf, cr.right - 12, cr.top + 15, f"BLOWOFF: M{riv.target_ppv_month:02d} {ppv_tgt[:14]}",
+                       (42, 56, 98), 10, anchor="midright")
+                if riv.title_id in FED.TITLE_DEFS:
+                    UI.tag(surf, cr.centerx, cr.top + 15, FED.TITLE_DEFS[riv.title_id]["short"], (184, 132, 20), 10, anchor="center")
+
+                # Names + Heat bar + Latest Beat
+                if riv.kind == "tag":
+                    sa_lbl = " & ".join(self._short_card_label(x, self._name(x)[0]) for x in riv.side_a)
+                    sb_lbl = " & ".join(self._short_card_label(x, self._name(x)[0]) for x in riv.side_b)
+                    riv_title = f"{sa_lbl}  VS  {sb_lbl}"
+                else:
+                    riv_title = riv.label()
+                UI.text(surf, cr.centerx, cr.top + 42, riv_title, 15 if riv.kind == "singles" else 14,
+                        UI.WHITE, "ExtraBold", anchor="center")
+                hbar = pg.Rect(cr.centerx - 126, cr.top + 56, 252, 10)
+                UI.pill_bar(surf, hbar, max(0.05, riv.heat / 100.0), rcol, glow=(riv.heat >= 70))
+                beat = riv.beats[-1] if riv.beats else "FEUD ACTIVE"
+                if len(beat) > 64:
+                    beat = beat[:61] + "..."
+                UI.text(surf, cr.centerx, cr.top + 79, beat, 10, UI.INK, "SemiBold", anchor="center", shadow=False)
+
+                # Bottom Action Pills
+                ay = cr.bottom - 30
+                b1 = pg.Rect(cr.left + 14, ay, 148, 24)
+                b2 = pg.Rect(b1.right + 8, ay, 138, 24)
+                b3 = pg.Rect(cr.right - 118, ay, 104, 24)
+                has_open = any(not m.played for m in fed_state.card)
+                draw_pill_button(surf, pg, UI, b1, "BOOK ON TONIGHT'S CARD", hovered=b1.collidepoint(mouse_pos) and has_open,
+                                 accent=(46, 138, 76), disabled=not has_open, text_size=10, radius=5)
+                draw_pill_button(surf, pg, UI, b2, "+10 PROMO HEAT", hovered=b2.collidepoint(mouse_pos) and riv.heat < 100,
+                                 accent=(196, 118, 24), disabled=(riv.heat >= 100), text_size=10, radius=5)
+                draw_pill_button(surf, pg, UI, b3, "END FEUD", hovered=b3.collidepoint(mouse_pos),
+                                 accent=(146, 42, 48), text_size=10, radius=5)
+                if has_open:
+                    self.hits.add(b1, "fed_book_rivalry", riv.rivalry_id, priority=3, tooltip="Book this feud into next open match slot")
+                if riv.heat < 100:
+                    self.hits.add(b2, "fed_promo_rivalry", riv.rivalry_id, priority=3, tooltip="Cut a heated promo (+10 Heat)")
+                self.hits.add(b3, "fed_end_rivalry", riv.rivalry_id, priority=3, tooltip="Conclude & archive this rivalry")
+
+        # Bottom News Wire Strip
+        wire_r = pg.Rect(30, 574, 1220, 92)
+        UI.panel(surf, wire_r, alpha=208, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, wire_r.left + 14, wire_r.top + 8, "FEDERATION WIRE  •  RECENT STORYLINE & TITLE HEADLINES", 12, UI.GOLD, "ExtraBold", shadow=False)
+        for ni, line in enumerate(fed_state.news_feed[:3]):
+            UI.text(surf, wire_r.left + 14, wire_r.top + 28 + ni * 20, line[:120], 12, UI.INK, "SemiBold", shadow=False)
+
+        if toast:
+            tr = pg.Rect(360, 536, 560, 32)
+            UI.panel(surf, tr, alpha=238, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("MOUSE CLICK", "Book Feuds / Boost Heat / Create Rivalry"), ("1 - 4", "Switch Tabs"),
+            ("R", "New Rivalry"), ("ESC", "Main Menu"),
+        ])
+
+    def _draw_fed_roster_tab(
+        self,
+        surf,
+        t,
+        fed_state,
+        mouse_pos: tuple[int, int],
+        roster_subtab: int = 0,
+        sel_lid: str = "hogan",
+        toast: str = "",
+    ) -> None:
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        teams = fed_state.active_teams()
+
+        # Sub-header strip (Superstars vs Tag Teams toggle + Create Tag Team button)
+        top_r = pg.Rect(30, 102, 1220, 40)
+        UI.panel(surf, top_r, alpha=210, radius=8, edge=UI.BLUE, top_rule=UI.BLUE)
+        s0_r = pg.Rect(top_r.left + 12, top_r.top + 6, 174, 28)
+        s1_r = pg.Rect(s0_r.right + 8, top_r.top + 6, 168, 28)
+        draw_pill_button(surf, pg, UI, s0_r, f"SUPERSTARS ({len(self.legends)})",
+                         hovered=s0_r.collidepoint(mouse_pos), active=(roster_subtab == 0),
+                         accent=(184, 132, 20) if roster_subtab == 0 else (48, 86, 168), text_size=11, radius=6)
+        draw_pill_button(surf, pg, UI, s1_r, f"TAG TEAMS ({len(teams)})",
+                         hovered=s1_r.collidepoint(mouse_pos), active=(roster_subtab == 1),
+                         accent=(184, 132, 20) if roster_subtab == 1 else (48, 86, 168), text_size=11, radius=6)
+        self.hits.add(s0_r, "fed_roster_sub", 0, priority=3, tooltip="Inspect all 24 Legends, records & alignments")
+        self.hits.add(s1_r, "fed_roster_sub", 1, priority=3, tooltip="Manage iconic & custom Tag Teams")
+
+        UI.text(surf, s1_r.right + 16, top_r.centery,
+                "CLICK ANY SUPERSTAR OR TEAM TO TURN FACE/HEEL, CROWN CHAMPS OR BUILD CUSTOM 3D DUOS",
+                11, UI.INK, "SemiBold", anchor="midleft", shadow=False)
+
+        new_t_r = pg.Rect(top_r.right - 182, top_r.top + 6, 170, 28)
+        draw_pill_button(surf, pg, UI, new_t_r, "+ CREATE TAG TEAM",
+                         hovered=new_t_r.collidepoint(mouse_pos), accent=(46, 142, 76), text_size=11, radius=6)
+        self.hits.add(new_t_r, "fed_new_team", None, priority=3, tooltip="Pair any 2 Legends with a custom 3D duo entrance name")
+
+        if roster_subtab == 0:
+            # ---- SUPERSTARS SUBTAB: 6x4 Clickable Portrait Grid + Right Inspector ----
+            w_champ = fed_state.title_holder("world")
+            ic_champ = fed_state.title_holder("ic")
+            tag_pair = fed_state.titles["tag"].holder_pair() if "tag" in fed_state.titles else set()
+            valid_ids = {e["id"] for e in self.legends}
+            if sel_lid not in valid_ids and self.legends:
+                sel_lid = self.legends[0]["id"]
+
+            cols, gx, gy = 6, 8, 8
+            cw, ch = 128, 122
+            x0, y0 = 30, 150
+            for i, ent in enumerate(self.legends[:24]):
+                row, col = i // cols, i % cols
+                lid = ent["id"]
+                cr = pg.Rect(x0 + col * (cw + gx), y0 + row * (ch + gy), cw, ch)
+                hov = cr.collidepoint(mouse_pos)
+                is_sel = (lid == sel_lid)
+                al = fed_state.alignment_for(lid)
+                bg = (36, 54, 114, 240) if is_sel else ((26, 40, 86, 224) if hov else (16, 24, 52, 206))
+                ec = UI.GOLD if is_sel else (UI.WHITE if hov else (58, 74, 122))
+                pg.draw.rect(surf, bg, cr, border_radius=8)
+                pg.draw.rect(surf, ec, cr, 2 if is_sel else 1, border_radius=8)
+                pic = pg.Rect(cr.left + 6, cr.top + 5, 62, 80)
+                sh = self._card_scaled(lid, pic.size)
+                if sh is not None:
+                    surf.blit(sh, pic)
+                # Right-side mini metadata inside each portrait card
+                al_col = (34, 134, 198) if al == "FACE" else (186, 42, 52)
+                UI.tag(surf, cr.right - 5, cr.top + 14, al, al_col, 9, anchor="midright")
+                w_r, l_r = fed_state.record_for(lid)
+                UI.text(surf, cr.right - 6, cr.top + 36, f"{w_r}-{l_r}", 12, UI.WHITE, "ExtraBold", anchor="midright", shadow=False)
+                # Mini title badge if champion
+                t_badge = "WORLD" if lid == w_champ else ("IC" if lid == ic_champ else ("TAG" if lid in tag_pair else ""))
+                if t_badge:
+                    UI.tag(surf, cr.right - 5, cr.top + 60, t_badge, (196, 140, 22), 9, anchor="midright")
+                short_nm = self._short_card_label(lid, ent["name"])
+                UI.text(surf, cr.centerx, cr.bottom - 14, short_nm, 11,
+                        UI.GOLD if is_sel else UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+                self.hits.add(cr, "fed_roster_pick", lid, priority=3, tooltip=f"Inspect {ent['name']}")
+
+            # Right-hand Superstar Inspector
+            insp = pg.Rect(850, 150, 400, 512)
+            sel_al = fed_state.alignment_for(sel_lid)
+            al_edge = (52, 168, 232) if sel_al == "FACE" else (216, 56, 66)
+            UI.panel(surf, insp, alpha=224, radius=10, edge=UI.GOLD, top_rule=al_edge)
+
+            ent_s = next((e for e in self.legends if e["id"] == sel_lid), self.legends[0])
+            pic_i = pg.Rect(insp.left + 16, insp.top + 16, 108, 136)
+            pg.draw.rect(surf, (12, 18, 38), pic_i, border_radius=8)
+            sh_i = self._card_scaled(sel_lid, pic_i.size)
+            if sh_i is not None:
+                surf.blit(sh_i, pic_i)
+            pg.draw.rect(surf, UI.GOLD, pic_i, 2, border_radius=8)
+
+            ix = pic_i.right + 14
+            UI.tag(surf, ix, insp.top + 26, sel_al, (34, 134, 198) if sel_al == "FACE" else (186, 42, 52), 10)
+            w_s, l_s = fed_state.record_for(sel_lid)
+            UI.tag(surf, insp.right - 14, insp.top + 26, f"RECORD {w_s}-{l_s}", (42, 58, 104), 10, anchor="midright")
+            UI.text(surf, ix, insp.top + 44, ent_s["name"].upper(), 20, UI.WHITE, "ExtraBold")
+            nick_s = str(ent_s.get("nickname", "") or ent_s.get("ai_style", "")).upper()
+            UI.text(surf, ix, insp.top + 70, nick_s[:26], 11, UI.GOLD, "SemiBold", shadow=False)
+            fin_s = str(ent_s.get("finisher", "FINISHER")).upper()
+            UI.text(surf, ix, insp.top + 92, f"FINISHER: {fin_s[:22]}", 11, UI.INK, "Bold", shadow=False)
+            pwr = int(round(float(ent_s.get("power", 1.0)) * 82))
+            spd = int(round(float(ent_s.get("speed", 1.0)) * 82))
+            UI.text(surf, ix, insp.top + 114, f"PWR {pwr}   •   SPD {spd}", 12, UI.WHITE, "ExtraBold", shadow=False)
+
+            # Status Summary Box (Titles / Team / Rivalry)
+            stat_r = pg.Rect(insp.left + 14, pic_i.bottom + 14, insp.w - 28, 124)
+            pg.draw.rect(surf, (14, 22, 46, 210), stat_r, border_radius=8)
+            pg.draw.rect(surf, (62, 80, 128), stat_r, 1, border_radius=8)
+            belts_held = []
+            if sel_lid == w_champ:
+                belts_held.append("WORLD HEAVYWEIGHT CHAMP")
+            if sel_lid == ic_champ:
+                belts_held.append("INTERCONTINENTAL CHAMP")
+            if sel_lid in tag_pair:
+                belts_held.append("WORLD TAG TEAM CHAMP")
+            belt_line = "  &  ".join(belts_held) if belts_held else "NO CURRENT CHAMPIONSHIP"
+            tm_s = fed_state.find_team_for_member(sel_lid)
+            team_line = f"{tm_s.name} ({tm_s.wins}-{tm_s.losses})" if tm_s else "NONE  (CLICK + CREATE TAG TEAM)"
+            riv_s = next((r for r in fed_state.active_rivalries() if sel_lid in r.side_a or sel_lid in r.side_b), None)
+            riv_line = f"{riv_s.intensity_label()} ({riv_s.heat}) — {riv_s.label()[:26]}" if riv_s else "NO ACTIVE RIVALRY"
+            info_rows = [
+                ("CHAMPIONSHIPS", belt_line, UI.GOLD if belts_held else UI.MUTED),
+                ("TAG TEAM", team_line, UI.WHITE if tm_s else UI.MUTED),
+                ("ACTIVE FEUD", riv_line, (242, 122, 122) if riv_s else UI.MUTED),
+            ]
+            for ri, (kl, vl, vc) in enumerate(info_rows):
+                ry = stat_r.top + 10 + ri * 38
+                UI.text(surf, stat_r.left + 10, ry, kl, 9, UI.MUTED, "ExtraBold", shadow=False)
+                UI.text(surf, stat_r.left + 10, ry + 13, vl[:40], 12, vc, "Bold", shadow=False)
+
+            # Booker Direct Actions
+            UI.text(surf, insp.left + 16, stat_r.bottom + 12, "BOOKER CONTROLS", 11, UI.GOLD, "ExtraBold", shadow=False)
+            ay = stat_r.bottom + 32
+            bw_full = insp.w - 32
+            bw_half = (bw_full - 10) // 2
+
+            # Row 1: Turn Face / Heel
+            turn_lbl = "TURN HEEL  (FLIP ALIGNMENT)" if sel_al == "FACE" else "TURN FACE  (FLIP ALIGNMENT)"
+            turn_col = (186, 42, 52) if sel_al == "FACE" else (34, 134, 198)
+            r_turn = pg.Rect(insp.left + 16, ay, bw_full, 34)
+            draw_pill_button(surf, pg, UI, r_turn, turn_lbl, hovered=r_turn.collidepoint(mouse_pos), accent=turn_col, text_size=12, radius=6)
+            self.hits.add(r_turn, "fed_toggle_align", sel_lid, priority=3, tooltip="Flip Superstar between FACE and HEEL")
+
+            # Row 2: Set #1 Contender (World / IC)
+            ay += 44
+            r_w1 = pg.Rect(insp.left + 16, ay, bw_half, 34)
+            r_ic1 = pg.Rect(r_w1.right + 10, ay, bw_half, 34)
+            dis_w1 = (sel_lid == w_champ)
+            dis_ic1 = (sel_lid == ic_champ)
+            draw_pill_button(surf, pg, UI, r_w1, "SET WORLD #1", hovered=r_w1.collidepoint(mouse_pos) and not dis_w1,
+                             accent=(184, 132, 20), disabled=dis_w1, text_size=11, radius=6)
+            draw_pill_button(surf, pg, UI, r_ic1, "SET IC #1", hovered=r_ic1.collidepoint(mouse_pos) and not dis_ic1,
+                             accent=(48, 96, 184), disabled=dis_ic1, text_size=11, radius=6)
+            if not dis_w1:
+                self.hits.add(r_w1, "fed_set_contender", ("world", sel_lid), priority=3, tooltip="Promote to #1 World Heavyweight Contender")
+            if not dis_ic1:
+                self.hits.add(r_ic1, "fed_set_contender", ("ic", sel_lid), priority=3, tooltip="Promote to #1 Intercontinental Contender")
+
+            # Row 3: Crown Champion (World / IC)
+            ay += 44
+            r_cw = pg.Rect(insp.left + 16, ay, bw_half, 34)
+            r_cic = pg.Rect(r_cw.right + 10, ay, bw_half, 34)
+            draw_pill_button(surf, pg, UI, r_cw, "CROWN WORLD CHAMP", hovered=r_cw.collidepoint(mouse_pos) and not dis_w1,
+                             accent=(168, 118, 18), disabled=dis_w1, text_size=10, radius=6)
+            draw_pill_button(surf, pg, UI, r_cic, "CROWN IC CHAMP", hovered=r_cic.collidepoint(mouse_pos) and not dis_ic1,
+                             accent=(42, 128, 138), disabled=dis_ic1, text_size=10, radius=6)
+            if not dis_w1:
+                self.hits.add(r_cw, "fed_crown_single", ("world", sel_lid), priority=3, tooltip="Award World Heavyweight Championship by Booker Decree")
+            if not dis_ic1:
+                self.hits.add(r_cic, "fed_crown_single", ("ic", sel_lid), priority=3, tooltip="Award Intercontinental Championship by Booker Decree")
+
+            # Row 4: Start Rivalry
+            ay += 44
+            r_riv = pg.Rect(insp.left + 16, ay, bw_full, 34)
+            can_riv = len(fed_state.active_rivalries()) < 6
+            draw_pill_button(surf, pg, UI, r_riv, "START NEW RIVALRY WITH SUPERSTAR",
+                             hovered=r_riv.collidepoint(mouse_pos) and can_riv,
+                             accent=(186, 48, 56), disabled=not can_riv, text_size=11, radius=6)
+            if can_riv:
+                self.hits.add(r_riv, "fed_rival_from_roster", sel_lid, priority=3, tooltip="Open New Rivalry modal with this Superstar pre-selected")
+        else:
+            # ---- TAG TEAMS SUBTAB: 2-Column Active Teams Grid ----
+            tag_belt = fed_state.titles.get("tag")
+            champ_pair = tag_belt.holder_pair() if tag_belt is not None else set()
+            manual_tag = fed_state.manual_contenders.get("tag")
+            has_open = any(not m.played for m in fed_state.card)
+            if not teams:
+                er = pg.Rect(30, 154, 1220, 460)
+                UI.panel(surf, er, alpha=196, radius=10, edge=UI.CARD_EDGE)
+                UI.text(surf, er.centerx, er.centery - 12, "NO ACTIVE TAG TEAMS", 24, UI.MUTED, "ExtraBold", anchor="center")
+                UI.text(surf, er.centerx, er.centery + 18, "Click '+ CREATE TAG TEAM' above to build custom 3D duos!", 14, UI.INK, "SemiBold", anchor="center")
+            else:
+                cw, ch, gx, gy = 602, 120, 16, 10
+                for ti, tm in enumerate(teams[:8]):
+                    row, col = ti // 2, ti % 2
+                    cr = pg.Rect(30 + col * (cw + gx), 150 + row * (ch + gy), cw, ch)
+                    hov = cr.collidepoint(mouse_pos)
+                    is_champ = (set(tm.members) == champ_pair)
+                    is_n1 = (tm.team_id == manual_tag)
+                    edge_c = UI.GOLD if (is_champ or hov) else (UI.BLUE if tm.alignment == "FACE" else UI.RED)
+                    UI.panel(surf, cr, alpha=224 if hov else 206, radius=10, edge=edge_c,
+                             top_rule=UI.GOLD if is_champ else (UI.BLUE if tm.alignment == "FACE" else UI.RED))
+
+                    p1r = pg.Rect(cr.left + 12, cr.top + 14, 46, 58)
+                    p2r = pg.Rect(p1r.right + 4, cr.top + 14, 46, 58)
+                    sh1 = self._card_scaled(tm.members[0], p1r.size)
+                    sh2 = self._card_scaled(tm.members[1], p2r.size)
+                    if sh1 is not None:
+                        surf.blit(sh1, p1r)
+                    if sh2 is not None:
+                        surf.blit(sh2, p2r)
+                    pg.draw.rect(surf, UI.GOLD if is_champ else (48, 64, 108), p1r, 1)
+                    pg.draw.rect(surf, UI.GOLD if is_champ else (48, 64, 108), p2r, 1)
+
+                    tx = p2r.right + 14
+                    UI.text(surf, tx, cr.top + 12, tm.name[:26], 18, UI.GOLD if is_champ else UI.WHITE, "ExtraBold")
+                    m_lbl = f"{self._name(tm.members[0])[0]} & {self._name(tm.members[1])[0]}"
+                    UI.text(surf, tx, cr.top + 36, m_lbl[:46], 11, UI.INK, "Bold", shadow=False)
+                    UI.text(surf, tx, cr.top + 54, tm.tagline[:56], 10, UI.MUTED, "SemiBold", shadow=False)
+
+                    # Top-right badges (Champ / #1 / Alignment / Record)
+                    rx_b = cr.right - 12
+                    UI.tag(surf, rx_b, cr.top + 20, f"{tm.wins}-{tm.losses}", (42, 58, 104), 10, anchor="midright")
+                    al_c = (34, 134, 198) if tm.alignment == "FACE" else (186, 42, 52)
+                    UI.tag(surf, rx_b - 52, cr.top + 20, tm.alignment, al_c, 9, anchor="midright")
+                    if is_champ:
+                        UI.tag(surf, rx_b, cr.top + 44, "TAG CHAMPS", (196, 140, 22), 10, anchor="midright")
+                    elif is_n1:
+                        UI.tag(surf, rx_b, cr.top + 44, "#1 CONTENDERS", (46, 138, 76), 10, anchor="midright")
+
+                    # Bottom Action Bar
+                    ay = cr.bottom - 30
+                    b1 = pg.Rect(cr.left + 12, ay, 132, 24)
+                    b2 = pg.Rect(b1.right + 8, ay, 134, 24)
+                    b3 = pg.Rect(b2.right + 8, ay, 138, 24)
+                    b4 = pg.Rect(cr.right - 96, ay, 84, 24)
+                    draw_pill_button(surf, pg, UI, b1, "BOOK TAG MATCH", hovered=b1.collidepoint(mouse_pos) and has_open,
+                                     accent=(46, 138, 76), disabled=not has_open, text_size=10, radius=5)
+                    draw_pill_button(surf, pg, UI, b2, "SET TAG #1", hovered=b2.collidepoint(mouse_pos) and not is_champ,
+                                     accent=(48, 96, 184), disabled=is_champ, text_size=10, radius=5)
+                    draw_pill_button(surf, pg, UI, b3, "CROWN CHAMPS", hovered=b3.collidepoint(mouse_pos) and not is_champ,
+                                     accent=(184, 132, 20), disabled=is_champ, text_size=10, radius=5)
+                    draw_pill_button(surf, pg, UI, b4, "DISBAND", hovered=b4.collidepoint(mouse_pos) and not is_champ,
+                                     accent=(146, 42, 48), disabled=is_champ, text_size=10, radius=5)
+                    if has_open:
+                        self.hits.add(b1, "fed_book_team", tm.team_id, priority=3, tooltip=f"Book {tm.name} into next open slot")
+                    if not is_champ:
+                        self.hits.add(b2, "fed_set_contender", ("tag", tm.team_id), priority=3, tooltip="Promote to #1 World Tag Team Contenders")
+                        self.hits.add(b3, "fed_crown_tag", tm.team_id, priority=3, tooltip="Award World Tag Team Titles by Booker Decree")
+                        self.hits.add(b4, "fed_disband_team", tm.team_id, priority=3, tooltip="Disband this Tag Team")
+
+        if toast:
+            tr = pg.Rect(340, 628, 600, 32)
+            UI.panel(surf, tr, alpha=238, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("MOUSE CLICK", "Inspect Roster / Turn Face-Heel / Manage Teams"), ("1 - 4", "Switch Tabs"),
+            ("T", "Create Tag Team"), ("ESC", "Main Menu"),
+        ])
+
+    def _draw_fed_titles_tab(self, surf, t, fed_state, mouse_pos: tuple[int, int], toast: str = "") -> None:
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        has_open = any(not m.played for m in fed_state.card)
+        cols_cfg = [
+            ("world", "WORLD HEAVYWEIGHT", UI.GOLD, (184, 132, 20)),
+            ("ic", "INTERCONTINENTAL", (92, 168, 255), (48, 96, 184)),
+            ("tag", "WORLD TAG TEAM", (236, 98, 98), (186, 48, 56)),
+        ]
+        col_w, gap_x = 396, 16
+        for ci, (bid, title_hdr, accent_txt, btn_col) in enumerate(cols_cfg):
+            cx = 30 + ci * (col_w + gap_x)
+            col_r = pg.Rect(cx, 102, col_w, 560)
+            UI.panel(surf, col_r, alpha=214, radius=10, edge=accent_txt, top_rule=accent_txt)
+            UI.text(surf, col_r.centerx, col_r.top + 16, title_hdr, 16, accent_txt, "ExtraBold", anchor="center")
+
+            belt = fed_state.titles.get(bid)
+            if belt is None:
+                continue
+
+            # Champion Showcase Card
+            ch_r = pg.Rect(col_r.left + 12, col_r.top + 34, col_r.w - 24, 108)
+            pg.draw.rect(surf, (18, 28, 60, 224), ch_r, border_radius=8)
+            pg.draw.rect(surf, accent_txt, ch_r, 2, border_radius=8)
+            if bid == "tag" and belt.holder_partner:
+                p1r = pg.Rect(ch_r.left + 8, ch_r.top + 10, 48, 64)
+                p2r = pg.Rect(p1r.right + 4, ch_r.top + 10, 48, 64)
+                s1 = self._card_scaled(belt.holder, p1r.size)
+                s2 = self._card_scaled(belt.holder_partner, p2r.size)
+                if s1 is not None:
+                    surf.blit(s1, p1r)
+                if s2 is not None:
+                    surf.blit(s2, p2r)
+                tx = p2r.right + 10
+                tm_c = fed_state.find_team_for_pair(belt.holder, belt.holder_partner)
+                sub_rec = f"TEAM RECORD: {tm_c.wins}-{tm_c.losses}" if tm_c else f"{self._short_card_label(belt.holder, belt.holder)} & {self._short_card_label(belt.holder_partner, belt.holder_partner)}"
+            else:
+                pr = pg.Rect(ch_r.left + 10, ch_r.top + 10, 68, 88)
+                sh = self._card_scaled(belt.holder, pr.size)
+                if sh is not None:
+                    surf.blit(sh, pr)
+                tx = pr.right + 12
+                w_c, l_c = fed_state.record_for(belt.holder)
+                sub_rec = f"RECORD: {w_c}-{l_c}  •  {fed_state.alignment_for(belt.holder)}"
+            UI.tag(surf, tx, ch_r.top + 16, "REIGNING CHAMPION" if bid != "tag" else "REIGNING CHAMPS", btn_col, 9)
+            UI.text(surf, tx, ch_r.top + 30, belt.holder_label()[:21], 16, UI.WHITE, "ExtraBold")
+            UI.text(surf, tx, ch_r.top + 54, f"DEFENSES: {belt.defenses}", 12, UI.GOLD, "ExtraBold", shadow=False)
+            UI.text(surf, tx, ch_r.top + 71, sub_rec[:28], 10, UI.INK, "SemiBold", shadow=False)
+            UI.text(surf, tx, ch_r.bottom - 7, f"WON: {belt.won_at[:30]}", 9, UI.MUTED, "SemiBold", anchor="bottomleft", shadow=False)
+
+            # 1-Click Book Title Defense Tonight
+            book_r = pg.Rect(col_r.left + 12, ch_r.bottom + 10, col_r.w - 24, 30)
+            draw_pill_button(surf, pg, UI, book_r, "BOOK TITLE DEFENSE TONIGHT",
+                             hovered=book_r.collidepoint(mouse_pos) and has_open,
+                             accent=(46, 142, 76), disabled=not has_open, text_size=11, radius=6)
+            if has_open:
+                self.hits.add(book_r, "fed_book_title", bid, priority=3, tooltip="Book Champion vs. #1 Contender into next open slot")
+
+            # Top-5 Contender Rankings (Click any row to promote to #1!)
+            rk_top = book_r.bottom + 12
+            UI.text(surf, col_r.left + 14, rk_top, "TOP-5 CONTENDERS  (CLICK TO SET #1)", 10, UI.GOLD, "ExtraBold", shadow=False)
+            ranks = fed_state.contender_rankings(bid, limit=5)
+            for ri, rk in enumerate(ranks):
+                ry = rk_top + 18 + ri * 40
+                rr = pg.Rect(col_r.left + 12, ry, col_r.w - 24, 36)
+                hov_rk = rr.collidepoint(mouse_pos)
+                is_top1 = (rk["rank"] == 1)
+                bg = (42, 54, 96, 232) if hov_rk else ((34, 42, 78, 220) if is_top1 else (16, 24, 52, 198))
+                ec = UI.GOLD if (is_top1 or hov_rk) else (56, 72, 116)
+                pg.draw.rect(surf, bg, rr, border_radius=6)
+                pg.draw.rect(surf, ec, rr, 2 if is_top1 else 1, border_radius=6)
+                UI.tag(surf, rr.left + 6, rr.centery, f"#{rk['rank']}", (196, 140, 22) if is_top1 else (44, 60, 108), 10)
+                if bid == "tag":
+                    m0, m1 = rk["members"]
+                    p1 = pg.Rect(rr.left + 40, rr.top + 4, 22, 28)
+                    p2 = pg.Rect(p1.right + 2, rr.top + 4, 22, 28)
+                    s1, s2 = self._card_scaled(m0, p1.size), self._card_scaled(m1, p2.size)
+                    if s1 is not None:
+                        surf.blit(s1, p1)
+                    if s2 is not None:
+                        surf.blit(s2, p2)
+                    nx = p2.right + 8
+                else:
+                    p1 = pg.Rect(rr.left + 40, rr.top + 3, 24, 30)
+                    s1 = self._card_scaled(rk["id"], p1.size)
+                    if s1 is not None:
+                        surf.blit(s1, p1)
+                    nx = p1.right + 8
+                UI.text(surf, nx, rr.centery - 6, str(rk["name"])[:24], 12, UI.GOLD if is_top1 else UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+                tag_note = "BOOKER #1" if rk["is_manual"] else rk["alignment"]
+                UI.text(surf, nx, rr.centery + 9, tag_note, 9, UI.GOLD if rk["is_manual"] else UI.MUTED, "Bold", anchor="midleft", shadow=False)
+                UI.tag(surf, rr.right - 8, rr.centery, f"{rk['wins']}-{rk['losses']}", (38, 54, 98), 10, anchor="midright")
+                if not is_top1:
+                    self.hits.add(rr, "fed_set_contender", (bid, rk["id"]), priority=3, tooltip=f"Promote {rk['name']} to #1 Contender")
+
+            # Recent Reign History
+            hist_top = rk_top + 18 + 5 * 40 + 8
+            hist_r = pg.Rect(col_r.left + 12, hist_top, col_r.w - 24, col_r.bottom - hist_top - 10)
+            pg.draw.rect(surf, (12, 18, 40, 200), hist_r, border_radius=7)
+            pg.draw.rect(surf, (52, 68, 112), hist_r, 1, border_radius=7)
+            UI.text(surf, hist_r.left + 10, hist_r.top + 6, "RECENT TITLE HISTORY", 10, UI.MUTED, "ExtraBold", shadow=False)
+            if not belt.history:
+                UI.text(surf, hist_r.left + 10, hist_r.top + 28, f"INAUGURAL: {belt.holder_label()[:24]}", 11, UI.INK, "SemiBold", shadow=False)
+                UI.text(surf, hist_r.left + 10, hist_r.top + 48, "DEFEND ON WEEKLY SHOWS & PPVS!", 10, UI.MUTED, "SemiBold", shadow=False)
+            else:
+                for hi, hrec in enumerate(list(reversed(belt.history))[:3]):
+                    w_nm = str(hrec.get("team_name") or self._name(str(hrec.get("winner", "")))[0])[:18]
+                    ev_nm = str(hrec.get("event", ""))[:16]
+                    dt_nm = str(hrec.get("date", ""))
+                    UI.text(surf, hist_r.left + 10, hist_r.top + 24 + hi * 26,
+                            f"{w_nm}  @ {ev_nm}", 11, UI.WHITE, "Bold", shadow=False)
+                    UI.text(surf, hist_r.right - 8, hist_r.top + 24 + hi * 26,
+                            dt_nm, 9, UI.MUTED, "SemiBold", anchor="topright", shadow=False)
+
+        if toast:
+            tr = pg.Rect(340, 628, 600, 32)
+            UI.panel(surf, tr, alpha=238, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("CLICK CONTENDER", "Promote to #1 Contender"), ("CLICK BOOK DEFENSE", "Add Title Match Tonight"),
+            ("1 - 6", "Switch Tabs"), ("ESC", "Main Menu"),
+        ])
+
+    def _draw_fed_almanac_tab(
+        self,
+        surf,
+        t,
+        fed_state,
+        mouse_pos: tuple[int, int],
+        almanac_month: int = 1,
+        toast: str = "",
+    ) -> None:
+        import federation3d as FED
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        sel_m = max(1, min(12, int(almanac_month)))
+
+        # Left Half: Desktop 12-Month Navigation Strip + 4-Week Monthly Schedule Calendar Grid
+        left_r = pg.Rect(30, 102, 600, 560)
+        UI.panel(surf, left_r, alpha=216, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, left_r.left + 14, left_r.top + 10,
+                f"YEAR {fed_state.year} FEDERATION CALENDAR  •  {FED.MONTH_NAMES[sel_m - 1].upper()}",
+                13, UI.GOLD, "ExtraBold", shadow=False)
+
+        # Compact 12-Month Picker Strip (2 rows x 6 months, desktop calendar header!)
+        mw_p, mh_p, mgx, mgy = 92, 26, 5, 5
+        for pi, ppv in enumerate(FED.PPV_CALENDAR):
+            m_no = int(ppv["month"])
+            mr, mc = pi // 6, pi % 6
+            mrect = pg.Rect(left_r.left + 12 + mc * (mw_p + mgx), left_r.top + 32 + mr * (mh_p + mgy), mw_p, mh_p)
+            hov_m = mrect.collidepoint(mouse_pos)
+            is_sel = (m_no == sel_m)
+            is_cur = (m_no == fed_state.month)
+            is_done = (m_no < fed_state.month)
+            pre_n = len(fed_state.prebooked_matches_for(m_no))
+            acc_m = (184, 132, 20) if is_sel else ((42, 132, 78) if is_done else ((34, 126, 198) if pre_n > 0 else (48, 72, 126)))
+            lbl_m = f"{FED.MONTH_NAMES[m_no - 1][:3].upper()}" + (" *" if is_cur else (f" ({pre_n})" if pre_n > 0 else ""))
+            draw_pill_button(surf, pg, UI, mrect, lbl_m, hovered=hov_m, active=is_sel, accent=acc_m, text_size=10, radius=5)
+            self.hits.add(mrect, "fed_almanac_month", m_no, priority=3, tooltip=f"{FED.MONTH_NAMES[m_no - 1]} — {ppv['name']}")
+
+        # 4-Week Calendar Grid for the selected month (Monday Weekly TV + Saturday PPV!)
+        cal_top = left_r.top + 100
+        # Day-of-week header bar
+        UI.text(surf, left_r.left + 16, cal_top, "WEEK", 10, UI.MUTED, "ExtraBold", shadow=False)
+        UI.text(surf, left_r.left + 86, cal_top, "MONDAY  •  WEEKLY TV SHOW", 10, UI.BLUE, "ExtraBold", shadow=False)
+        UI.text(surf, left_r.left + 382, cal_top, "SATURDAY  •  MARQUEE PPV", 10, UI.GOLD, "ExtraBold", shadow=False)
+        pg.draw.line(surf, UI.CARD_EDGE, (left_r.left + 12, cal_top + 16), (left_r.right - 12, cal_top + 16), 1)
+
+        shows_sel_m = fed_state.shows_for_month(sel_m)
+        ppv_info = FED.PPV_CALENDAR[(sel_m - 1) % 12]
+        row_h = 104
+        for wk in range(1, 5):
+            ry = cal_top + 22 + (wk - 1) * (row_h + 6)
+            # Week label cell
+            wk_r = pg.Rect(left_r.left + 12, ry, 62, row_h)
+            pg.draw.rect(surf, (16, 24, 50, 210), wk_r, border_radius=7)
+            pg.draw.rect(surf, UI.GOLD if (sel_m == fed_state.month and wk == fed_state.week) else (52, 68, 110), wk_r, 1, border_radius=7)
+            UI.text(surf, wk_r.centerx, wk_r.centery - 8, f"WK {wk}", 14, UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+            UI.text(surf, wk_r.centerx, wk_r.centery + 12, f"M{sel_m:02d}", 10, UI.MUTED, "SemiBold", anchor="center", shadow=False)
+
+            # Monday Weekly Show cell
+            mon_r = pg.Rect(left_r.left + 80, ry, 290, row_h)
+            is_today_mon = (sel_m == fed_state.month and wk == fed_state.week and not fed_state.is_ppv)
+            is_past_mon = (sel_m < fed_state.month) or (sel_m == fed_state.month and (wk < fed_state.week or (wk == fed_state.week and fed_state.is_ppv)))
+            mon_arch = next((s for s in shows_sel_m if s.get("show_kind") != "ppv" and int(s.get("week", 0)) == wk), None)
+            m_bg = (48, 42, 16, 236) if is_today_mon else ((18, 44, 34, 210) if is_past_mon else (14, 22, 48, 206))
+            m_ec = UI.GOLD if is_today_mon else ((56, 172, 108) if is_past_mon else (58, 76, 122))
+            pg.draw.rect(surf, m_bg, mon_r, border_radius=8)
+            pg.draw.rect(surf, m_ec, mon_r, 2 if is_today_mon else 1, border_radius=8)
+            UI.text(surf, mon_r.left + 10, mon_r.top + 10, fed_state.weekly_show_name[:26], 13, UI.GOLD if is_today_mon else UI.WHITE, "ExtraBold", shadow=False)
+            if is_today_mon:
+                UI.tag(surf, mon_r.left + 10, mon_r.top + 40, "TONIGHT'S SHOW", (196, 140, 22), 9)
+                open_r = pg.Rect(mon_r.right - 98, mon_r.bottom - 32, 88, 24)
+                draw_pill_button(surf, pg, UI, open_r, "BOOK CARD >", hovered=open_r.collidepoint(mouse_pos), accent=(42, 146, 78), text_size=9, radius=5)
+                self.hits.add(open_r, "fed_tab", 0, priority=4, tooltip="Jump straight to Tonight's Match Card")
+                UI.text(surf, mon_r.left + 10, mon_r.bottom - 22, f"{len(fed_state.card)} MATCHES BOOKED", 10, UI.INK, "SemiBold", shadow=False)
+            elif mon_arch is not None:
+                UI.tag(surf, mon_r.left + 10, mon_r.top + 40, f"DONE  •  {float(mon_arch.get('avg_stars', 0.0)):.2f}/5", (42, 132, 78), 9)
+                res_l = list(mon_arch.get("results") or [])
+                if res_l:
+                    UI.text(surf, mon_r.left + 10, mon_r.bottom - 22, str(res_l[-1])[:34], 10, UI.INK, "SemiBold", shadow=False)
+            elif is_past_mon:
+                UI.tag(surf, mon_r.left + 10, mon_r.top + 40, "COMPLETED", (42, 132, 78), 9)
+            else:
+                UI.tag(surf, mon_r.left + 10, mon_r.top + 40, "SCHEDULED TV", (48, 72, 122), 9)
+                UI.text(surf, mon_r.left + 10, mon_r.bottom - 22, "4-Match Weekly Card", 10, UI.MUTED, "SemiBold", shadow=False)
+
+            # Saturday cell (Rest / Promo day on Wk 1-3, MARQUEE PPV on Wk 4!)
+            sat_r = pg.Rect(left_r.left + 378, ry, 210, row_h)
+            if wk < 4:
+                pg.draw.rect(surf, (12, 18, 38, 175), sat_r, border_radius=8)
+                pg.draw.rect(surf, (42, 54, 88), sat_r, 1, border_radius=8)
+                UI.text(surf, sat_r.left + 10, sat_r.top + 12, f"ROAD TO {ppv_info['name'][:14]}", 10, UI.MUTED, "ExtraBold", shadow=False)
+                UI.text(surf, sat_r.left + 10, sat_r.top + 36, "HOUSE SHOWS & PROMOS", 10, (112, 124, 156), "SemiBold", shadow=False)
+                UI.text(surf, sat_r.left + 10, sat_r.bottom - 22, f"{4 - wk} wk(s) to PPV", 10, UI.BLUE, "SemiBold", shadow=False)
+            else:
+                is_today_ppv = (sel_m == fed_state.month and fed_state.is_ppv)
+                is_past_ppv = (sel_m < fed_state.month)
+                ppv_arch = next((s for s in reversed(shows_sel_m) if s.get("show_kind") == "ppv"), None)
+                pre_c = len(fed_state.prebooked_matches_for(sel_m))
+                p_bg = (58, 42, 14, 240) if is_today_ppv else ((20, 48, 36, 215) if is_past_ppv else (26, 30, 66, 224))
+                p_ec = UI.GOLD if (is_today_ppv or pre_c > 0) else ((64, 184, 118) if is_past_ppv else UI.BLUE)
+                pg.draw.rect(surf, p_bg, sat_r, border_radius=8)
+                pg.draw.rect(surf, p_ec, sat_r, 2, border_radius=8)
+                UI.text(surf, sat_r.left + 10, sat_r.top + 10, str(ppv_info["name"])[:20], 13, UI.GOLD, "ExtraBold", shadow=False)
+                UI.text(surf, sat_r.left + 10, sat_r.top + 30, f"RING: {fed_state.ppv_ring_for(sel_m).upper()}", 10, UI.INK, "SemiBold", shadow=False)
+                if is_today_ppv:
+                    open_p = pg.Rect(sat_r.left + 10, sat_r.bottom - 30, sat_r.w - 20, 22)
+                    draw_pill_button(surf, pg, UI, open_p, "PPV LIVE! OPEN CARD >", hovered=open_p.collidepoint(mouse_pos), accent=(196, 140, 22), text_size=9, radius=5)
+                    self.hits.add(open_p, "fed_tab", 0, priority=4, tooltip="Open Tonight's Live PPV Card")
+                elif ppv_arch is not None:
+                    UI.tag(surf, sat_r.left + 10, sat_r.bottom - 18, f"PPV DONE • {float(ppv_arch.get('avg_stars', 0.0)):.2f}/5", (42, 132, 78), 9)
+                elif pre_c > 0:
+                    UI.tag(surf, sat_r.left + 10, sat_r.bottom - 18, f"PRE-BOOKED ({pre_c}/4)", (34, 134, 198), 9)
+                else:
+                    UI.tag(surf, sat_r.left + 10, sat_r.bottom - 18, "UPCOMING PPV", (54, 68, 108), 9)
+
+        # Right Top: Selected Month Inspector (History or PPV Pre-Booking!)
+        rt = pg.Rect(646, 102, 604, 296)
+        ppv_sel = FED.PPV_CALENDAR[(sel_m - 1) % 12]
+        UI.panel(surf, rt, alpha=216, radius=10, edge=UI.BLUE, top_rule=UI.BLUE)
+        UI.text(surf, rt.left + 14, rt.top + 10, f"M{sel_m:02d}  •  {ppv_sel['name']}", 19, UI.GOLD, "ExtraBold")
+        UI.text(surf, rt.left + 14, rt.top + 36, str(ppv_sel["tagline"])[:58], 10, UI.INK, "SemiBold", shadow=False)
+
+        # Clickable PPV Promotion Ring Cycler
+        ring_r = pg.Rect(rt.right - 164, rt.top + 12, 150, 28)
+        cur_ring = fed_state.ppv_ring_for(sel_m).upper()
+        draw_pill_button(surf, pg, UI, ring_r, f"RING: {cur_ring}  >", hovered=ring_r.collidepoint(mouse_pos),
+                         accent=(48, 86, 168), text_size=11, radius=6)
+        self.hits.add(ring_r, "fed_ppv_ring_cycle", sel_m, priority=3, tooltip="Change Promotion Ring for this PPV")
+
+        shows_m = fed_state.shows_for_month(sel_m)
+        can_prebook = (sel_m > fed_state.month) or (sel_m == fed_state.month and not fed_state.is_ppv)
+        if not can_prebook and shows_m:
+            # Completed Month -> Show archived PPV/Weekly results!
+            latest = next((s for s in reversed(shows_m) if s.get("show_kind") == "ppv"), shows_m[-1])
+            UI.tag(surf, rt.left + 14, rt.top + 66,
+                   f"ARCHIVED SHOW: {latest['show_name']}  •  AVG {float(latest.get('avg_stars', 0.0)):.2f} / 5",
+                   (42, 132, 78), 10)
+            for ri, res in enumerate(list(latest.get("results") or [])[:5]):
+                UI.text(surf, rt.left + 18, rt.top + 90 + ri * 32, f"•  {str(res)[:62]}", 12, UI.WHITE, "SemiBold", shadow=False)
+        else:
+            # Upcoming PPV -> Pre-Booking Desk!
+            pre_list = fed_state.prebooked_matches_for(sel_m)
+            UI.text(surf, rt.left + 14, rt.top + 60,
+                    f"PRE-BOOKED PPV MATCHES ({len(pre_list)} / 4)  •  AUTO-INJECTED ON WEEK 4 SATURDAY",
+                    10, UI.GOLD, "ExtraBold", shadow=False)
+            if not pre_list:
+                eb = pg.Rect(rt.left + 14, rt.top + 82, rt.w - 28, 152)
+                pg.draw.rect(surf, (14, 22, 46, 200), eb, border_radius=8)
+                pg.draw.rect(surf, (56, 74, 120), eb, 1, border_radius=8)
+                UI.text(surf, eb.centerx, eb.centery - 10, "NO MARQUEE MATCHES PRE-BOOKED YET", 14, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
+                UI.text(surf, eb.centerx, eb.centery + 14, "Use the 1-click buttons below to lock in Title or Blood Feud blowoffs early!",
+                        11, UI.INK, "SemiBold", anchor="center", shadow=False)
+            else:
+                for pi, pm in enumerate(pre_list[:4]):
+                    pr = pg.Rect(rt.left + 14, rt.top + 80 + pi * 38, rt.w - 28, 34)
+                    pg.draw.rect(surf, (20, 32, 68, 220), pr, border_radius=6)
+                    pg.draw.rect(surf, UI.GOLD if pm.title_id else (62, 82, 132), pr, 1, border_radius=6)
+                    if pm.mode == "tag":
+                        m_txt = f"{self._short_card_label(pm.p1, pm.p1)} & {self._short_card_label(pm.p1_partner or pm.p1, pm.p1)} VS {self._short_card_label(pm.p2, pm.p2)} & {self._short_card_label(pm.p2_partner or pm.p2, pm.p2)}"
+                    else:
+                        m_txt = f"{self._name(pm.p1)[0]} VS {self._name(pm.p2)[0]}"
+                    UI.text(surf, pr.left + 10, pr.centery, m_txt[:42], 12, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+                    t_short = {"world": "WORLD TITLE", "ic": "IC TITLE", "tag": "TAG TITLES"}
+                    t_lbl = t_short[pm.title_id] if pm.title_id in t_short else FED.MODE_LABELS.get(pm.mode, pm.mode.upper())
+                    UI.tag(surf, pr.right - 8, pr.centery, t_lbl, (184, 132, 20) if pm.title_id else (48, 86, 168), 9, anchor="midright")
+
+            # 1-Click Pre-Book Action Row
+            ay = rt.bottom - 38
+            b1 = pg.Rect(rt.left + 14, ay, 152, 26)
+            b2 = pg.Rect(b1.right + 8, ay, 142, 26)
+            b3 = pg.Rect(b2.right + 8, ay, 142, 26)
+            b4 = pg.Rect(rt.right - 110, ay, 96, 26)
+            draw_pill_button(surf, pg, UI, b1, "+ WORLD TITLE", hovered=b1.collidepoint(mouse_pos), accent=(184, 132, 20), text_size=10, radius=5)
+            draw_pill_button(surf, pg, UI, b2, "+ TOP RIVALRY", hovered=b2.collidepoint(mouse_pos), accent=(186, 48, 56), text_size=10, radius=5)
+            draw_pill_button(surf, pg, UI, b3, "+ TAG TITLES", hovered=b3.collidepoint(mouse_pos), accent=(46, 138, 76), text_size=10, radius=5)
+            draw_pill_button(surf, pg, UI, b4, "CLEAR ALL", hovered=b4.collidepoint(mouse_pos) and bool(pre_list),
+                             accent=(116, 46, 54), disabled=not pre_list, text_size=10, radius=5)
+            self.hits.add(b1, "fed_prebook_world", sel_m, priority=3, tooltip="Pre-book World Champ vs #1 Contender for this PPV")
+            self.hits.add(b2, "fed_prebook_feud", sel_m, priority=3, tooltip="Pre-book hottest active Rivalry blowoff for this PPV")
+            self.hits.add(b3, "fed_prebook_tag", sel_m, priority=3, tooltip="Pre-book World Tag Team Title match for this PPV")
+            if pre_list:
+                self.hits.add(b4, "fed_prebook_clear", sel_m, priority=3, tooltip="Clear pre-booked matches for this month")
+
+        # Right Bottom: Year-End Awards & Hall of Fame
+        rb = pg.Rect(646, 408, 604, 254)
+        UI.panel(surf, rb, alpha=216, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+        if fed_state.year_awards:
+            aw = fed_state.year_awards[-1]
+            hdr = f"HALL OF FAME  •  YEAR {aw['year']} OFFICIAL AWARDS ({len(fed_state.year_awards)} YR ARCHIVED)"
+        else:
+            aw = fed_state.compute_year_awards()
+            hdr = f"YEAR {fed_state.year} AWARDS RACE  •  LIVE HALL OF FAME FRONT-RUNNERS"
+        UI.text(surf, rb.left + 14, rb.top + 10, hdr, 12, UI.GOLD, "ExtraBold", shadow=False)
+
+        rows = [
+            ("WRESTLER OF THE YEAR", aw.get("wrestler_of_year", "TBD"), UI.GOLD),
+            ("TAG TEAM OF THE YEAR", aw.get("tag_team_of_year", "TBD"), (92, 184, 255)),
+            ("FEUD OF THE YEAR", aw.get("feud_of_year", "TBD"), (240, 108, 108)),
+            ("MATCH OF THE YEAR", aw.get("match_of_year", "TBD"), UI.WHITE),
+            ("TOP RATED SHOW", aw.get("top_show", "TBD"), (96, 224, 146)),
+        ]
+        for ai, (kl, vl, vc) in enumerate(rows):
+            ry = rb.top + 38 + ai * 42
+            rr = pg.Rect(rb.left + 14, ry, rb.w - 28, 36)
+            pg.draw.rect(surf, (16, 24, 52, 206), rr, border_radius=6)
+            pg.draw.rect(surf, (54, 72, 118), rr, 1, border_radius=6)
+            UI.text(surf, rr.left + 10, rr.centery, kl, 10, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+            UI.text(surf, rr.right - 10, rr.centery, str(vl)[:50], 11, vc, "ExtraBold", anchor="midright", shadow=False)
+
+        if toast:
+            tr = pg.Rect(340, 628, 600, 32)
+            UI.panel(surf, tr, alpha=238, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("CLICK MONTH", "Inspect Past Results or Pre-Book PPV"), ("CLICK RING", "Customize PPV Ring"),
+            ("1 - 6", "Switch Tabs"), ("ESC", "Main Menu"),
+        ])
+
+    def _draw_fed_settings_tab(
+        self,
+        surf,
+        t,
+        fed_state,
+        mouse_pos: tuple[int, int],
+        fed_store=None,
+        settings_focus: str = "",
+        wizard_draft: dict | None = None,
+        toast: str = "",
+    ) -> None:
+        import federation3d as FED
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+
+        # Top Row: 3 Independent Federation Save Slots
+        active_slot = int(getattr(fed_store, "active_slot", 1)) if fed_store is not None else 1
+        sw, gap_s = 396, 16
+        for si in range(1, 4):
+            sx = 30 + (si - 1) * (sw + gap_s)
+            sr = pg.Rect(sx, 102, sw, 146)
+            is_act = (si == active_slot)
+            hov = sr.collidepoint(mouse_pos)
+            UI.panel(surf, sr, alpha=224 if is_act else 204, radius=10,
+                     edge=UI.GOLD if is_act else (UI.WHITE if hov else UI.CARD_EDGE),
+                     top_rule=UI.GOLD if is_act else UI.BLUE)
+            info = fed_store.slot_summary(si) if fed_store is not None else {
+                "slot": si, "exists": is_act, "fed_name": fed_state.fed_name if is_act else "EMPTY SAVE SLOT",
+                "date": fed_state.short_date() if is_act else "—",
+                "world_champ": self._name(fed_state.title_holder("world"))[0] if is_act else "—",
+                "ring": fed_state.default_ring.upper() if is_act else "—",
+                "shows": len(fed_state.show_history) if is_act else 0,
+            }
+            UI.tag(surf, sr.left + 12, sr.top + 18, f"SAVE SLOT {si}", (184, 132, 20) if is_act else (48, 86, 168), 10)
+            if is_act:
+                UI.tag(surf, sr.right - 12, sr.top + 18, "ACTIVE", (46, 142, 76), 10, anchor="midright")
+            else:
+                UI.tag(surf, sr.right - 12, sr.top + 18, "SAVED" if info["exists"] else "EMPTY",
+                       (44, 68, 118) if info["exists"] else (58, 62, 82), 10, anchor="midright")
+
+            UI.text(surf, sr.left + 12, sr.top + 36, str(info["fed_name"])[:28], 15,
+                    UI.GOLD if is_act else UI.WHITE, "ExtraBold")
+            UI.text(surf, sr.left + 12, sr.top + 60, f"DATE: {info['date']}   •   RING: {info['ring']}",
+                    11, UI.INK, "SemiBold", shadow=False)
+            UI.text(surf, sr.left + 12, sr.top + 79, f"WORLD CHAMP: {str(info['world_champ'])[:22]}   •   SHOWS: {info['shows']}",
+                    10, UI.MUTED, "SemiBold", shadow=False)
+
+            btn_r = pg.Rect(sr.left + 12, sr.bottom - 38, sr.w - 24, 28)
+            if is_act:
+                draw_pill_button(surf, pg, UI, btn_r, "SAVE ACTIVE SLOT NOW", hovered=btn_r.collidepoint(mouse_pos),
+                                 accent=(46, 142, 76), text_size=11, radius=6)
+                self.hits.add(btn_r, "fed_save_now", si, priority=3, tooltip="Force-save this Federation slot to disk")
+            else:
+                lbl = "LOAD THIS FEDERATION SLOT" if info["exists"] else "SWITCH TO EMPTY SLOT"
+                draw_pill_button(surf, pg, UI, btn_r, lbl, hovered=btn_r.collidepoint(mouse_pos),
+                                 accent=(48, 96, 184), text_size=11, radius=6)
+                self.hits.add(btn_r, "fed_switch_slot", si, priority=3, tooltip=f"Save current slot & switch to Save Slot {si}")
+
+        # Bottom Left: Active Federation Identity & Match Rules
+        bl = pg.Rect(30, 260, 600, 402)
+        UI.panel(surf, bl, alpha=214, radius=10, edge=UI.BLUE, top_rule=UI.BLUE)
+        UI.text(surf, bl.left + 14, bl.top + 12, "FEDERATION IDENTITY & MATCH SETTINGS  (CLICK FIELDS TO TYPE)",
+                12, UI.GOLD, "ExtraBold", shadow=False)
+
+        blink = "_" if int(t * 2.4) % 2 == 0 else ""
+        # Editable Federation Name
+        UI.text(surf, bl.left + 16, bl.top + 42, "FEDERATION NAME", 10, UI.MUTED, "ExtraBold", shadow=False)
+        fn_r = pg.Rect(bl.left + 16, bl.top + 58, bl.w - 32, 34)
+        fn_act = (settings_focus == "fed_name")
+        pg.draw.rect(surf, (24, 38, 84, 236) if fn_act else (16, 24, 52, 214), fn_r, border_radius=7)
+        pg.draw.rect(surf, UI.GOLD if fn_act else (62, 82, 132), fn_r, 2 if fn_act else 1, border_radius=7)
+        UI.text(surf, fn_r.left + 12, fn_r.centery, fed_state.fed_name + (blink if fn_act else ""), 15, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+        if fn_act:
+            UI.tag(surf, fn_r.right - 8, fn_r.centery, "TYPING", (196, 140, 22), 9, anchor="midright")
+        self.hits.add(fn_r, "fed_focus_input", "fed_name", priority=3, tooltip="Click & type to rename your Federation")
+
+        # Editable Weekly Show Name
+        UI.text(surf, bl.left + 16, bl.top + 104, "MONDAY WEEKLY SHOW NAME", 10, UI.MUTED, "ExtraBold", shadow=False)
+        ws_r = pg.Rect(bl.left + 16, bl.top + 120, bl.w - 32, 34)
+        ws_act = (settings_focus == "weekly_show")
+        pg.draw.rect(surf, (24, 38, 84, 236) if ws_act else (16, 24, 52, 214), ws_r, border_radius=7)
+        pg.draw.rect(surf, UI.GOLD if ws_act else (62, 82, 132), ws_r, 2 if ws_act else 1, border_radius=7)
+        UI.text(surf, ws_r.left + 12, ws_r.centery, fed_state.weekly_show_name + (blink if ws_act else ""), 15, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+        if ws_act:
+            UI.tag(surf, ws_r.right - 8, ws_r.centery, "TYPING", (196, 140, 22), 9, anchor="midright")
+        self.hits.add(ws_r, "fed_focus_input", "weekly_show", priority=3, tooltip="Click & type to rename your Weekly TV Show")
+
+        # Default Promotion Ring Selector
+        UI.text(surf, bl.left + 16, bl.top + 170, "DEFAULT WEEKLY PROMOTION RING", 10, UI.MUTED, "ExtraBold", shadow=False)
+        rx = bl.left + 16
+        for rid in FED.VALID_RING_IDS:
+            rr = pg.Rect(rx, bl.top + 188, 88, 30)
+            draw_pill_button(surf, pg, UI, rr, rid.upper(), hovered=rr.collidepoint(mouse_pos),
+                             active=(fed_state.default_ring == rid), accent=(184, 132, 20), text_size=11, radius=6)
+            self.hits.add(rr, "fed_set_ring", rid, priority=3, tooltip=f"Set default weekly ring to {rid.upper()}")
+            rx += 95
+
+        # AI Difficulty Selector
+        UI.text(surf, bl.left + 16, bl.top + 234, "LIVE 3D AI MATCH DIFFICULTY", 10, UI.MUTED, "ExtraBold", shadow=False)
+        dx = bl.left + 16
+        for diff in FED.VALID_DIFFICULTIES:
+            dr = pg.Rect(dx, bl.top + 252, 134, 30)
+            draw_pill_button(surf, pg, UI, dr, diff, hovered=dr.collidepoint(mouse_pos),
+                             active=(fed_state.ai_difficulty == diff), accent=(48, 96, 184), text_size=11, radius=6)
+            self.hits.add(dr, "fed_set_diff", diff, priority=3, tooltip=f"Set live 3D AI difficulty to {diff}")
+            dx += 142
+
+        # 3D Ring Entrances Toggle
+        UI.text(surf, bl.left + 16, bl.top + 298, "3D RING ENTRANCES & RIVALRY CHYRONS", 10, UI.MUTED, "ExtraBold", shadow=False)
+        for ei, (ev_val, ev_lbl, ev_col) in enumerate(((True, "ENTRANCES ON", (46, 142, 76)), (False, "FAST START (OFF)", (146, 56, 62)))):
+            er = pg.Rect(bl.left + 16 + ei * 186, bl.top + 316, 176, 30)
+            draw_pill_button(surf, pg, UI, er, ev_lbl, hovered=er.collidepoint(mouse_pos),
+                             active=(bool(fed_state.entrances_enabled) == ev_val), accent=ev_col, text_size=11, radius=6)
+            self.hits.add(er, "fed_set_entrances", ev_val, priority=3)
+
+        UI.text(surf, bl.left + 16, bl.bottom - 20, "FATIGUE: OFF (PURE SANDBOX BOOKING)   •   CARD: 3 WEEKLY / 4 PPV",
+                10, UI.MUTED, "SemiBold", shadow=False)
+
+        # Bottom Right: New Federation Quick Setup Wizard
+        br = pg.Rect(646, 260, 604, 402)
+        UI.panel(surf, br, alpha=214, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, br.left + 14, br.top + 12, f"NEW FEDERATION SETUP WIZARD  (OVERWRITES SLOT {active_slot})",
+                12, UI.GOLD, "ExtraBold", shadow=False)
+
+        wd = wizard_draft or {"wc": "hogan", "ic": "perfect", "ring": "wwf", "fed_name": "EMPIRE SPORTS PRO WRESTLING", "weekly": "MONDAY NIGHT WRESTLING"}
+        # Brand Presets
+        UI.text(surf, br.left + 16, br.top + 42, "1-CLICK ERA PRESETS", 10, UI.MUTED, "ExtraBold", shadow=False)
+        presets = [
+            ("wwf", "WWF GOLDEN ERA", "EMPIRE SPORTS PRO WRESTLING", "MONDAY NIGHT WRESTLING"),
+            ("wcw", "WCW NITRO ERA", "WCW CHAMPIONSHIP WRESTLING", "MONDAY NITRO"),
+            ("nwo", "nWo TAKEOVER", "NEW WORLD ORDER", "nWo MONDAY SOULED OUT"),
+        ]
+        for pi, (pring, plbl, pfn, pwk) in enumerate(presets):
+            pr_r = pg.Rect(br.left + 16 + pi * 192, br.top + 58, 184, 30)
+            draw_pill_button(surf, pg, UI, pr_r, plbl, hovered=pr_r.collidepoint(mouse_pos),
+                             active=(wd.get("ring") == pring and wd.get("fed_name") == pfn),
+                             accent=(184, 132, 20), text_size=10, radius=6)
+            self.hits.add(pr_r, "fed_wiz_preset", (pring, pfn, pwk), priority=3, tooltip=f"Load {plbl} brand preset")
+
+        # Starting World & IC Champion Pickers
+        for ci, (ckey, clbl, step_act) in enumerate((("wc", "STARTING WORLD HEAVYWEIGHT CHAMP", "fed_wiz_wc"), ("ic", "STARTING INTERCONTINENTAL CHAMP", "fed_wiz_ic"))):
+            cy = br.top + 104 + ci * 92
+            cr = pg.Rect(br.left + 16, cy, br.w - 32, 80)
+            pg.draw.rect(surf, (16, 24, 52, 214), cr, border_radius=8)
+            pg.draw.rect(surf, UI.GOLD if ci == 0 else (64, 96, 168), cr, 1, border_radius=8)
+            lid = str(wd.get(ckey, "hogan" if ci == 0 else "perfect"))
+            pic = pg.Rect(cr.left + 8, cr.top + 7, 52, 66)
+            sh = self._card_scaled(lid, pic.size)
+            if sh is not None:
+                surf.blit(sh, pic)
+            UI.text(surf, pic.right + 12, cr.top + 10, clbl, 10, UI.GOLD if ci == 0 else UI.INK, "ExtraBold", shadow=False)
+            UI.text(surf, pic.right + 12, cr.bottom - 14, self._name(lid)[0], 20, UI.WHITE, "ExtraBold", anchor="bottomleft", shadow=False)
+            btn_r = pg.Rect(cr.right - 42, cr.centery - 16, 32, 32)
+            btn_l = pg.Rect(btn_r.left - 40, cr.centery - 16, 32, 32)
+            draw_pill_button(surf, pg, UI, btn_l, "<", hovered=btn_l.collidepoint(mouse_pos), accent=(52, 74, 128), text_size=13)
+            draw_pill_button(surf, pg, UI, btn_r, ">", hovered=btn_r.collidepoint(mouse_pos), accent=(52, 74, 128), text_size=13)
+            self.hits.add(btn_l, step_act, -1, priority=3)
+            self.hits.add(btn_r, step_act, 1, priority=3)
+
+        UI.text(surf, br.left + 16, br.top + 298,
+                f"BRAND: {str(wd.get('fed_name', ''))[:28]}  •  TV: {str(wd.get('weekly', ''))[:24]}  •  RING: {str(wd.get('ring', 'wwf')).upper()}",
+                10, UI.INK, "SemiBold", shadow=False)
+
+        launch_r = pg.Rect(br.left + 16, br.bottom - 54, br.w - 32, 38)
+        draw_pill_button(surf, pg, UI, launch_r, f"LAUNCH NEW FEDERATION IN SAVE SLOT {active_slot}",
+                         hovered=launch_r.collidepoint(mouse_pos), accent=(46, 142, 76), text_size=13, radius=8)
+        self.hits.add(launch_r, "fed_wiz_launch", None, priority=3, tooltip="Start a fresh Year 1 Federation with these settings")
+
+        if toast:
+            tr = pg.Rect(340, 628, 600, 32)
+            UI.panel(surf, tr, alpha=238, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+            UI.text(surf, tr.centerx, tr.centery, toast.upper(), 13, UI.GOLD, "ExtraBold", anchor="center")
+
+        UI.hint_bar(surf, [
+            ("CLICK SLOT", "Switch Between 3 Independent Saves"), ("CLICK TEXT BOX", "Type Brand / Show Name"),
+            ("1 - 6", "Switch Tabs"), ("ESC", "Main Menu"),
+        ])
+
+    def draw_fed_edit(
+        self,
+        surf,
+        t,
+        fed_state,
+        slot_idx: int,
+        field_cursor: int,
+        mouse_pos: tuple[int, int] = (-1, -1),
+        pick_field: str = "p1",
+    ):
+        import federation3d as FED
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.draw_fed_hub(surf, t, fed_state, slot_idx, tab=0, mouse_pos=(-1, -1))
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 178)
+        bm = fed_state.card[slot_idx]
+        riv = fed_state.find_rivalry_for_match(bm)
+        box = pg.Rect(50, 40, 1180, 626)
+        UI.panel(surf, box, alpha=248, radius=14, edge=UI.GOLD, top_rule=UI.GOLD)
+
+        # Header + Swap + Save buttons
+        UI.text(surf, box.left + 22, box.top + 16, f"BOOKER MATCH BUILDER  •  MATCH {slot_idx + 1} ({bm.label})",
+                21, UI.GOLD, "ExtraBold")
+        if riv is not None:
+            rcol = (196, 36, 46) if riv.heat >= 70 else (204, 114, 24)
+            UI.tag(surf, box.centerx + 40, box.top + 28, f"LINKED FEUD: {riv.intensity_label()} (HEAT {riv.heat})", rcol, 11, anchor="center")
+        save_r = pg.Rect(box.right - 138, box.top + 14, 120, 30)
+        play_r = pg.Rect(save_r.left - 116, box.top + 14, 108, 30)
+        sim_r = pg.Rect(play_r.left - 96, box.top + 14, 88, 30)
+        swap_r = pg.Rect(sim_r.left - 108, box.top + 14, 100, 30)
+        draw_pill_button(surf, pg, UI, save_r, "SAVE & CLOSE", hovered=save_r.collidepoint(mouse_pos), accent=(46, 142, 76), text_size=11)
+        self.hits.add(save_r, "edit_close", None, priority=12, tooltip="Save match & return to Booker Desk")
+        draw_pill_button(surf, pg, UI, play_r, "PLAY MATCH >", hovered=play_r.collidepoint(mouse_pos), accent=(36, 118, 206), text_size=11)
+        self.hits.add(play_r, "edit_play", None, priority=12, tooltip="Save & play this match immediately as Side 1")
+        draw_pill_button(surf, pg, UI, sim_r, "SIM NOW", hovered=sim_r.collidepoint(mouse_pos), accent=(184, 102, 28), text_size=11)
+        self.hits.add(sim_r, "edit_sim", None, priority=12, tooltip="Save & quick-sim this match now")
+        if bm.mode != "rumble":
+            draw_pill_button(surf, pg, UI, swap_r, "SWAP SIDES", hovered=swap_r.collidepoint(mouse_pos), accent=(56, 86, 152), text_size=10)
+            self.hits.add(swap_r, "edit_swap", None, priority=12, tooltip="Swap Side 1 <-> Side 2")
+
+        # Row 1: Match Type Clickable Pills
+        y1 = box.top + 58
+        UI.text(surf, box.left + 22, y1 + 14, "MATCH TYPE", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        mx_b = box.left + 132
+        for mkey in FED.BOOKABLE_MODES:
+            mlbl = "RUMBLE" if mkey == "rumble" else FED.MODE_LABELS[mkey]
+            mw = max(78, UI.text_w(mlbl, 11, "ExtraBold") + 22)
+            mr = pg.Rect(mx_b, y1, mw, 28)
+            draw_pill_button(surf, pg, UI, mr, mlbl, hovered=mr.collidepoint(mouse_pos), active=(bm.mode == mkey),
+                             accent=(184, 132, 20) if bm.mode == mkey else (48, 86, 168), text_size=11)
+            self.hits.add(mr, "edit_mode", mkey, priority=12, tooltip=f"Set match type: {FED.MODE_LABELS[mkey]}")
+            mx_b += mw + 6
+
+        # Row 2: Championship & Pre-Match Hook Pills (supports Singles Titles AND World Tag Team Titles!)
+        y2 = y1 + 36
+        UI.text(surf, box.left + 22, y2 + 14, "TITLE STAKES", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        tx_b = box.left + 132
+        if bm.mode == "tag":
+            title_opts = ((None, "NON-TITLE", 104), ("tag", "WORLD TAG TITLES", 168))
+            can_title = True
+        else:
+            title_opts = ((None, "NON-TITLE", 104), ("world", "WORLD TITLE", 108), ("ic", "IC TITLE", 96))
+            can_title = bm.mode in FED.SINGLES_TITLE_MODES
+        for tkey, tlbl, tw in title_opts:
+            tr = pg.Rect(tx_b, y2, tw, 28)
+            draw_pill_button(surf, pg, UI, tr, tlbl, hovered=tr.collidepoint(mouse_pos) and can_title,
+                             active=(bm.title_id == tkey and can_title),
+                             accent=(184, 132, 20), disabled=not can_title, text_size=11)
+            if can_title:
+                self.hits.add(tr, "edit_title", tkey, priority=12, tooltip=f"Put {tlbl} on the line")
+            tx_b += tw + 6
+
+        UI.text(surf, box.left + 492, y2 + 14, "PRE-MATCH HOOK", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        px_b = box.left + 622
+        for akey in FED.PRE_ANGLES:
+            albl = FED.PRE_ANGLE_LABELS[akey]
+            aw = max(78, UI.text_w(albl, 10, "ExtraBold") + 20)
+            ar = pg.Rect(px_b, y2, aw, 28)
+            draw_pill_button(surf, pg, UI, ar, albl, hovered=ar.collidepoint(mouse_pos), active=(bm.pre_angle == akey),
+                             accent=(196, 104, 24), text_size=10)
+            self.hits.add(ar, "edit_pre_angle", akey, priority=12, tooltip=f"Pre-match hook (+{FED.PRE_ANGLE_HEAT[akey]} Heat)")
+            px_b += aw + 6
+
+        # Row 3: Post-Match Hook Pills
+        y3 = y2 + 36
+        UI.text(surf, box.left + 22, y3 + 14, "POST-MATCH HOOK", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        qx_b = box.left + 162
+        for akey in FED.POST_ANGLES:
+            albl = FED.POST_ANGLE_LABELS[akey]
+            aw = max(86, UI.text_w(albl, 10, "ExtraBold") + 22)
+            ar = pg.Rect(qx_b, y3, aw, 28)
+            draw_pill_button(surf, pg, UI, ar, albl, hovered=ar.collidepoint(mouse_pos), active=(bm.post_angle == akey),
+                             accent=(196, 44, 52) if akey in ("beatdown", "run_in") else (48, 128, 96), text_size=10)
+            self.hits.add(ar, "edit_post_angle", akey, priority=12, tooltip=f"Post-match hook ({FED.POST_ANGLE_HEAT[akey]:+d} Heat)")
+            qx_b += aw + 8
+
+        # Row 4: Clickable Participant Slots
+        y4 = y3 + 38
+        slots = [("p1", "SIDE 1" if bm.mode != "rumble" else "YOUR RUMBLE ENTRY", bm.p1)]
+        if bm.mode != "rumble":
+            slots.append(("p2", "SIDE 2 OPPONENT", bm.p2))
+        if bm.mode == "tag":
+            slots.append(("p1_partner", "SIDE 1 PARTNER", bm.p1_partner or bm.p1))
+            slots.append(("p2_partner", "SIDE 2 PARTNER", bm.p2_partner or bm.p2))
+        if pick_field not in {s[0] for s in slots}:
+            pick_field = slots[0][0]
+        sw_s = (box.w - 44 - (len(slots) - 1) * 10) // len(slots)
+        assigned: dict[str, str] = {}
+        tag_map = {"p1": "S1", "p2": "S2", "p1_partner": "P1", "p2_partner": "P2"}
+        for si, (fn, slbl, lid) in enumerate(slots):
+            if lid:
+                assigned[lid] = tag_map[fn]
+            sr = pg.Rect(box.left + 22 + si * (sw_s + 10), y4, sw_s, 68)
+            is_act = (fn == pick_field)
+            hov_s = sr.collidepoint(mouse_pos)
+            pg.draw.rect(surf, (38, 56, 118, 240) if is_act else ((26, 40, 86, 224) if hov_s else (16, 24, 52, 210)), sr, border_radius=8)
+            pg.draw.rect(surf, UI.GOLD if is_act else (UI.WHITE if hov_s else (68, 86, 136)), sr, 2 if is_act else 1, border_radius=8)
+            pic = pg.Rect(sr.left + 6, sr.top + 6, 44, 56)
+            sh = self._card_scaled(lid, pic.size)
+            if sh is not None:
+                surf.blit(sh, pic)
+            UI.text(surf, pic.right + 10, sr.top + 10, slbl, 10, UI.GOLD if is_act else UI.MUTED, "ExtraBold", shadow=False)
+            UI.text(surf, pic.right + 10, sr.bottom - 12, self._name(lid)[0], 16, UI.WHITE, "ExtraBold", anchor="bottomleft", shadow=False)
+            if is_act:
+                UI.tag(surf, sr.right - 8, sr.top + 16, "PICKING", (196, 140, 22), 9, anchor="midright")
+            self.hits.add(sr, "edit_focus_field", fn, priority=12, tooltip=f"Click to pick {slbl} from portraits below")
+
+        # Row 5: Visual 24-Legend Portrait Grid
+        grid_top = y4 + 78
+        UI.text(surf, box.left + 22, grid_top,
+                f"CLICK ANY LEGEND PORTRAIT BELOW TO ASSIGN -> {dict((s[0], s[1]) for s in slots).get(pick_field, 'SIDE 1')}",
+                12, UI.GOLD, "ExtraBold", shadow=False)
+        grid_box = pg.Rect(box.left + 22, grid_top + 20, box.w - 44, box.bottom - (grid_top + 32))
+        self._draw_fed_portrait_picker(surf, pg, UI, grid_box, assigned, "edit_pick_legend", mouse_pos, priority=12)
+
+        UI.hint_bar(surf, [
+            ("CLICK PORTRAIT", "Assign Wrestler Instantly"), ("CLICK PILLS", "Mode / Title / Pre & Post Hooks"),
+            ("ARROWS", "Keyboard Edit"), ("ENTER / ESC", "Save Match"),
+        ])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def draw_fed_rivalry_new(
+        self,
+        surf,
+        t,
+        fed_state,
+        draft: dict,
+        mouse_pos: tuple[int, int] = (-1, -1),
+    ):
+        import federation3d as FED
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.draw_fed_hub(surf, t, fed_state, 0, tab=1, mouse_pos=(-1, -1))
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 178)
+        box = pg.Rect(50, 48, 1180, 610)
+        UI.panel(surf, box, alpha=248, radius=14, edge=UI.RED, top_rule=UI.RED)
+        UI.text(surf, box.left + 22, box.top + 16, "CREATE NEW RIVALRY  •  VISUAL BOOKER", 21, UI.GOLD, "ExtraBold")
+
+        create_r = pg.Rect(box.right - 178, box.top + 14, 158, 30)
+        cancel_r = pg.Rect(create_r.left - 104, box.top + 14, 94, 30)
+        draw_pill_button(surf, pg, UI, create_r, "CREATE RIVALRY", hovered=create_r.collidepoint(mouse_pos), accent=(46, 142, 76), text_size=12)
+        draw_pill_button(surf, pg, UI, cancel_r, "CANCEL", hovered=cancel_r.collidepoint(mouse_pos), accent=(120, 48, 56), text_size=11)
+        self.hits.add(create_r, "riv_confirm", None, priority=12, tooltip="Start this rivalry immediately")
+        self.hits.add(cancel_r, "riv_cancel", None, priority=12, tooltip="Cancel & return to Rivalries")
+
+        # Row 1: Kind, Title Stakes, Initial Heat, Target PPV
+        y1 = box.top + 60
+        UI.text(surf, box.left + 22, y1 + 14, "FEUD TYPE", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        for ki, (kval, klbl) in enumerate((("singles", "SINGLES FEUD"), ("tag", "TAG TEAM FEUD"))):
+            kr = pg.Rect(box.left + 106 + ki * 124, y1, 118, 28)
+            draw_pill_button(surf, pg, UI, kr, klbl, hovered=kr.collidepoint(mouse_pos), active=(draft["kind"] == kval),
+                             accent=(184, 132, 20), text_size=10)
+            self.hits.add(kr, "riv_kind", kval, priority=12)
+
+        UI.text(surf, box.left + 372, y1 + 14, "STAKES", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        if draft["kind"] == "tag":
+            riv_t_opts = ((None, "NON-TITLE", 96), ("tag", "TAG TITLES", 118))
+        else:
+            riv_t_opts = ((None, "NON-TITLE", 86), ("world", "WORLD", 78), ("ic", "IC", 72))
+        rx_st = box.left + 432
+        for tval, tlbl, tw in riv_t_opts:
+            tr = pg.Rect(rx_st, y1, tw, 28)
+            draw_pill_button(surf, pg, UI, tr, tlbl, hovered=tr.collidepoint(mouse_pos),
+                             active=(draft["title_id"] == tval), accent=(184, 132, 20), text_size=10)
+            self.hits.add(tr, "riv_title", tval, priority=12)
+            rx_st += tw + 6
+
+        UI.text(surf, box.left + 706, y1 + 14, "START HEAT", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        for hi, (hval, hlbl, hcol) in enumerate(((30, "BREWING 30", (44, 118, 198)), (55, "HEATED 55", (204, 114, 24)), (80, "BLOOD 80", (196, 36, 46)))):
+            hr = pg.Rect(box.left + 796 + hi * 96, y1, 90, 28)
+            draw_pill_button(surf, pg, UI, hr, hlbl, hovered=hr.collidepoint(mouse_pos), active=(draft["heat"] == hval),
+                             accent=hcol, text_size=10)
+            self.hits.add(hr, "riv_heat", hval, priority=12)
+
+        # Row 2: Target Blowoff PPV selector
+        y2 = y1 + 36
+        UI.text(surf, box.left + 22, y2 + 14, "TARGET BLOWOFF PPV", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        pm = int(draft["target_ppv_month"])
+        ppv_nm = FED.PPV_CALENDAR[(pm - 1) % 12]["name"]
+        pl = pg.Rect(box.left + 178, y2, 32, 26)
+        pr = pg.Rect(box.left + 434, y2, 32, 26)
+        draw_pill_button(surf, pg, UI, pl, "<", hovered=pl.collidepoint(mouse_pos), accent=(52, 74, 128), text_size=12)
+        draw_pill_button(surf, pg, UI, pr, ">", hovered=pr.collidepoint(mouse_pos), accent=(52, 74, 128), text_size=12)
+        self.hits.add(pl, "riv_ppv_step", -1, priority=12)
+        self.hits.add(pr, "riv_ppv_step", 1, priority=12)
+        UI.text(surf, (pl.right + pr.left) // 2, y2 + 13, f"M{pm:02d}  •  {ppv_nm}", 14, UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+
+        # Row 3: Participant Slots
+        y3 = y2 + 38
+        is_tag = (draft["kind"] == "tag")
+        slots = [("a1", "SIDE A", draft["a1"]), ("b1", "SIDE B", draft["b1"])]
+        if is_tag:
+            slots.extend([("a2", "SIDE A PARTNER", draft["a2"]), ("b2", "SIDE B PARTNER", draft["b2"])])
+        focus = draft.get("focus", "a1")
+        if focus not in {s[0] for s in slots}:
+            focus = "a1"
+        sw_s = (box.w - 44 - (len(slots) - 1) * 10) // len(slots)
+        assigned = {lid: fn.upper() for fn, _, lid in slots if lid}
+        for si, (fn, slbl, lid) in enumerate(slots):
+            sr = pg.Rect(box.left + 22 + si * (sw_s + 10), y3, sw_s, 68)
+            is_act = (fn == focus)
+            pg.draw.rect(surf, (38, 56, 118, 240) if is_act else (16, 24, 52, 210), sr, border_radius=8)
+            pg.draw.rect(surf, UI.GOLD if is_act else (68, 86, 136), sr, 2 if is_act else 1, border_radius=8)
+            pic = pg.Rect(sr.left + 6, sr.top + 6, 44, 56)
+            sh = self._card_scaled(lid, pic.size)
+            if sh is not None:
+                surf.blit(sh, pic)
+            UI.text(surf, pic.right + 10, sr.top + 10, slbl, 10, UI.GOLD if is_act else UI.MUTED, "ExtraBold", shadow=False)
+            UI.text(surf, pic.right + 10, sr.bottom - 12, self._name(lid)[0], 16, UI.WHITE, "ExtraBold", anchor="bottomleft", shadow=False)
+            self.hits.add(sr, "riv_focus", fn, priority=12)
+
+        # Row 4: 24-Legend Portrait Grid
+        grid_top = y3 + 78
+        UI.text(surf, box.left + 22, grid_top, f"CLICK ANY PORTRAIT TO ASSIGN -> {focus.upper()}", 12, UI.GOLD, "ExtraBold", shadow=False)
+        grid_box = pg.Rect(box.left + 22, grid_top + 20, box.w - 44, box.bottom - (grid_top + 32))
+        self._draw_fed_portrait_picker(surf, pg, UI, grid_box, assigned, "riv_pick_legend", mouse_pos, priority=12)
+
+        UI.hint_bar(surf, [("CLICK PORTRAIT", "Pick Rivals"), ("ENTER", "Create Rivalry"), ("ESC", "Cancel")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def draw_fed_team_new(
+        self,
+        surf,
+        t,
+        fed_state,
+        draft: dict,
+        mouse_pos: tuple[int, int] = (-1, -1),
+    ):
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.draw_fed_hub(surf, t, fed_state, 0, tab=2, mouse_pos=(-1, -1), roster_subtab=1)
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 178)
+        box = pg.Rect(50, 48, 1180, 610)
+        UI.panel(surf, box, alpha=248, radius=14, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, box.left + 22, box.top + 16, "CREATE CUSTOM TAG TEAM  •  LIVE 3D DUO ENTRANCE READY", 20, UI.GOLD, "ExtraBold")
+
+        create_r = pg.Rect(box.right - 168, box.top + 14, 148, 30)
+        cancel_r = pg.Rect(create_r.left - 104, box.top + 14, 94, 30)
+        draw_pill_button(surf, pg, UI, create_r, "CREATE TEAM", hovered=create_r.collidepoint(mouse_pos), accent=(46, 142, 76), text_size=12)
+        draw_pill_button(surf, pg, UI, cancel_r, "CANCEL", hovered=cancel_r.collidepoint(mouse_pos), accent=(120, 48, 56), text_size=11)
+        self.hits.add(create_r, "team_confirm", None, priority=12, tooltip="Save custom Tag Team")
+        self.hits.add(cancel_r, "team_cancel", None, priority=12, tooltip="Cancel & return to Tag Teams")
+
+        # Row 1: Team Name keyboard input box + Preset cycler + Alignment toggle
+        y1 = box.top + 62
+        UI.text(surf, box.left + 22, y1 + 16, "TEAM NAME (TYPE):", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        inp_r = pg.Rect(box.left + 158, y1, 412, 34)
+        pg.draw.rect(surf, (20, 32, 72, 240), inp_r, border_radius=7)
+        pg.draw.rect(surf, UI.GOLD, inp_r, 2, border_radius=7)
+        cur_name = str(draft.get("name", ""))
+        blink = "_" if int(t * 2.4) % 2 == 0 else ""
+        disp = (cur_name.upper() + blink) if cur_name else ("TYPE CUSTOM TEAM NAME..." + blink)
+        UI.text(surf, inp_r.left + 12, inp_r.centery, disp, 15, UI.WHITE if cur_name else UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        self.hits.add(inp_r, "team_clear_name", None, priority=12, tooltip="Type on keyboard (or click to clear name)")
+
+        rand_r = pg.Rect(inp_r.right + 10, y1 + 2, 134, 30)
+        draw_pill_button(surf, pg, UI, rand_r, "PRESET NAME", hovered=rand_r.collidepoint(mouse_pos), accent=(52, 74, 128), text_size=11)
+        self.hits.add(rand_r, "team_preset_name", None, priority=12, tooltip="Cycle iconic custom team name presets")
+
+        UI.text(surf, rand_r.right + 28, y1 + 16, "ALIGNMENT", 11, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+        ax = rand_r.right + 114
+        for al_val, al_col in (("FACE", (34, 134, 198)), ("HEEL", (186, 42, 52))):
+            ar = pg.Rect(ax, y1 + 2, 92, 30)
+            draw_pill_button(surf, pg, UI, ar, al_val, hovered=ar.collidepoint(mouse_pos),
+                             active=(draft.get("alignment", "FACE") == al_val), accent=al_col, text_size=11)
+            self.hits.add(ar, "team_align", al_val, priority=12)
+            ax += 100
+
+        # Row 2: Member 1 & Member 2 Clickable Slots
+        y2 = y1 + 48
+        slots = [("m1", "PARTNER 1", draft["m1"]), ("m2", "PARTNER 2", draft["m2"])]
+        focus = draft.get("focus", "m1")
+        if focus not in ("m1", "m2"):
+            focus = "m1"
+        sw_s = (box.w - 44 - 16) // 2
+        assigned = {draft["m1"]: "P1", draft["m2"]: "P2"}
+        for si, (fn, slbl, lid) in enumerate(slots):
+            sr = pg.Rect(box.left + 22 + si * (sw_s + 16), y2, sw_s, 74)
+            is_act = (fn == focus)
+            pg.draw.rect(surf, (38, 56, 118, 240) if is_act else (16, 24, 52, 210), sr, border_radius=8)
+            pg.draw.rect(surf, UI.GOLD if is_act else (68, 86, 136), sr, 2 if is_act else 1, border_radius=8)
+            pic = pg.Rect(sr.left + 8, sr.top + 7, 46, 60)
+            sh = self._card_scaled(lid, pic.size)
+            if sh is not None:
+                surf.blit(sh, pic)
+            UI.text(surf, pic.right + 12, sr.top + 12, slbl, 10, UI.GOLD if is_act else UI.MUTED, "ExtraBold", shadow=False)
+            UI.text(surf, pic.right + 12, sr.bottom - 14, self._name(lid)[0], 18, UI.WHITE, "ExtraBold", anchor="bottomleft", shadow=False)
+            if is_act:
+                UI.tag(surf, sr.right - 10, sr.top + 18, "PICKING", (196, 140, 22), 10, anchor="midright")
+            self.hits.add(sr, "team_focus", fn, priority=12)
+
+        # Row 3: 24-Legend Portrait Grid
+        grid_top = y2 + 86
+        UI.text(surf, box.left + 22, grid_top, f"CLICK ANY PORTRAIT TO ASSIGN -> {'PARTNER 1' if focus == 'm1' else 'PARTNER 2'}",
+                12, UI.GOLD, "ExtraBold", shadow=False)
+        grid_box = pg.Rect(box.left + 22, grid_top + 20, box.w - 44, box.bottom - (grid_top + 32))
+        self._draw_fed_portrait_picker(surf, pg, UI, grid_box, assigned, "team_pick_legend", mouse_pos, priority=12)
+
+        UI.hint_bar(surf, [("TYPE NAME", "Custom Duo Chyron"), ("CLICK PORTRAITS", "Pick 2 Partners"), ("ENTER", "Create Team"), ("ESC", "Cancel")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def draw_fed_claude(
+        self,
+        surf,
+        t,
+        fed_state,
+        session,
+        prompt_text: str,
+        mouse_pos: tuple[int, int] = (-1, -1),
+    ):
+        import time as _time
+        import claude_booker as CB
+        from ui_mouse import draw_pill_button, draw_tooltip
+        pg, UI = self.pg, self.UI
+        self.draw_fed_hub(surf, t, fed_state, 0, tab=0, mouse_pos=(-1, -1))
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 184)
+
+        box = pg.Rect(64, 46, 1152, 618)
+        accent_p = (156, 82, 232)
+        UI.panel(surf, box, alpha=248, radius=14, edge=accent_p, top_rule=accent_p)
+        UI.text(surf, box.left + 22, box.top + 16, "CLAUDE CLI  •  AI HEAD BOOKER", 22, UI.GOLD, "ExtraBold")
+
+        # Connection Status Pill
+        is_avail = bool(getattr(session, "available", False))
+        cli_lbl = "CLAUDE CLI READY" if is_avail else "CLAUDE CLI NOT FOUND"
+        UI.tag(surf, box.left + 356, box.top + 28, cli_lbl, (42, 138, 76) if is_avail else (186, 44, 52), 10)
+
+        close_r = pg.Rect(box.right - 122, box.top + 14, 102, 30)
+        card_r = pg.Rect(close_r.left - 142, box.top + 14, 132, 30)
+        draw_pill_button(surf, pg, UI, close_r, "CLOSE", hovered=close_r.collidepoint(mouse_pos), accent=(96, 52, 68), text_size=11)
+        draw_pill_button(surf, pg, UI, card_r, "VIEW CARD", hovered=card_r.collidepoint(mouse_pos), accent=(48, 86, 168), text_size=11)
+        self.hits.add(close_r, "claude_close", None, priority=12, tooltip="Close AI Head Booker (ESC)")
+        self.hits.add(card_r, "claude_view_card", None, priority=12, tooltip="Jump straight to Tonight's Card")
+
+        # Prompt Input Area (word-wrapped up to 3 lines)
+        py = box.top + 58
+        UI.text(surf, box.left + 22, py,
+                f"TELL CLAUDE HOW TO BOOK {fed_state.show_name()}  (TYPE, CTRL+V PASTE, OR CLICK A PRESET BELOW):",
+                11, UI.INK, "ExtraBold", shadow=False)
+        inp_r = pg.Rect(box.left + 22, py + 20, box.w - 44, 88)
+        busy = (getattr(session, "status", "idle") == "running")
+        pg.draw.rect(surf, (20, 26, 58, 240), inp_r, border_radius=8)
+        pg.draw.rect(surf, UI.GOLD if not busy else accent_p, inp_r, 2, border_radius=8)
+
+        # Wrap prompt text neatly across up to 3 lines
+        raw_p = str(prompt_text or "")
+        blink = "_" if (not busy and int(t * 2.4) % 2 == 0) else ""
+        disp_str = (raw_p + blink) if raw_p else ("Example: Book Hogan vs Rick Rude in a Steel Cage for the World Title with a post-match beatdown!" + blink)
+        col_p = UI.WHITE if raw_p else UI.MUTED
+        words = disp_str.split(" ")
+        lines: list[str] = []
+        cur_line = ""
+        max_w = inp_r.w - 28
+        for w in words:
+            cand = (cur_line + " " + w).strip() if cur_line else w
+            if UI.text_w(cand, 14, "SemiBold") <= max_w:
+                cur_line = cand
+            else:
+                if cur_line:
+                    lines.append(cur_line)
+                cur_line = w
+        if cur_line:
+            lines.append(cur_line)
+        for li, ln in enumerate(lines[-3:]):
+            UI.text(surf, inp_r.left + 14, inp_r.top + 12 + li * 24, ln, 14, col_p, "SemiBold", shadow=False)
+
+        # Prompt Action Bar (Send / Paste / Clear)
+        act_y = inp_r.bottom + 10
+        send_r = pg.Rect(box.left + 22, act_y, 248, 34)
+        paste_r = pg.Rect(send_r.right + 10, act_y, 126, 34)
+        clr_r = pg.Rect(paste_r.right + 10, act_y, 104, 34)
+        can_send = bool(raw_p.strip()) and not busy and is_avail
+        if busy:
+            el = max(0.0, _time.perf_counter() - float(getattr(session, "started_at", 0.0)))
+            send_lbl = f"CLAUDE BOOKING... ({el:.1f}s)"
+        else:
+            send_lbl = "SEND TO CLAUDE  (ENTER)"
+        draw_pill_button(surf, pg, UI, send_r, send_lbl, hovered=send_r.collidepoint(mouse_pos) and can_send,
+                         accent=(134, 58, 198) if not busy else (184, 132, 20), disabled=not can_send, text_size=12, radius=7)
+        draw_pill_button(surf, pg, UI, paste_r, "PASTE CLIPBOARD", hovered=paste_r.collidepoint(mouse_pos) and not busy,
+                         accent=(48, 86, 168), disabled=busy, text_size=11, radius=7)
+        draw_pill_button(surf, pg, UI, clr_r, "CLEAR", hovered=clr_r.collidepoint(mouse_pos) and bool(raw_p) and not busy,
+                         accent=(116, 46, 54), disabled=(not raw_p or busy), text_size=11, radius=7)
+        if can_send:
+            self.hits.add(send_r, "claude_send", None, priority=12, tooltip="Send prompt to Claude CLI & apply booking plan")
+        if not busy:
+            self.hits.add(paste_r, "claude_paste", None, priority=12, tooltip="Paste prompt text from Windows clipboard (Ctrl+V)")
+            if raw_p:
+                self.hits.add(clr_r, "claude_clear", None, priority=12, tooltip="Clear prompt box")
+        UI.text(surf, clr_r.right + 16, act_y + 17, f"{len(raw_p)} / 280 CHARS", 11, UI.MUTED, "SemiBold", anchor="midleft", shadow=False)
+
+        # 6 1-Click Prompt Presets (2 rows x 3 cols)
+        pre_y = act_y + 46
+        UI.text(surf, box.left + 22, pre_y, "1-CLICK BOOKING PROMPT PRESETS (CLICK TO LOAD):", 10, UI.GOLD, "ExtraBold", shadow=False)
+        pw_c = (box.w - 44 - 20) // 3
+        for pi, (plbl, ptxt) in enumerate(CB.PROMPT_PRESETS[:6]):
+            pr, pc = pi // 3, pi % 3
+            btn = pg.Rect(box.left + 22 + pc * (pw_c + 10), pre_y + 18 + pr * 38, pw_c, 32)
+            draw_pill_button(surf, pg, UI, btn, plbl, hovered=btn.collidepoint(mouse_pos) and not busy,
+                             accent=(42, 68, 128), disabled=busy, text_size=11, radius=6)
+            if not busy:
+                self.hits.add(btn, "claude_preset", ptxt, priority=12, tooltip=ptxt[:84])
+
+        # Bottom Panel: Live Claude Response & Applied Changes Log
+        log_top = pre_y + 102
+        log_r = pg.Rect(box.left + 22, log_top, box.w - 44, box.bottom - log_top - 16)
+        pg.draw.rect(surf, (14, 20, 46, 224), log_r, border_radius=10)
+        pg.draw.rect(surf, accent_p if busy else (64, 82, 134), log_r, 2 if busy else 1, border_radius=10)
+        UI.text(surf, log_r.left + 14, log_r.top + 10, "HEAD BOOKER RESPONSE & APPLIED CHANGES", 11, UI.GOLD, "ExtraBold", shadow=False)
+
+        st_str = getattr(session, "status", "idle")
+        if st_str == "running":
+            el = max(0.0, _time.perf_counter() - float(getattr(session, "started_at", 0.0)))
+            pbar = pg.Rect(log_r.left + 24, log_r.centery - 6, log_r.w - 48, 14)
+            frac = 0.15 + 0.75 * (0.5 + 0.5 * math.sin(t * 3.0))
+            UI.pill_bar(surf, pbar, frac, accent_p, glow=True)
+            UI.text(surf, log_r.centerx, log_r.centery - 28,
+                    f"CLAUDE CLI IS BOOKING YOUR FEDERATION... ({el:.1f}s)", 16, UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, log_r.centerx, log_r.centery + 24,
+                    "Applying matches, rivalries, turns & pre-bookings automatically — 3D arena stays live!",
+                    12, UI.INK, "SemiBold", anchor="center", shadow=False)
+        elif st_str == "error" and getattr(session, "error_msg", ""):
+            UI.text(surf, log_r.left + 16, log_r.top + 38, "CLAUDE CLI ERROR:", 13, UI.RED, "ExtraBold", shadow=False)
+            UI.text(surf, log_r.left + 16, log_r.top + 60, str(session.error_msg)[:112], 12, UI.WHITE, "SemiBold", shadow=False)
+        elif getattr(session, "last_note", ""):
+            note_words = f"CLAUDE: {session.last_note}".split(" ")
+            n_lines: list[str] = []
+            cur_n = ""
+            n_max_w = log_r.w - 32
+            for nw in note_words:
+                cand_n = (cur_n + " " + nw).strip() if cur_n else nw
+                if UI.text_w(cand_n, 13, "Bold") <= n_max_w:
+                    cur_n = cand_n
+                else:
+                    if cur_n:
+                        n_lines.append(cur_n)
+                    cur_n = nw
+            if cur_n:
+                n_lines.append(cur_n)
+            for ni, nln in enumerate(n_lines[:2]):
+                UI.text(surf, log_r.left + 16, log_r.top + 30 + ni * 19, nln, 13, UI.WHITE, "Bold", shadow=False)
+            ch_y0 = log_r.top + 34 + min(2, len(n_lines)) * 20
+            chgs = list(getattr(session, "last_changes", []) or [])
+            if chgs:
+                for ci, ch in enumerate(chgs[:6]):
+                    UI.text(surf, log_r.left + 22, ch_y0 + ci * 22, f"+  {str(ch)[:104]}", 12, (112, 234, 156), "SemiBold", shadow=False)
+            else:
+                UI.text(surf, log_r.left + 22, ch_y0, "No card slots changed (all targeted slots may already be played).", 12, UI.MUTED, "SemiBold", shadow=False)
+        else:
+            UI.text(surf, log_r.left + 16, log_r.top + 42,
+                    "Claude sees your live 24-legend roster, W-L records, 3 championships, active rivalries, tag teams, and tonight's card.",
+                    13, UI.INK, "SemiBold", shadow=False)
+            UI.text(surf, log_r.left + 16, log_r.top + 70,
+                    "Try asking:  'Book Hogan vs Rick Rude in a Steel Cage Main Event with a beatdown, turn Undertaker heel, and start a Tag Title feud!'",
+                    12, UI.GOLD, "Bold", shadow=False)
+            UI.text(surf, log_r.left + 16, log_r.top + 100,
+                    "Changes apply immediately to your active Save Slot and never overwrite already-played matches.",
+                    12, UI.MUTED, "SemiBold", shadow=False)
+
+        UI.hint_bar(surf, [("TYPE / CTRL+V", "Write Prompt"), ("ENTER", "Send to Claude CLI"), ("CLICK PRESET", "Quick Prompt"), ("ESC", "Close")])
+        hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+        if hz and hz.tooltip:
+            draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+
+    def draw_pause(self, surf, cursor: int, difficulty: str, zoom: str, free_play: bool = True,
+                   show_movelist: bool = False, p1_id: str = "hogan", p1_name: str = "", mouse_pos=(-1, -1)):
+        """The in-match pause menu (with integrated Direction + A/B/X Move List viewer)."""
+        import difficulty3d as D3
+        import feel_profile as FP
+        from ui_mouse import draw_pill_button
+        pg, UI = self.pg, self.UI
+        self.hits.clear()
+        self.mouse_pos = mouse_pos
+        UI.veil(surf, 150)
+        W, H = surf.get_size()
+        if show_movelist:
+            from movesets import pause_movelist_rows
+            from ratings import get_ratings
+            arch_lbl, mrows = pause_movelist_rows(p1_id)
+            ovr = get_ratings(p1_id).ovr
+            box = pg.Rect(0, 0, 980, 500)
+            box.center = (W // 2, H // 2)
+            UI.panel(surf, box, alpha=242, radius=14, edge=UI.GOLD, top_rule=UI.GOLD)
+            hdr = f"{(p1_name or p1_id).upper()}  •  {arch_lbl}  •  OVR {ovr}"
+            UI.text(surf, box.centerx, box.top + 32, hdr, 22, UI.GOLD, "ExtraBold", anchor="center")
+            cls_r = pg.Rect(box.right - 110, box.top + 16, 92, 28)
+            draw_pill_button(surf, pg, UI, cls_r, "< BACK", hovered=cls_r.collidepoint(mouse_pos), accent=(96, 52, 68), text_size=11)
+            self.hits.add(cls_r, "pause_movelist_close", None)
+            cols = [
+                ("INPUT", box.left + 26, 130),
+                ("NEUTRAL", box.left + 168, 190),
+                ("TOWARD (DIR)", box.left + 368, 190),
+                ("AWAY (DIR)", box.left + 568, 190),
+                ("SIDE (UP/DN)", box.left + 768, 190),
+            ]
+            for clbl, cx, _cw in cols:
+                UI.text(surf, cx, box.top + 72, clbl, 12, UI.MUTED, "ExtraBold", shadow=False)
+            pg.draw.line(surf, UI.CARD_EDGE, (box.left + 22, box.top + 90), (box.right - 22, box.top + 90), 1)
+            for ri, row in enumerate(mrows):
+                ry = box.top + 100 + ri * 42
+                if ri % 2 == 0:
+                    pg.draw.rect(surf, (22, 30, 52), (box.left + 18, ry - 4, box.w - 36, 36), border_radius=6)
+                for ci, val in enumerate(row):
+                    col_c = UI.GOLD if ci == 0 else (UI.WHITE if ci == 1 else UI.INK)
+                    UI.text(surf, cols[ci][1], ry + 13, str(val)[:22], 13 if ci > 0 else 14, col_c,
+                            "ExtraBold" if ci == 0 else "SemiBold", anchor="midleft", shadow=False)
+            UI.text(surf, box.centerx, box.bottom - 52,
+                    "PAD:  [A] PUNCH   [B] KICK   [X] GRAPPLE/PIN   [Y] RUN/CLIMB/WHIP   [LB] EXIT/ENTER RING (NEAR ROPES) / TAG / TABLE",
+                    11, UI.GOLD, "ExtraBold", anchor="center", shadow=False)
+            UI.text(surf, box.centerx, box.bottom - 30,
+                    "[RB] FINISHER   [LT/RT] GUARD & COUNTER/REVERSE   [BACK/R3] TAUNT/COMEBACK   [L3] TARGET   [START] PAUSE",
+                    11, UI.BLUE, "SemiBold", anchor="center", shadow=False)
+            UI.hint_bar(surf, [("ESC / ENTER / B", "Back to Pause Menu")])
+            return
+        rows = [("RESUME", ""), ("MOVE LIST", "DIR + A / B / X"),
+                ("DIFFICULTY", str(difficulty) + ("" if free_play else "  (SET BY THIS MODE)"))]
+        if str(difficulty) == D3.CUSTOM:
+            dials = D3.load_dials()
+            rows += [("   " + D3.DIAL_LABELS[d], f"{dials[d]}") for d in D3.DIALS]
+        rows += [("GAME FEEL", FP.saved() + "  (NEXT MATCH)"), ("CAMERA", str(zoom))]
+        if free_play:
+            rows.append(("RESTART MATCH", ""))
+        rows.append(("QUIT MATCH", ""))
+        box = pg.Rect(0, 0, 520, 118 + 46 * len(rows))
+        box.center = (W // 2, H // 2)
+        UI.panel(surf, box, alpha=236, radius=14, edge=UI.GOLD, top_rule=UI.GOLD)
+        UI.text(surf, box.centerx, box.top + 34, "PAUSED", 34, UI.GOLD, "ExtraBold", anchor="center")
+        cursor %= len(rows)
+        for i, (label, value) in enumerate(rows):
+            rr = pg.Rect(box.left + 22, box.top + 70 + 46 * i, box.width - 44, 38)
+            sel = (i == cursor) or rr.collidepoint(mouse_pos)
+            self.hits.add(rr, "pause_row", i)
+            if sel:
+                UI.panel(surf, rr, alpha=235, radius=8, edge=UI.GOLD, fill=(34, 52, 104), shadow=False)
+            UI.text(surf, rr.left + 16, rr.centery, label, 18, UI.WHITE if sel else UI.INK, "ExtraBold", anchor="midleft")
+            if value:
+                UI.text(surf, rr.right - 16, rr.centery, ("<  " + value + "  >") if sel else value, 16,
+                        UI.GOLD if sel else UI.MUTED, "SemiBold", anchor="midright")
+        UI.text(surf, box.centerx, box.bottom - 24, D3.BLURB.get(D3.choice(difficulty), ""), 13, UI.MUTED,
+                "SemiBold", anchor="center")
+        UI.hint_bar(surf, [("UP/DOWN", "Choose"), ("LEFT/RIGHT", "Change"), ("ENTER", "Select"), ("ESC", "Resume")])
+
+    def draw_after(self, surf, ladder_outcome=None, in_fed: bool = False):
+        if in_fed:
+            self.UI.hint_bar(surf, [("ENTER / ESC", "Return to Federation Hub")])
+            return
+        if isinstance(ladder_outcome, dict):
+            code = str(ladder_outcome.get("outcome", ""))
+            if code == "NEW_CHAMPION":
+                self.UI.hint_bar(surf, [("ENTER", "Claim the Winged Eagle!")])
+                return
+            if code == "TITLE_RETAINED":
+                self.UI.hint_bar(surf, [("ENTER", "Champion Hub"), ("ESC", "Main Menu")])
+                return
+            if code == "ADVANCE":
+                self.UI.hint_bar(surf, [("ENTER", "Next Rung (Ladder Hub)"), ("ESC", "Ladder Hub")])
+                return
+            if code == "LOSS_RETRY":
+                self.UI.hint_bar(surf, [("ENTER", "Rematch"), ("ESC", "Ladder Hub")])
+                return
+            if code == "TITLE_LOST":
+                self.UI.hint_bar(surf, [("ENTER", "Champion Summary"), ("ESC", "Main Menu")])
+                return
+        self.UI.hint_bar(surf, [("ENTER", "Rematch"), ("ESC", "New match")])
 
 
-def render_cards(ctx, legends, size=(300, 400)):
+_MENU_CACHE_VER = 1
+
+
+def _menu_cache_dir() -> Path:
+    return ROOT / "build" / "live" / "cache"
+
+
+def _legend_source_sig(lid: str, size: tuple[int, int]) -> list:
+    live_dir = ROOT / "build" / "live"
+    npz = live_dir / f"{lid}.npz"
+    tex = live_dir / f"{lid}_tex0.png"
+    ns = npz.stat() if npz.exists() else None
+    ts = tex.stat() if tex.exists() else None
+    if is_frozen_bundle():
+        return [_MENU_CACHE_VER, int(size[0]), int(size[1])]
+    return [
+        _MENU_CACHE_VER,
+        int(size[0]),
+        int(size[1]),
+        int(ns.st_mtime_ns) if ns else 0,
+        int(ns.st_size) if ns else 0,
+        int(ts.st_mtime_ns) if ts else 0,
+        int(ts.st_size) if ts else 0,
+    ]
+
+
+def _load_menu_cache_meta() -> dict:
+    import json
+    p = _menu_cache_dir() / "menu_cache_meta.json"
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_menu_cache_meta(meta: dict) -> None:
+    import json
+    cdir = _menu_cache_dir()
+    try:
+        cdir.mkdir(parents=True, exist_ok=True)
+        (cdir / "menu_cache_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def render_cards(ctx, legends, size=(300, 400), renderer=None, on_progress=None, use_cache: bool = True):
     """In-ring screenshots for the fighter select: each wrestler alone in the ring, in his fighting
-    stance, turned a little toward a low broadcast camera. Rendered live from his 3D model."""
+    stance, turned a little toward a low broadcast camera. Cached on disk per .npz/_tex0 fingerprint."""
     import math
     import pygame
     from render3d import arena, footwork as FW
-    from render3d.live_rig import LiveRig
+    from render3d.live_rig import get_live_rig
     from render3d.renderer import Camera, WrestlingRenderer
-    rr = WrestlingRenderer(ctx, size=size)
+
+    cdir = _menu_cache_dir()
+    meta = _load_menu_cache_meta() if use_cache else {}
+    cards_meta = meta.setdefault("cards", {}) if use_cache else {}
+    out = {}
+    missing = []
+    for e in legends:
+        lid = e["id"]
+        sig = _legend_source_sig(lid, size)
+        cpath = cdir / f"card_{lid}.png"
+        if use_cache and cpath.exists() and (is_frozen_bundle() or cards_meta.get(lid) == sig):
+            try:
+                out[lid] = pygame.image.load(str(cpath))
+                continue
+            except Exception:
+                pass
+        missing.append((e, sig, cpath))
+
+    if not missing:
+        return out
+
+    prev_size = tuple(renderer.size) if renderer is not None else None
+    rr = renderer if renderer is not None else WrestlingRenderer(ctx, size=size)
+    if renderer is not None:
+        rr.resize(size)
     F = arena.MAT_H
     az = -62.0
-    out = {}
-    for e in legends:
-        rig = LiveRig(e["id"])
+    cdir.mkdir(parents=True, exist_ok=True)
+    for idx, (e, sig, cpath) in enumerate(missing):
+        lid = e["id"]
+        if on_progress is not None:
+            on_progress(idx / max(1, len(missing)), f"Rendering card: {e.get('name', lid)}")
+        rig = get_live_rig(lid)
         base, bfeet = FW._base_feet(rig)
         skin = rig.skin_mats(base, feet=bfeet)
-        item = {"legend": e["id"], "skin": skin, "foot": (0.0, 0.0, F), "facing": math.radians(az) + 0.45}
+        item = {"legend": lid, "skin": skin, "foot": (0.0, 0.0, F), "facing": math.radians(az) + 0.45}
         # high enough that the ringside rows fall below the frame (they would block his legs)
         cam = Camera(target=(0.0, 0.0, F + 37.0), azimuth_deg=az, elevation_deg=24.0, half_height=46.0)
         rr.render(cam, [], live=[item], sprites=[{"shadow_only": True, "foot": (0.0, 0.0, F), "floor_z": F}])
-        img = pygame.image.frombytes(rr.read_pixels(), size, "RGB")
-        out[e["id"]] = pygame.transform.flip(img, False, True)
+        img = pygame.transform.flip(pygame.image.frombytes(rr.read_pixels(), size, "RGB"), False, True)
+        out[lid] = img
+        if use_cache:
+            try:
+                pygame.image.save(img, str(cpath))
+                cards_meta[lid] = sig
+            except Exception:
+                pass
+    if renderer is not None and prev_size is not None:
+        rr.resize(prev_size)
+    if use_cache:
+        _save_menu_cache_meta(meta)
+    return out
+
+
+def render_heroes(ctx, legends, size=(380, 560), renderer=None, on_progress=None, use_cache: bool = True):
+    """Full-length cut-outs (transparent background) of each wrestler in his stance, for the title
+    and the fighter select. Cached on disk per .npz/_tex0 fingerprint."""
+    import math
+    import pygame
+    from render3d import arena, footwork as FW
+    from render3d.live_rig import get_live_rig
+    from render3d.renderer import Camera, WrestlingRenderer
+
+    cdir = _menu_cache_dir()
+    meta = _load_menu_cache_meta() if use_cache else {}
+    heroes_meta = meta.setdefault("heroes", {}) if use_cache else {}
+    out = {}
+    missing = []
+    for e in legends:
+        lid = e["id"]
+        sig = _legend_source_sig(lid, size)
+        hpath = cdir / f"hero_{lid}.png"
+        if use_cache and hpath.exists() and (is_frozen_bundle() or heroes_meta.get(lid) == sig):
+            try:
+                out[lid] = pygame.image.load(str(hpath))
+                continue
+            except Exception:
+                pass
+        missing.append((e, sig, hpath))
+
+    if not missing:
+        return out
+
+    prev_size = tuple(renderer.size) if renderer is not None else None
+    rr = renderer if renderer is not None else WrestlingRenderer(ctx, size=size)
+    if renderer is not None:
+        rr.resize(size)
+    F = arena.MAT_H
+    az = -72.0
+    cdir.mkdir(parents=True, exist_ok=True)
+    for idx, (e, sig, hpath) in enumerate(missing):
+        lid = e["id"]
+        if on_progress is not None:
+            on_progress(idx / max(1, len(missing)), f"Rendering portrait: {e.get('name', lid)}")
+        rig = get_live_rig(lid)
+        base, bfeet = FW._base_feet(rig)
+        skin = rig.skin_mats(base, feet=bfeet)
+        item = {"legend": lid, "skin": skin, "foot": (0.0, 0.0, F), "facing": math.radians(az) + 0.5,
+                "fist": (1.0, 1.0)}
+        cam = Camera(target=(0.0, 0.0, F + rig.height * 0.5), azimuth_deg=az, elevation_deg=6.0,
+                     half_height=rig.height * 0.56)
+        rr.render(cam, [], live=[item], draw_world=False, clear=(0.0, 0.0, 0.0, 0.0))
+        img = pygame.transform.flip(pygame.image.frombytes(rr.read_pixels(4), size, "RGBA"), False, True)
+        out[lid] = img
+        if use_cache:
+            try:
+                pygame.image.save(img, str(hpath))
+                heroes_meta[lid] = sig
+            except Exception:
+                pass
+    if renderer is not None and prev_size is not None:
+        rr.resize(prev_size)
+    if use_cache:
+        _save_menu_cache_meta(meta)
     return out
 
 
 def _setup():
-    """Prototype rules, live models for every 3D legend; returns the roster entries on offer."""
+    """Prototype rules, live models for every legend; returns the roster entries on offer."""
     import prototype
     import roster
     from render3d import sim_bridge as SB
     prototype.install()
-    ids = roster.three_d_ids()
-    if len(ids) < 2:
-        raise SystemExit("Exhibition 3D needs at least two legends with a live model in build/live "
-                         "(tools/blender3d/export_live_rig.py).")
+    if os.environ.get("FPSPW_PURE_2D") == "1":
+        fdir = ROOT / "build" / "arcade2d" / "fighters"
+        ids = [lid for lid in roster.ROSTER_BY_ID if (fdir / f"{lid}_meta.json").exists()]
+        if len(ids) < 2:
+            raise SystemExit(
+                f"Pure 2D Arcade mode needs at least two baked fighter atlases in {fdir} "
+                "(tools/bake_arcade2d_fighters.py)."
+            )
+    else:
+        ids = roster.three_d_ids()
+        if len(ids) < 2:
+            raise SystemExit("Exhibition 3D needs at least two legends with a live model in build/live "
+                             "(tools/blender3d/export_live_rig.py).")
     SB.LIVE_LEGENDS = set(ids)
     prototype.allow_legends(ids)
     return [roster.ROSTER_BY_ID[i] for i in ids]
 
 
-def run(max_frames: int = 0, script=None) -> None:
-    """The exhibition app. script: optional list of (frame, key) presses for automated runs."""
-    import moderngl
+def _load_pure2d_cards_and_heroes(legends, r2d, on_progress=None):
+    """Instant zero-OpenGL card & hero portrait loader for Pure 2D Arcade mode."""
+    import pygame
+    cdir = _menu_cache_dir()
+    cards = {}
+    heroes = {}
+    total = max(1, len(legends))
+    for i, e in enumerate(legends):
+        lid = e["id"]
+        if on_progress is not None:
+            on_progress(i / total, f"Loading legend: {e.get('name', lid)}")
+        cpath = cdir / f"card_{lid}.png"
+        hpath = cdir / f"hero_{lid}.png"
+        if cpath.exists():
+            try:
+                cards[lid] = pygame.image.load(str(cpath)).convert()
+            except Exception:
+                cards[lid] = None
+        if hpath.exists():
+            try:
+                heroes[lid] = pygame.image.load(str(hpath)).convert_alpha()
+            except Exception:
+                heroes[lid] = None
+        if cards.get(lid) is None or heroes.get(lid) is None:
+            got = r2d.fighters.get_frame(lid, "idle", 0.0, True)
+            if got is not None:
+                f_img = got[0]
+                if heroes.get(lid) is None:
+                    h_surf = pygame.Surface((380, 560), pygame.SRCALPHA)
+                    sc = min(340.0 / max(1, f_img.get_width()), 510.0 / max(1, f_img.get_height()))
+                    sw, sh = max(1, int(f_img.get_width() * sc)), max(1, int(f_img.get_height() * sc))
+                    scaled = pygame.transform.smoothscale(f_img, (sw, sh))
+                    h_surf.blit(scaled, ((380 - sw) // 2, 540 - sh))
+                    heroes[lid] = h_surf
+                if cards.get(lid) is None:
+                    c_surf = pygame.Surface((260, 260)).convert()
+                    c_surf.fill((16, 26, 48))
+                    sc = min(220.0 / max(1, f_img.get_width()), 230.0 / max(1, f_img.get_height()))
+                    sw, sh = max(1, int(f_img.get_width() * sc)), max(1, int(f_img.get_height() * sc))
+                    scaled = pygame.transform.smoothscale(f_img, (sw, sh))
+                    c_surf.blit(scaled, ((260 - sw) // 2, 248 - sh))
+                    cards[lid] = c_surf
+    return cards, heroes
+
+
+def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
+        smoke_check: bool = False, smoke_frame: str | None = None) -> None:
+    """The Exhibition, Title Ladder & Federation app (supports both 3D/Hybrid and Pure 2D HD Arcade)."""
     import pygame
     import play3d
+    import title_ladder3d as TL
     from render3d.camera import CameraDirector
-    from render3d.renderer import Camera, WrestlingRenderer
     from render3d import sim_bridge as SB, arena
     from sim_core import read_gamepad_axes_clean
-    from sim_style import SIM3D_TIME_SCALE
+    import sim_style as SSTY
     import sim_grapple as SG
 
+    pure_2d = (os.environ.get("FPSPW_PURE_2D") == "1")
+    install_crash_handler()
     pygame.init()
-    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
-    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
-    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
-    pygame.display.set_mode(SIZE, pygame.OPENGL | pygame.DOUBLEBUF)
-    pygame.display.set_caption("FPS:PW 3D - Exhibition")
-    ctx = moderngl.create_context()
+    icon_p = ROOT / "assets" / "ui3d" / "epw_icon.png"
+    if icon_p.exists():
+        try:
+            pygame.display.set_icon(pygame.image.load(str(icon_p)))
+        except Exception:
+            pass
+
+    ctx = None
+    r = None
+    r2d = None
+    screen = None
+    Camera = None
+    if pure_2d:
+        screen = pygame.display.set_mode(SIZE, pygame.RESIZABLE)
+        pygame.display.set_caption("Empire Sports Pro Wrestling — 2D HD Arcade")
+        screen.fill((8, 13, 28))
+        pygame.display.flip()
+        pygame.event.pump()
+    else:
+        import moderngl
+        from render3d.renderer import Camera as _CamCls, WrestlingRenderer
+        Camera = _CamCls
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
+        pygame.display.set_mode(SIZE, pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
+        pygame.display.set_caption("Empire Sports Pro Wrestling")
+        ctx = moderngl.create_context()
+        # Immediate dark studio clear so the window is live right away (never white/frozen during cold load)
+        ctx.screen.use()
+        ctx.screen.clear(0.03, 0.05, 0.11, 1.0)
+        pygame.display.flip()
+        pygame.event.pump()
+
+    import federation3d as FED
     legends = _setup()
-    menu = Menu(legends, render_cards(ctx, legends))
-    r = WrestlingRenderer(ctx, size=SIZE)
+    legend_ids = [e["id"] for e in legends]
+    store = TL.TitleLadderStore()
+    fed_store = FED.FederationStore()
+    # Validate any saved active_run against currently available legends
+    if store.active_run is not None:
+        if store.active_run.player_id not in legend_ids or any(
+            r.get("opp_id") not in legend_ids for r in store.active_run.rungs
+        ):
+            store.active_run = None
+
     overlay = pygame.Surface(SIZE, pygame.SRCALPHA)
+
+    if pure_2d:
+        from arcade2d.renderer2d import WrestleFest2DRenderer
+        r2d = WrestleFest2DRenderer()
+
+        def _splash(frac: float, label: str) -> None:
+            from render3d import studio_ui as UI
+            pygame.event.pump()
+            screen.fill((8, 13, 28))
+            overlay.fill((0, 0, 0, 0))
+            UI.logo(overlay, (SIZE[0] // 2, 240), 470)
+            bar = pygame.Rect(SIZE[0] // 2 - 240, 440, 480, 18)
+            UI.pill_bar(overlay, bar, max(0.03, min(1.0, frac)), UI.GOLD, glow=True)
+            UI.text(overlay, SIZE[0] // 2, 476, label.upper(), 16, UI.INK, "SemiBold", anchor="midtop")
+            screen.blit(overlay, (0, 0))
+            pygame.display.flip()
+
+        cards, heroes = _load_pure2d_cards_and_heroes(
+            legends, r2d, on_progress=lambda f, msg: _splash(0.08 + 0.88 * f, msg)
+        )
+    else:
+        # Single shared WrestlingRenderer reused for any uncached cards/heroes AND live gameplay!
+        r = WrestlingRenderer(ctx, size=SIZE)
+
+        def _splash(frac: float, label: str) -> None:
+            from render3d import studio_ui as UI
+            pygame.event.pump()
+            old_sz = r.size
+            r.size = SIZE
+            ctx.screen.use()
+            ctx.screen.clear(0.03, 0.05, 0.11, 1.0)
+            overlay.fill((0, 0, 0, 0))
+            UI.logo(overlay, (SIZE[0] // 2, 240), 470)
+            bar = pygame.Rect(SIZE[0] // 2 - 240, 440, 480, 18)
+            UI.pill_bar(overlay, bar, max(0.03, min(1.0, frac)), UI.GOLD, glow=True)
+            UI.text(overlay, SIZE[0] // 2, 476, label.upper(), 16, UI.INK, "SemiBold", anchor="midtop")
+            r.draw_overlay(overlay, target=ctx.screen)
+            r.size = old_sz
+            pygame.display.flip()
+
+        cards = render_cards(
+            ctx, legends, renderer=r,
+            on_progress=lambda f, msg: _splash(0.05 + 0.45 * f, msg),
+        )
+        heroes = render_heroes(
+            ctx, legends, renderer=r,
+            on_progress=lambda f, msg: _splash(0.50 + 0.48 * f, msg),
+        )
+    menu = Menu(legends, cards, heroes)
     pad = None
     if pygame.joystick.get_count() > 0:
         pad = pygame.joystick.Joystick(0)
@@ -217,166 +3200,1833 @@ def run(max_frames: int = 0, script=None) -> None:
 
     state = "main"
     cursor, p1_pick, step = 0, 0, 0
+    tag_cursor, p1_partner_pick, cpu_partner_pick, tag_step = 0, 2, 3, 0
     main_cursor = 0
-    sim = sfx = director = None
+    type_cursor = 0
+    hub_cursor = 0
+    ring_cursor = 0
+    ring_return_state = "type"
+    match_mode = "singles"
+    in_ladder_match = False
+    in_fed_match = False
+    fed_slot_cursor = 0
+    fed_edit_cursor = 0
+    fed_active_slot = 0
+    fed_tab = 0
+    fed_roster_sub = 0
+    fed_sel_lid = legend_ids[0] if legend_ids else "hogan"
+    fed_almanac_month = 1
+    fed_settings_focus = ""
+    fed_wiz_draft = {
+        "wc": "hogan" if "hogan" in legend_ids else (legend_ids[0] if legend_ids else "hogan"),
+        "ic": "perfect" if "perfect" in legend_ids else (legend_ids[1] if len(legend_ids) > 1 else "perfect"),
+        "ring": "wwf",
+        "fed_name": "EMPIRE SPORTS PRO WRESTLING",
+        "weekly": "MONDAY NIGHT WRESTLING",
+    }
+    fed_pick_field = "p1"
+    fed_riv_draft = {
+        "kind": "singles",
+        "title_id": None,
+        "heat": 55,
+        "target_ppv_month": 3,
+        "a1": legend_ids[0] if legend_ids else "hogan",
+        "b1": legend_ids[1] if len(legend_ids) > 1 else "macho",
+        "a2": legend_ids[2] if len(legend_ids) > 2 else "bret",
+        "b2": legend_ids[3] if len(legend_ids) > 3 else "perfect",
+        "focus": "a1",
+    }
+    fed_team_draft = {
+        "name": "",
+        "alignment": "FACE",
+        "m1": legend_ids[0] if legend_ids else "hogan",
+        "m2": legend_ids[1] if len(legend_ids) > 1 else "macho",
+        "focus": "m1",
+        "preset_i": 0,
+    }
+    _TEAM_NAME_PRESETS = (
+        "THE GOLDEN ALLIANCE", "POWER & GLORY", "THE MILLION DOLLAR CREW",
+        "THE TITANIC FORCE", "THE NEW FOUNDATION", "THE HEARTBREAK EXPRESS",
+        "MIDNIGHT WRECKING CREW", "THE EMPIRE SYNDICATE",
+    )
+    from claude_booker import ClaudeBookerSession
+    claude_session = ClaudeBookerSession()
+    fed_claude_prompt = ""
+    mouse_pos = (-1, -1)
+
+    def _read_clipboard_text() -> str:
+        try:
+            import tkinter as _tk
+            root_tk = _tk.Tk()
+            root_tk.withdraw()
+            txt = root_tk.clipboard_get()
+            root_tk.destroy()
+            return str(txt or "")
+        except Exception:
+            return ""
+    fed_outcome = None
+    fed_toast = ""
+    fed_toast_until = 0.0
+    ladder_banner = None
+    ladder_outcome = None
+    from render3d import camera as _CAM
+    zoom_preset = _CAM.saved_zoom()           # CLOSE by default; F2 cycles and the choice is remembered
+    use_hybrid_hd2d = False                   # LIVE 3D full-model wrestlers default (F6 toggles HYBRID HD-2D <-> LIVE 3D)
+    toast_txt = ""
+    toast_until = 0.0
+    paused = False                             # the in-match pause menu (Esc / P / Start)
+    pause_cursor = 0
+    pause_movelist = False
+    sim = sfx = director = entrance = None
     t0 = time.perf_counter()
     acc = 0.0
     frame = 0
     over_t = None
     script = list(script or [])
 
-    def new_match(p1, p2):
-        nonlocal sim, sfx, director, acc, over_t
-        sim, sfx = play3d.make_match(p1, p2, random.randrange(1 << 30), headless=False)
+    if start_in_ladder:
+        if store.active_run is not None and not store.active_run.reign_ended:
+            state = "ladder_champ" if store.active_run.is_champion else "ladder_hub"
+        else:
+            state = "ladder_select"
+
+    def new_match(p1, p2, mode=None, ai_difficulty="NORMAL", is_ladder=False, is_fed=False, banner=None, ring_id=None,
+                  with_entrance: bool = True, p1_partner=None, p2_partner=None, cpu_only: bool = False,
+                  champ_override: str | None = None, custom_teams: dict | None = None,
+                  rivalry_banner: tuple[str, int] | None = None, title_ribbon: str | None = None):
+        nonlocal sim, sfx, director, entrance, acc, over_t, in_ladder_match, in_fed_match, ladder_banner, ladder_outcome, fed_outcome
+        nonlocal paused
+        paused = False
+        if not is_ladder and not is_fed:
+            import difficulty3d as _D3           # exhibition: the saved difficulty (F5 / pause menu)
+            ai_difficulty = _D3.saved()
+        from render3d.entrance3d import EntranceDirector
+        from render3d.ring_themes import RING_THEMES
+        use_mode = mode if mode is not None else match_mode
+        use_ring = ring_id if ring_id is not None else RING_THEMES[ring_cursor % len(RING_THEMES)]["id"]
+        if pure_2d:
+            r2d.set_theme(use_ring)
+        else:
+            r.set_ring_theme(use_ring)
+        sim, sfx = play3d.make_match(p1, p2, random.randrange(1 << 30), headless=False,
+                                     mode=use_mode, ai_difficulty=ai_difficulty,
+                                     p1_partner=p1_partner, p2_partner=p2_partner,
+                                     rumble_size=20, rumble_max_active=5,
+                                     rumble_interval="30s OFFICIAL", cpu_only=cpu_only)
+        import audio3d as _A3
+        _A3.apply(sfx)                        # S1: the player's saved volume / mute
+        import crowd3d as _C3
+        sim._crowd3d = _C3.CrowdMood(sfx)     # S3 / S4: a crowd that reacts
+        if pure_2d:
+            r2d.preload_match(sim)
         for w in sim.wrestlers:
-            if w.control not in ("P1",):
+            if cpu_only or w.control not in ("P1",):
                 w.control = "CPU"
-        director = CameraDirector(aspect=SIZE[0] / SIZE[1])
+        director = CameraDirector(aspect=SIZE[0] / SIZE[1], zoom_preset=zoom_preset)
         director.snap(SB.focus_points(sim))
+        champ_id = champ_override or (
+            store.active_run.player_id
+            if (is_ladder and store.active_run is not None and store.active_run.is_champion)
+            else None
+        )
+        entrance = (
+            EntranceDirector(
+                sim,
+                is_title_match=bool(banner and banner[2]),
+                champ_id=champ_id,
+                zoom_preset=zoom_preset,
+                custom_teams=custom_teams,
+                rivalry_banner=rivalry_banner,
+                title_ribbon=title_ribbon,
+            )
+            if with_entrance else None
+        )
         acc, over_t = 0.0, None
+        in_ladder_match = bool(is_ladder)
+        in_fed_match = bool(is_fed)
+        ladder_banner = banner
+        ladder_outcome = None
+        fed_outcome = None
+        import prototype as _PR
+        if with_entrance:
+            _PR.LIVE_CROWD_AUDIO = False
+        else:
+            _PR.LIVE_CROWD_AUDIO = True
+            _PR.set_live_crowd_bed(sfx, True)
+
+    def start_fed_match(slot_idx: int, play_side: int | None = 0, with_entrance: bool = True):
+        nonlocal state, fed_active_slot
+        fst = fed_store.ensure_active()
+        bm = fst.card[slot_idx]
+        if bm.played:
+            return
+        fed_active_slot = slot_idx
+        cpu_only = (play_side is None)
+        if bm.mode == "rumble":
+            p1_id, p2_id = bm.p1, bm.p2
+            p1p, p2p = None, None
+        elif play_side == 1:
+            # Compete as Side 2 (swap into P1 slot while preserving Federation mapping on result!)
+            p1_id, p2_id = bm.p2, bm.p1
+            p1p, p2p = bm.p2_partner, bm.p1_partner
+        else:
+            p1_id, p2_id = bm.p1, bm.p2
+            p1p, p2p = bm.p1_partner, bm.p2_partner
+        champ_ov = fst.title_holder(bm.title_id) if bm.title_id else None
+        title_rib = (
+            "WORLD HEAVYWEIGHT CHAMPION" if bm.title_id == "world"
+            else ("INTERCONTINENTAL CHAMPION" if bm.title_id == "ic"
+                  else ("WORLD TAG TEAM CHAMPIONS" if bm.title_id == "tag" else None))
+        )
+        riv = fst.find_rivalry_for_match(bm)
+        riv_ban = (riv.intensity_label(), int(riv.heat)) if riv is not None else None
+        top_txt = fst.show_name()
+        if bm.title_id in FED.TITLE_DEFS and riv is not None:
+            sub_txt = f"{FED.TITLE_DEFS[bm.title_id]['short']}  •  {riv.intensity_label()} ({riv.heat})"
+        elif bm.title_id in FED.TITLE_DEFS:
+            sub_txt = FED.TITLE_DEFS[bm.title_id]["short"]
+        elif riv is not None:
+            sub_txt = f"{bm.label}  •  {riv.intensity_label()} (HEAT {riv.heat})"
+        else:
+            sub_txt = bm.label
+        use_ent = bool(with_entrance and fst.entrances_enabled)
+        new_match(
+            p1_id, p2_id, mode=bm.mode, ai_difficulty=fst.ai_difficulty,
+            is_ladder=False, is_fed=True,
+            banner=(top_txt, sub_txt, bool(bm.title_id or bm.mode == "rumble" or (riv is not None and riv.heat >= 70))),
+            ring_id=fst.ring_theme, with_entrance=use_ent,
+            p1_partner=p1p, p2_partner=p2p, cpu_only=cpu_only, champ_override=champ_ov,
+            custom_teams=fst.custom_teams_map(),
+            rivalry_banner=riv_ban, title_ribbon=title_rib,
+        )
+        # Phase 5: Feed Rivalry Heat, Hot-Streak Momentum, Pre-Match Angles & Commentary into the live 3D arena!
+        if sim is not None:
+            comm = getattr(sim, "commentary", None)
+            if riv is not None and getattr(sim.match, "atmosphere", None) is not None:
+                sim.match.atmosphere.add_heat(min(55.0, float(riv.heat) * 0.55))
+            # Hot-streak momentum carry-over (2+ consecutive wins enters hotter!)
+            hot_w = None
+            for w in sim.wrestlers[:4]:
+                st_n = fst.win_streak(str(getattr(w, "roster_id", "")))
+                if st_n >= 2:
+                    w.add_momentum(min(24.0, float(st_n) * 6.0))
+                    if hot_w is None:
+                        hot_w = w
+            if comm is not None:
+                a_nm = str(sim.wrestlers[0].name) if sim.wrestlers else ""
+                b_nm = str(sim.wrestlers[1].name) if len(sim.wrestlers) > 1 else ""
+                if riv is not None and riv.heat >= 60:
+                    comm.trigger("fed_blood_feud", a=a_nm, b=b_nm, arena=fst.show_name(), priority=92)
+                elif bm.title_id in FED.TITLE_DEFS:
+                    comm.trigger("fed_title_defense", a=a_nm, b=b_nm, move=FED.TITLE_DEFS[bm.title_id]["name"], arena=fst.show_name(), priority=90)
+                elif hot_w is not None:
+                    comm.trigger("fed_hot_streak", a=str(hot_w.name), arena=fst.show_name(), priority=85)
+            if bm.pre_angle == "ambush":
+                if sim.wrestlers:
+                    sim.wrestlers[0].add_momentum(18.0)
+                sim.match.flash_banner("PRE-BELL AMBUSH!!", 2.0)
+            elif bm.pre_angle == "callout":
+                sim.match.flash_banner("HEATED MIC CALLOUT!!", 1.8)
+            elif bm.pre_angle == "staredown" and riv is not None:
+                sim.match.flash_banner(f"{riv.intensity_label()} STAREDOWN!", 1.8)
+        state = "entrance" if (use_ent and entrance is not None and not entrance.done) else "match"
+
+    def start_ladder_bout(with_entrance: bool = True):
+        nonlocal state
+        from render3d.ring_themes import RING_THEMES
+        run_obj = store.active_run
+        if run_obj is None:
+            state = "ladder_select"
+            return
+        bout = run_obj.current_bout()
+        if bout is None:
+            state = "ladder_champ"
+            return
+        top_txt, sub_txt = run_obj.match_banner()
+        new_match(
+            run_obj.player_id,
+            bout["opp_id"],
+            mode=bout["mode"],
+            ai_difficulty=bout.get("diff", "NORMAL"),
+            is_ladder=True,
+            banner=(top_txt, sub_txt, bool(bout.get("is_title", False))),
+            ring_id=RING_THEMES[ring_cursor % len(RING_THEMES)]["id"],
+            with_entrance=with_entrance,
+        )
+        state = "entrance" if (with_entrance and entrance is not None and not entrance.done) else "match"
 
     def menu_press(kind):
-        nonlocal state, cursor, p1_pick, step, main_cursor
+        nonlocal state, cursor, p1_pick, step, main_cursor, type_cursor, hub_cursor, ring_cursor, ring_return_state, match_mode
+        nonlocal tag_cursor, p1_partner_pick, cpu_partner_pick, tag_step
+        nonlocal fed_slot_cursor, fed_edit_cursor, fed_tab, fed_roster_sub, fed_sel_lid, fed_almanac_month, fed_settings_focus, fed_pick_field, fed_claude_prompt, fed_toast, fed_toast_until
+        from render3d.ring_themes import RING_THEMES
         n = len(legends)
         if state == "main":
-            if kind in ("up", "down"):
-                main_cursor = (main_cursor + (-1 if kind == "up" else 1)) % len(MAIN_ITEMS)
+            if kind in ("up", "down", "left", "right"):
+                main_cursor = (main_cursor + (-1 if kind in ("up", "left") else 1)) % len(TITLE_TILES)
             elif kind == "ok":
-                if MAIN_ITEMS[main_cursor] == "EXHIBITION MATCH":
-                    state, step, cursor = "select", 0, 0
+                picked = TITLE_TILES[main_cursor][0]
+                if picked == "EXHIBITION":
+                    state, step = "select", 0
+                    if n >= 2:
+                        p1_pick %= n
+                        cursor %= n
+                        if cursor == p1_pick:
+                            cursor = (p1_pick + 1) % n
+                elif picked == "TITLE LADDER":
+                    hub_cursor = 0
+                    if store.active_run is not None and not store.active_run.reign_ended:
+                        state = "ladder_champ" if store.active_run.is_champion else "ladder_hub"
+                    else:
+                        state, cursor = "ladder_select", 0
+                elif picked == "FEDERATION":
+                    fed_store.ensure_active()
+                    fed_slot_cursor = 0
+                    state = "fed_hub"
                 else:
                     return "quit"
             elif kind == "back":
                 return "quit"
         elif state == "select":
+            # Face-off cycler: p1_pick = Player 1, cursor = CPU; step = side being changed.
+            if n >= 2 and cursor % n == p1_pick % n:
+                cursor = (p1_pick + 1) % n
             if kind in ("left", "right"):
                 d = -1 if kind == "left" else 1
-                cursor = (cursor + d) % n
-                if step == 1 and cursor == p1_pick:
+                if step == 0:
+                    p1_pick = (p1_pick + d) % n
+                    if n >= 2 and p1_pick == cursor:
+                        p1_pick = (p1_pick + d) % n
+                else:
                     cursor = (cursor + d) % n
+                    if n >= 2 and cursor == p1_pick:
+                        cursor = (cursor + d) % n
+            elif kind in ("up", "down"):
+                step = 1 - step
+            elif kind == "resume" and n >= 2:
+                other = cursor if step == 0 else p1_pick
+                pick = random.choice([i for i in range(n) if i != other])
+                if step == 0:
+                    p1_pick = pick
+                else:
+                    cursor = pick
             elif kind == "ok":
                 if step == 0:
-                    p1_pick, step = cursor, 1
-                    cursor = (cursor + 1) % n
+                    step = 1
                 else:
-                    new_match(legends[p1_pick]["id"], legends[cursor]["id"])
-                    state = "match"
+                    state = "type"
             elif kind == "back":
                 if step == 1:
                     step, cursor = 0, p1_pick
                 else:
                     state = "main"
+        elif state == "type":
+            if kind in ("left", "right", "up", "down"):
+                if kind in ("left", "right"):
+                    type_cursor = (type_cursor + (-1 if kind == "left" else 1)) % len(MATCH_TYPES)
+                else:
+                    if type_cursor < 4:
+                        type_cursor = min(len(MATCH_TYPES) - 1, 4 + min(2, type_cursor))
+                    else:
+                        type_cursor = type_cursor - 4
+            elif kind == "ok":
+                match_mode = MATCH_TYPES[type_cursor][3]
+                if match_mode == "tag" and n >= 4:
+                    tag_step = 0
+                    taken = {p1_pick, cursor}
+                    tag_cursor = next((i for i in range(n) if i not in taken), 0)
+                    state = "tag_partners"
+                else:
+                    ring_return_state = "type"
+                    state = "ring"
+            elif kind == "back":
+                state = "select"
+        elif state == "tag_partners":
+            taken = {p1_pick, cursor} | ({p1_partner_pick} if tag_step == 1 else set())
+            if kind in ("left", "right", "up", "down"):
+                cols = (n + 1) // 2 if n >= 13 else n
+                if kind in ("left", "right"):
+                    d = -1 if kind == "left" else 1
+                    tag_cursor = (tag_cursor + d) % n
+                else:
+                    d = cols if kind == "down" else -cols
+                    cand = tag_cursor + d
+                    tag_cursor = min(n - 1, cand) if 0 <= cand < n else (tag_cursor - d if 0 <= tag_cursor - d < n else tag_cursor)
+                    d = 1
+                for _ in range(n):
+                    if tag_cursor not in taken:
+                        break
+                    tag_cursor = (tag_cursor + d) % n
+            elif kind == "ok":
+                if tag_step == 0:
+                    p1_partner_pick = tag_cursor
+                    tag_step = 1
+                    taken2 = {p1_pick, cursor, p1_partner_pick}
+                    tag_cursor = next((i for i in range(n) if i not in taken2), (tag_cursor + 1) % n)
+                else:
+                    cpu_partner_pick = tag_cursor
+                    ring_return_state = "tag_partners"
+                    state = "ring"
+            elif kind == "back":
+                if tag_step == 1:
+                    tag_step, tag_cursor = 0, p1_partner_pick
+                else:
+                    state = "type"
+        elif state == "ring":
+            if kind in ("left", "right", "up", "down"):
+                ring_cursor = (ring_cursor + (-1 if kind in ("left", "up") else 1)) % len(RING_THEMES)
+            elif kind == "ok":
+                if ring_return_state in ("ladder_hub", "ladder_champ"):
+                    start_ladder_bout(with_entrance=True)
+                else:
+                    p1p = legends[p1_partner_pick]["id"] if match_mode == "tag" else None
+                    p2p = legends[cpu_partner_pick]["id"] if match_mode == "tag" else None
+                    new_match(legends[p1_pick]["id"], legends[cursor]["id"], mode=match_mode,
+                              is_ladder=False, with_entrance=True, p1_partner=p1p, p2_partner=p2p)
+                    state = "entrance" if (entrance is not None and not entrance.done) else "match"
+            elif kind == "back":
+                state = ring_return_state
+        elif state == "ladder_select":
+            if kind in ("left", "right", "up", "down"):
+                cols = (n + 1) // 2 if n >= 13 else n
+                if kind in ("left", "right"):
+                    cursor = (cursor + (-1 if kind == "left" else 1)) % n
+                else:
+                    d = cols if kind == "down" else -cols
+                    cand = cursor + d
+                    if 0 <= cand < n:
+                        cursor = cand
+                    elif 0 <= cursor - d < n:
+                        cursor = cursor - d
+            elif kind == "ok":
+                store.start_new_run(legends[cursor]["id"], legend_ids)
+                hub_cursor = 0
+                state = "ladder_hub"
+            elif kind == "resume" and store.active_run is not None and not store.active_run.reign_ended:
+                hub_cursor = 0
+                state = "ladder_champ" if store.active_run.is_champion else "ladder_hub"
+            elif kind == "back":
+                state = "main"
+        elif state == "ladder_hub":
+            if kind in ("left", "right", "up", "down"):
+                hub_cursor = (hub_cursor + 1) % 2
+            elif kind == "ok":
+                if hub_cursor == 0:
+                    ring_cursor = 0
+                    ring_return_state = "ladder_hub"
+                    state = "ring"
+                else:
+                    state, cursor = "ladder_select", 0
+            elif kind == "back":
+                state = "main"
+        elif state == "ladder_champ":
+            if kind in ("left", "right", "up", "down"):
+                hub_cursor = (hub_cursor + 1) % 2
+            elif kind == "ok":
+                run_obj = store.active_run
+                if run_obj is not None and not run_obj.reign_ended:
+                    if hub_cursor == 0:
+                        ring_cursor = 0
+                        ring_return_state = "ladder_champ"
+                        state = "ring"
+                    else:
+                        state, cursor = "ladder_select", 0
+                else:
+                    if hub_cursor == 0:
+                        state, cursor = "ladder_select", 0
+                    else:
+                        state = "main"
+            elif kind == "back":
+                state = "main"
+        elif state == "fed_hub":
+            fst = fed_store.ensure_active()
+            card_n = len(fst.card)
+            max_idx = card_n if fst.card_complete() else max(0, card_n - 1)
+            if kind in ("up", "down"):
+                fed_slot_cursor = (fed_slot_cursor + (-1 if kind == "up" else 1)) % (max_idx + 1)
+            elif kind in ("left", "right") and fed_tab == 0:
+                if 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    fst.cycle_match_mode(fed_slot_cursor, -1 if kind == "left" else 1)
+                    fed_store.save()
+            elif kind == "ok":
+                if fed_slot_cursor == card_n and fst.card_complete():
+                    prev_show = fst.show_name()
+                    fst.advance_calendar()
+                    fed_store.save()
+                    fed_slot_cursor = 0
+                    fed_toast = f"{prev_show} COMPLETE!  NOW BOOKING: {fst.show_name()}"
+                    fed_toast_until = time.perf_counter() - t0 + 3.0
+                elif 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    start_fed_match(fed_slot_cursor, play_side=0, with_entrance=True)
+            elif kind == "fed_play2":
+                if 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    start_fed_match(fed_slot_cursor, play_side=1, with_entrance=True)
+            elif kind == "fed_watch":
+                if 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    start_fed_match(fed_slot_cursor, play_side=None, with_entrance=True)
+            elif kind == "fed_sim":
+                if 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    out = fst.quick_sim_match(fed_slot_cursor)
+                    fed_store.save()
+                    fed_toast = out.get("headline", "MATCH SIMULATED!")
+                    fed_toast_until = time.perf_counter() - t0 + 2.8
+                    if fst.card_complete():
+                        fed_slot_cursor = card_n
+            elif kind == "fed_edit":
+                if 0 <= fed_slot_cursor < card_n and not fst.card[fed_slot_cursor].played:
+                    fed_edit_cursor = 0
+                    fed_pick_field = "p1"
+                    state = "fed_edit"
+            elif kind == "fed_tab_0":
+                fed_tab = 0
+                fed_settings_focus = ""
+            elif kind == "fed_tab_1":
+                fed_tab = 1
+                fed_settings_focus = ""
+            elif kind == "fed_tab_2":
+                fed_tab = 2
+                fed_settings_focus = ""
+            elif kind == "fed_tab_3":
+                fed_tab = 3
+                fed_settings_focus = ""
+            elif kind == "fed_tab_4":
+                fed_tab = 4
+                fed_almanac_month = fst.month
+                fed_settings_focus = ""
+            elif kind == "fed_tab_5":
+                fed_tab = 5
+                fed_settings_focus = ""
+            elif kind == "fed_new_rivalry":
+                if len(fst.active_rivalries()) < FED.MAX_ACTIVE_RIVALRIES:
+                    fed_riv_draft["target_ppv_month"] = ((fst.month) % 12) + 1
+                    fed_riv_draft["focus"] = "a1"
+                    state = "fed_rivalry_new"
+            elif kind == "fed_new_team":
+                fed_team_draft["name"] = ""
+                fed_team_draft["focus"] = "m1"
+                state = "fed_team_new"
+            elif kind == "fed_claude":
+                claude_session.refresh_cli()
+                fed_settings_focus = ""
+                state = "fed_claude"
+            elif kind == "fed_autobook":
+                if not any(m.played for m in fst.card):
+                    fst.auto_book_card(force=True)
+                    fed_store.save()
+                    fed_toast = "CARD AUTO-BOOKED!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif kind == "fed_new":
+                fed_store.start_new()
+                fed_slot_cursor = 0
+                fed_tab = 0
+                fed_toast = "NEW FEDERATION STARTED  •  YEAR 1 JANUARY!"
+                fed_toast_until = time.perf_counter() - t0 + 2.8
+            elif kind == "back":
+                fed_store.save()
+                state = "main"
+        elif state == "fed_edit":
+            fst = fed_store.ensure_active()
+            bm = fst.card[fed_slot_cursor]
+            n_rows = 6 if bm.mode == "tag" else 4
+            if kind in ("up", "down"):
+                fed_edit_cursor = (fed_edit_cursor + (-1 if kind == "up" else 1)) % n_rows
+            elif kind in ("left", "right"):
+                step_d = -1 if kind == "left" else 1
+                if fed_edit_cursor == 0:
+                    fst.cycle_match_mode(fed_slot_cursor, step_d)
+                    fed_edit_cursor = min(fed_edit_cursor, (5 if bm.mode == "tag" else 3))
+                elif fed_edit_cursor == 1:
+                    fst.cycle_match_title(fed_slot_cursor)
+                elif fed_edit_cursor == 2:
+                    fst.cycle_wrestler(fed_slot_cursor, "p1", step_d)
+                elif fed_edit_cursor == 3 and bm.mode != "rumble":
+                    fst.cycle_wrestler(fed_slot_cursor, "p2", step_d)
+                elif fed_edit_cursor == 4 and bm.mode == "tag":
+                    fst.cycle_wrestler(fed_slot_cursor, "p1_partner", step_d)
+                elif fed_edit_cursor == 5 and bm.mode == "tag":
+                    fst.cycle_wrestler(fed_slot_cursor, "p2_partner", step_d)
+                fed_store.save()
+            elif kind in ("ok", "back"):
+                fed_store.save()
+                state = "fed_hub"
+        elif state == "fed_rivalry_new":
+            fst = fed_store.ensure_active()
+            if kind == "ok":
+                is_tag = fed_riv_draft["kind"] == "tag"
+                sa = [fed_riv_draft["a1"], fed_riv_draft["a2"]] if is_tag else [fed_riv_draft["a1"]]
+                sb = [fed_riv_draft["b1"], fed_riv_draft["b2"]] if is_tag else [fed_riv_draft["b1"]]
+                use_tid = fed_riv_draft["title_id"] if ((is_tag and fed_riv_draft["title_id"] == "tag") or (not is_tag and fed_riv_draft["title_id"] in ("world", "ic"))) else None
+                riv = fst.create_rivalry(
+                    sa, sb, kind=fed_riv_draft["kind"], heat=int(fed_riv_draft["heat"]),
+                    title_id=use_tid,
+                    target_ppv_month=int(fed_riv_draft["target_ppv_month"]),
+                )
+                if riv is not None:
+                    fed_store.save()
+                    fed_toast = f"RIVALRY CREATED: {riv.label()} (HEAT {riv.heat})"
+                    fed_toast_until = time.perf_counter() - t0 + 2.8
+                    fed_tab = 1
+                    state = "fed_hub"
+            elif kind == "back":
+                state = "fed_hub"
+        elif state == "fed_team_new":
+            fst = fed_store.ensure_active()
+            if kind == "ok":
+                tm = fst.create_team(
+                    fed_team_draft["m1"], fed_team_draft["m2"],
+                    name=fed_team_draft.get("name", ""),
+                    alignment=fed_team_draft.get("alignment", "FACE"),
+                )
+                if tm is not None:
+                    fed_store.save()
+                    fed_toast = f"TAG TEAM FORMED: {tm.name}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.8
+                    fed_tab = 2
+                    fed_roster_sub = 1
+                    state = "fed_hub"
+            elif kind == "back":
+                state = "fed_hub"
+        elif state == "fed_claude":
+            fst = fed_store.ensure_active()
+            if kind == "ok":
+                if fed_claude_prompt.strip() and claude_session.available:
+                    claude_session.submit(fst, fed_claude_prompt)
+            elif kind == "back":
+                state = "fed_hub"
         return None
 
-    KEYMAP = {pygame.K_LEFT: "left", pygame.K_a: "left", pygame.K_RIGHT: "right", pygame.K_d: "right",
-              pygame.K_UP: "up", pygame.K_w: "up", pygame.K_DOWN: "down", pygame.K_s: "down",
-              pygame.K_RETURN: "ok", pygame.K_KP_ENTER: "ok", pygame.K_SPACE: "ok", pygame.K_ESCAPE: "back"}
+    def handle_mouse_click(lx: int, ly: int, button: int):
+        nonlocal state, main_cursor, cursor, p1_pick, step, type_cursor, ring_cursor, match_mode, tag_cursor, tag_step, p1_partner_pick, cpu_partner_pick, fed_slot_cursor, fed_edit_cursor, fed_tab, fed_roster_sub, fed_sel_lid, fed_almanac_month, fed_settings_focus, fed_pick_field, fed_claude_prompt, fed_toast, fed_toast_until
+        hz = menu.hits.hit(lx, ly)
+        if button == 3:
+            # Right-click context action: swap sides in Match Builder / close modals cleanly
+            if state == "fed_edit":
+                fst = fed_store.ensure_active()
+                if fst.swap_match_sides(fed_slot_cursor):
+                    fed_store.save()
+                return None
+            if state in ("fed_rivalry_new", "fed_team_new", "fed_claude"):
+                state = "fed_hub"
+                return None
+            if state == "fed_hub" and hz is not None and hz.action == "fed_select_slot":
+                fst = fed_store.ensure_active()
+                if fst.swap_match_sides(int(hz.payload)):
+                    fed_store.save()
+                    fed_toast = "SIDES SWAPPED!"
+                    fed_toast_until = time.perf_counter() - t0 + 1.8
+                return None
+            return None
+        if button != 1 or hz is None:
+            return None
+        act, pay = hz.action, hz.payload
+        if state == "main" and act == "main_tile":
+            main_cursor = int(pay)
+            return menu_press("ok")
+        if act == "ex_back_main":
+            state = "main"
+            return None
+        if act == "ex_cycle_diff":
+            import difficulty3d as _D3
+            _D3.save(_D3.cycle(_D3.saved()))
+            return None
+        if act == "ex_nav":
+            target_st = str(pay)
+            if target_st in ("select", "type", "ring"):
+                if target_st in ("type", "ring"):
+                    step = 1
+                state = target_st
+            return None
+        if act == "ex_quick_start":
+            step = 1
+            match_mode = MATCH_TYPES[type_cursor][3]
+            if match_mode == "tag":
+                state = "tag_partners"
+                return None
+            new_match(legends[p1_pick]["id"], legends[cursor]["id"], mode=match_mode)
+            return None
+        if state == "select":
+            if act == "ex_pick_slot":
+                step = int(pay)
+                return None
+            if act == "ex_cycle_wrestler":
+                side_c, d_c = pay if isinstance(pay, tuple) else (step, int(pay))
+                step = int(side_c)
+                return menu_press("left" if int(d_c) < 0 else "right")
+        if state == "type" and act == "ex_pick_type":
+            type_cursor = int(pay)
+            return menu_press("ok")
+        if state == "ring" and act == "ex_pick_ring":
+            ring_cursor = int(pay)
+            return menu_press("ok")
+        if state == "tag_partners" and act == "ex_cycle_wrestler":
+            return menu_press("left" if int(pay) < 0 else "right")
+        if state == "tag_partners" and act == "ex_pick_wrestler":
+            tag_cursor = int(pay)
+            return menu_press("ok")
+        if state == "ladder_select":
+            if act == "ex_cycle_wrestler":
+                return menu_press("left" if int(pay) < 0 else "right")
+            if act == "ex_pick_wrestler":
+                cursor = int(pay)
+                return None
+            if act == "ladder_start":
+                return menu_press("ok")
+            if act == "ladder_resume":
+                return menu_press("resume_ladder")
+        if state == "ladder_hub" and act == "ladder_hub_btn":
+            hub_cursor = int(pay)
+            return menu_press("ok")
+        if state == "ladder_champ" and act == "ladder_champ_btn":
+            hub_cursor = int(pay)
+            return menu_press("ok")
+        if state == "fed_hub":
+            fst = fed_store.ensure_active()
+            if act == "fed_tab":
+                fed_tab = int(pay)
+                fed_settings_focus = ""
+                if fed_tab == 4:
+                    fed_almanac_month = fst.month
+            elif act == "fed_back":
+                fed_store.save()
+                state = "main"
+            elif act == "fed_autobook":
+                menu_press("fed_autobook")
+            elif act == "fed_claude":
+                menu_press("fed_claude")
+            elif act == "fed_sim_all":
+                outs = fst.sim_all_remaining()
+                fed_store.save()
+                if outs:
+                    fed_toast = f"SIMULATED {len(outs)} MATCH(ES)  •  SHOW AVG {fst.show_avg_stars():.2f}/5"
+                    fed_toast_until = time.perf_counter() - t0 + 2.8
+                    if fst.card_complete():
+                        fed_slot_cursor = len(fst.card)
+            elif act == "fed_new":
+                menu_press("fed_new")
+            elif act == "fed_select_slot":
+                fed_slot_cursor = int(pay)
+            elif act in ("edit_mode", "edit_title", "edit_pre_angle", "edit_post_angle", "edit_swap", "fed_change_wrestler"):
+                # Card tab editor acts on the selected (unplayed) match directly.
+                if 0 <= fed_slot_cursor < len(fst.card) and not fst.card[fed_slot_cursor].played:
+                    if act == "edit_mode":
+                        fst.set_match_mode(fed_slot_cursor, str(pay))
+                    elif act == "edit_title":
+                        fst.set_match_title(fed_slot_cursor, pay)
+                    elif act == "edit_pre_angle":
+                        fst.set_match_angles(fed_slot_cursor, pre_angle=str(pay))
+                    elif act == "edit_post_angle":
+                        fst.set_match_angles(fed_slot_cursor, post_angle=str(pay))
+                    elif act == "edit_swap":
+                        fst.swap_match_sides(fed_slot_cursor)
+                    elif act == "fed_change_wrestler":
+                        fed_edit_cursor = 0
+                        fed_pick_field = str(pay)
+                        state = "fed_edit"
+                    fed_store.save()
+            elif act == "fed_move_slot":
+                ia, ib = pay
+                if fst.swap_match_slots(int(ia), int(ib)):
+                    fed_slot_cursor = int(ib)
+                    fed_store.save()
+                    fed_toast = f"MOVED MATCH TO SLOT {int(ib) + 1}!"
+                    fed_toast_until = time.perf_counter() - t0 + 1.8
+            elif act == "fed_play1":
+                fed_slot_cursor = int(pay)
+                start_fed_match(fed_slot_cursor, play_side=0, with_entrance=True)
+            elif act == "fed_play2":
+                fed_slot_cursor = int(pay)
+                start_fed_match(fed_slot_cursor, play_side=1, with_entrance=True)
+            elif act == "fed_watch":
+                fed_slot_cursor = int(pay)
+                start_fed_match(fed_slot_cursor, play_side=None, with_entrance=True)
+            elif act == "fed_sim":
+                fed_slot_cursor = int(pay)
+                menu_press("fed_sim")
+            elif act == "fed_edit":
+                fed_slot_cursor = int(pay)
+                menu_press("fed_edit")
+            elif act == "fed_swap":
+                if fst.swap_match_sides(int(pay)):
+                    fed_store.save()
+                    fed_toast = "SWAPPED SIDE 1 <-> SIDE 2!"
+                    fed_toast_until = time.perf_counter() - t0 + 1.6
+            elif act == "fed_advance":
+                fed_slot_cursor = len(fst.card)
+                menu_press("ok")
+            elif act == "fed_new_rivalry":
+                menu_press("fed_new_rivalry")
+            elif act == "fed_book_rivalry":
+                open_slot = next((i for i, m in enumerate(fst.card) if not m.played), None)
+                if open_slot is not None and fst.book_rivalry_on_card(str(pay), open_slot):
+                    fed_store.save()
+                    fed_slot_cursor = open_slot
+                    fed_tab = 0
+                    fed_toast = f"BOOKED RIVALRY INTO MATCH {open_slot + 1}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.6
+            elif act == "fed_promo_rivalry":
+                r_obj = fst.escalate_rivalry(str(pay), 10, "HEATED PROMO SEGMENT")
+                if r_obj is not None:
+                    fed_store.save()
+                    fed_toast = f"PROMO CUT!  {r_obj.intensity_label()}  •  HEAT {r_obj.heat}/100"
+                    fed_toast_until = time.perf_counter() - t0 + 2.4
+            elif act == "fed_end_rivalry":
+                if fst.end_rivalry(str(pay), "BOOKER CONCLUDED FEUD"):
+                    fed_store.save()
+                    fed_toast = "RIVALRY CONCLUDED & ARCHIVED!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif act == "fed_roster_sub":
+                fed_roster_sub = int(pay)
+            elif act == "fed_roster_pick":
+                fed_sel_lid = str(pay)
+            elif act == "fed_toggle_align":
+                nxt_al = fst.toggle_alignment(str(pay))
+                fed_store.save()
+                fed_toast = f"{menu._name(str(pay))[0]} TURNED {nxt_al}!"
+                fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif act == "fed_set_contender":
+                bid, tgt = pay
+                if fst.set_number_one_contender(str(bid), str(tgt)):
+                    fed_store.save()
+                    fed_toast = f"PROMOTED NEW #1 {FED.TITLE_DEFS[str(bid)]['short']} CONTENDER!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.4
+            elif act == "fed_crown_single":
+                bid, lid = pay
+                if fst.assign_title_holder(str(bid), str(lid)):
+                    fed_store.save()
+                    fed_toast = f"CROWNED {menu._name(str(lid))[0]} AS {FED.TITLE_DEFS[str(bid)]['short']}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.6
+            elif act == "fed_crown_tag":
+                tm = fst.get_team(str(pay))
+                if tm is not None and fst.assign_title_holder("tag", tm.members[0], partner_id=tm.members[1], team_name=tm.name):
+                    fed_store.save()
+                    fed_toast = f"CROWNED {tm.name} AS WORLD TAG TEAM CHAMPS!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.6
+            elif act == "fed_disband_team":
+                if fst.delete_team(str(pay)):
+                    fed_store.save()
+                    fed_toast = "TAG TEAM DISBANDED!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif act == "fed_book_team":
+                open_slot = next((i for i, m in enumerate(fst.card) if not m.played), None)
+                if open_slot is not None and fst.book_team_match_on_card(str(pay), open_slot):
+                    fed_store.save()
+                    fed_slot_cursor = open_slot
+                    fed_tab = 0
+                    fed_toast = f"BOOKED TAG TEAM MATCH INTO SLOT {open_slot + 1}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.5
+            elif act == "fed_book_title":
+                open_slot = next((i for i, m in enumerate(fst.card) if not m.played), None)
+                if open_slot is not None and fst.book_title_defense_on_card(str(pay), open_slot):
+                    fed_store.save()
+                    fed_slot_cursor = open_slot
+                    fed_tab = 0
+                    fed_toast = f"BOOKED {FED.TITLE_DEFS[str(pay)]['short']} DEFENSE IN MATCH {open_slot + 1}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.6
+            elif act == "fed_rival_from_roster":
+                if len(fst.active_rivalries()) < FED.MAX_ACTIVE_RIVALRIES:
+                    fed_riv_draft["kind"] = "singles"
+                    fed_riv_draft["a1"] = str(pay)
+                    if fed_riv_draft["b1"] == str(pay):
+                        fed_riv_draft["b1"] = next((x for x in legend_ids if x != str(pay)), "macho")
+                    fed_riv_draft["target_ppv_month"] = ((fst.month) % 12) + 1
+                    fed_riv_draft["focus"] = "b1"
+                    state = "fed_rivalry_new"
+            elif act == "fed_new_team":
+                menu_press("fed_new_team")
+            elif act == "fed_open_almanac_month":
+                fed_almanac_month = int(pay)
+                fed_tab = 4
+            elif act == "fed_almanac_month":
+                fed_almanac_month = int(pay)
+            elif act == "fed_ppv_ring_cycle":
+                m_no = int(pay)
+                cur_r = fst.ppv_ring_for(m_no)
+                nxt_r = FED.VALID_RING_IDS[(FED.VALID_RING_IDS.index(cur_r) + 1) % len(FED.VALID_RING_IDS)]
+                fst.set_ppv_ring(m_no, nxt_r)
+                fed_store.save()
+                fed_toast = f"{FED.PPV_CALENDAR[m_no - 1]['name']} RING SET TO {nxt_r.upper()}!"
+                fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif act == "fed_prebook_world":
+                m_no = int(pay)
+                wc = fst.title_holder("world")
+                ranks = fst.contender_rankings("world", limit=3)
+                chal = ranks[0]["id"] if ranks else next((x for x in legend_ids if x != wc), "macho")
+                if fst.prebook_ppv_match(m_no, "singles", wc, chal, title_id="world", label="PRE-BOOKED WORLD TITLE", pre_angle="staredown"):
+                    fed_store.save()
+                    fed_toast = f"PRE-BOOKED WORLD TITLE FOR {FED.PPV_CALENDAR[m_no - 1]['name']}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.4
+            elif act == "fed_prebook_feud":
+                m_no = int(pay)
+                rivs_a = sorted(fst.active_rivalries(), key=lambda rv: rv.heat, reverse=True)
+                if rivs_a:
+                    rv = rivs_a[0]
+                    if rv.kind == "tag" and len(rv.side_a) >= 2 and len(rv.side_b) >= 2:
+                        ok = fst.prebook_ppv_match(m_no, "tag", rv.side_a[0], rv.side_b[0],
+                                                   p1_partner=rv.side_a[1], p2_partner=rv.side_b[1],
+                                                   title_id=rv.title_id, label="PRE-BOOKED FEUD BLOWOFF", pre_angle="staredown")
+                    else:
+                        ok = fst.prebook_ppv_match(m_no, rv.suggested_ppv_mode(), rv.side_a[0], rv.side_b[0],
+                                                   title_id=rv.title_id, label="PRE-BOOKED FEUD BLOWOFF", pre_angle="ambush")
+                    if ok:
+                        fed_store.save()
+                        fed_toast = f"PRE-BOOKED FEUD BLOWOFF FOR {FED.PPV_CALENDAR[m_no - 1]['name']}!"
+                        fed_toast_until = time.perf_counter() - t0 + 2.4
+            elif act == "fed_prebook_tag":
+                m_no = int(pay)
+                c1, c2 = fst.title_holders("tag")
+                tranks = fst.contender_rankings("tag", limit=4)
+                opp = next((r["members"] for r in tranks if not (set(r["members"]) & {c1, c2})), None)
+                if opp is None:
+                    pool_t = [x for x in legend_ids if x not in (c1, c2)]
+                    opp = (pool_t[0], pool_t[1])
+                if fst.prebook_ppv_match(m_no, "tag", c1, opp[0], p1_partner=c2, p2_partner=opp[1], title_id="tag", label="PRE-BOOKED TAG TITLES"):
+                    fed_store.save()
+                    fed_toast = f"PRE-BOOKED TAG TITLES FOR {FED.PPV_CALENDAR[m_no - 1]['name']}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.4
+            elif act == "fed_prebook_clear":
+                fst.clear_prebooked_ppv(int(pay))
+                fed_store.save()
+                fed_toast = "CLEARED PRE-BOOKED PPV MATCHES!"
+                fed_toast_until = time.perf_counter() - t0 + 2.0
+            elif act == "fed_switch_slot":
+                s_idx = int(pay)
+                fed_store.switch_slot(s_idx)
+                fst_new = fed_store.ensure_active()
+                fed_slot_cursor = 0
+                fed_settings_focus = ""
+                fed_almanac_month = fst_new.month
+                fed_toast = f"LOADED SAVE SLOT {s_idx}: {fst_new.fed_name}!"
+                fed_toast_until = time.perf_counter() - t0 + 2.6
+            elif act == "fed_save_now":
+                fed_store.save()
+                fed_toast = f"SAVED SLOT {fed_store.active_slot} ({fst.fed_name})!"
+                fed_toast_until = time.perf_counter() - t0 + 2.0
+            elif act == "fed_focus_input":
+                fed_settings_focus = str(pay)
+            elif act == "fed_set_ring":
+                rid = str(pay)
+                if rid in FED.VALID_RING_IDS:
+                    fst.default_ring = rid
+                    if not fst.is_ppv:
+                        fst.ring_theme = rid
+                    fed_store.save()
+                    fed_toast = f"DEFAULT WEEKLY RING SET TO {rid.upper()}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.0
+            elif act == "fed_set_diff":
+                df = str(pay)
+                if df in FED.VALID_DIFFICULTIES:
+                    fst.ai_difficulty = df
+                    fed_store.save()
+                    fed_toast = f"AI MATCH DIFFICULTY SET TO {df}!"
+                    fed_toast_until = time.perf_counter() - t0 + 2.0
+            elif act == "fed_set_entrances":
+                fst.entrances_enabled = bool(pay)
+                fed_store.save()
+                fed_toast = f"3D RING ENTRANCES: {'ON' if fst.entrances_enabled else 'OFF (FAST START)'}!"
+                fed_toast_until = time.perf_counter() - t0 + 2.0
+            elif act == "fed_wiz_preset":
+                pring, pfn, pwk = pay
+                fed_wiz_draft["ring"] = str(pring)
+                fed_wiz_draft["fed_name"] = str(pfn)
+                fed_wiz_draft["weekly"] = str(pwk)
+            elif act == "fed_wiz_wc":
+                idx = legend_ids.index(fed_wiz_draft["wc"]) if fed_wiz_draft["wc"] in legend_ids else 0
+                nxt = legend_ids[(idx + int(pay)) % len(legend_ids)]
+                if nxt == fed_wiz_draft["ic"]:
+                    nxt = legend_ids[(idx + 2 * int(pay)) % len(legend_ids)]
+                fed_wiz_draft["wc"] = nxt
+            elif act == "fed_wiz_ic":
+                idx = legend_ids.index(fed_wiz_draft["ic"]) if fed_wiz_draft["ic"] in legend_ids else 0
+                nxt = legend_ids[(idx + int(pay)) % len(legend_ids)]
+                if nxt == fed_wiz_draft["wc"]:
+                    nxt = legend_ids[(idx + 2 * int(pay)) % len(legend_ids)]
+                fed_wiz_draft["ic"] = nxt
+            elif act == "fed_wiz_launch":
+                fst_new = fed_store.start_new(
+                    world_champ=fed_wiz_draft["wc"],
+                    ic_champ=fed_wiz_draft["ic"],
+                    fed_name=fed_wiz_draft["fed_name"],
+                    weekly_show_name=fed_wiz_draft["weekly"],
+                    default_ring=fed_wiz_draft["ring"],
+                    ai_difficulty=fst.ai_difficulty,
+                    entrances_enabled=fst.entrances_enabled,
+                )
+                fed_slot_cursor = 0
+                fed_tab = 0
+                fed_settings_focus = ""
+                fed_toast = f"LAUNCHED {fst_new.fed_name} IN SLOT {fed_store.active_slot}!"
+                fed_toast_until = time.perf_counter() - t0 + 3.0
+        elif state == "fed_edit":
+            fst = fed_store.ensure_active()
+            if act == "edit_close":
+                fed_store.save()
+                state = "fed_hub"
+            elif act == "edit_play":
+                fed_store.save()
+                state = "fed_hub"
+                start_fed_match(fed_slot_cursor, play_side=0, with_entrance=True)
+            elif act == "edit_sim":
+                fed_store.save()
+                state = "fed_hub"
+                menu_press("fed_sim")
+            elif act == "edit_swap":
+                if fst.swap_match_sides(fed_slot_cursor):
+                    fed_store.save()
+            elif act == "edit_mode":
+                fst.set_match_mode(fed_slot_cursor, str(pay))
+                fed_store.save()
+            elif act == "edit_title":
+                fst.set_match_title(fed_slot_cursor, pay)
+                fed_store.save()
+            elif act == "edit_pre_angle":
+                fst.set_match_angles(fed_slot_cursor, pre_angle=str(pay))
+                fed_store.save()
+            elif act == "edit_post_angle":
+                fst.set_match_angles(fed_slot_cursor, post_angle=str(pay))
+                fed_store.save()
+            elif act == "edit_focus_field":
+                fed_pick_field = str(pay)
+            elif act == "edit_pick_legend":
+                if fst.set_wrestler(fed_slot_cursor, fed_pick_field, str(pay)):
+                    fed_store.save()
+                    # Smooth workflow: auto-advance pick slot p1 -> p2 -> p1_partner -> p2_partner
+                    bm = fst.card[fed_slot_cursor]
+                    order = ["p1", "p2", "p1_partner", "p2_partner"] if bm.mode == "tag" else (["p1"] if bm.mode == "rumble" else ["p1", "p2"])
+                    if fed_pick_field in order:
+                        fed_pick_field = order[(order.index(fed_pick_field) + 1) % len(order)]
+        elif state == "fed_rivalry_new":
+            if act == "riv_cancel":
+                state = "fed_hub"
+            elif act == "riv_confirm":
+                menu_press("ok")
+            elif act == "riv_kind":
+                fed_riv_draft["kind"] = str(pay)
+                if pay == "tag" and fed_riv_draft["title_id"] not in (None, "tag"):
+                    fed_riv_draft["title_id"] = None
+                elif pay == "singles" and fed_riv_draft["title_id"] == "tag":
+                    fed_riv_draft["title_id"] = None
+            elif act == "riv_title":
+                fed_riv_draft["title_id"] = pay
+            elif act == "riv_heat":
+                fed_riv_draft["heat"] = int(pay)
+            elif act == "riv_ppv_step":
+                fed_riv_draft["target_ppv_month"] = ((int(fed_riv_draft["target_ppv_month"]) - 1 + int(pay)) % 12) + 1
+            elif act == "riv_focus":
+                fed_riv_draft["focus"] = str(pay)
+            elif act == "riv_pick_legend":
+                lid = str(pay)
+                f_cur = fed_riv_draft.get("focus", "a1")
+                is_tag = fed_riv_draft["kind"] == "tag"
+                order = ["a1", "b1", "a2", "b2"] if is_tag else ["a1", "b1"]
+                # Swap if already placed in another active slot so rivals never clone
+                for fn in order:
+                    if fn != f_cur and fed_riv_draft.get(fn) == lid:
+                        fed_riv_draft[fn] = fed_riv_draft.get(f_cur)
+                        break
+                fed_riv_draft[f_cur] = lid
+                if f_cur in order:
+                    fed_riv_draft["focus"] = order[(order.index(f_cur) + 1) % len(order)]
+        elif state == "fed_team_new":
+            if act == "team_cancel":
+                state = "fed_hub"
+            elif act == "team_confirm":
+                menu_press("ok")
+            elif act == "team_clear_name":
+                fed_team_draft["name"] = ""
+            elif act == "team_preset_name":
+                pi = int(fed_team_draft.get("preset_i", 0)) % len(_TEAM_NAME_PRESETS)
+                fed_team_draft["name"] = _TEAM_NAME_PRESETS[pi]
+                fed_team_draft["preset_i"] = (pi + 1) % len(_TEAM_NAME_PRESETS)
+            elif act == "team_align":
+                fed_team_draft["alignment"] = str(pay)
+            elif act == "team_focus":
+                fed_team_draft["focus"] = str(pay)
+            elif act == "team_pick_legend":
+                lid = str(pay)
+                f_cur = fed_team_draft.get("focus", "m1")
+                other = "m2" if f_cur == "m1" else "m1"
+                if fed_team_draft.get(other) == lid:
+                    fed_team_draft[other] = fed_team_draft.get(f_cur)
+                fed_team_draft[f_cur] = lid
+                fed_team_draft["focus"] = other
+        elif state == "fed_claude":
+            fst = fed_store.ensure_active()
+            if act == "claude_close":
+                state = "fed_hub"
+            elif act == "claude_view_card":
+                fed_tab = 0
+                state = "fed_hub"
+            elif act == "claude_clear":
+                fed_claude_prompt = ""
+            elif act == "claude_paste":
+                clip = " ".join(_read_clipboard_text().split())
+                if clip:
+                    fed_claude_prompt = (fed_claude_prompt + (" " if fed_claude_prompt else "") + clip)[:280]
+            elif act == "claude_preset":
+                fed_claude_prompt = str(pay)[:280]
+            elif act == "claude_send":
+                if fed_claude_prompt.strip() and claude_session.available:
+                    claude_session.submit(fst, fed_claude_prompt)
+        return None
+
+    def _finish_ladder_post_match(rematch: bool):
+        nonlocal state, hub_cursor
+        run_obj = store.active_run
+        if run_obj is None:
+            state = "main"
+            return
+        code = str((ladder_outcome or {}).get("outcome", ""))
+        if rematch and code == "LOSS_RETRY":
+            start_ladder_bout(with_entrance=False)
+            return
+        hub_cursor = 0
+        if code in ("NEW_CHAMPION", "TITLE_RETAINED", "TITLE_LOST") or run_obj.is_champion or run_obj.reign_ended:
+            state = "ladder_champ"
+        else:
+            state = "ladder_hub"
+
+    KEYMAP = {
+        pygame.K_LEFT: "left", pygame.K_a: "left", pygame.K_RIGHT: "right", pygame.K_d: "right",
+        pygame.K_UP: "up", pygame.K_w: "up", pygame.K_DOWN: "down", pygame.K_s: "down",
+        pygame.K_RETURN: "ok", pygame.K_KP_ENTER: "ok", pygame.K_SPACE: "ok",
+        pygame.K_ESCAPE: "back", pygame.K_r: "resume",
+    }
     running = True
     orbit = 0.0
+    smoke_ticks = 0
+    smoke_rendered = False
+    import audio3d as _A3m
     while running:
-        dt = clock.tick(144) / 1000.0
+        dt = clock.tick(60 if pure_2d else 144) / 1000.0
         now = time.perf_counter() - t0
+        _A3m.music(_A3m.music_scene_for(state))        # S4: menu / entrance music (none in the match)
         events = pygame.event.get()
         while script and script[0][0] <= frame:
             _, key = script.pop(0)
             events.append(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
         presses = []
+        mouse_clicks = []
+        in_live_scene = state in ("match", "entrance")
+        try:
+            pygame.mouse.set_visible(not in_live_scene)
+        except Exception:
+            pass
+        win_sz = pygame.display.get_surface().get_size() if pygame.display.get_surface() is not None else SIZE
+        from ui_mouse import screen_to_logical
+        if pad is None and frame % 60 == 0 and pygame.joystick.get_count() > 0:
+            pad = pygame.joystick.Joystick(0)
+            if not pad.get_init():
+                pad.init()
+            toast_txt, toast_until = f"CONTROLLER CONNECTED: {pad.get_name()[:24]}", now + 2.5
         for ev in events:
             if ev.type == pygame.QUIT:
                 running = False
-            elif ev.type == pygame.KEYDOWN and state != "match":
-                if ev.key in KEYMAP:
+            elif ev.type == pygame.VIDEORESIZE:
+                nw, nh = max(640, int(ev.w)), max(360, int(ev.h))
+                if pure_2d:
+                    screen = pygame.display.set_mode((nw, nh), pygame.RESIZABLE)
+                else:
+                    pygame.display.set_mode((nw, nh), pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
+                    if r is not None:
+                        r.resize((nw, nh))
+                win_sz = (nw, nh)
+            elif ev.type == pygame.JOYDEVICEADDED:
+                j = pygame.joystick.Joystick(ev.device_index)
+                if not j.get_init():
+                    j.init()
+                if pad is None:
+                    pad = j
+                    toast_txt, toast_until = f"CONTROLLER CONNECTED: {j.get_name()[:24]}", now + 2.5
+            elif ev.type == pygame.JOYDEVICEREMOVED:
+                if pad is not None and pad.get_instance_id() == ev.instance_id:
+                    pad = None
+                    if pygame.joystick.get_count() > 0:
+                        pad = pygame.joystick.Joystick(0)
+                        if not pad.get_init():
+                            pad.init()
+                    toast_txt, toast_until = (
+                        f"CONTROLLER SWITCHED: {pad.get_name()[:24]}" if pad is not None else "CONTROLLER DISCONNECTED"
+                    ), now + 2.5
+            elif ev.type == pygame.KEYDOWN and (ev.key == pygame.K_F9 or (
+                    ev.key in (pygame.K_MINUS, pygame.K_KP_MINUS, pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS)
+                    and state not in ("fed_claude", "fed_team_new")
+                    and not (state == "fed_hub" and fed_tab == 5 and fed_settings_focus in ("fed_name", "weekly_show")))):
+                import audio3d as _A3              # S1: volume / mute, saved with the 2D game's
+                _msg = _A3.handle_key(ev.key, sfx)
+                if _msg:
+                    toast_txt, toast_until = _msg, now + 1.6
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F5 and not in_live_scene \
+                    and not str(state).startswith(("fed", "ladder")):
+                import difficulty3d as _D3        # menus: F5 cycles the exhibition difficulty
+                _D3.save(_D3.cycle(_D3.saved()))
+            elif ev.type == pygame.MOUSEMOTION and (not in_live_scene or paused):
+                mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+            elif ev.type == pygame.MOUSEBUTTONDOWN and not in_live_scene:
+                mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+                mouse_clicks.append((mouse_pos[0], mouse_pos[1], ev.button))
+            elif ev.type == pygame.TEXTINPUT and state == "fed_claude":
+                if claude_session.status != "running":
+                    txt = "".join(ch for ch in str(getattr(ev, "text", "")) if 32 <= ord(ch) <= 126)
+                    if txt:
+                        fed_claude_prompt = (fed_claude_prompt + txt)[:280]
+            elif ev.type == pygame.TEXTINPUT and state == "fed_team_new":
+                txt = "".join(ch for ch in str(getattr(ev, "text", "")) if 32 <= ord(ch) <= 126)
+                if txt:
+                    fed_team_draft["name"] = (str(fed_team_draft.get("name", "")) + txt)[:24]
+            elif ev.type == pygame.TEXTINPUT and state == "fed_hub" and fed_tab == 5 and fed_settings_focus in ("fed_name", "weekly_show"):
+                txt = "".join(ch for ch in str(getattr(ev, "text", "")) if 32 <= ord(ch) <= 126).upper()
+                if txt:
+                    fst_t = fed_store.ensure_active()
+                    if fed_settings_focus == "fed_name":
+                        fst_t.fed_name = (fst_t.fed_name + txt)[:28]
+                    else:
+                        fst_t.weekly_show_name = (fst_t.weekly_show_name + txt)[:28]
+                    fed_store.save()
+            elif ev.type == pygame.KEYDOWN and not in_live_scene:
+                if state == "fed_claude":
+                    if ev.key == pygame.K_v and (ev.mod & pygame.KMOD_CTRL) and claude_session.status != "running":
+                        clip = " ".join(_read_clipboard_text().split())
+                        if clip:
+                            fed_claude_prompt = (fed_claude_prompt + (" " if fed_claude_prompt else "") + clip)[:280]
+                    elif ev.key == pygame.K_BACKSPACE and claude_session.status != "running":
+                        fed_claude_prompt = fed_claude_prompt[:-1]
+                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        presses.append("ok")
+                    elif ev.key == pygame.K_ESCAPE:
+                        presses.append("back")
+                elif state == "fed_team_new":
+                    if ev.key == pygame.K_BACKSPACE:
+                        fed_team_draft["name"] = str(fed_team_draft.get("name", ""))[:-1]
+                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        presses.append("ok")
+                    elif ev.key == pygame.K_ESCAPE:
+                        presses.append("back")
+                elif state == "fed_hub" and fed_tab == 5 and fed_settings_focus in ("fed_name", "weekly_show"):
+                    fst_t = fed_store.ensure_active()
+                    if ev.key == pygame.K_BACKSPACE:
+                        if fed_settings_focus == "fed_name":
+                            fst_t.fed_name = fst_t.fed_name[:-1]
+                        else:
+                            fst_t.weekly_show_name = fst_t.weekly_show_name[:-1]
+                        fed_store.save()
+                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+                        if not fst_t.fed_name.strip():
+                            fst_t.fed_name = "EMPIRE SPORTS PRO WRESTLING"
+                        if not fst_t.weekly_show_name.strip():
+                            fst_t.weekly_show_name = FED.WEEKLY_SHOW_NAME
+                        fed_store.save()
+                        fed_settings_focus = ""
+                elif state == "fed_hub" and ev.key in (
+                    pygame.K_e, pygame.K_s, pygame.K_p, pygame.K_w, pygame.K_a, pygame.K_n,
+                    pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6,
+                    pygame.K_r, pygame.K_t, pygame.K_c,
+                ):
+                    fed_key_map = {
+                        pygame.K_e: "fed_edit",
+                        pygame.K_s: "fed_sim",
+                        pygame.K_p: "fed_play2",
+                        pygame.K_w: "fed_watch",
+                        pygame.K_a: "fed_autobook",
+                        pygame.K_n: "fed_new",
+                        pygame.K_1: "fed_tab_0",
+                        pygame.K_2: "fed_tab_1",
+                        pygame.K_3: "fed_tab_2",
+                        pygame.K_4: "fed_tab_3",
+                        pygame.K_5: "fed_tab_4",
+                        pygame.K_6: "fed_tab_5",
+                        pygame.K_r: "fed_new_rivalry",
+                        pygame.K_t: "fed_new_team",
+                        pygame.K_c: "fed_claude",
+                    }
+                    presses.append(fed_key_map[ev.key])
+                elif ev.key in KEYMAP:
                     presses.append(KEYMAP[ev.key])
-            elif ev.type == pygame.JOYBUTTONDOWN and state != "match":
+            elif ev.type == pygame.JOYBUTTONDOWN and not in_live_scene:
                 presses.append({0: "ok", 7: "ok", 1: "back", 6: "back"}.get(ev.button, ""))
-            elif ev.type == pygame.JOYHATMOTION and state != "match" and ev.value[0]:
+            elif ev.type == pygame.JOYHATMOTION and not in_live_scene and ev.value[0]:
                 presses.append("left" if ev.value[0] < 0 else "right")
-            elif ev.type == pygame.JOYHATMOTION and state != "match" and ev.value[1]:
+            elif ev.type == pygame.JOYHATMOTION and not in_live_scene and ev.value[1]:
                 presses.append("up" if ev.value[1] > 0 else "down")
-        was_match = state == "match"
+        was_live = in_live_scene
         for kind in presses:
             if menu_press(kind) == "quit":
                 running = False
-        if state == "match" and not was_match:
-            events = []                      # the press that started the match is not a move
+        for lx, ly, btn in mouse_clicks:
+            if handle_mouse_click(lx, ly, btn) == "quit":
+                running = False
+        if state in ("match", "entrance") and not was_live:
+            events = []                      # the press that started the bout does not skip entrance or fire a move
+
+        if state in ("fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude") and fed_store.state is not None:
+            cb_res = claude_session.poll_apply(fed_store.state)
+            if cb_res is not None:
+                fed_store.save()
+                n_ch = len(cb_res.get("changes") or [])
+                fed_toast = f"CLAUDE AI BOOKED {n_ch} CHANGE(S)!  {cb_res.get('booker_note', '')[:56]}"
+                fed_toast_until = now + 4.5
 
         overlay.fill((0, 0, 0, 0))
-        if state in ("main", "select"):
-            # empty ring behind the menus, the camera slowly circling it
+        if state in ("main", "select", "type", "tag_partners", "ring", "ladder_select", "ladder_hub", "ladder_champ", "fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude"):
+            from render3d.ring_themes import RING_THEMES
             orbit += dt * 6.0
-            cam = Camera(target=(0.0, 0.0, arena.MAT_H + 30.0), azimuth_deg=-62.0 + orbit, half_height=170.0)
-            r.update(dt)
-            r.render(cam, [], target=ctx.screen)
-            if state == "main":
-                menu.draw_main(overlay, now, main_cursor)
+            active_ring_id = None
+            if state == "ring":
+                active_ring_id = RING_THEMES[ring_cursor % len(RING_THEMES)]["id"]
+            elif state in ("fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude") and fed_store.state is not None:
+                active_ring_id = fed_store.state.ring_theme
+            is_ladder_ring = state == "ring" and ring_return_state in ("ladder_hub", "ladder_champ")
+            ladder_bout = store.active_run.current_bout() if (store.active_run is not None) else None
+            show_cage = (
+                (state == "type" and MATCH_TYPES[type_cursor][3] in ("cage", "hiac"))
+                or (state == "ring" and not is_ladder_ring and match_mode in ("cage", "hiac"))
+                or (is_ladder_ring and (ladder_bout or {}).get("mode") in ("cage", "hiac"))
+                or (
+                    state in ("ladder_hub", "ladder_champ")
+                    and (ladder_bout or {}).get("mode") in ("cage", "hiac")
+                )
+            )
+            show_hiac = (
+                (state == "type" and MATCH_TYPES[type_cursor][3] == "hiac")
+                or (state == "ring" and not is_ladder_ring and match_mode == "hiac")
+            )
+            show_table = (
+                (state == "type" and MATCH_TYPES[type_cursor][3] == "tables")
+                or (state == "ring" and not is_ladder_ring and match_mode == "tables")
+            )
+            if pure_2d:
+                if state == "ring":
+                    if active_ring_id is not None:
+                        r2d.set_theme(active_ring_id)
+                    cage_bg = "hiac" if show_hiac else ("cage" if show_cage else "")
+                    r2d.render_menu_bg(screen, dt, cage_mode=cage_bg, show_table=show_table)
+                else:
+                    r2d.render_menu_bg_lite(screen)
             else:
-                menu.draw_select(overlay, now, cursor, p1_pick, step)
+                if active_ring_id is not None:
+                    r.set_ring_theme(active_ring_id)
+                if state == "ring":
+                    cam = Camera(target=(0.0, 0.0, arena.MAT_H + 6.0), azimuth_deg=-48.0 + orbit * 0.6,
+                                 elevation_deg=28.0, half_height=136.0)
+                else:
+                    cam = Camera(target=(0.0, 0.0, arena.MAT_H + 30.0), azimuth_deg=-62.0 + orbit, half_height=170.0)
+                r.update(dt)
+                preview_props = [("table", 34.0, 28.0, arena.MAT_H, 0.25, False)] if show_table else []
+                r.render(cam, [], target=ctx.screen, cage=show_cage, props=preview_props)
+            if state == "main":
+                menu.draw_title(overlay, now, main_cursor, store=store, fed_store=fed_store, mouse_pos=mouse_pos)
+            elif state == "select":
+                menu.draw_select(overlay, now, cursor, p1_pick, step, mouse_pos=mouse_pos)
+            elif state == "type":
+                menu.draw_type(overlay, now, type_cursor, legends[p1_pick]["id"], legends[cursor]["id"], mouse_pos=mouse_pos)
+            elif state == "tag_partners":
+                menu.draw_tag_partners(overlay, now, tag_cursor, p1_pick, cursor, p1_partner_pick, tag_step, mouse_pos=mouse_pos)
+            elif state == "ring":
+                if is_ladder_ring and store.active_run is not None and ladder_bout is not None:
+                    mlbl = "STEEL CAGE" if ladder_bout["mode"] == "cage" else ("WWF TITLE MATCH" if ladder_bout.get("is_title") else "SINGLES")
+                    menu.draw_ring(
+                        overlay, now, ring_cursor, store.active_run.player_id, ladder_bout["opp_id"],
+                        mode_label=mlbl,
+                        header_title="SELECT RING",
+                        header_sub=f"{ladder_bout['event']}  \u2022  CHOOSE PROMOTION RING",
+                        mouse_pos=mouse_pos,
+                    )
+                else:
+                    mlbl = MATCH_TYPE_LABELS.get(match_mode, "REGULAR MATCH")
+                    menu.draw_ring(
+                        overlay, now, ring_cursor, legends[p1_pick]["id"], legends[cursor]["id"],
+                        mode_label=mlbl,
+                        header_title="EXHIBITION SETUP",
+                        header_sub="STEP 3 OF 3  \u2022  SELECT RING",
+                        mouse_pos=mouse_pos,
+                    )
+            elif state == "ladder_select":
+                menu.draw_ladder_select(overlay, now, cursor, store, mouse_pos=mouse_pos)
+            elif state == "ladder_hub":
+                menu.draw_ladder_hub(overlay, now, store.active_run, hub_cursor, mouse_pos=mouse_pos)
+            elif state == "ladder_champ":
+                menu.draw_ladder_champion(overlay, now, store.active_run, store, hub_cursor, mouse_pos=mouse_pos)
+            elif state == "fed_hub":
+                menu.draw_fed_hub(overlay, now, fed_store.ensure_active(), fed_slot_cursor,
+                                  toast=fed_toast if now < fed_toast_until else "",
+                                  tab=fed_tab, mouse_pos=mouse_pos,
+                                  roster_subtab=fed_roster_sub, sel_lid=fed_sel_lid,
+                                  almanac_month=fed_almanac_month, fed_store=fed_store,
+                                  settings_focus=fed_settings_focus, wizard_draft=fed_wiz_draft)
+            elif state == "fed_edit":
+                menu.draw_fed_edit(overlay, now, fed_store.ensure_active(), fed_slot_cursor, fed_edit_cursor,
+                                   mouse_pos=mouse_pos, pick_field=fed_pick_field)
+            elif state == "fed_rivalry_new":
+                menu.draw_fed_rivalry_new(overlay, now, fed_store.ensure_active(), fed_riv_draft, mouse_pos=mouse_pos)
+            elif state == "fed_team_new":
+                menu.draw_fed_team_new(overlay, now, fed_store.ensure_active(), fed_team_draft, mouse_pos=mouse_pos)
+            elif state == "fed_claude":
+                menu.draw_fed_claude(overlay, now, fed_store.ensure_active(), claude_session, fed_claude_prompt, mouse_pos=mouse_pos)
+        elif state == "entrance" and entrance is not None and sim is not None:
+            from render3d import hud3d, studio_ui as UI
+            for ev in events:
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
+                    zoom_preset = _CAM.save_zoom(director.cycle_zoom())
+                    entrance.target_half_h = float(director.cam.half_height)
+                    toast_txt, toast_until = f"CAMERA ZOOM: {zoom_preset}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F3:
+                    if pure_2d:
+                        toast_txt, toast_until = "VISUAL STYLE: WRESTLEFEST 2D HD", now + 2.2
+                    else:
+                        r.cycle_visual_style()
+                        toast_txt, toast_until = f"VISUAL STYLE: {r.visual_style_label}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F6:
+                    if pure_2d:
+                        toast_txt, toast_until = "RENDER MODE: PURE 2D HD ARCADE", now + 2.2
+                    elif os.environ.get("FPSPW_HYBRID_HD2D_ONLY") != "1":
+                        use_hybrid_hd2d = not use_hybrid_hd2d
+                        toast_txt, toast_until = f"RENDER MODE: {'HYBRID HD-2D' if use_hybrid_hd2d else 'LIVE 3D'}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F4:
+                    import feel_profile as _FP       # CLASSIC (2D pace) <-> METHODICAL; used from the next match
+                    _feel = _FP.save(_FP.METHODICAL if _FP.saved() == _FP.CLASSIC else _FP.CLASSIC)
+                    toast_txt, toast_until = f"GAME FEEL: {_feel} (FROM THE NEXT MATCH)", now + 3.0
+                elif ev.type == pygame.KEYDOWN and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    entrance.skip_current(sfx)
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    entrance.skip_all(sfx)
+                elif ev.type == pygame.JOYBUTTONDOWN and ev.button in (0, 7):
+                    entrance.skip_current(sfx)
+                elif ev.type == pygame.JOYBUTTONDOWN and ev.button in (1, 6):
+                    entrance.skip_all(sfx)
+            step_dt = min(dt, 0.05)
+            if pure_2d:
+                entrance.update(step_dt, sfx=sfx, ropes=None)
+                cage_mode_2d = (
+                    "hiac" if str(getattr(sim, "match_mode", "")) == "HELL IN A CELL"
+                    else ("cage" if getattr(sim, "cage_enabled", False) else "")
+                )
+                r2d.render_entrance(screen, entrance, sim, step_dt, cage_mode=cage_mode_2d)
+            else:
+                entrance.update(step_dt, sfx=sfx, ropes=r.ropes)
+                r.update(step_dt)
+                r.excite = entrance.excite
+                cage, props = SB.scene_props(sim)
+                is_rumble = str(getattr(sim, "match_mode", "")) == "ROYAL RUMBLE"
+                live_ent = entrance.build_live_items(ropes=r.ropes, include_referee=(not is_rumble))
+                has_live_ref = any(it.get("legend") == "referee" for it in live_ent)
+                acts = [] if (has_live_ref or is_rumble) else ([SB.ref_actor(sim)] if SB.ref_actor(sim) is not None else [])
+                r.render(entrance.cam, acts, target=ctx.screen, cage=cage, props=props, live=live_ent)
+            hud3d.draw_entrance(overlay, entrance, now, ladder_banner=ladder_banner if (in_ladder_match or in_fed_match) else None)
+            if toast_txt and now < toast_until:
+                tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
+                UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+                UI.text(overlay, tr.centerx, tr.centery, toast_txt, 16, UI.GOLD, "ExtraBold", anchor="center")
+            if entrance.done:
+                import prototype as _PR
+                _PR.LIVE_CROWD_AUDIO = True
+                _PR.set_live_crowd_bed(sfx, True)
+                director.snap(SB.focus_points(sim))
+                acc = 0.0
+                state = "match"
         else:
             binds = sim.bindings
             keys = pygame.key.get_pressed()
             kx = (1.0 if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) else 0.0) - (1.0 if (keys[pygame.K_a] or keys[pygame.K_LEFT]) else 0.0)
             ky = (1.0 if (keys[pygame.K_s] or keys[pygame.K_DOWN]) else 0.0) - (1.0 if (keys[pygame.K_w] or keys[pygame.K_UP]) else 0.0)
+            pad_guard = False
             if pad is not None:
-                px, py, _a = read_gamepad_axes_clean(pad, binds.deadzone)
+                px, py, pad_guard = read_gamepad_axes_clean(pad, binds.deadzone)
                 if abs(px) + abs(py) > abs(kx) + abs(ky):
                     kx, ky = px, py
-            mx, my = SB.stick_to_sim(kx, ky, director.cam)
-            guard = binds.is_guard_held(keys, "P1")
+            if pure_2d:
+                # Rotate stick subtly to align with the heroic diagonal broadcast camera angle
+                _ang = math.radians(r2d.arena.azimuth_deg + 90.0)
+                _ca, _sa = math.cos(_ang), math.sin(_ang)
+                mx = kx * _ca + ky * _sa
+                my = -kx * _sa + ky * _ca
+            else:
+                mx, my = SB.stick_to_sim(kx, ky, director.cam)
+            guard = binds.is_guard_held(keys, "P1") or pad_guard
+            leave_now = False
+            if paused:
+                # ---- pause menu: the match is frozen; nothing reaches the wrestlers ----
+                import difficulty3d as _D3
+                import feel_profile as _FP
+                free_play = not (in_ladder_match or in_fed_match)
+                items = ["resume", "movelist", "difficulty"] + (
+                    ["dial:" + d for d in _D3.DIALS] if _D3.label(sim) == _D3.CUSTOM else []) + [
+                    "feel", "camera"] + (["restart"] if free_play else []) + ["quit"]
+                pause_cursor %= len(items)
+                p_events, events = events, []
+                for ev in p_events:
+                    if pause_movelist:
+                        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                            mp = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+                            hz_p = menu.hits.hit(mp[0], mp[1])
+                            if hz_p is not None and hz_p.action == "pause_movelist_close":
+                                pause_movelist = False
+                            continue
+                        if (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_BACKSPACE, pygame.K_p)) or (
+                            ev.type == pygame.JOYBUTTONDOWN and ev.button in (0, 1, 7)
+                        ):
+                            pause_movelist = False
+                        continue
+                    nav = adj = 0
+                    go = False
+                    if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                        mp = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+                        hz_p = menu.hits.hit(mp[0], mp[1])
+                        if hz_p is not None and hz_p.action == "pause_row":
+                            pause_cursor = int(hz_p.payload)
+                            go = True
+                    elif ev.type == pygame.KEYDOWN:
+                        if ev.key in (pygame.K_ESCAPE, pygame.K_p):
+                            paused = False
+                        elif ev.key in (pygame.K_UP, pygame.K_w):
+                            nav = -1
+                        elif ev.key in (pygame.K_DOWN, pygame.K_s):
+                            nav = 1
+                        elif ev.key in (pygame.K_LEFT, pygame.K_a):
+                            adj = -1
+                        elif ev.key in (pygame.K_RIGHT, pygame.K_d):
+                            adj = 1
+                        elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                            go = True
+                    elif ev.type == pygame.JOYBUTTONDOWN:
+                        if ev.button in (1, 7):
+                            paused = False
+                        elif ev.button == 0:
+                            go = True
+                    elif ev.type == pygame.JOYHATMOTION:
+                        nav, adj = -int(ev.value[1]), int(ev.value[0])
+                    if nav:
+                        pause_cursor = (pause_cursor + nav) % len(items)
+                    it_p = items[pause_cursor]
+                    if go and (it_p in ("difficulty", "feel", "camera") or it_p.startswith("dial:")):
+                        adj = 1
+                    if adj and it_p == "difficulty":
+                        if free_play:
+                            _D3.apply(sim, _D3.save(_D3.cycle(_D3.label(sim), adj)))
+                    elif adj and it_p.startswith("dial:"):
+                        if free_play:
+                            _D3.adjust_dial(it_p[5:], adj)
+                            _D3.apply(sim, _D3.CUSTOM)
+                    elif adj and it_p == "feel":
+                        _FP.save(_FP.METHODICAL if _FP.saved() == _FP.CLASSIC else _FP.CLASSIC)
+                    elif adj and it_p == "camera":
+                        zoom_preset = _CAM.save_zoom(director.cycle_zoom())
+                    elif go and it_p == "resume":
+                        paused = False
+                        pause_movelist = False
+                    elif go and it_p == "movelist":
+                        pause_movelist = True
+                    elif go and it_p == "restart":
+                        paused = False
+                        if match_mode == "tag" and len(sim.wrestlers) >= 4:
+                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
+                                      with_entrance=False,
+                                      p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
+                        else:
+                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
+                                      with_entrance=False)
+                        break
+                    elif go and it_p == "quit":
+                        paused = False
+                        leave_now = True
+                        break
             for ev in events:
-                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
-                    state, step, cursor = "select", 0, p1_pick            # leave the match
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
+                    zoom_preset = _CAM.save_zoom(director.cycle_zoom())
+                    toast_txt, toast_until = f"CAMERA ZOOM: {zoom_preset}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F5 and not (in_ladder_match or in_fed_match):
+                    import difficulty3d as _D3
+                    _lvl = _D3.apply(sim, _D3.save(_D3.cycle(_D3.label(sim))))
+                    toast_txt, toast_until = f"DIFFICULTY: {_lvl}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and over_t is None and ev.key in (pygame.K_ESCAPE, pygame.K_p) \
+                        and not (sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu):
+                    paused, pause_cursor = True, 0
+                elif ev.type == pygame.JOYBUTTONDOWN and ev.button == 7 and over_t is None:
+                    paused, pause_cursor = True, 0
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F3:
+                    if pure_2d:
+                        toast_txt, toast_until = "VISUAL STYLE: WRESTLEFEST 2D HD", now + 2.2
+                    else:
+                        r.cycle_visual_style()
+                        toast_txt, toast_until = f"VISUAL STYLE: {r.visual_style_label}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F6:
+                    if pure_2d:
+                        toast_txt, toast_until = "RENDER MODE: PURE 2D HD ARCADE", now + 2.2
+                    elif os.environ.get("FPSPW_HYBRID_HD2D_ONLY") != "1":
+                        use_hybrid_hd2d = not use_hybrid_hd2d
+                        toast_txt, toast_until = f"RENDER MODE: {'HYBRID HD-2D' if use_hybrid_hd2d else 'LIVE 3D'}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F4:
+                    import feel_profile as _FP       # CLASSIC (2D pace) <-> METHODICAL; used from the next match
+                    _feel = _FP.save(_FP.METHODICAL if _FP.saved() == _FP.CLASSIC else _FP.CLASSIC)
+                    toast_txt, toast_until = f"GAME FEEL: {_feel} (FROM THE NEXT MATCH)", now + 3.0
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    leave_now = True
                 elif ev.type == pygame.KEYDOWN and over_t is not None and now - over_t > 1.5 \
                         and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                    new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id)   # rematch
+                    if in_fed_match:
+                        if fed_store.state is not None and fed_store.state.card_complete():
+                            fed_slot_cursor = len(fed_store.state.card)
+                        state = "fed_hub"
+                    elif in_ladder_match:
+                        _finish_ladder_post_match(rematch=True)
+                    else:
+                        if match_mode == "tag" and len(sim.wrestlers) >= 4:
+                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
+                                      with_entrance=False,
+                                      p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
+                        else:
+                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
+                                      with_entrance=False)
+                elif ev.type == pygame.KEYDOWN and sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu:
+                    if ev.key in (pygame.K_UP, pygame.K_w):
+                        sim.rumble.menu_cursor = (sim.rumble.menu_cursor - 1) % 3
+                    elif ev.key in (pygame.K_DOWN, pygame.K_s):
+                        sim.rumble.menu_cursor = (sim.rumble.menu_cursor + 1) % 3
+                    elif ev.key == pygame.K_1:
+                        sim.handle_rumble_elim_menu(0, sfx)
+                    elif ev.key == pygame.K_2:
+                        sim.handle_rumble_elim_menu(1, sfx)
+                    elif ev.key == pygame.K_3:
+                        sim.handle_rumble_elim_menu(2, sfx)
+                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        sim.handle_rumble_elim_menu(sim.rumble.menu_cursor, sfx)
+                elif ev.type == pygame.KEYDOWN and sim.match_mode == "ROYAL RUMBLE" and ev.key == pygame.K_f \
+                        and not sim.rumble.player_entered and not sim.rumble.spectating:
+                    sim.fast_forward_to_player_entry(sfx)
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB:
+                    sim.push_edge("P1", "TARGET", mx, my)
                 elif ev.type == pygame.KEYDOWN:
                     act = binds.action_for_p1_key(ev.key)
                     if act and act != "GUARD":
-                        sim.push_edge("P1", act, mx, my)
+                        from combat_tactics import ensure_tactics as _etac
+                        if not _etac(sim).on_p1_action(sim, act, sfx):
+                            sim.push_edge("P1", act, mx, my)
+                elif ev.type == pygame.JOYHATMOTION and sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu:
+                    if ev.value[1] > 0:
+                        sim.rumble.menu_cursor = (sim.rumble.menu_cursor - 1) % 3
+                    elif ev.value[1] < 0:
+                        sim.rumble.menu_cursor = (sim.rumble.menu_cursor + 1) % 3
                 elif ev.type == pygame.JOYBUTTONDOWN:
                     if over_t is not None and now - over_t > 1.5 and ev.button in (0, 7):
-                        new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id)
+                        if in_fed_match:
+                            if fed_store.state is not None and fed_store.state.card_complete():
+                                fed_slot_cursor = len(fed_store.state.card)
+                            state = "fed_hub"
+                        elif in_ladder_match:
+                            _finish_ladder_post_match(rematch=True)
+                        else:
+                            if match_mode == "tag" and len(sim.wrestlers) >= 4:
+                                new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
+                                          with_entrance=False,
+                                          p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
+                            else:
+                                new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
+                                          with_entrance=False)
                     elif over_t is not None and now - over_t > 1.5 and ev.button in (1, 6):
-                        state, step, cursor = "select", 0, p1_pick
+                        if in_fed_match:
+                            if fed_store.state is not None and fed_store.state.card_complete():
+                                fed_slot_cursor = len(fed_store.state.card)
+                            state = "fed_hub"
+                        elif in_ladder_match:
+                            _finish_ladder_post_match(rematch=False)
+                        else:
+                            state, step = "select", 0
+                    elif sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu and ev.button == 0:
+                        sim.handle_rumble_elim_menu(sim.rumble.menu_cursor, sfx)
+                    elif sim.match_mode == "ROYAL RUMBLE" and not sim.rumble.player_entered and not sim.rumble.spectating and ev.button == 5:
+                        sim.fast_forward_to_player_entry(sfx)
                     else:
                         act = binds.action_for_pad_button(ev.button)
-                        if act and act not in ("BACK", "START"):
-                            sim.push_edge("P1", act, mx, my)
+                        if act == "BACK":
+                            act = "TAUNT"  # BACK/View triggers Taunt & Fighting Spirit Comeback (alongside R3)
+                        if act and act != "START":
+                            from combat_tactics import ensure_tactics as _etac
+                            if not _etac(sim).on_p1_action(sim, act, sfx):
+                                sim.push_edge("P1", act, mx, my)
+            if leave_now:
+                import prototype as _PR
+                _PR.LIVE_CROWD_AUDIO = False
+                _PR.set_live_crowd_bed(sfx, False)
+                if in_fed_match:
+                    if fed_store.state is not None and fed_store.state.card_complete():
+                        fed_slot_cursor = len(fed_store.state.card)
+                    state = "fed_hub"
+                elif in_ladder_match:
+                    if over_t is not None:
+                        _finish_ladder_post_match(rematch=False)
+                    else:
+                        hub_cursor = 0
+                        state = "ladder_champ" if (store.active_run and store.active_run.is_champion) else "ladder_hub"
+                else:
+                    state, step = "select", 0
             if state == "match":
-                acc += min(dt, 0.1) * SIM3D_TIME_SCALE * SG.presentation_time_scale(sim)
+                if not paused:
+                    _pace = 1.12 if pure_2d else 1.0
+                    acc += min(dt, 0.1) * SSTY.SIM3D_TIME_SCALE * _pace * SG.presentation_time_scale(sim)
                 while acc >= DT:
                     sim.step_fixed_tick(sim.clock.tick + 1, (mx, my, guard), (0.0, 0.0, False), sfx)
                     sim.clock.tick += 1
-                    SB.feed_ropes(r.ropes, sim)
-                    r.update(DT)
-                    director.update(DT, SB.focus_points(sim))
+                    if smoke_check:
+                        smoke_ticks += 1
+                    from combat_tactics import ensure_tactics as _etac
+                    _etac(sim).step(sim, DT, (mx, my), guard, sfx)
+                    if not pure_2d:
+                        SB.feed_ropes(r.ropes, sim)
+                        r.update(DT)
+                        director.update(DT, SB.focus_points(sim))
                     acc -= DT
                 from render3d import feel
-                r.excite = min(1.0, 0.3 + sum(w.damage for w in sim.wrestlers[:2]) / 160.0 + 0.5 * feel.crowd_excite())
-                acts, spr = SB.scene(sim, director.cam)
-                r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, sprites=spr, live=SB.take_live())
-                SB.draw_count_overlay(overlay, sim, director.cam)
-                from render3d import hud3d
-                hud3d.draw(overlay, sim, now)
+                active_w = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"][:2]
+                dmg_heat = sum(float(getattr(w, "damage", 0.0)) for w in active_w) / 180.0
+                mom_heat = max((float(getattr(w, "momentum", 0.0)) for w in active_w), default=0.0) / 100.0 * 0.25
+                drama_bonus = 0.24 if (
+                    sim.match.active_pin_or_sub() is not None
+                    or any(str(getattr(w, "state", "")) == "dizzy" for w in active_w)
+                    or getattr(sim.match, "is_victory", False)
+                ) else 0.0
+                excite_val = max(0.18, min(1.0, 0.18 + dmg_heat + mom_heat + 0.45 * feel.crowd_excite() + drama_bonus))
+                _cm = getattr(sim, "_crowd3d", None)
+                if _cm is not None and state == "match":
+                    excite_val = _cm.update(sim, sfx, dt, excite_val + _cm.heat_baseline(sim))
+                if not pure_2d:
+                    r.excite = excite_val
+                sfx.update(dt, crowd_excitement=excite_val)
+                if pure_2d:
+                    cage_mode_2d = (
+                        "hiac" if str(getattr(sim, "match_mode", "")) == "HELL IN A CELL"
+                        else ("cage" if getattr(sim, "cage_enabled", False) else "")
+                    )
+                    r2d.render(screen, sim, dt, cage_mode=cage_mode_2d)
+                    r2d.draw_count_overlay(overlay, sim)
+                else:
+                    cage, props = SB.scene_props(sim)
+                    if use_hybrid_hd2d:
+                        from render3d import hybrid_hd2d as _H2D
+                        bbs = _H2D.billboards_for(sim, director.cam)
+                        if bbs:
+                            r.render(SB.kicked_camera(director.cam), [], target=ctx.screen, cage=cage, props=props,
+                                     sprites=bbs, live=None)
+                        else:
+                            acts, spr = SB.scene(sim, director.cam)
+                            r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props,
+                                     sprites=spr, live=SB.take_live())
+                    else:
+                        acts, spr = SB.scene(sim, director.cam)
+                        r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props,
+                                 sprites=spr, live=SB.take_live())
+                    SB.draw_count_overlay(overlay, sim, director.cam)
+                from render3d import hud3d, studio_ui as UI
+                active_banner = ladder_banner if (in_ladder_match or in_fed_match) else None
+                hud3d.draw(overlay, sim, now, ladder_banner=active_banner)
+                from combat_tactics import draw_tactical_hud as _dtac
+                _dtac(overlay, sim, now)
+                if toast_txt and now < toast_until:
+                    tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
+                    UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
+                    UI.text(overlay, tr.centerx, tr.centery, toast_txt, 16, UI.GOLD, "ExtraBold", anchor="center")
                 if sim.match.is_victory:
                     if over_t is None:
                         over_t = now
-                    SB.draw_result_overlay(overlay, sim)
+                        if in_fed_match and fed_outcome is None and fed_store.state is not None:
+                            winner = getattr(sim.match, "winner", None)
+                            win_id = str(getattr(winner, "roster_id", "")) if winner is not None else None
+                            rating = getattr(sim.match, "sim_rating", None)
+                            stars = float(getattr(rating, "stars", 3.5)) if rating is not None else 3.5
+                            fed_outcome = fed_store.state.record_match_result(fed_active_slot, win_id, stars=stars)
+                            # Phase 5: Live 3D Post-Match Angle Payoff (banner, commentary & crowd roar!)
+                            p_code = str(fed_outcome.get("post_angle_code", "") or "")
+                            if p_code:
+                                sim.match.flash_banner(str(fed_outcome.get("post_angle_text", "")), 3.2)
+                                if getattr(sim.match, "atmosphere", None) is not None:
+                                    sim.match.atmosphere.add_heat(35.0)
+                                comm = getattr(sim, "commentary", None)
+                                if comm is not None:
+                                    ev_map = {
+                                        "beatdown": "fed_post_beatdown",
+                                        "run_in": "fed_post_run_in",
+                                        "handshake": "fed_post_handshake",
+                                    }
+                                    if p_code in ev_map:
+                                        comm.trigger(ev_map[p_code], a=str(getattr(winner, "name", "")), arena=fed_store.state.show_name(), priority=99)
+                            if fed_outcome.get("rivalry_note"):
+                                fed_toast = f"{fed_outcome.get('headline', '')}  •  {fed_outcome['rivalry_note']}"
+                                fed_toast_until = now + 4.5
+                            fed_store.save()
+                        elif in_ladder_match and ladder_outcome is None and store.active_run is not None:
+                            winner = getattr(sim.match, "winner", None)
+                            p1_won = (winner is sim.wrestlers[0]) or (
+                                getattr(winner, "control", "") == "P1"
+                            )
+                            rating = getattr(sim.match, "sim_rating", None)
+                            stars = float(getattr(rating, "stars", 0.0)) if rating is not None else 0.0
+                            method = str(getattr(sim.match, "banner_text", "") or "")
+                            dur = float(getattr(sim, "match_elapsed", 0.0))
+                            ladder_outcome = store.record_match_outcome(
+                                p1_won, legend_ids, stars=stars, method=method, duration_s=dur,
+                            )
+                    post_out = fed_outcome if in_fed_match else (ladder_outcome if in_ladder_match else None)
+                    hud3d.draw_result(overlay, sim, now, ladder_outcome=post_out)
                     if now - over_t > 1.5:
-                        menu.draw_after(overlay)
+                        menu.draw_after(overlay, ladder_outcome=post_out, in_fed=in_fed_match)
+                if paused:
+                    import difficulty3d as _D3m
+                    p1_cur = sim.wrestlers[0] if sim.wrestlers else None
+                    menu.draw_pause(overlay, pause_cursor, _D3m.label(sim), zoom_preset,
+                                    free_play=not (in_ladder_match or in_fed_match),
+                                    show_movelist=pause_movelist,
+                                    p1_id=getattr(p1_cur, "roster_id", "hogan"),
+                                    p1_name=getattr(p1_cur, "name", ""),
+                                    mouse_pos=mouse_pos)
             else:
-                cam = Camera(target=(0.0, 0.0, arena.MAT_H + 30.0), azimuth_deg=-62.0 + orbit, half_height=170.0)
-                r.render(cam, [], target=ctx.screen)
-                menu.draw_select(overlay, now, cursor, p1_pick, step)
-        r.draw_overlay(overlay, target=ctx.screen)
+                if pure_2d:
+                    r2d.render_menu_bg_lite(screen)
+                else:
+                    cam = Camera(target=(0.0, 0.0, arena.MAT_H + 30.0), azimuth_deg=-62.0 + orbit, half_height=170.0)
+                    r.render(cam, [], target=ctx.screen)
+                if state == "fed_hub" and fed_store.state is not None:
+                    menu.draw_fed_hub(overlay, now, fed_store.state, fed_slot_cursor,
+                                      toast=fed_toast if now < fed_toast_until else "",
+                                      tab=fed_tab, mouse_pos=mouse_pos)
+                elif state == "ladder_hub" and store.active_run is not None:
+                    menu.draw_ladder_hub(overlay, now, store.active_run, hub_cursor)
+                elif state == "ladder_champ" and store.active_run is not None:
+                    menu.draw_ladder_champion(overlay, now, store.active_run, store, hub_cursor)
+                else:
+                    menu.draw_select(overlay, now, cursor, p1_pick, step)
+        if pure_2d:
+            screen.blit(overlay, (0, 0))
+        else:
+            r.draw_overlay(overlay, target=ctx.screen)
+        if smoke_check and state == "match" and smoke_ticks:
+            smoke_rendered = True
+            if smoke_frame:
+                pygame.image.save(screen, smoke_frame)
+                smoke_frame = None
         pygame.display.flip()
         frame += 1
         if max_frames and frame >= max_frames:
             running = False
     pygame.quit()
+    if smoke_check:
+        if not smoke_rendered or smoke_ticks == 0:
+            raise RuntimeError(f"Smoke match did not render a running match (state={state}, ticks={smoke_ticks})")
+        print(f"Smoke match passed: {smoke_ticks} fixed ticks and a live match frame rendered.")
 
 
 if __name__ == "__main__":
     mf = 0
+    if "--feel" in sys.argv:          # --feel classic | methodical (this run only)
+        os.environ["FPSPW_FEEL"] = sys.argv[sys.argv.index("--feel") + 1]
     if "--frames" in sys.argv:
         mf = int(sys.argv[sys.argv.index("--frames") + 1])
-    run(mf)
+    smoke_script = None
+    if "--smoke-match" in sys.argv:
+        import pygame as _pg
+        smoke_script = [
+            (5, _pg.K_RETURN),    # Main -> Exhibition Select
+            (10, _pg.K_RETURN),   # Pick P1
+            (15, _pg.K_RETURN),   # Pick CPU -> Match Type
+            (20, _pg.K_RETURN),   # Regular Match -> Ring Select
+            (25, _pg.K_RETURN),   # WWF Ring -> Start Entrance!
+            (45, _pg.K_ESCAPE),   # Skip All Entrances -> Live 3D Match!
+        ]
+        mf = max(mf, 120)
+    run(mf, script=smoke_script, start_in_ladder="--ladder" in sys.argv)

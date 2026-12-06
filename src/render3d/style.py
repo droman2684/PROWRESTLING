@@ -33,9 +33,73 @@ STYLES = {
     # quick hands, unhurried steps
     "perfect": {"stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 0.9, "bounce_hz": 2.2,
                 "turn_tau": 0.065, "stride": 1.0, "chamber": 1.05},
+    # Million Dollar Man: smug, heavy-set and unhurried - a planted, slightly wide base, very little
+    # bounce, deliberate turns and steps
+    "dibiase": {"stance_w": 0.25, "walk_w": 0.105, "toe_out": 14.0, "bounce": 0.6, "bounce_hz": 1.9,
+                "turn_tau": 0.08, "stride": 1.02, "chamber": 0.95},
     # Ultimate Warrior: explosive and restless - wide, bouncing, quick to turn
     "warrior": {"stance_w": 0.25, "walk_w": 0.10, "toe_out": 13.0, "bounce": 1.3, "bounce_hz": 2.4,
                 "turn_tau": 0.06, "stride": 1.0},
+    # Shawn Michaels (HBK): electric showstopper - light bouncy feet, lightning pivot, high superkicks
+    "hbk": {"stance_w": 0.235, "walk_w": 0.095, "toe_out": 11.0, "bounce": 1.5, "bounce_hz": 2.5,
+            "turn_tau": 0.052, "stride": 0.92, "kick_high": True, "chamber": 1.15},
+    # Marty Jannetty: high-octane Rocker flyer - ultra-springy on his toes, quick steps, snappy high kicks
+    "jannetty": {"stance_w": 0.23, "walk_w": 0.092, "toe_out": 10.5, "bounce": 1.65, "bounce_hz": 2.6,
+                 "turn_tau": 0.050, "stride": 0.90, "kick_high": True, "chamber": 1.15},
+    # Macho Man Randy Savage: coiled, intense, athletic brawler-technician - snappy steps & quick pivot
+    "macho": {"stance_w": 0.245, "walk_w": 0.10, "toe_out": 13.0, "bounce": 1.25, "bounce_hz": 2.35,
+              "turn_tau": 0.058, "stride": 0.96, "kick_high": False, "chamber": 1.04},
+    # The Undertaker: towering 6'10" Phenom - dead-calm, stalking heavy stride, minimal bounce, menacing turns
+    "undertaker": {"stance_w": 0.255, "walk_w": 0.105, "toe_out": 14.0, "bounce": 0.35, "bounce_hz": 1.5,
+                   "turn_tau": 0.095, "stride": 1.08, "kick_high": False, "chamber": 0.94},
+    # Big Boss Man: massive 6'6" Cobb County powerhouse - wide planted base, surprisingly brisk heavy brawler
+    "bossman": {"stance_w": 0.255, "walk_w": 0.105, "toe_out": 14.0, "bounce": 0.70, "bounce_hz": 2.0,
+                "turn_tau": 0.078, "stride": 1.02, "kick_high": False, "chamber": 0.96},
+    # Vader: 450 lb Mastodon super-heavyweight - extra-wide planted base, thunderous heavy strides
+    "vader": {"stance_w": 0.27, "walk_w": 0.115, "toe_out": 16.0, "bounce": 0.45, "bounce_hz": 1.65,
+              "turn_tau": 0.092, "stride": 1.04, "kick_high": False, "chamber": 0.88},
+    # King Kong Bundy: 458 lb Walking Condominium - immovable wide base, slow menacing turns & heavy stomps
+    "bundy": {"stance_w": 0.275, "walk_w": 0.12, "toe_out": 16.0, "bounce": 0.35, "bounce_hz": 1.5,
+              "turn_tau": 0.096, "stride": 1.02, "kick_high": False, "chamber": 0.85},
+    # Honky Tonk Man: cocky Elvis-swagger heel - rhythmic hip-bounce, strutting steps, sly quick turns
+    "honky": {"stance_w": 0.24, "walk_w": 0.098, "toe_out": 13.0, "bounce": 1.15, "bounce_hz": 2.3,
+              "turn_tau": 0.068, "stride": 0.96, "kick_high": False, "chamber": 0.98},
+    # Bam Bam Bigelow: surprisingly agile 390 lb Beast From The East - quick heavy pivots, bouncy monster!
+    "bambam": {"stance_w": 0.265, "walk_w": 0.11, "toe_out": 15.0, "bounce": 0.85, "bounce_hz": 2.1,
+               "turn_tau": 0.072, "stride": 1.02, "kick_high": False, "chamber": 0.96},
+    # Hacksaw Jim Duggan: rugged patriotic brawler - wide tough base, heavy forward charge, gritty turns
+    "duggan": {"stance_w": 0.255, "walk_w": 0.108, "toe_out": 14.5, "bounce": 0.80, "bounce_hz": 2.05,
+               "turn_tau": 0.076, "stride": 1.02, "kick_high": False, "chamber": 0.95},
+    # Tito Santana: fiery agile Matador technician - quick rhythmic footwork, snappy pivots & flying forearms!
+    "tito": {"stance_w": 0.238, "walk_w": 0.095, "toe_out": 11.0, "bounce": 1.35, "bounce_hz": 2.4,
+             "turn_tau": 0.056, "stride": 0.94, "kick_high": True, "chamber": 1.08},
+    # Road Warrior Hawk: explosive high-impact Legion of Doom powerhouse - coiled intense bounce & violent charge
+    "hawk": {"stance_w": 0.26, "walk_w": 0.108, "toe_out": 15.0, "bounce": 1.15, "bounce_hz": 2.35,
+             "turn_tau": 0.068, "stride": 1.02, "kick_high": False, "chamber": 0.96},
+    # Road Warrior Animal: sheer brute-force tank - extra-wide planted power base & thunderous heavy strides
+    "animal": {"stance_w": 0.268, "walk_w": 0.114, "toe_out": 15.5, "bounce": 0.72, "bounce_hz": 1.95,
+               "turn_tau": 0.078, "stride": 1.04, "kick_high": False, "chamber": 0.92},
+    # Demolition Ax: menacing heavy-metal brawler - broad ominous prowl & clubbing forward weight
+    "ax": {"stance_w": 0.264, "walk_w": 0.112, "toe_out": 15.0, "bounce": 0.78, "bounce_hz": 1.95,
+           "turn_tau": 0.078, "stride": 1.03, "kick_high": False, "chamber": 0.93},
+    # Demolition Smash: relentless bruising powerhouse - crisp heavy steps & bruising clubbing cadence
+    "smash": {"stance_w": 0.258, "walk_w": 0.108, "toe_out": 14.5, "bounce": 0.92, "bounce_hz": 2.15,
+              "turn_tau": 0.072, "stride": 1.01, "kick_high": False, "chamber": 0.95},
+    # Brutus "The Barber" Beefcake: flamboyant strutting powerhouse - swagger bounce & brisk crowd-pleasing turns
+    "brutus": {"stance_w": 0.248, "walk_w": 0.102, "toe_out": 13.5, "bounce": 1.05, "bounce_hz": 2.2,
+               "turn_tau": 0.068, "stride": 0.98, "kick_high": False, "chamber": 0.98},
+    # "Ravishing" Rick Rude: chiseled swagger heel - athletic coiled stance, crisp pivots & arrogant hip rhythm
+    "rude": {"stance_w": 0.242, "walk_w": 0.098, "toe_out": 13.0, "bounce": 1.10, "bounce_hz": 2.25,
+             "turn_tau": 0.062, "stride": 0.99, "kick_high": True, "chamber": 1.04},
+    # The Mountie: pompous law-and-order heel - upright brisk marching strut & sharp jabbing pivots
+    # Razor Ramon: slow cocky swagger, wide loose stance
+    "razor": {"stance_w": 0.250, "walk_w": 0.104, "toe_out": 15.0, "bounce": 0.80, "bounce_hz": 1.75,
+              "turn_tau": 0.070, "stride": 1.00, "kick_high": False, "chamber": 1.00},
+    # Dan Roman: planted, squared-up brawler
+    "danroman": {"stance_w": 0.246, "walk_w": 0.100, "toe_out": 13.0, "bounce": 0.85, "bounce_hz": 1.90,
+                 "turn_tau": 0.066, "stride": 0.98, "kick_high": False, "chamber": 1.00},
+    "mountie": {"stance_w": 0.236, "walk_w": 0.096, "toe_out": 12.0, "bounce": 0.95, "bounce_hz": 2.15,
+                "turn_tau": 0.064, "stride": 0.97, "kick_high": False, "chamber": 1.00},
 }
 
 

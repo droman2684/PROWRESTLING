@@ -52,6 +52,9 @@ VARIANT_GROUPS: dict[str, tuple[str, ...]] = {
     "punch_3": ("punch_3_0", "punch_3_1", "punch_3_2"),
     "punch": ("punch_2_0", "punch_2_1", "punch_2_2"),
     "chop": ("chop_0", "chop_1", "chop_2"),
+    "slap": ("slap_0", "slap_1", "slap_2"),
+    "club": ("club_0", "club_1", "club_2"),
+    "body_hit": ("body_hit_0", "body_hit_1", "body_hit_2"),
     "kick": ("kick_0", "kick_1", "kick_2"),
     "superkick": ("superkick_0", "superkick_1"),
     "impact_grunt": ("grunt_0", "grunt_1", "grunt_2"),
@@ -74,6 +77,7 @@ VARIANT_GROUPS: dict[str, tuple[str, ...]] = {
     "table_break": ("table_break_0", "table_break_1"),
     "chair": ("chair_0", "chair_1"),
     "cage_clang": ("cage_clang_0", "cage_clang_1", "cage_clang_2"),
+    "cage_hit": ("cage_clang_0", "cage_clang_1", "cage_clang_2"),
     "cage_climb": ("cage_climb_0", "cage_climb_1", "cage_climb_2"),
     "ladder_climb": ("ladder_climb_0", "ladder_climb_1", "ladder_climb_2"),
     "ladder_bash": ("ladder_bash_0", "ladder_bash_1"),
@@ -82,11 +86,18 @@ VARIANT_GROUPS: dict[str, tuple[str, ...]] = {
     "parry": ("parry_0", "parry_1"),
     "kickout": ("kickout_0", "kickout_1"),
     "count": ("count_1", "count_2", "count_3"),
+    "ref_count": ("count_1", "count_2", "count_3"),
     "mash": ("mash_0", "mash_1", "mash_2", "mash_3"),
     "crowd_pop": ("crowd_pop_med",),
 }
 
 # Semantic event IDs -> logical cue aliases (A10/A12 semantic audio event contract)
+# S2 variety on the impact bus: each play picks a take (as recorded / -6 % / +6 % pitch, made by
+# resampling - a factor over 1 plays faster and higher) and a level within this range
+VARY_IMPACTS = True
+VARY_PITCH = (0.94, 1.06)
+VARY_GAIN = (0.86, 1.04)
+
 SEMANTIC_EVENT_TO_CUE: dict[str, str] = {
     "combat.strike.punch_light": "punch_1",
     "combat.strike.punch_med": "punch_2",
@@ -224,7 +235,7 @@ CUE_GAINS: dict[str, float] = {
     "ui_confirm": 0.52,
     "ui_cancel": 0.48,
     "ui_start_match": 0.68,
-    "crowd_pop": 0.40,
+    "crowd_pop": 0.56,
     "crowd_pop_light": 0.30,
     "crowd_pop_med": 0.42,
     "crowd_pop_big": 0.52,
@@ -248,7 +259,7 @@ CUE_COOLDOWNS: dict[str, float] = {
     "mat": 0.050,
     "rope": 0.070,
     "lockup": 0.060,
-    "mash": 0.040,
+    "mash": 0.120,                       # two men pushing: a grunt, not a drum roll
     "step_run": 0.110,
     "belt_chain": 0.140,
     "crowd_pop": 0.340,
@@ -287,6 +298,7 @@ class SoundBank:
     ) -> None:
         self.enabled = False
         self.sounds: dict[str, pygame.mixer.Sound] = {}
+        self._pitch_cache: dict[str, list] = {}
         self.pack_sounds: dict[str, pygame.mixer.Sound] = {}
         self.pack_overrides: dict[str, dict[str, Any]] = {}
         self.pack_result: AudioPackLoadResult = AudioPackLoadResult()
@@ -337,9 +349,15 @@ class SoundBank:
         self.toast_text: str = ""
         self.toast_timer: float = 0.0
 
-        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            from app_paths import get_resource_root, get_user_data_dir, is_frozen_bundle
+            root_dir = get_resource_root()
+            user_cache_root = get_user_data_dir() if is_frozen_bundle() else root_dir
+        except Exception:
+            root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            user_cache_root = root_dir
         if cache_dir is None:
-            cache_dir = os.path.join(root_dir, "assets", "cache_audio", f"v{AUDIO_CACHE_VERSION}")
+            cache_dir = os.path.join(user_cache_root, "assets", "cache_audio", f"v{AUDIO_CACHE_VERSION}")
         self.cache_dir = cache_dir
         self.pack_dir = pack_dir if pack_dir is not None else os.path.join(root_dir, "assets", "audio_wrestlefest")
         # Only stream external custom MP3 if caller explicitly supplies bgm_path;
@@ -420,6 +438,24 @@ class SoundBank:
             else:
                 self._bgm_ch.stop()
         self._current_bgm_key = ""
+
+    def _pitched(self, stem: str, snd):
+        """One of three takes of a body sound: as recorded, a little lower, a little higher
+        (resampled once, on first use, and kept). Long sounds are left alone."""
+        takes = self._pitch_cache.get(stem)
+        if takes is None:
+            takes = [snd]
+            try:
+                import numpy as np
+                arr = pygame.sndarray.array(snd)
+                if 0 < arr.shape[0] <= int(SAMPLE_RATE * 1.6):
+                    for f in VARY_PITCH:
+                        idx = np.arange(0.0, arr.shape[0] - 1, f).astype(np.int64)
+                        takes.append(pygame.sndarray.make_sound(np.ascontiguousarray(arr[idx])))
+            except Exception:
+                takes = [snd]
+            self._pitch_cache[stem] = takes
+        return random.choice(takes)
 
     def _load_or_build_bank(self) -> None:
         manifest = build_audio_manifest()
@@ -737,6 +773,10 @@ class SoundBank:
             return False
 
         snd = self.sounds[stem]
+        if bus == "impact" and VARY_IMPACTS:
+            # S2: no two hits alike - a touch of pitch and level variety on body sounds
+            snd = self._pitched(stem, snd)
+            gain *= random.uniform(*VARY_GAIN)
         ch.play(snd)
         ch.set_volume(gain * gl, gain * gr)
         if ch_idx >= RESERVED_CHANNELS:
@@ -908,10 +948,10 @@ class SoundBank:
             return
         mv = 0.0 if self.muted else self.master_volume
         if self._crowd_low_ch is not None:
-            low_v = mv * self.crowd_volume * (0.12 + 0.05 * self._crowd_smooth)
+            low_v = mv * self.crowd_volume * (0.18 + 0.10 * self._crowd_smooth)
             self._crowd_low_ch.set_volume(low_v, low_v)
         if self._crowd_roar_ch is not None:
-            roar_v = mv * self.crowd_volume * (0.30 * (self._crowd_smooth ** 1.15))
+            roar_v = mv * self.crowd_volume * (0.44 * (self._crowd_smooth ** 1.15))
             self._crowd_roar_ch.set_volume(roar_v, roar_v)
         if self._music_loaded:
             mode_mult = 1.12 if self.mode in ("intro", "select") else (1.15 if self.mode == "victory" else 0.95)

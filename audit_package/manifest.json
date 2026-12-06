@@ -1,0 +1,107 @@
+{
+  "timestamp": "2026-12-02T12:02:48",
+  "git_head": "1bf7079",
+  "dirty_file_count": 610,
+  "python": "3.13.13",
+  "packages": {
+    "numpy": "2.5.5",
+    "pygame": "2.5.8",
+    "moderngl": "5.13.0"
+  },
+  "rig_assets_sha256_16": {
+    "bret.npz": "6b3324e13c67b5bc",
+    "dibiase.npz": "1559b61dc38f6b55",
+    "hbk.npz": "f41ffcdb85e51b4a",
+    "hogan.npz": "88942e026c34f402",
+    "macho.npz": "497235550ebcc39a",
+    "owen.npz": "97ba9c954310a9e4",
+    "perfect.npz": "2a474e2f563094e8",
+    "warrior.npz": "f5a72ea9be076456"
+  },
+  "snapshot_vs_live": [
+    {
+      "file": "src/render3d/strike_library.py",
+      "snapshot_sha": "a5d7668beb4bcf51",
+      "live_sha": "a5d7668beb4bcf51",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/grapple_library.py",
+      "snapshot_sha": "29b1ddab1f5cde43",
+      "live_sha": "29b1ddab1f5cde43",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/live_rig.py",
+      "snapshot_sha": "ba24a82a819cf046",
+      "live_sha": "ba24a82a819cf046",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/strikes.py",
+      "snapshot_sha": "719c1ad89b6d9d1c",
+      "live_sha": "719c1ad89b6d9d1c",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/footwork.py",
+      "snapshot_sha": "578b51b1c5d58ca9",
+      "live_sha": "578b51b1c5d58ca9",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/style.py",
+      "snapshot_sha": "486655ca9889fd5e",
+      "live_sha": "486655ca9889fd5e",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/choreo.py",
+      "snapshot_sha": "4f122e59e090af8d",
+      "live_sha": "4f122e59e090af8d",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/strike_combat.py",
+      "snapshot_sha": "9e4974f805bda3d2",
+      "live_sha": "9e4974f805bda3d2",
+      "identical": true
+    },
+    {
+      "file": "src/render3d/sim_bridge.py",
+      "snapshot_sha": "90397eb79ac32e7a",
+      "live_sha": "90397eb79ac32e7a",
+      "identical": true
+    },
+    {
+      "file": "src/prototype.py",
+      "snapshot_sha": "0e3ab11e1c2a8a8c",
+      "live_sha": "0e3ab11e1c2a8a8c",
+      "identical": true
+    },
+    {
+      "file": "src/roster.py",
+      "snapshot_sha": "e1d0e4a3ce50b5f2",
+      "live_sha": "e1d0e4a3ce50b5f2",
+      "identical": true
+    },
+    {
+      "file": "src/moves.py",
+      "snapshot_sha": "6cbe8c917a8b20ff",
+      "live_sha": "6cbe8c917a8b20ff",
+      "identical": true
+    },
+    {
+      "file": "tests/test_striking_mechanics_gate.py",
+      "snapshot_sha": "08dcdfa6c8885b64",
+      "live_sha": "08dcdfa6c8885b64",
+      "identical": true
+    },
+    {
+      "file": "tests/test_grappling_mechanics_gate.py",
+      "snapshot_sha": "c5c6352c4e5be521",
+      "live_sha": "c5c6352c4e5be521",
+      "identical": true
+    }
+  ]
+}

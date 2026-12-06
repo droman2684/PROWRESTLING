@@ -47,6 +47,8 @@ from app_paths import get_resource_root, get_user_data_dir, install_crash_handle
 from arena_atmosphere import ARENA_ATMOSPHERE_PROFILES, ArenaAtmosphereController
 from career_mode import CareerHubScreen, CareerState
 from commentary import CommentaryEngine
+from match_action import attach_action_director
+from ratings import get_ratings, momentum_charisma_mult, stamina_regen_mult, toughness_dmg_mult
 from custom_legends import build_custom_anims
 from depth_3d_fx import (
     MatRipple,
@@ -172,10 +174,11 @@ from referee import Referee
 from replay_buffer import InstantReplayController
 from ring import MAT_BL, MAT_TL, WrestlingRing
 from sim_style import (CENTER_X as SQ_CENTER_X, CENTER_Y as SQ_CENTER_Y, CLASSIC, RINGOUT_LIMIT_SIM3D,
-                       RINGOUT_STEP_SIM3D, SIM3D, SIM3D_DOWN_MULT, SIM3D_RUMBLE_DAMAGE_MULT, SIM3D_TIME_SCALE, SQUARE_TAG_APRON_POS,
+                       RINGOUT_STEP_SIM3D, SIM3D, SQUARE_TAG_APRON_POS,
                        SQUARE_TAG_CORNER_IN,
                        SquareRing, apply_sim_style, sim_getup_duration)
 from sim_style import PX_PER_IN as SIM_PX_PER_IN
+import sim_style as _SS      # tuning constants are read live: feel_profile swaps them
 from sim_positions import handle_ground_action, sim_seated_window
 import sim_ai
 import sim_bodies
@@ -491,6 +494,7 @@ class Wrestler:
         self.color = meta["color"]
         self.speed_mult = meta["speed"]
         self.power_mult = meta["power"]
+        self.ratings = get_ratings(roster_id, meta)
         self.standing_h = float(meta["height"]) / 186.0
         self.body_rx, self.body_ry, self.mass = compute_body_metrics(float(meta["height"]), float(meta["power"]))
         self.run_bump_cd = 0.0
@@ -550,6 +554,14 @@ class Wrestler:
         self.corner_target_z = 0.0
         self.exhaust_sweat_cd = 0.0
         self.rope_brace_timer = 0.0
+        self.rope_brace_dur = 0.22
+        self.rope_contact_side: str = ""
+        self.rope_contact_pos: tuple[float, float] | None = None
+        self.rope_in_angle: float = 0.0
+        self.rope_out_angle: float = 0.0
+        self.rope_pivot_delta: float = math.pi
+        self.rope_contact_seq: int = 0
+        self.rope_release_seq: int = 0
         self.walk_depth_dir = 0
         self.walking_backward: bool = False
         self.turn_pivot_timer: float = 0.0
@@ -684,6 +696,10 @@ class Wrestler:
         self.draw_offset_x = 0.0
         self.draw_offset_y = 0.0
         self.walking_backward = False
+        if new_state not in ("rope_run", "rope_brace", "rope_rebound"):
+            self.whipped_run = False
+            self.whipped_by = None
+            self.whipped_dropkick_used = False
         self.fired_action_events.clear()
         self.impact_hold_timer = 0.0
         if new_state == "down":
@@ -699,6 +715,8 @@ class Wrestler:
             self.attack_momentum = False
         if new_state not in ("punch", "kick"):
             self.strike_variant = ""
+        if new_state != "kick":
+            self.whip_rebound_dropkick = False
         if new_state not in ("hit", "fall", "corner_stun"):
             self.hit_reaction_variant = ""
         if new_state != "dive":
@@ -718,9 +736,13 @@ class Wrestler:
     def can_act(self) -> bool:
         return self.role == "active" and self.state in ("idle", "walk", "run", "block", "rope_run", "rope_rebound")
 
+    def _gravity(self, classic: float) -> float:
+        """px/s^2. The 2D game tuned a gravity per move; the 3D game uses one real value for all."""
+        return _SS.SIM3D_GRAVITY if self.free_facing else classic
+
     def compute_down_duration(self) -> float:
         base = compute_down_duration_rule(self.damage, self.finisher_stun_timer > 0.0)
-        return base * SIM3D_DOWN_MULT if self.free_facing else base
+        return base * _SS.SIM3D_DOWN_MULT if self.free_facing else base
 
     def mash_wakeup(self) -> bool:
         """Genesis-style active ground recovery: downed player taps A/B/X/Y to rise faster (capped at 35%)."""
@@ -809,7 +831,7 @@ class Wrestler:
             return
         from_ropes = self.state in ("rope_run", "rope_rebound")
         self.combo_step = (self.combo_step + 1) % 3 if (self.combo_window > 0.0 and not from_ropes) else 0
-        self.combo_window = 0.52
+        self.combo_window = 0.68
         self.start_state("punch")
         self.record_attack("punch")
         self.attack_momentum = from_ropes
@@ -821,11 +843,70 @@ class Wrestler:
         else:
             self.strike_variant = ""
         fx, fy = self.forward()
-        spd = 395.0 if from_ropes else (160.0 if self.combo_step == 2 else 118.0)
+        if from_ropes and self.free_facing and getattr(self, "target", None) is not None:
+            tgt = self.target
+            dx_t, dy_t = tgt.x - self.x, tgt.y - self.y
+            d_t = math.hypot(dx_t, dy_t)
+            if 10.0 < d_t < 315.0 and (dx_t * fx + dy_t * fy) / d_t > 0.10:
+                fx, fy = dx_t / d_t, dy_t / d_t
+                self.set_facing_angle(math.atan2(fy, fx))
+        spd = 445.0 if from_ropes else (160.0 if self.combo_step == 2 else 118.0)
         self.vx = fx * spd
         if self.free_facing:
             self.vy = fy * spd
         self.stamina = max(0.0, self.stamina - (9.0 if (from_ropes and not has_any_wpn) else 4.0))
+
+    def trigger_spear(self, sfx: SoundBank) -> bool:
+        """Explosive Running Spear / Tackle (X while running): low shoulder-drive tackling foes to the mat!"""
+        if self.state not in ("rope_run", "rope_rebound") or not self.can_act():
+            return False
+        self.combo_step = 0
+        self.start_state("punch")
+        self.record_attack("punch")
+        self.attack_momentum = True
+        self.strike_variant = "spear"
+        self.live_strike_id = "running_spear"
+        fx, fy = self.forward()
+        if self.free_facing and getattr(self, "target", None) is not None:
+            tgt = self.target
+            dx_t, dy_t = tgt.x - self.x, tgt.y - self.y
+            d_t = math.hypot(dx_t, dy_t)
+            if 10.0 < d_t < 335.0 and (dx_t * fx + dy_t * fy) / d_t > 0.05:
+                fx, fy = dx_t / d_t, dy_t / d_t
+                self.set_facing_angle(math.atan2(fy, fx))
+        spd = 485.0
+        self.vx = fx * spd
+        if self.free_facing:
+            self.vy = fy * spd
+        self.stamina = max(0.0, self.stamina - 9.0)
+        sfx.play("whiff", x=self.x, volume=0.75)
+        return True
+
+    def can_whip_rebound_dropkick(self, tgt) -> bool:
+        """Narrow contextual check: standing whipper pressing B as their Irish-whipped opponent returns off the ropes."""
+        if tgt is None or not can_use_dropkick(self.weight_class, self.speed_mult):
+            return False
+        if self.outside_ring or getattr(tgt, "outside_ring", False):
+            return False
+        if getattr(self, "ring_zone", "ring") != getattr(tgt, "ring_zone", "ring"):
+            return False
+        if not getattr(tgt, "whipped_run", False) or getattr(tgt, "whipped_by", None) is not self:
+            return False
+        if getattr(tgt, "whipped_dropkick_used", False):
+            return False
+        if str(getattr(tgt, "state", "")) != "rope_rebound":
+            return False
+        dx_t, dy_t = tgt.x - self.x, tgt.y - self.y
+        d_t = math.hypot(dx_t, dy_t)
+        if not (36.0 <= d_t <= 220.0):
+            return False
+        # Opponent must actually be approaching the whipper (not stopped or running away!)
+        approach = (-dx_t) * float(getattr(tgt, "vx", 0.0)) + (-dy_t) * float(getattr(tgt, "vy", 0.0))
+        if approach <= 10.0:
+            return False
+        fx, fy = self.forward()
+        dot_f = (dx_t * fx + dy_t * fy) / max(1e-6, d_t)
+        return dot_f >= 0.30
 
     def trigger_kick(self, sfx: SoundBank) -> None:
         if self.state == "top_rope":
@@ -834,16 +915,37 @@ class Wrestler:
         if not self.can_act():
             return
         from_ropes = self.state in ("rope_run", "rope_rebound")
+        whip_tgt = getattr(self, "target", None)
+        whip_dropkick = (not from_ropes) and self.can_whip_rebound_dropkick(whip_tgt)
         self.combo_step = 0
         self.start_state("kick")
         self.record_attack("kick")
-        self.attack_momentum = from_ropes
+        self.attack_momentum = from_ropes or whip_dropkick
+        self.whip_rebound_dropkick = bool(whip_dropkick)
         fx, fy = self.forward()
-        spd = 435.0 if from_ropes else 142.0
+        if whip_dropkick and whip_tgt is not None:
+            whip_tgt.whipped_dropkick_used = True
+            dx_t, dy_t = whip_tgt.x - self.x, whip_tgt.y - self.y
+            d_t = math.hypot(dx_t, dy_t) or 1.0
+            fx, fy = dx_t / d_t, dy_t / d_t
+            if self.free_facing:
+                self.set_facing_angle(math.atan2(fy, fx))
+            else:
+                self.facing = "R" if fx >= 0.0 else "L"
+        elif self.free_facing and getattr(self, "target", None) is not None:
+            tgt = self.target
+            dx_t, dy_t = tgt.x - self.x, tgt.y - self.y
+            d_t = math.hypot(dx_t, dy_t)
+            max_home = 310.0 if from_ropes else 155.0
+            min_dot = 0.10 if from_ropes else 0.25
+            if 10.0 < d_t < max_home and (dx_t * fx + dy_t * fy) / d_t > min_dot:
+                fx, fy = dx_t / d_t, dy_t / d_t
+                self.set_facing_angle(math.atan2(fy, fx))
+        spd = 450.0 if from_ropes else (40.0 if whip_dropkick else 152.0)
         self.vx = fx * spd
         if self.free_facing:
             self.vy = fy * spd
-        if from_ropes and can_use_dropkick(self.weight_class, self.speed_mult):
+        if (from_ropes and can_use_dropkick(self.weight_class, self.speed_mult)) or whip_dropkick:
             self.vz = 215.0
             self.strike_variant = "dropkick_v2"
             stam_cost = 6.5
@@ -888,7 +990,7 @@ class Wrestler:
             self.z = max(96.0, self.z)
             self.vz = 265.0
 
-        g = 980.0
+        g = self._gravity(980.0)
         t_air = max(0.32, (self.vz + math.sqrt(self.vz * self.vz + 2.0 * g * max(1.0, self.z))) / g)
         if target is not None and target.outside_ring == self.outside_ring:
             dx = target.x - self.x
@@ -1035,6 +1137,58 @@ class Wrestler:
         """Physical Ring Apron & 4-Sided Ringside transitions (Genesis Zones 0 -> Apron 2/4 -> Ringside 6!)."""
         if not self.can_act():
             return ""
+        _old_xy = (float(self.x), float(self.y), bool(self.outside_ring))
+        # SIM3D 4-sided rope-proximity exit / re-entry: must be near the ropes to exit, or near apron to re-enter!
+        if getattr(self, "free_facing", False) and hasattr(ring, "nearest_rope_side_inside"):
+            from sim_style import APRON_HALF, CENTER_X, CENTER_Y
+            wall_out = APRON_HALF + 36.0
+            if not self.outside_ring:
+                side = ring.nearest_rope_side_inside(self.x, self.y)
+                if side is None:
+                    return ""
+                self.ring_zone = "ringside"
+                self.outside_ring = True
+                lo_x, hi_x = ring.bounds_at_y(self.y)
+                if side == "left":
+                    nx, ny, ang = CENTER_X - wall_out, max(ring.min_y, min(ring.max_y, self.y)), math.pi
+                elif side == "right":
+                    nx, ny, ang = CENTER_X + wall_out, max(ring.min_y, min(ring.max_y, self.y)), 0.0
+                elif side == "top":
+                    nx, ny, ang = max(lo_x, min(hi_x, self.x)), CENTER_Y - wall_out, -math.pi * 0.5
+                else:
+                    nx, ny, ang = max(lo_x, min(hi_x, self.x)), CENTER_Y + wall_out, math.pi * 0.5
+                self.x, self.y = ring.clamp_ringside(nx, ny)
+                self.set_facing_angle(ang)
+                self.z, self.vz = 14.0, 55.0
+                self.vx = self.vy = 0.0
+                self.start_state("idle")
+                self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
+                ring.trigger_rope_bounce(side, 24.0)
+                sfx.play("rope", x=self.x)
+                return "RINGSIDE"
+            else:
+                side = ring.nearest_apron_side_outside(self.x, self.y)
+                if side is None:
+                    return ""
+                self.ring_zone = "ring"
+                self.outside_ring = False
+                lo_x, hi_x = ring.bounds_at_y(self.y)
+                if side == "left":
+                    self.x, self.y, ang = lo_x + 28.0, max(ring.min_y + 20.0, min(ring.max_y - 20.0, self.y)), 0.0
+                elif side == "right":
+                    self.x, self.y, ang = hi_x - 28.0, max(ring.min_y + 20.0, min(ring.max_y - 20.0, self.y)), math.pi
+                elif side == "top":
+                    self.x, self.y, ang = max(lo_x + 20.0, min(hi_x - 20.0, self.x)), ring.min_y + 28.0, math.pi * 0.5
+                else:
+                    self.x, self.y, ang = max(lo_x + 20.0, min(hi_x - 20.0, self.x)), ring.max_y - 28.0, -math.pi * 0.5
+                self.set_facing_angle(ang)
+                self.z, self.vz = 14.0, 65.0
+                self.vx = self.vy = 0.0
+                self.start_state("idle")
+                self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
+                ring.trigger_rope_bounce(side, 24.0)
+                sfx.play("rope", x=self.x)
+                return "IN RING"
         # On Physical Ring Apron -> step back inside ring OR hop down to Left/Right Ringside!
         if self.ring_zone in ("apron_l", "apron_r"):
             want_in = (self.ring_zone == "apron_l" and (stick_x > 0.25 or (abs(stick_x) <= 0.25 and stick_y <= 0.25 and self.facing == "R"))) or (
@@ -1049,6 +1203,7 @@ class Wrestler:
                 self.z, self.vz = 18.0, 118.0
                 self.start_state("idle")
                 self.vx = 205.0 if from_left else -205.0
+                self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
                 ring.trigger_rope_bounce("left" if from_left else "right", 24.0)
                 sfx.play("rope", x=self.x)
                 return "IN RING"
@@ -1073,6 +1228,7 @@ class Wrestler:
                 self.facing = "L" if side_rope == "apron_l" else "R"
                 self.z, self.vz = 18.0, 105.0
                 self.start_state("idle")
+                self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
                 ring.trigger_rope_bounce("left" if side_rope == "apron_l" else "right", 24.0)
                 sfx.play("rope", x=self.x)
                 return "RING APRON!"
@@ -1082,6 +1238,7 @@ class Wrestler:
             self.x = max(140.0, min(1140.0, self.x))
             self.z, self.vz = 24.0, 90.0
             self.start_state("idle")
+            self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
             ring.trigger_rope_bounce("bottom", 24.0)
             sfx.play("rope", x=self.x)
             return "RINGSIDE"
@@ -1100,6 +1257,7 @@ class Wrestler:
                 ring.trigger_rope_bounce("bottom", 24.0)
             self.z, self.vz = 18.0, 110.0
             self.start_state("idle")
+            self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
             sfx.play("rope", x=self.x)
             return "IN RING"
 
@@ -1232,7 +1390,7 @@ class Wrestler:
         else:
             base_d = 2.5 if heavy else 1.2
         armor_mult = 0.85 if (getattr(self, "trait", "") == "powerhouse_armor" and not heavy and not has_wpn and not attacker.has_ladder) else 1.0
-        dmg = base_d * attacker.power_mult * hot_mult * surge_mult * aerial_mult * armor_mult * self.damage_taken_mult
+        dmg = base_d * attacker.power_mult * hot_mult * surge_mult * aerial_mult * armor_mult * toughness_dmg_mult(self) * self.damage_taken_mult
         self.damage = min(100.0, self.damage + self.sim_dmg_scale * (dmg))
         hit_src = (
             "ladder" if attacker.has_ladder else (
@@ -1288,7 +1446,7 @@ class Wrestler:
             )
         )
         grit_mult = 1.15 if (heavy and getattr(attacker, "trait", "") == "brawler_grit") else 1.0
-        attacker.add_momentum(mom_gain * grit_mult * comeback_momentum_mult(attacker.damage, self.damage))
+        attacker.add_momentum(mom_gain * grit_mult * momentum_charisma_mult(attacker) * comeback_momentum_mult(attacker.damage, self.damage))
         self.add_momentum((1.8 if heavy else 1.0) * comeback_momentum_mult(self.damage, attacker.damage))
         self.hits_taken_chain += 1
         self.chain_reset_timer = 1.35
@@ -1322,7 +1480,10 @@ class Wrestler:
         if not was_dizzy:
             dizzy_res = 0.80 if getattr(self, "trait", "") == "powerhouse_armor" else 1.0
             head_mult = limb_head_dizzy_mult(self.limb_head)
-            self.dizzy_meter += (38.0 if heavy else 26.0) * (1.0 + self.damage * 0.008) * dizzy_res * head_mult
+            self.dizzy_meter += (46.0 if heavy else 32.0) * (1.0 + self.damage * 0.010) * dizzy_res * head_mult
+        else:
+            # Bonus impact damage when punishing a STUNNED / groggy opponent!
+            self.damage = min(100.0, self.damage + self.sim_dmg_scale * (3.2 * attacker.power_mult))
 
         # RC2 Legend Comeback Surge ("HULK UP!!" / "WARRIOR RUSH!!" / "NEVER GIVE UP!!")
         hulk_triggered = False
@@ -1347,8 +1508,24 @@ class Wrestler:
             sfx.play_crowd_pop(0.95)
             hulk_triggered = True
 
+        # Standing combo that fills dizzy_meter stuns the defender upright (groggy window for Spear/Grapple/Finisher!)
+        # while running strikes, weapons, or hits on an ALREADY stunned foe blast straight into a heavy knockdown!
+        stun_ready = (
+            (not was_dizzy)
+            and (not hulk_triggered)
+            and (not was_corner_stun)
+            and (not has_wpn)
+            and (not attacker.has_ladder)
+            and (not attacker.attack_momentum)
+            and (not is_lariat)
+            and (not is_big_boot)
+            and (not is_dropkick_v2)
+            and (not is_shblock_kick)
+            and self.dizzy_meter >= 80.0
+        )
         knockdown = (
             (not hulk_triggered)
+            and (not stun_ready)
             and (
                 was_dizzy
                 or was_corner_stun
@@ -1360,8 +1537,9 @@ class Wrestler:
                 or is_big_boot
                 or is_dropkick_v2
                 or is_shblock_kick
+                or bool(attacker.attack_momentum)
                 or (is_chop and (self.consecutive_chops_taken >= 3 or self.limb_torso >= 65.0))
-                or (heavy and (attacker.attack_momentum or self.damage >= 42.0 or self.dizzy_meter >= 90.0))
+                or (heavy and (self.damage >= 42.0 or self.dizzy_meter >= 90.0))
                 or self.hits_taken_chain >= MAX_STANDING_HIT_CHAIN
             )
         )
@@ -1427,22 +1605,38 @@ class Wrestler:
                 self.vx = push_dir * (435.0 if is_lariat_heavy else 390.0)
                 self.vy = (self.y - attacker.y) * 0.45
                 self.vz = 345.0 if is_lariat_heavy else 305.0
+                attacker.add_momentum(4.5)
                 sfx.play("punch_3", x=spark_x)
                 sfx.play("impact_grunt_heavy", x=spark_x)
+                sfx.play_crowd_pop(0.70 if is_lariat_heavy else 0.55)
             elif is_big_boot:
                 self.hit_reaction_variant = "boot_jaw"
                 self.vx = push_dir * (410.0 if atk_sv == "big_boot_running" else 360.0)
                 self.vy = (self.y - attacker.y) * 0.45
                 self.vz = 315.0
+                attacker.add_momentum(4.0)
                 sfx.play("kick", x=spark_x)
                 sfx.play("impact_grunt_heavy", x=spark_x)
+                sfx.play_crowd_pop(0.65)
             elif is_dropkick_v2:
                 self.hit_reaction_variant = "dk_blast"
                 self.vx = push_dir * 400.0
                 self.vy = (self.y - attacker.y) * 0.45
                 self.vz = 310.0
+                attacker.add_momentum(4.5)
                 sfx.play("kick", x=spark_x)
                 sfx.play("impact_grunt", x=spark_x)
+                sfx.play_crowd_pop(0.70)
+            elif atk_sv == "spear":
+                self.damage = min(100.0, self.damage + self.sim_dmg_scale * (3.5 * attacker.power_mult))
+                self.vx = push_dir * 455.0
+                self.vy = (self.y - attacker.y) * 0.45
+                self.vz = 335.0
+                attacker.add_momentum(6.0)
+                sfx.play("slam_heavy", x=spark_x)
+                sfx.play("shoulder_bump", x=spark_x)
+                sfx.play("impact_grunt_heavy", x=spark_x)
+                sfx.play_crowd_pop(0.85)
             elif is_shblock_kick:
                 self.hit_reaction_variant = "shblock_chest"
                 self.vx = push_dir * 385.0
@@ -1462,11 +1656,12 @@ class Wrestler:
                 else:
                     sfx.play("kick" if (is_kick or attacker.attack_momentum) else "punch_3", x=spark_x)
                 sfx.play("impact_grunt_heavy", x=spark_x)
-        elif self.dizzy_meter >= 100.0:
+        elif self.dizzy_meter >= 80.0:
             self.dizzy_meter = 0.0
-            self.dizzy_timer = 2.25
+            self.hits_taken_chain = 0
+            self.dizzy_timer = 2.6 + 1.1 * (self.damage / 100.0)
             self.start_state("dizzy")
-            self.vx = push_dir * 135.0
+            self.vx = push_dir * 125.0
             self.vy = 0.0
             sfx.play("chop" if is_chop else ("kick" if is_kick else punch_cue), x=spark_x)
             sfx.play("impact_grunt", x=spark_x)
@@ -1476,7 +1671,7 @@ class Wrestler:
             self.start_state("hit")
             if is_chop:
                 self.hit_reaction_variant = "chest_chop"
-            self.hit_stun_dur = hit_stun_duration_for(heavy, is_kick, attacker.attack_momentum)
+            self.hit_stun_dur = hit_stun_duration_for(heavy, is_kick, attacker.attack_momentum) * (_SS.SIM3D_HITSTUN_MULT if self.free_facing else 1.0)
             self.vx = push_dir * (275.0 if (heavy or is_kick) else 240.0)
             self.vy = 0.0
             if is_chop:
@@ -1645,7 +1840,7 @@ class Wrestler:
         if self.mat_squash_timer > 0.0:
             self.mat_squash_timer = max(0.0, self.mat_squash_timer - dt)
         if self.dizzy_meter > 0.0 and self.state not in ("hit", "dizzy", "fall"):
-            self.dizzy_meter = max(0.0, self.dizzy_meter - 14.0 * dt)
+            self.dizzy_meter = max(0.0, self.dizzy_meter - 5.5 * dt)
         if self.finisher_ready_cue:
             self.finisher_ready_cue = False
             sfx.play("finisher_ready")
@@ -1670,13 +1865,52 @@ class Wrestler:
             return False
 
         if self.state in ("idle", "walk", "down", "block"):
-            stam_rate = 16.8 if getattr(self, "trait", "") == "brawler_grit" else 14.0
+            stam_rate = (16.8 if getattr(self, "trait", "") == "brawler_grit" else 14.0) * stamina_regen_mult(self)
             self.stamina = min(100.0, self.stamina + stam_rate * dt)
             self.since_hit_timer += dt
             if self.state in ("idle", "walk", "block") and self.since_hit_timer >= 4.5 and self.damage > 0.0:
                 tier_floor = math.floor(self.damage / 25.0) * 25.0
                 if self.damage > tier_floor:
                     self.damage = max(tier_floor, self.damage - 0.9 * dt)
+
+        # Eliminated Royal Rumble wrestler: physically fly OVER the top rope onto the ringside floor!
+        if self.role == "eliminated":
+            import sim_style as _SS_EL
+            out_min_x = float(getattr(ring, "outer_min_x", _SS_EL.CENTER_X - _SS_EL.FLOOR_HALF))
+            out_max_x = float(getattr(ring, "outer_max_x", _SS_EL.CENTER_X + _SS_EL.FLOOR_HALF))
+            out_min_y = float(getattr(ring, "outer_min_y", _SS_EL.CENTER_Y - _SS_EL.FLOOR_HALF))
+            out_max_y = float(getattr(ring, "outer_max_y", _SS_EL.CENTER_Y + _SS_EL.FLOOR_HALF))
+            if self.state == "fall":
+                self.x += self.vx * dt
+                self.y += self.vy * dt
+                self.z += self.vz * dt
+                self.vz -= 980.0 * dt
+                self.pose_angle = (self.pose_angle + (360.0 if self.vx >= 0.0 else -360.0) * dt) % 360.0
+                # Clamp to outer arena barricade while keeping clear of the ring interior
+                self.x = max(out_min_x + 24.0, min(out_max_x - 24.0, self.x))
+                self.y = max(out_min_y + 24.0, min(out_max_y - 24.0, self.y))
+                if self.z <= 0.0:
+                    self.z = 0.0
+                    self.vz = 0.0
+                    self.vx *= 0.22
+                    self.vy *= 0.22
+                    self.pose_angle = 0.0
+                    self.start_state("down")
+                    self.down_duration = 1.65
+                    sfx.play("slam_heavy", x=self.x)
+            elif self.state == "down":
+                self.x += self.vx * dt
+                self.y += self.vy * dt
+                self.vx *= max(0.0, 1.0 - 6.0 * dt)
+                self.vy *= max(0.0, 1.0 - 6.0 * dt)
+                self.x = max(out_min_x + 24.0, min(out_max_x - 24.0, self.x))
+                self.y = max(out_min_y + 24.0, min(out_max_y - 24.0, self.y))
+                if self.state_time >= max(0.9, float(getattr(self, "down_duration", 1.65))):
+                    self.start_state("getup")
+            elif self.state == "getup":
+                if self.state_time >= 0.85:
+                    self.start_state("walk_off")
+            return False
 
         if self.role != "active":
             return False
@@ -1761,7 +1995,7 @@ class Wrestler:
             return False
 
         if self.state == "dive":
-            self.vz -= 980.0 * dt
+            self.vz -= self._gravity(980.0) * dt
             self.z += self.vz * dt
             if self.z <= 0.0:
                 high_dive = self.cage_dive or self.ladder_dive
@@ -1776,18 +2010,37 @@ class Wrestler:
         elif self.state in ("idle", "walk", "run", "block"):
             # Crisp hop gravity settle after stepping through ropes onto apron/ringside
             if self.z > 0.0 or self.vz != 0.0:
-                self.vz -= 980.0 * dt
+                self.vz -= self._gravity(980.0) * dt
                 self.z = max(0.0, self.z + self.vz * dt)
                 if self.z == 0.0:
                     self.vz = 0.0
-            # Always keep eyes locked on active target (like Pro Boxing) while in standing stance!
+            # Always keep eyes locked on active target when standing or close-quarters boxing;
+            # in SIM3D, when walking across the ring (or repositioning away), turn naturally into the stride!
             lock_tgt = (
                 target
                 if (target is not None and target.role == "active" and self.ring_zone not in ("apron_l", "apron_r"))
                 else None
             )
-            if lock_tgt is not None and self.free_facing:
+            mag_pre = math.hypot(move_x, move_y)
+            free_turn_walk = False
+            turned_this_tick = False
+            if self.free_facing and not blocking and mag_pre > 0.12 and self.ring_zone not in ("apron_l", "apron_r"):
+                if lock_tgt is None:
+                    free_turn_walk = True
+                else:
+                    dx_l, dy_l = lock_tgt.x - self.x, lock_tgt.y - self.y
+                    dist_l = math.hypot(dx_l, dy_l)
+                    # WrestleFest / Fire Pro / Boxing ring craft: keep eyes & chest squared toward opponent
+                    # across normal engagement range (<= 290 px) so wrestlers backpedal and circle
+                    # face-to-face instead of turning their backs! Only turn away on cross-ring travel.
+                    if dist_l > 290.0:
+                        free_turn_walk = True
+            if free_turn_walk:
+                self._turn_toward(move_x / mag_pre, move_y / mag_pre, dt)
+                turned_this_tick = True
+            elif lock_tgt is not None and self.free_facing:
                 self._turn_toward(lock_tgt.x - self.x, lock_tgt.y - self.y, dt)
+                turned_this_tick = True
             elif lock_tgt is not None and abs(lock_tgt.x - self.x) > FACING_LOCK_HYSTERESIS_X:
                 self.facing = "R" if lock_tgt.x > self.x else "L"
             if blocking:
@@ -1796,8 +2049,16 @@ class Wrestler:
                 else:
                     self.block_hold_time += dt
                 self.state = "block"
-                self.vx *= 0.62
-                self.vy *= 0.62
+                if self.free_facing:
+                    from sim_style import SIM3D_BLOCK_BRAKE_TAU, SIM3D_STOP_SNAP_VEL
+                    b_damp = math.exp(-dt / max(1e-4, SIM3D_BLOCK_BRAKE_TAU))
+                    self.vx *= b_damp
+                    self.vy *= b_damp
+                    if math.hypot(self.vx, self.vy) < SIM3D_STOP_SNAP_VEL * 0.5:
+                        self.vx = self.vy = 0.0
+                else:
+                    self.vx *= 0.62
+                    self.vy *= 0.62
                 self.walk_depth_dir = 0
                 self.walking_backward = False
             else:
@@ -1816,15 +2077,17 @@ class Wrestler:
                         if abs(nx) > 0.35:
                             self.facing = "R" if nx > 0 else "L"
                     else:
-                        # Opponent-locked stance: walk backwards smoothly instead of turning away!
-                        if lock_tgt is not None:
+                        # Opponent-locked stance: walk backwards smoothly ONLY when squared up close;
+                        # when turning naturally across the ring (free_turn_walk), stride forward at full speed!
+                        if lock_tgt is not None and not free_turn_walk:
                             fx, fy = self.forward()
                             self.walking_backward = (nx * fx + ny * fy) < -0.20
                         else:
                             self.walking_backward = False
-                            if self.free_facing:
+                            if self.free_facing and not turned_this_tick:
                                 self._turn_toward(nx, ny, dt)
-                            elif abs(nx) > 0.15:
+                                turned_this_tick = True
+                            elif not self.free_facing and abs(nx) > 0.15:
                                 self.facing = "R" if nx > 0 else "L"
                         # Genesis-calibrated X-to-Y perspective walk + crisp boot traction + subtle leg-wear limp!
                         leg_mult = limb_speed_mult(self.limb_legs)
@@ -1833,7 +2096,11 @@ class Wrestler:
                         target_vy = ny * self.walk_speed_y * self.speed_mult * tired * hot_spd * leg_mult
                         if self.free_facing:
                             target_vy *= back_mult      # isotropic plane: backpedal is slower in any direction
-                    accel = min(1.0, dt * WALK_ACCEL_RATE)
+                    if self.free_facing:
+                        from sim_style import SIM3D_ACCEL_RATE
+                        accel = 1.0 - math.exp(-dt * SIM3D_ACCEL_RATE)
+                    else:
+                        accel = min(1.0, dt * WALK_ACCEL_RATE)
                     self.vx += (target_vx - self.vx) * accel
                     self.vy += (target_vy - self.vy) * accel
                     # Subtle 3/4 turned walk sprite when walking mostly UP/DOWN in the ring!
@@ -1843,11 +2110,19 @@ class Wrestler:
                         self.walk_depth_dir = 0
                     self.state = "walk"
                 else:
-                    self.vx *= WALK_STOP_DAMP
-                    self.vy *= WALK_STOP_DAMP
+                    if self.free_facing:
+                        from sim_style import SIM3D_BRAKE_TAU, SIM3D_STOP_SNAP_VEL
+                        damp = math.exp(-dt / max(1e-4, SIM3D_BRAKE_TAU))
+                        self.vx *= damp
+                        self.vy *= damp
+                        snap_v = SIM3D_STOP_SNAP_VEL
+                    else:
+                        self.vx *= WALK_STOP_DAMP
+                        self.vy *= WALK_STOP_DAMP
+                        snap_v = WALK_STOP_SNAP_VEL
                     self.walk_depth_dir = 0
                     self.walking_backward = False
-                    if math.hypot(self.vx, self.vy) < WALK_STOP_SNAP_VEL:
+                    if math.hypot(self.vx, self.vy) < snap_v:
                         self.vx = self.vy = 0.0
                         self.state = "idle"
             step_delta = math.hypot(self.vx, self.vy) * dt
@@ -1876,17 +2151,78 @@ class Wrestler:
         elif self.state == "rope_brace":
             self.vx = self.vy = 0.0
             self.rope_brace_timer -= dt
+            dur_b = max(0.05, float(getattr(self, "rope_brace_dur", 0.22)))
+            u_b = max(0.0, min(1.0, 1.0 - self.rope_brace_timer / dur_b))
+            if self.free_facing:
+                # the ropes give: the body sinks into them and is thrown back out (it used to stop
+                # dead from a full run, hold still, then leave at full speed)
+                cpos = getattr(self, "rope_contact_pos", None)
+                nrm = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "top": (0.0, -1.0), "bottom": (0.0, 1.0)}.get(
+                    str(getattr(self, "rope_contact_side", "")))
+                if cpos is not None and nrm is not None:
+                    sink = _SS.SIM3D_ROPE_SINK * math.sin(math.pi * u_b) * min(1.3, getattr(self, "mass", 1.0) ** 0.5)
+                    self.x, self.y = cpos[0] + nrm[0] * sink, cpos[1] + nrm[1] * sink
+                # Smooth athletic shoulder-pivot across the cable brace so launch faces rebound cleanly!
+                e_b = u_b * u_b * (3.0 - 2.0 * u_b)
+                ang_b = float(getattr(self, "rope_in_angle", 0.0)) + float(getattr(self, "rope_pivot_delta", math.pi)) * e_b
+                self.set_facing_angle(ang_b)
             if self.rope_brace_timer <= 0.0:
                 if self.free_facing:
+                    # Guarantee a crisp inward spring bounce off the ropes (never scrapes along the cable!)
+                    nrm_in = {"left": (1.0, 0.0), "right": (-1.0, 0.0), "top": (0.0, 1.0), "bottom": (0.0, -1.0)}.get(
+                        str(getattr(self, "rope_contact_side", "")))
+                    if nrm_in is not None:
+                        rvx, rvy = self.rope_vec
+                        in_dot = rvx * nrm_in[0] + rvy * nrm_in[1]
+                        if in_dot < 0.65:
+                            rvx = rvx * 0.45 + nrm_in[0] * 0.85
+                            rvy = rvy * 0.45 + nrm_in[1] * 0.85
+                            rmag = max(1e-4, math.hypot(rvx, rvy))
+                            self.rope_vec = (rvx / rmag, rvy / rmag)
+                            self.rope_dir = 1.0 if self.rope_vec[0] >= 0.0 else -1.0
+                        # Spring push cleanly off the cable line on launch
+                        cpos = getattr(self, "rope_contact_pos", None)
+                        if cpos is not None:
+                            self.x = cpos[0] + nrm_in[0] * 12.0
+                            self.y = cpos[1] + nrm_in[1] * 12.0
                     self.set_facing_angle(math.atan2(self.rope_vec[1], self.rope_vec[0]))
                 else:
                     self.facing = "R" if self.rope_dir > 0 else "L"
+                self.rope_contact_side = ""
+                self.rope_release_seq = int(getattr(self, "rope_release_seq", 0)) + 1
                 self.start_state("rope_rebound")
 
         elif self.state == "rope_run":
-            self.stamina = max(0.0, self.stamina - 14.0 * dt)
+            self.stamina = max(0.0, self.stamina - 12.0 * dt)
             if self.free_facing:
                 rvx, rvy = self.rope_vec
+                # Forced Irish Whip runs straight along whip vector into the ropes/corner (never curves in circles!)
+                if not getattr(self, "whipped_run", False):
+                    m_mag = math.hypot(move_x, move_y)
+                    if m_mag > 0.20:
+                        tx_d, ty_d = move_x / m_mag, move_y / m_mag
+                        cur_a = math.atan2(rvy, rvx)
+                        tgt_a = math.atan2(ty_d, tx_d)
+                        diff_a = (tgt_a - cur_a + math.pi) % (2.0 * math.pi) - math.pi
+                        max_turn = 2.4 * dt
+                        new_a = cur_a + max(-max_turn, min(max_turn, diff_a))
+                        rvx, rvy = math.cos(new_a), math.sin(new_a)
+                        self.rope_vec = (rvx, rvy)
+                        self.rope_dir = 1.0 if rvx >= 0.0 else -1.0
+                    if target is not None and target.role == "active" and target.outside_ring == self.outside_ring and target.state not in ("down", "floor_flat"):
+                        dx_t, dy_t = target.x - self.x, target.y - self.y
+                        d_t = math.hypot(dx_t, dy_t)
+                        if 45.0 < d_t < 310.0:
+                            dot_t = (dx_t * rvx + dy_t * rvy) / d_t
+                            if dot_t > 0.72:
+                                cur_a = math.atan2(rvy, rvx)
+                                tgt_a = math.atan2(dy_t, dx_t)
+                                diff_a = (tgt_a - cur_a + math.pi) % (2.0 * math.pi) - math.pi
+                                assist = 2.2 * dt
+                                new_a = cur_a + max(-assist, min(assist, diff_a))
+                                rvx, rvy = math.cos(new_a), math.sin(new_a)
+                                self.rope_vec = (rvx, rvy)
+                                self.rope_dir = 1.0 if rvx >= 0.0 else -1.0
                 spd = ROPE_RUN_SPEED * self.speed_mult * self.rope_speed_mult
                 self.vx, self.vy = rvx * spd, rvy * spd
                 self.set_facing_angle(math.atan2(rvy, rvx))
@@ -1903,14 +2239,52 @@ class Wrestler:
                     sfx.play("step_run", x=self.x)
 
         elif self.state == "rope_rebound":
+            whipper = getattr(self, "whipped_by", None) if getattr(self, "whipped_run", False) else None
+            whipper_valid = (
+                whipper is not None
+                and getattr(whipper, "role", "active") == "active"
+                and getattr(whipper, "outside_ring", False) == self.outside_ring
+            )
             if self.free_facing:
                 rvx, rvy = self.rope_vec
-                spd = ROPE_REBOUND_SPEED * self.speed_mult * self.rope_speed_mult
+                if not getattr(self, "whipped_run", False):
+                    m_mag = math.hypot(move_x, move_y)
+                    if m_mag > 0.25:
+                        tx_d, ty_d = move_x / m_mag, move_y / m_mag
+                        cur_a = math.atan2(rvy, rvx)
+                        tgt_a = math.atan2(ty_d, tx_d)
+                        diff_a = (tgt_a - cur_a + math.pi) % (2.0 * math.pi) - math.pi
+                        max_turn = 2.4 * dt
+                        new_a = cur_a + max(-max_turn, min(max_turn, diff_a))
+                        rvx, rvy = math.cos(new_a), math.sin(new_a)
+                        self.rope_vec = (rvx, rvy)
+                        self.rope_dir = 1.0 if rvx >= 0.0 else -1.0
+                elif whipper_valid:
+                    # Whipped rebound returns smoothly back toward the wrestler who whipped them
+                    dx_w, dy_w = whipper.x - self.x, whipper.y - self.y
+                    d_w = math.hypot(dx_w, dy_w)
+                    if d_w > 52.0:
+                        ux_w, uy_w = dx_w / d_w, dy_w / d_w
+                        if ux_w * rvx + uy_w * rvy > 0.35:
+                            cur_a = math.atan2(rvy, rvx)
+                            tgt_a = math.atan2(uy_w, ux_w)
+                            diff_a = (tgt_a - cur_a + math.pi) % (2.0 * math.pi) - math.pi
+                            max_turn = 3.5 * dt
+                            new_a = cur_a + max(-max_turn, min(max_turn, diff_a))
+                            rvx, rvy = math.cos(new_a), math.sin(new_a)
+                            self.rope_vec = (rvx, rvy)
+                            self.rope_dir = 1.0 if rvx >= 0.0 else -1.0
+                # off the ropes no faster than he went in, coming up to speed over the first steps
+                ramp = 0.90 + 0.10 * min(1.0, self.state_time / max(1e-3, _SS.SIM3D_REBOUND_RAMP))
+                spd = min(ROPE_REBOUND_SPEED, ROPE_RUN_SPEED) * self.speed_mult * self.rope_speed_mult * ramp
                 self.vx, self.vy = rvx * spd, rvy * spd
                 self.set_facing_angle(math.atan2(rvy, rvx))
             else:
                 self.vx = self.rope_dir * ROPE_REBOUND_SPEED * self.speed_mult
-                self.vy = move_y * 138.0
+                if whipper_valid and (whipper.x - self.x) * self.rope_dir > 20.0:
+                    self.vy = max(-138.0, min(138.0, (whipper.y - self.y) * 3.0))
+                else:
+                    self.vy = move_y * 138.0
                 self.facing = "R" if self.rope_dir > 0 else "L"
             step_d = math.hypot(self.vx, self.vy) * dt
             self.anim_dist += step_d
@@ -1919,29 +2293,49 @@ class Wrestler:
                 if self.step_sfx_dist >= 82.0:
                     self.step_sfx_dist -= 82.0
                     sfx.play("step_run", x=self.x)
-            if self.state_time >= 0.92:
+            if self.state_time >= 1.12:
                 self.start_state("idle")
 
         elif self.state == "punch":
-            # Phase 4: Authoritative ActionManifest root-motion step-in lunge + planted boot stop!
-            self.vx, self.vy = self._root_motion(manifest)
             landed = bool(self.attack_has_hit or self.attack_hit_ids)
             punch_dur = strike_total_duration("punch", self.combo_step, self.attack_momentum, landed=landed)
-            # RR 0x086 Running Leaping Clothesline: crisp stepped hop arc (oy: -6 -> -32 -> 0)
-            if self.attack_momentum:
+            if self.attack_momentum and self.free_facing:
+                # Carry real forward running momentum through Running Clothesline / Spear!
                 rp = min(1.0, self.state_time / max(1e-4, punch_dur))
-                self.z = 26.0 * math.sin(rp * math.pi) if rp < 0.85 else 0.0
+                fx, fy = self.forward()
+                base_spd = 460.0 if self.strike_variant == "spear" else 415.0
+                carry = base_spd * (1.0 if rp < 0.48 else max(0.12, 1.0 - (rp - 0.48) / 0.52))
+                if self.attack_has_hit or self.attack_hit_ids:
+                    carry *= 0.45                  # the hit takes his momentum: no running on through the body
+                self.vx, self.vy = fx * carry, fy * carry
+                if self.strike_variant == "spear":
+                    self.z = 12.0 * math.sin(rp * math.pi) if rp < 0.65 else 0.0
+                else:
+                    self.z = 22.0 * math.sin(rp * math.pi) if rp < 0.80 else 0.0
+            else:
+                self.vx, self.vy = self._root_motion(manifest)
+                if self.attack_momentum:
+                    rp = min(1.0, self.state_time / max(1e-4, punch_dur))
+                    self.z = 26.0 * math.sin(rp * math.pi) if rp < 0.85 else 0.0
             if self.state_time >= punch_dur:
                 self.z = 0.0
                 self.start_state("idle")
 
         elif self.state == "kick":
-            if self.attack_momentum:
-                self.vz -= 960.0 * dt
-                self.z = max(0.0, self.z + self.vz * dt)
-            self.vx, self.vy = self._root_motion(manifest)
             landed = bool(self.attack_has_hit or self.attack_hit_ids)
             kick_dur = strike_total_duration("kick", self.combo_step, self.attack_momentum, landed=landed)
+            if self.attack_momentum and self.free_facing:
+                rp = min(1.0, self.state_time / max(1e-4, kick_dur))
+                fx, fy = self.forward()
+                carry = 410.0 * (1.0 if rp < 0.45 else max(0.10, 1.0 - (rp - 0.45) / 0.55))
+                self.vx, self.vy = fx * carry, fy * carry
+                self.vz -= self._gravity(960.0) * dt
+                self.z = max(0.0, self.z + self.vz * dt)
+            else:
+                if self.attack_momentum:
+                    self.vz -= self._gravity(960.0) * dt
+                    self.z = max(0.0, self.z + self.vz * dt)
+                self.vx, self.vy = self._root_motion(manifest)
             if self.state_time >= kick_dur:
                 self.z = self.vz = 0.0
                 self.start_state("idle")
@@ -2053,7 +2447,7 @@ class Wrestler:
                 self.start_state("idle")
 
         elif self.state == "fall":
-            self.vz -= 1180.0 * dt
+            self.vz -= self._gravity(1180.0) * dt
             self.z += self.vz * dt
             self.vx *= 0.96
             self.vy *= 0.94
@@ -2076,7 +2470,7 @@ class Wrestler:
             self.vy *= drag_down
             if self.z > 0.0 or self.vz != 0.0:
                 prev_vz = self.vz
-                self.vz -= 920.0 * dt
+                self.vz -= self._gravity(920.0) * dt
                 self.z = max(0.0, self.z + self.vz * dt)
                 if self.z == 0.0:
                     if prev_vz < -150.0:
@@ -2095,7 +2489,7 @@ class Wrestler:
             self.vx *= 0.80
             self.vy *= 0.80
             if self.z > 0.0 or self.vz != 0.0:
-                self.vz -= 980.0 * dt
+                self.vz -= self._gravity(980.0) * dt
                 self.z = max(0.0, self.z + self.vz * dt)
                 if self.z == 0.0:
                     self.vz = 0.0
@@ -2129,56 +2523,52 @@ class Wrestler:
             self.vx = 0.0
             return
 
+        # An Irish-whipped wrestler only bounces off ONE rope: if they reach another rope during
+        # rope_rebound (e.g. after passing the whipper), stop cleanly inside the ring instead of bouncing again.
+        if self.state == "rope_rebound" and getattr(self, "whipped_run", False) and not ring.steel_cage:
+            cy = max(ring.min_y, min(ring.max_y, self.y))
+            lo_x, hi_x = ring.bounds_at_y(cy)
+            if self.x < lo_x or self.x > hi_x or self.y < ring.min_y or self.y > ring.max_y:
+                self.y = cy
+                self.x = max(lo_x, min(hi_x, self.x))
+                self.vx = 0.0
+                self.vy = 0.0
+                self.start_state("idle")
+                return
+
         if self.free_facing and self.state in ("rope_run", "rope_rebound") and not ring.steel_cage:
             if self._free_rope_contact(ring, sfx):
                 return
+        if self.free_facing and self.state == "rope_brace" and getattr(self, "rope_contact_pos", None) is not None:
+            return                                   # sunk into the ropes: the brace owns the position
 
         # Airborne Top-Rope / Apron / Cage Dives moving INWARD over the ropes must NEVER have vx/vy killed on frame 1!
         is_inward_dive = (self.state == "dive" and self.z > 12.0)
+
+        # Unified Steel Cage Collision: equal normal-speed policy across all 4 walls, single corner episode,
+        # no walking damage, no tangential-slide damage, and cooldown/separation re-arm against spam or throw double-charge!
+        if ring.steel_cage:
+            from env_collision import resolve_cage_boundary_impact
+            resolve_cage_boundary_impact(self, ring, sfx, is_inward_dive=is_inward_dive)
+            return
+
         if self.y < ring.min_y and not (is_inward_dive and self.vy > 0.0):
             self.y = ring.min_y
-            if ring.steel_cage and abs(self.vy) > 95:
-                ring.trigger_cage_shake(30.0)
-                sfx.play("cage_clang", x=self.x)
-                self.damage = min(100.0, self.damage + self.sim_dmg_scale * (4.2))
-                self.cage_hit_event = True
-                self.vy = 110.0
-                if self.is_standing():
-                    self.start_state("hit")
-            else:
-                if abs(self.vy) > 90:
-                    ring.trigger_rope_bounce("top", 20.0, world_x=self.x)
-                    sfx.play("rope", x=self.x, volume=0.68)
-                self.vy = 0.0
+            if abs(self.vy) > 90:
+                ring.trigger_rope_bounce("top", 20.0, world_x=self.x)
+                sfx.play("rope", x=self.x, volume=0.68)
+            self.vy = 0.0
         elif self.y > ring.max_y and not (is_inward_dive and self.vy < 0.0):
             self.y = ring.max_y
-            if ring.steel_cage and abs(self.vy) > 95:
-                ring.trigger_cage_shake(30.0)
-                sfx.play("cage_clang", x=self.x)
-                self.damage = min(100.0, self.damage + self.sim_dmg_scale * (4.2))
-                self.cage_hit_event = True
-                self.vy = -110.0
-                if self.is_standing():
-                    self.start_state("hit")
-            else:
-                if abs(self.vy) > 90:
-                    ring.trigger_rope_bounce("bottom", 20.0, world_x=self.x)
-                    sfx.play("rope", x=self.x, volume=0.68)
-                self.vy = 0.0
+            if abs(self.vy) > 90:
+                ring.trigger_rope_bounce("bottom", 20.0, world_x=self.x)
+                sfx.play("rope", x=self.x, volume=0.68)
+            self.vy = 0.0
 
         min_x, max_x = ring.bounds_at_y(self.y)
         if self.x < min_x and not (is_inward_dive and self.vx > 0.0):
             self.x = min_x
-            if ring.steel_cage and (self.state in ("rope_run", "rope_rebound", "fall") or abs(self.vx) > 165):
-                ring.trigger_cage_shake(34.0)
-                sfx.play("cage_clang", x=self.x)
-                self.damage = min(100.0, self.damage + self.sim_dmg_scale * (4.2))
-                self.since_hit_timer = 0.0
-                self.cage_hit_event = True
-                if self.state in ("rope_run", "rope_rebound"):
-                    self.start_state("hit")
-                self.vx = 185.0
-            elif self.state in ("rope_run", "rope_rebound") and self.rope_dir < 0:
+            if self.state in ("rope_run", "rope_rebound") and self.rope_dir < 0:
                 ring.trigger_rope_bounce("left", 52.0, world_y=self.y)
                 sfx.play("rope", x=self.x)
                 # Corner Whip Crash -> slumped corner_stun against turnbuckle pads!
@@ -2203,16 +2593,7 @@ class Wrestler:
                 self.vx = 0.0
         elif self.x > max_x and not (is_inward_dive and self.vx < 0.0):
             self.x = max_x
-            if ring.steel_cage and (self.state in ("rope_run", "rope_rebound", "fall") or abs(self.vx) > 165):
-                ring.trigger_cage_shake(34.0)
-                sfx.play("cage_clang", x=self.x)
-                self.damage = min(100.0, self.damage + self.sim_dmg_scale * (4.2))
-                self.since_hit_timer = 0.0
-                self.cage_hit_event = True
-                if self.state in ("rope_run", "rope_rebound"):
-                    self.start_state("hit")
-                self.vx = -185.0
-            elif self.state in ("rope_run", "rope_rebound") and self.rope_dir > 0:
+            if self.state in ("rope_run", "rope_rebound") and self.rope_dir > 0:
                 ring.trigger_rope_bounce("right", 52.0, world_y=self.y)
                 sfx.play("rope", x=self.x)
                 if self.state == "rope_run" and (self.y <= ring.min_y + 38.0 or self.y >= ring.max_y - 38.0):
@@ -2241,20 +2622,35 @@ class Wrestler:
         lo_x, hi_x = ring.bounds_at_y(self.y)
         rvx, rvy = self.rope_vec
         side = ""
+        inward = (0.0, 0.0)
         if self.x < lo_x and rvx < -0.3:
-            side, rvx = "left", -rvx
+            side, rvx, inward = "left", -rvx, (1.0, 0.0)
         elif self.x > hi_x and rvx > 0.3:
-            side, rvx = "right", -rvx
+            side, rvx, inward = "right", -rvx, (-1.0, 0.0)
         elif self.y < ring.min_y and rvy < -0.3:
-            side, rvy = "top", -rvy
+            side, rvy, inward = "top", -rvy, (0.0, 1.0)
         elif self.y > ring.max_y and rvy > 0.3:
-            side, rvy = "bottom", -rvy
+            side, rvy, inward = "bottom", -rvy, (0.0, -1.0)
         if not side:
             return False
         self.x = max(lo_x, min(hi_x, self.x))
         self.y = max(ring.min_y, min(ring.max_y, self.y))
         ring.trigger_rope_bounce(side, 52.0, world_x=self.x, world_y=self.y)
         sfx.play("rope", x=self.x)
+        # Irish Whip rebound: aim straight back toward the wrestler who whipped them (instead of a billiard reflection)
+        if getattr(self, "whipped_run", False):
+            whipper = getattr(self, "whipped_by", None)
+            if (
+                whipper is not None
+                and getattr(whipper, "role", "active") == "active"
+                and getattr(whipper, "outside_ring", False) == self.outside_ring
+            ):
+                dx_w, dy_w = whipper.x - self.x, whipper.y - self.y
+                d_w = math.hypot(dx_w, dy_w)
+                if d_w > 1e-3:
+                    ux_w, uy_w = dx_w / d_w, dy_w / d_w
+                    if ux_w * inward[0] + uy_w * inward[1] >= 0.25:
+                        rvx, rvy = ux_w, uy_w
         self.rope_vec = (rvx, rvy)
         self.rope_dir = 1.0 if rvx >= 0.0 else -1.0
         self.vx = self.vy = 0.0
@@ -2266,7 +2662,20 @@ class Wrestler:
             self.start_state("corner_stun")
             sfx.play("corner_crash", x=self.x)
         else:
-            self.rope_brace_timer = 0.18
+            self.rope_contact_side = side
+            self.rope_contact_pos = (float(self.x), float(self.y))
+            self.rope_brace_dur = 0.22
+            self.rope_brace_timer = self.rope_brace_dur
+            in_ang = float(self.facing_angle)
+            out_ang = math.atan2(rvy, rvx)
+            diff_ang = (out_ang - in_ang + math.pi) % (2.0 * math.pi) - math.pi
+            if abs(abs(diff_ang) - math.pi) < 0.08:
+                # Deterministic shoulder pivot direction on head-on 180-deg rope hit (no oscillation!)
+                diff_ang = math.pi if (rvy >= 0.0) else -math.pi
+            self.rope_in_angle = in_ang
+            self.rope_out_angle = out_ang
+            self.rope_pivot_delta = diff_ang
+            self.rope_contact_seq = int(getattr(self, "rope_contact_seq", 0)) + 1
             self.start_state("rope_brace")
         return True
 
@@ -2947,6 +3356,8 @@ def execute_tag(
     outgoing.x, outgoing.y, outgoing.z = ax, ay, 0.0
     outgoing.vx = outgoing.vy = outgoing.vz = 0.0
     outgoing.facing = afac
+    if getattr(outgoing, "free_facing", False):
+        outgoing.set_facing_angle(0.0 if afac == "R" else math.pi)
     outgoing.start_state("idle")
     outgoing.snapshot_prev()
     outgoing.tag_cooldown = 1.6
@@ -2957,6 +3368,8 @@ def execute_tag(
     partner.x, partner.y, partner.z = ix, iy, 22.0
     partner.vz = 145.0
     partner.facing = "R" if partner.team_id == 0 else "L"
+    if getattr(partner, "free_facing", False):
+        partner.set_facing_angle(0.0 if partner.team_id == 0 else math.pi)
     partner.start_state("idle")
     partner.vx = (215.0 if partner.team_id == 0 else -215.0)
     partner.snapshot_prev()
@@ -3422,7 +3835,11 @@ class MatchSimulation:
                 base_anims = self._ensure_wrestler_anims(c_meta["base_id"])
                 self.solo_anims[wid] = build_custom_anims(base_anims, c_meta["palette_key"])
             elif self.load_assets:
-                self.solo_anims[wid] = load_single_wrestler_32bit(self.assets_dir, wid)
+                try:
+                    self.solo_anims[wid] = load_single_wrestler_32bit(self.assets_dir, wid)
+                except FileNotFoundError:
+                    surf = pygame.Surface((64, 92), pygame.SRCALPHA)
+                    self.solo_anims[wid] = {"idle": {"R": [(surf, 32)], "L": [(surf, 32)]}}
             else:
                 surf = pygame.Surface((64, 92), pygame.SRCALPHA)
                 self.solo_anims[wid] = {"idle": {"R": [(surf, 32)], "L": [(surf, 32)]}}
@@ -3446,7 +3863,7 @@ class MatchSimulation:
         nw.damage_taken_mult = 2.05
         apply_sim_style(nw, self.sim_style)
         if self.sim_style == SIM3D:
-            nw.sim_dmg_scale = SIM3D_RUMBLE_DAMAGE_MULT     # rumbles keep moving: lighter damage pacing
+            nw.sim_dmg_scale = _SS.SIM3D_RUMBLE_DAMAGE_MULT     # rumbles keep moving: lighter damage pacing
         if not opening:
             nw.wakeup_guard = 0.85
             nw.rope_dir = 1.0 if fac == "R" else -1.0
@@ -3506,9 +3923,18 @@ class MatchSimulation:
         self.belt.reset()
         self.rumble.reset()
 
+        self.cpu_only = bool(cfg.get("cpu_only", False))
         if self.match_mode == "ROYAL RUMBLE":
-            openers = self.rumble.setup(base_ids[0], self.rumble_entry, self.rumble_interval,
-                                        size=coerce_rumble_size(cfg.get("rumble_size", DEFAULT_RUMBLE_SIZE)))
+            r_pool = cfg.get("rumble_pool")
+            r_max = cfg.get("rumble_max_active")
+            openers = self.rumble.setup(
+                base_ids[0], self.rumble_entry, self.rumble_interval,
+                size=coerce_rumble_size(cfg.get("rumble_size", DEFAULT_RUMBLE_SIZE),
+                                        pool_len=len(r_pool) if r_pool else None),
+                max_active=r_max,
+                roster_pool=r_pool,
+                spectate_all=self.cpu_only,
+            )
             roster_ids = [wid for _, wid, _ in openers]
             target_n = 2
         else:
@@ -3536,8 +3962,11 @@ class MatchSimulation:
         for wid in roster_ids:
             self._ensure_wrestler_anims(wid)
         if self.load_assets and self.ref_anims is None:
-            self.ref_anims = load_referee_32bit(self.assets_dir)
-            self.ref.anims = self.ref_anims
+            try:
+                self.ref_anims = load_referee_32bit(self.assets_dir)
+                self.ref.anims = self.ref_anims
+            except FileNotFoundError:
+                self.ref_anims = None
         self.ref.bump_timer = 0.0
         self.ref.bump_vx = 0.0
 
@@ -3562,6 +3991,11 @@ class MatchSimulation:
         self._sim_sample_i = -1
         if self.sim_style == SIM3D:
             self.match.grapple_mode = "SIM"         # hidden-timing lock-up (sim_grapple.py)
+        self.hell_in_a_cell = (self.match_mode == "HELL IN A CELL")
+        if self.match_mode == "STEEL CAGE" and cfg.get("win_cage_escape") is not False:
+            self.rules.win_cage_escape = True
+        elif self.hell_in_a_cell:
+            self.rules.win_cage_escape = False
         self.ring.reset(steel_cage=(self.match_mode == "STEEL CAGE"), tag_team=(self.match_mode == "TAG TEAM"), theme=self.ring_theme)
         self.sparks.clear()
         self.waves.clear()
@@ -3617,6 +4051,8 @@ class MatchSimulation:
             self.commentary.trigger("match_start", a=self.wrestlers[0].name, b=self.wrestlers[1].name, arena=self.ring_theme, priority=40, cooldown=4.0)
         start_dmg = cfg.get("starting_damage") if isinstance(cfg.get("starting_damage"), dict) else {}
         for w in self.wrestlers:
+            if getattr(self, "cpu_only", False):
+                w.control = "CPU"
             apply_sim_style(w, self.sim_style)
         for w in self.wrestlers:
             if self.rules.starting_momentum > 0.0:
@@ -3656,6 +4092,7 @@ class MatchSimulation:
             b_title = f" • {self.booking_meta.get('belt_kind')} TITLE" if self.booking_meta.get("is_title") else ""
             self.match.flash_banner(f"{self.booking_meta.get('show_name', 'SHOW')} • {self.booking_meta.get('slot_label', '')}{b_title}", 2.0)
 
+        attach_action_director(self)
         if play_start_bell:
             sfx.set_mode("match")
             sfx.play_bell_start()
@@ -3860,6 +4297,10 @@ class MatchSimulation:
                 sfx.play("ui_move")
             return
 
+        ad = getattr(self, "action_director", None)
+        if ad is not None and ad.on_defensive_press(self, actor, btn, sfx):
+            return
+
         # Anti-bleed grace window right after exiting a throw/grapple/pin/sub absorbs trailing mash taps!
         if (
             not from_buffer
@@ -4017,9 +4458,14 @@ class MatchSimulation:
                         self.match.flash_banner(f"{actor.name} TIPS THE LADDER OVER!!", 1.2)
                         self.callouts.append(FloatingCallout("LADDER CRASH!!", self.ladder.x, self.ladder.y - 140.0, (255, 112, 72)))
                     return
-            if self.ring.tag_team and actor.is_legal and near_own_tag_corner(actor):
-                partner = get_partner(actor, self.wrestlers)
-                if partner is not None and execute_tag(actor, partner, self.tag_control_mode, self.match, sfx, self.crowd_fx, self.callouts, sparks=self.sparks, waves=self.waves):
+            if self.ring.tag_team:
+                if actor.is_legal and near_own_tag_corner(actor):
+                    partner = get_partner(actor, self.wrestlers)
+                    if partner is not None and execute_tag(actor, partner, self.tag_control_mode, self.match, sfx, self.crowd_fx, self.callouts, sparks=self.sparks, waves=self.waves):
+                        return
+                # In Tag Team, E near your corner tags your partner; don't bail to ringside if far from corner
+                if self.sim_style == SIM3D:
+                    self.callouts.append(FloatingCallout("MOVE TO YOUR CORNER TO TAG!", actor.x, actor.y - 118.0, (255, 214, 72)))
                     return
             zone_msg = actor.toggle_ring_exit_enter(self.ring, sfx, stick_x=stick_x, stick_y=stick_y)
             if zone_msg:
@@ -4032,6 +4478,9 @@ class MatchSimulation:
                 else:
                     actor._heel_bailout_pending = False
                     self.callouts.append(FloatingCallout(zone_msg, actor.x, actor.y - 118.0, (132, 218, 255)))
+            elif self.sim_style == SIM3D and getattr(actor, "control", "CPU") in ("P1", "P2"):
+                hint_txt = "MOVE NEAR RING TO ENTER" if actor.outside_ring else "MOVE NEAR ROPES TO EXIT"
+                self.callouts.append(FloatingCallout(hint_txt, actor.x, actor.y - 118.0, (255, 214, 72)))
             return
 
         if self.match_mode == "LADDER" and not actor.outside_ring:
@@ -4427,6 +4876,7 @@ class MatchSimulation:
                         dec = decide_ai(
                             w, self.wrestlers, self.match, self.ring, dt,
                             difficulty=self.ai_difficulty, tag_corner_in=TAG_CORNER_IN, rng=self.rng_hub.sim, ref=self.ref,
+                            action_director=getattr(self, "action_director", None),
                         )
                         controls.append((dec.move_x, dec.move_y, dec.blocking))
                         if dec.btn:
@@ -4441,9 +4891,21 @@ class MatchSimulation:
                         tag_corner_in=TAG_CORNER_IN,
                         rng=self.rng_hub.sim,
                         ref=self.ref,
+                        action_director=getattr(self, "action_director", None),
                     )
                     if w.free_facing:
                         act_w = sim_ai.act_for(w, w.target, self.match_elapsed) if w.target is not None else 2
+                        if (
+                            act_w == 1
+                            and 0.15 <= self.match_elapsed < 1.55
+                            and w.target is not None
+                            and not w.outside_ring
+                            and not w.target.outside_ring
+                            and str(w.state).lower() == "idle"
+                            and str(w.target.state).lower() == "idle"
+                            and dec.btn in ("GRAPPLE", "PUNCH", "KICK")
+                        ):
+                            dec.btn = None
                         sim_ai.pace_after(w, dec, act_w, self.rng_hub.sim)
                         fmx, fmy = sim_ai.feel_out_motion(w, w.target, dec, act_w)
                         controls.append((fmx, fmy, dec.blocking))
@@ -4692,6 +5154,8 @@ class MatchSimulation:
                                     w.x, w.y, w.z = ax, ay, 0.0
                                     w.vx = w.vy = w.vz = 0.0
                                     w.facing = afac
+                                    if getattr(w, "free_facing", False):
+                                        w.set_facing_angle(0.0 if afac == "R" else math.pi)
                                     w.start_state("idle")
                                     w.snapshot_prev()
 
@@ -4821,11 +5285,26 @@ class MatchSimulation:
                                 self.apply_impact_feedback("midair_catch", sim_tick=sim_tick, actors=(attacker, defender), multi_man=multi_man)
                                 continue
 
+                        ad = getattr(self, "action_director", None)
+                        if ad is not None and ad.reversals.consume_strike_reversal(self, defender, attacker, sfx):
+                            self.callouts.append(FloatingCallout("REVERSAL!!", defender.x, defender.y - 128.0, (255, 224, 72)))
+                            self.apply_impact_feedback("parry", sim_tick=sim_tick, actors=(attacker, defender), multi_man=multi_man)
+                            continue
                         is_kick = (atk_state == "kick")
                         was_corner = (def_state_pre == "corner_stun")
                         self.telemetry.strikes_landed += 1
                         attacker.impact_hold_timer = resolve_action_manifest(attacker).impact_hold_s
                         kd, blocked, parried, sx, sy = defender.take_hit(attacker, heavy, sfx, is_kick=is_kick)
+                        if ad is not None and not blocked and not parried:
+                            cat = (
+                                "aerial" if (attacker.cage_dive or attacker.ladder_dive or attacker.state == "dive") else (
+                                    "running" if attacker.attack_momentum else ("kick" if is_kick else "punch")
+                                )
+                            )
+                            v_mult = ad.variety.record_and_multiplier(attacker, cat)
+                            bonus_m = (v_mult - 1.0) * 3.0 + (2.2 if ad.pacing.has_fighting_spirit(attacker) else 0.0)
+                            if abs(bonus_m) > 0.05:
+                                attacker.add_momentum(bonus_m)
                         for tw in (defender, attacker):
                             t_tag = getattr(tw, "_pending_trait_callout", "")
                             if t_tag:
@@ -5071,6 +5550,9 @@ class MatchSimulation:
             )
             self.atmosphere.add_heat(28.0)
 
+        if getattr(self, "action_director", None) is not None:
+            self.action_director.step(self, dt, (held_p1[0], held_p1[1]), (held_p2[0], held_p2[1]), sfx)
+
         # Dynamic WrestleFest YM2151 BGM context (Rumble 0x04 / Danger Climax 0x0B / Standard Match 0x06)
         if sfx is not None and hasattr(sfx, "set_match_bgm_variant") and not self.match.is_victory:
             if is_rumble:
@@ -5091,7 +5573,7 @@ class MatchSimulation:
     ) -> int:
         """Consume render delta into 0..MAX_SUBSTEPS fixed 60 Hz ticks."""
         if getattr(self, "sim_style", CLASSIC) == SIM3D:
-            raw_dt *= SIM3D_TIME_SCALE          # SIM 3D runs its whole match clock ~15% quicker
+            raw_dt *= _SS.SIM3D_TIME_SCALE          # SIM 3D runs its whole match clock ~15% quicker
             raw_dt *= sim_grapple_mod.presentation_time_scale(self)     # RC11 finisher slow-mo
         steps = self.clock.consume_steps(raw_dt)
         if steps <= 0:
@@ -5444,13 +5926,16 @@ def main() -> None:
     shell._prev_pad_count = len(joysticks)
     replay = InstantReplayController()
     prev_app_mode = shell.app_mode
+    wfest_runner = None
 
     # Developer / smoke-test hooks (never saved): FPSPW_MATCH_VIEW="SIM 3D", FPSPW_AUTOSTART="quick" or a
-    # match mode ("STEEL CAGE", "LADDER", "TAG TEAM", "ROYAL RUMBLE"), FPSPW_QUIT_AFTER=<frames>.
+    # match mode ("STEEL CAGE", "LADDER", "TAG TEAM", "ROYAL RUMBLE", "WRESTLEFEST"), FPSPW_QUIT_AFTER=<frames>.
     if os.environ.get("FPSPW_MATCH_VIEW"):
         shell.settings_store.settings.match_view = os.environ["FPSPW_MATCH_VIEW"]
     _auto = os.environ.get("FPSPW_AUTOSTART", "")
-    if _auto:
+    if _auto.upper() == "WRESTLEFEST":
+        shell.set_mode("wrestlefest")
+    elif _auto:
         _cfg = shell.quick_match_cfg(seed=1)
         if _auto.upper() not in ("QUICK", "1"):
             _cfg["match_mode"] = _auto.upper()
@@ -5492,6 +5977,11 @@ def main() -> None:
             elif event.type == pygame.ACTIVEEVENT and (getattr(event, "state", 0) & 2):
                 shell.handle_focus_change(bool(event.gain))
             else:
+                if shell.app_mode == "wrestlefest" and event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    if wfest_runner is not None:
+                        wfest_runner.stop()
+                    shell.set_mode("home")
+                    continue
                 if replay.active and event.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN):
                     replay.skip()
                     continue
@@ -5518,6 +6008,14 @@ def main() -> None:
         if shell.app_mode == "intro":
             shell.opening_ui.draw(screen, len(pads))
             draw_audio_toast()
+            presenter.present()
+            continue
+
+        if shell.app_mode == "wrestlefest":
+            if wfest_runner is None:
+                from wfest.runner import WrestleFestRunner
+                wfest_runner = WrestleFestRunner()
+            wfest_runner.update_and_draw(raw_dt, screen)
             presenter.present()
             continue
 

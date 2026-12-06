@@ -1,0 +1,223 @@
+{
+  "tag": "fixed_v2",
+  "scenarios": [
+    {
+      "id": "B03",
+      "title": "Walk forward across ring",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.002,
+      "neck_head_ang_deg_s": {
+        "p50": 20.7,
+        "p95": 42.4,
+        "max": 45.7,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.0,
+        "p95": 7.3,
+        "max": 7.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 74.2,
+        "p95": 193.4,
+        "max": 393.2,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 62.4,
+        "max": 140.5
+      },
+      "leg_ang_deg_s": {
+        "p50": 110.1,
+        "p95": 810.2,
+        "max": 2608.9
+      },
+      "knee_deg": {
+        "min": 91.2,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.14,
+        "p95": 6.09,
+        "max": 23.08,
+        "samples": 239
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.98,
+        "p95": 4.69
+      },
+      "capture": "docs\\animation_audit\\captures\\fixed_v2\\B03_sheet.png"
+    },
+    {
+      "id": "B05",
+      "title": "Start/stop repeatedly",
+      "character": "hogan",
+      "frames": 240,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.002,
+      "neck_head_ang_deg_s": {
+        "p50": 15.9,
+        "p95": 33.8,
+        "max": 68.6,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.8,
+        "p95": 6.9,
+        "max": 7.1
+      },
+      "arm_ang_deg_s": {
+        "p50": 74.3,
+        "p95": 416.4,
+        "max": 639.3,
+        "spikes_gt_600": 2
+      },
+      "elbow_deg": {
+        "min": 62.7,
+        "max": 140.5
+      },
+      "leg_ang_deg_s": {
+        "p50": 139.0,
+        "p95": 857.7,
+        "max": 2124.6
+      },
+      "knee_deg": {
+        "min": 97.1,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 6.28,
+        "p95": 26.04,
+        "max": 32.26,
+        "samples": 277
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.84,
+        "p95": 4.35
+      },
+      "capture": "docs\\animation_audit\\captures\\fixed_v2\\B05_sheet.png"
+    },
+    {
+      "id": "B07",
+      "title": "Walk to run to walk",
+      "character": "hogan",
+      "frames": 220,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.003,
+      "neck_head_ang_deg_s": {
+        "p50": 13.9,
+        "p95": 40.6,
+        "max": 52.7,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 5.8,
+        "p95": 6.4,
+        "max": 6.6
+      },
+      "arm_ang_deg_s": {
+        "p50": 57.3,
+        "p95": 406.9,
+        "max": 3600.0,
+        "spikes_gt_600": 19
+      },
+      "elbow_deg": {
+        "min": 60.3,
+        "max": 178.9
+      },
+      "leg_ang_deg_s": {
+        "p50": 72.4,
+        "p95": 672.4,
+        "max": 2189.2
+      },
+      "knee_deg": {
+        "min": 96.5,
+        "max": 160.8
+      },
+      "planted_foot_drift_cm": {
+        "p50": 1.35,
+        "p95": 26.3,
+        "max": 27.09,
+        "samples": 297
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.81,
+        "p95": 4.31
+      },
+      "capture": "docs\\animation_audit\\captures\\fixed_v2\\B07_sheet.png"
+    },
+    {
+      "id": "B08",
+      "title": "Single punch from guard",
+      "character": "hogan",
+      "frames": 130,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 12.5,
+        "p95": 58.6,
+        "max": 80.3,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 7.0,
+        "p95": 9.2,
+        "max": 9.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 12.7,
+        "p95": 1082.2,
+        "max": 3860.4,
+        "spikes_gt_600": 52
+      },
+      "elbow_deg": {
+        "min": 43.9,
+        "max": 152.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 16.8,
+        "p95": 328.7,
+        "max": 993.4
+      },
+      "knee_deg": {
+        "min": 114.1,
+        "max": 143.5
+      },
+      "planted_foot_drift_cm": {
+        "p50": 11.31,
+        "p95": 28.29,
+        "max": 28.29,
+        "samples": 168
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.58,
+        "p95": 4.64
+      },
+      "capture": "docs\\animation_audit\\captures\\fixed_v2\\B08_sheet.png"
+    }
+  ],
+  "fps_consistency": [],
+  "isolation": []
+}

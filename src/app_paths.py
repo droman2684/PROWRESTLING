@@ -71,7 +71,7 @@ def write_crash_report(exc_type, exc_value, exc_tb, log_dir: str | None = None) 
     log_path = os.path.join(target_dir, "crash_report.log")
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     body = (
-        f"=== Front Page Sports: Pro Wrestling Crash Report ({stamp}) ===\n"
+        f"=== Empire Sports Pro Wrestling Crash Report ({stamp}) ===\n"
         f"Python: {sys.version}\n"
         f"Frozen: {is_frozen_bundle()}\n"
         + "".join(traceback.format_exception(exc_type, exc_value, exc_tb))

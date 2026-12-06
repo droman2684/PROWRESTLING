@@ -33,7 +33,7 @@ class MatchRules:
     win_pin: bool = True              # Allow Pinfall victory
     win_sub: bool = True              # Allow Submission victory
     win_ko: bool = False              # Allow KO stoppage on heavy impact at 100% damage
-    win_cage_escape: bool = False     # Steel Cage: allow climbing over top wall to win
+    win_cage_escape: bool = True      # Steel Cage: allow climbing over top wall to win
     dq_enabled: bool = True           # Referee DQ on weapons / fouls in Singles & Tag
     countout_enabled: bool = True     # 10-count ring-out in Singles & Gauntlet
     time_limit_mins: int = 0          # 0 = No Limit, 5/10/15 = Time-Limit Draw
@@ -80,7 +80,7 @@ class MatchRules:
             win_pin=bool(data.get("win_pin", True)),
             win_sub=bool(data.get("win_sub", True)),
             win_ko=bool(data.get("win_ko", False)),
-            win_cage_escape=bool(data.get("win_cage_escape", False)),
+            win_cage_escape=bool(data.get("win_cage_escape", True)),
             dq_enabled=bool(data.get("dq_enabled", True)),
             countout_enabled=bool(data.get("countout_enabled", True)),
             time_limit_mins=tlim,

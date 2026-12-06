@@ -1,0 +1,18 @@
+﻿# Prompt for Antigravity
+
+You are the implementation engineer for Empire Pro Wrestling in `D:\FrontPageSportsProWrestling`. Read `SIM3D_MOVEMENT_REALISM_AUDIT.md` in full, then implement its P0 roadmap for the playable 3D game (`exhibition3d.py` / SIM3D). Keep the scope focused on shared simulation and 3D presentation; ignore legacy 2D sprite generators except when shared simulation behavior needs a compatibility guard.
+
+The repository has substantial pre-existing modified and untracked work. Inspect `git status` and applicable `AGENTS.md` instructions first. Preserve existing changes, avoid destructive git commands, and do not overwrite or revert unrelated work. Work from current source rather than assuming the audit line numbers still match.
+
+## Required approach
+
+1. Reproduce the audit's key findings using deterministic, headless probes with `.venv\Scripts\python.exe`, `prototype.install()`, `play3d.make_match`, and `render3d.sim_bridge`. Record simulation and rendered roots separately, interaction/move IDs, facing, and correction sources. The reported 71.42-inch sim relocation may be an intentional handoff; determine whether it creates a visible discontinuity or gameplay collision/targeting error before choosing a fix. Investigate pin, get-up, and top-rope transitions as well.
+2. Fix confirmed high-value handoff and continuity problems with the smallest robust change. Where sim and live paired choreography use different endpoint sources, derive the authoritative landing from the active source or make interaction ownership explicit. Preserve collision, move timing, reversals, and special modes.
+3. Correct the free-locomotion path that can apply `_turn_toward` twice in one tick. Preserve intentional scripted orientation changes. Verify the configured turn budget and visible support-foot behavior.
+4. Replace frame-specific ordinary walk braking with a frame-rate-independent curve. Trial `v *= exp(-dt/tau)` with tau around 0.06–0.10 seconds, but tune from measured stop distance and playability. Preserve or explicitly implement fast combat plants. Do not introduce an unresponsive control delay.
+5. Synchronize rope contact, compression, release, and rebound presentation with the simulation. Add a readable plant/pivot if warranted, without breaking rope runs, Irish whips, environmental collisions, or rumble elimination.
+6. Measure actual SIM3D strike hit tick versus the rendered/skinned hand or foot and target surface for foundational strikes and running_lariat, running_spear, running_big_boot, running_dropkick. If a confirmed mismatch can be fixed safely in P0, align the shared move identity, timing, and contact; otherwise document the measured mismatch and propose a bounded follow-up. Do not change reach speculatively.
+7. Add focused, meaningful automated regression tests and deterministic diagnostics for the fixes. Run affected existing gates listed in the audit, including striking, grappling, combat handoff, and non-grapple environment; run match modes, tag, rumble, ladder, or entrances gates when shared behavior affects them. Prevent bytecode/cache artifacts where practical. Report any failing or unavailable checks accurately.
+8. Provide before/after measurements, files changed, design tradeoffs, test results, and unresolved P1/P2 items. Distinguish observed defects from risks and proposed targets. Do not claim the partial audit proved visual issues or comprehensive biomechanics coverage.
+
+Deliver working code and tests, not just a plan. Avoid wholesale root-motion or dynamic-rope refactors in P0 unless narrowly necessary to resolve a demonstrated defect. Retain the existing distance-driven footwork, IK, staged recovery, and other working systems; validate before replacing them.

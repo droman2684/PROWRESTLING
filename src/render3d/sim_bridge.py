@@ -672,6 +672,19 @@ def _xf(w):
     return x, y, z, to_3d_facing(w.facing_angle)
 
 
+def _throw_origin_xf(it):
+    """Authoritative throw-start world frame shared with `sim_grapple.land_on_choreography`."""
+    orig = getattr(it, "_choreo_origin", None)
+    atk = getattr(it, "winner", None)
+    if orig is not None and atk is not None:
+        ox_px, oy_px, of_sim = orig
+        x, y, z = to_inches(ox_px, oy_px, 0.0)
+        if atk.outside_ring:
+            z -= RS.MAT_H
+        return x, y, z, to_3d_facing(of_sim)
+    return _xf(atk)
+
+
 def _throw_pairs(sim) -> dict:
     """{id(wrestler): Actor} for both bodies of every paired move in its throw phase."""
     from render3d import move_poses as MP
@@ -850,19 +863,63 @@ def stick_to_sim(sx: float, sy: float, cam: Camera) -> tuple[float, float]:
     return gx, -gy
 
 
+_LAST_ROPES = None
+ROPE_CROSS_DUR = 0.42
+
+
 def feed_ropes(ropes, sim) -> None:
-    """Bodies bracing on / running into the ropes push the 3D strands."""
+    """Bodies bracing on, running into, or crossing through the ropes push & part the 3D strands."""
+    global _LAST_ROPES
+    _LAST_ROPES = ropes
+    now = float(getattr(sim, "match_elapsed", 0.0))
     for w in sim.wrestlers:
-        if w.role != "active" or w.outside_ring or w.ring_zone != "ring":
+        if w.role == "eliminated" and w.state == "fall":
+            x, y, _ = to_inches(w.x, w.y)
+            _side, _along, dist = ropes.side_of(x, y)
+            if dist < 28.0:
+                ropes.part(x, y, style="over_top", amount=max(0.25, 1.0 - dist / 28.0), push_dir=1.0)
+            continue
+        if w.role != "active":
             continue
         x, y, _ = to_inches(w.x, w.y)
+        # Live-match ring entry/exit rope parting!
+        pend = w.__dict__.get("rope_cross_pending")
+        if pend is not None and w.__dict__.get("rope_cross_active") is None:
+            direction, ox, oy, _o_out = pend
+            ox3, oy3, _ = to_inches(ox, oy)
+            w.__dict__["rope_cross_active"] = (now, direction, (ox3, oy3), (x, y))
+            w.__dict__["rope_cross_pending"] = None
+        act = w.__dict__.get("rope_cross_active")
+        if act is not None:
+            t0, direction, p0, p1 = act
+            u = (now - t0) / ROPE_CROSS_DUR
+            if 0.0 <= u <= 1.0:
+                mx = p0[0] + (p1[0] - p0[0]) * u
+                my = p0[1] + (p1[1] - p0[1]) * u
+                amt = math.sin(math.pi * u)
+                ropes.part(mx, my, style="between_top_mid", amount=amt, push_dir=(-1.0 if direction == "in" else 1.0))
+                continue
+            else:
+                w.__dict__["rope_cross_active"] = None
+        if w.outside_ring or w.ring_zone != "ring":
+            continue
         _side, _along, dist = ropes.side_of(x, y)
         if w.state == "rope_brace":
-            ropes.press(x, y, depth=12.0, z=34.0)
-        elif w.state in ("rope_run", "fall", "hit", "corner_stun", "bumped", "rope_rebound") and dist < 16.0:
+            cpos = getattr(w, "rope_contact_pos", None)
+            cx, cy = to_inches(cpos[0], cpos[1])[:2] if cpos is not None else (x, y)
+            bdur = max(0.05, float(getattr(w, "rope_brace_dur", 0.22)))
+            u_b = max(0.0, min(1.0, 1.0 - float(getattr(w, "rope_brace_timer", 0.0)) / bdur))
+            # Shared compression-to-release envelope: peaks mid-brace (~13.5 in), releases as body springs off
+            depth_b = 13.5 * math.sin(math.pi * min(1.0, 0.12 + 0.88 * u_b))
+            ropes.press(cx, cy, depth=depth_b, z=34.0)
+        elif w.state == "rope_rebound":
+            # Let the spring snap back cleanly after launch; only brush on the very first release tick if touching
+            if float(getattr(w, "state_time", 0.0)) <= 0.02 and dist < 10.0:
+                ropes.press(x, y, depth=max(0.0, (10.0 - dist) * 0.5), z=32.0)
+        elif w.state in ("rope_run", "fall", "hit", "corner_stun", "bumped") and dist < 16.0:
             ropes.press(x, y, depth=16.0 - dist, z=30.0)
-        elif w.state in ("idle", "walk", "grapple") and dist < 7.0:
-            ropes.press(x, y, depth=(7.0 - dist) * 0.6, z=36.0)       # leaning on / backed into the ropes
+        elif w.state in ("idle", "walk", "run", "grapple") and dist < 12.0:
+            ropes.press(x, y, depth=(12.0 - dist) * 0.65, z=36.0)      # leaning on / backed into the ropes
 
 
 def project(cam: Camera, size, x: float, y: float, z: float):
@@ -874,20 +931,32 @@ def project(cam: Camera, size, x: float, y: float, z: float):
     return (c[0] / c[3] * 0.5 + 0.5) * size[0], (1.0 - (c[1] / c[3] * 0.5 + 0.5)) * size[1]
 
 
-def _big_number(surface, text: str, center, height_frac: float, col, alpha: int = 255) -> None:
+def _count_badge(surface, text: str, center, height_frac: float, col, alpha: int = 255, age: float = 1.0,
+                 label: str = "") -> None:
+    """A broadcast count: the number in a navy badge with a gold ring (studio style), popping in
+    (slightly oversized for a moment) and fading; an optional label pill underneath."""
     import pygame
+    from render3d import studio_ui as UI
     h = surface.get_height()
-    big = pygame.font.Font(None, int(h * height_frac))
-    big.set_bold(True)
-    img = big.render(text, True, col)
-    sh = big.render(text, True, (20, 16, 10))
-    layer = pygame.Surface((img.get_width() + 12, img.get_height() + 12), pygame.SRCALPHA)
-    for dx, dy in ((7, 7), (3, 8), (8, 3)):
-        layer.blit(sh, (dx, dy))
-    layer.blit(img, (4, 4))
+    pop = 1.0 + 0.35 * max(0.0, 1.0 - age / 0.18)
+    rad = int(h * height_frac * 0.62 * pop)
+    size = rad * 2 + 16
+    layer = pygame.Surface((size, size + (int(h * 0.05) if label else 0)), pygame.SRCALPHA)
+    c = (size // 2, size // 2)
+    pygame.draw.circle(layer, (0, 0, 0, 120), (c[0] + 3, c[1] + 5), rad + 4)
+    pygame.draw.circle(layer, (*UI.CARD_BG, 235), c, rad)
+    pygame.draw.circle(layer, (*UI.GOLD, 255), c, rad, max(3, rad // 9))
+    pygame.draw.circle(layer, (*UI.BLUE, 200), c, int(rad * 0.84), max(1, rad // 30))
+    UI.text(layer, c[0], c[1] + int(rad * 0.04), text, int(rad * 1.35), col, "ExtraBold", anchor="center")
+    if label:
+        UI.tag(layer, c[0], size + int(h * 0.018), label, UI.RED, max(10, int(h * 0.02)), anchor="center")
     if alpha < 255:
         layer.set_alpha(alpha)
-    surface.blit(layer, layer.get_rect(center=(int(center[0]), int(center[1]))))
+    surface.blit(layer, layer.get_rect(center=(int(center[0]), int(center[1]) + (int(h * 0.025) if label else 0))))
+
+
+def _big_number(surface, text: str, center, height_frac: float, col, alpha: int = 255) -> None:
+    _count_badge(surface, text, center, height_frac, col, alpha)
 
 
 # Name tags: who's who at the bell, and for anyone who just entered (tag-ins, Rumble entrants).
@@ -896,14 +965,16 @@ _ENTERED: dict = {}
 
 
 def draw_name_tags(surface, sim, cam: Camera) -> bool:
+    """Studio-style name tags over the wrestlers at the bell (and for anyone who just entered):
+    a navy tag with a gold top rule, the name, a P1 / CPU chip, and a pointer down to him."""
     import pygame
+    from render3d import studio_ui as UI
     t = float(getattr(sim, "match_elapsed", 0.0))
     if t < 0.05:
         _ENTERED.clear()
     w, h = surface.get_size()
+    u = UI.scale(surface)
     drew = False
-    font = pygame.font.Font(None, max(18, int(h * 0.034)))
-    font.set_bold(True)
     for wr in sim.wrestlers:
         if wr.role != "active":
             continue
@@ -913,33 +984,57 @@ def draw_name_tags(surface, sim, cam: Camera) -> bool:
         age = t - _ENTERED[key]
         if age > NAME_TAG_SECONDS:
             continue
-        alpha = int(255 * min(1.0, (NAME_TAG_SECONDS - age) / 0.8))
+        alpha = int(255 * min(1.0, (NAME_TAG_SECONDS - age) / 0.8, max(0.0, age) / 0.25 + 0.2))
         x, y, z = to_inches(wr.x, wr.y, wr.z)
         if wr.outside_ring:
             z -= RS.MAT_H
-        px, py = project(cam, (w, h), x, y, RS.MAT_H + z + 80.0)
+        px, py = project(cam, (w, h), x, y, RS.MAT_H + z + 84.0)
         name = str(getattr(wr, "name", "")).upper()
-        col = getattr(wr, "color", (230, 200, 60))
-        img = font.render(name, True, (255, 255, 255))
-        pad_x, pad_y = 10, 4
-        box = pygame.Surface((img.get_width() + pad_x * 2, img.get_height() + pad_y * 2 + 3), pygame.SRCALPHA)
-        box.fill((10, 12, 20, 200))
-        pygame.draw.rect(box, (*col[:3], 255), (0, box.get_height() - 3, box.get_width(), 3))
-        box.blit(img, (pad_x, pad_y))
-        box.set_alpha(alpha)
-        surface.blit(box, (int(px - box.get_width() / 2), int(py - box.get_height())))
+        side = wr.control if wr.control in ("P1", "P2") else "CPU"
+        side_col = {"P1": UI.BLUE, "P2": (60, 200, 220), "CPU": UI.RED}[side]
+        n_px, c_px = int(17 * u), int(11 * u)
+        tw = UI.text_w(name, n_px, "ExtraBold")
+        cw = UI.text_w(side, c_px, "ExtraBold") + int(c_px * 0.9)
+        bw, bh = tw + cw + int(28 * u), int(30 * u)
+        layer = pygame.Surface((bw + 8, bh + int(10 * u) + 8), pygame.SRCALPHA)
+        UI.panel(layer, (0, 0, bw, bh), alpha=228, radius=int(7 * u), top_rule=UI.GOLD)
+        UI.tag(layer, int(10 * u), bh // 2 + 1, side, side_col, c_px)
+        UI.text(layer, int(10 * u) + cw + int(8 * u), bh // 2 + 1, name, n_px, UI.WHITE, "ExtraBold", anchor="midleft")
+        tip = [(bw // 2 - int(7 * u), bh - 1), (bw // 2 + int(7 * u), bh - 1), (bw // 2, bh + int(8 * u))]
+        pygame.draw.polygon(layer, (*UI.CARD_BG, 228), tip)
+        pygame.draw.lines(layer, (*UI.CARD_EDGE, 200), False, tip[:1] + tip[2:] + tip[1:2], 1)
+        layer.set_alpha(alpha)
+        surface.blit(layer, (int(px - bw / 2), int(py - bh - int(10 * u))))
         drew = True
     return drew
 
 
 def draw_count_overlay(surface, sim, cam: Camera | None = None) -> bool:
-    """Broadcast count numbers on a transparent pygame surface: pin counts pop over the referee
-    as his hand comes down, ring-out counts sit at the top. True when something was drawn."""
-    import pygame
+    """Broadcast counts on a transparent pygame surface: pin counts pop over the referee as his
+    hand comes down, ring-out counts sit at the top (studio-style badges). True when drawn."""
     from combat_rules import PIN_COUNT_1_TIME, PIN_COUNT_2_TIME, PIN_COUNT_3_TIME
     m = sim.match
     w, h = surface.get_size()
     drew = draw_name_tags(surface, sim, cam) if cam is not None else False
+    if cam is not None:
+        from render3d import studio_ui as UI
+        u_s = UI.scale(surface)
+        t_now = float(getattr(sim, "match_elapsed", 0.0))
+        for wr in getattr(sim, "wrestlers", ()):
+            if getattr(wr, "role", "active") == "active" and str(getattr(wr, "state", "")) == "dizzy":
+                wx, wy, wz = to_inches(wr.x, wr.y, wr.z)
+                if wr.outside_ring:
+                    wz -= RS.MAT_H
+                px, py = project(cam, (w, h), wx, wy, RS.MAT_H + wz + 82.0)
+                col_st = UI.GOLD if int(t_now * 6.0) % 2 == 0 else UI.ORANGE
+                UI.tag(surface, int(px), int(py - 8 * u_s), "STUNNED!", col_st, int(14 * u_s), anchor="center")
+                drew = True
+        try:
+            from render3d import impact_vfx as _VFX
+            if _VFX.global_vfx().draw(surface, cam):
+                drew = True
+        except Exception:
+            pass
     pin = m.active_pin_or_sub() if hasattr(m, "active_pin_or_sub") else None
     if pin is not None and pin.kind == "pin" and getattr(pin, "pin_count", 0) > 0:
         n = int(pin.pin_count)
@@ -950,21 +1045,16 @@ def draw_count_overlay(surface, sim, cam: Camera | None = None) -> bool:
             ref = getattr(sim, "ref", None)
             if cam is not None and ref is not None:
                 rx, ry, _ = to_inches(ref.x, ref.y)
-                pos = project(cam, (w, h), rx, ry, RS.MAT_H + 88.0)
+                pos = project(cam, (w, h), rx, ry, RS.MAT_H + 92.0)
             else:
                 pos = (w * 0.5, h * 0.22)
-            _big_number(surface, str(n), pos, 0.13, (255, 226, 92), alpha)
+            _count_badge(surface, str(n), pos, 0.11, (255, 226, 92) if n < 3 else (255, 255, 255), alpha, age)
             drew = True
     n = int(getattr(m, "ringout_count", 0))
     if n > 0 and not m.is_victory:
         limit = int(getattr(m, "ringout_limit", 10))
         col = (255, 214, 64) if n < limit - 3 else (255, 96, 64)
-        cx, cy = int(w * 0.5), int(h * 0.16)
-        _big_number(surface, str(n), (cx, cy), 0.16, col)
-        small = pygame.font.Font(None, int(h * 0.045))
-        small.set_bold(True)
-        lab = small.render("RING-OUT", True, (240, 240, 244))
-        surface.blit(lab, lab.get_rect(center=(cx, cy + int(h * 0.085))))
+        _count_badge(surface, str(n), (int(w * 0.5), int(h * 0.2)), 0.12, col, 255, 1.0, "RING-OUT")
         drew = True
     return drew
 
@@ -1021,7 +1111,10 @@ def draw_result_overlay(surface, sim) -> bool:
 def scene_props(sim) -> tuple[bool, list]:
     """(cage, props) for the renderer: the steel cage in cage matches, the ladder and belt in
     ladder matches. Positions come straight from the sim's props."""
-    cage = bool(getattr(sim.ring, "steel_cage", False))
+    if getattr(sim, "match_mode", "") == "HELL IN A CELL" or getattr(sim, "hell_in_a_cell", False):
+        cage = "hiac"
+    else:
+        cage = bool(getattr(sim.ring, "steel_cage", False))
     props = []
     if getattr(sim, "match_mode", "") == "LADDER":
         lad = getattr(sim, "ladder", None)
@@ -1043,6 +1136,12 @@ def scene_props(sim) -> tuple[bool, list]:
         if belt is not None and not getattr(belt, "taken", False):
             bx, by, _ = to_inches(belt.x, belt.y)
             props.append(("belt", bx, by, RS.MAT_H + 112.0 + math.sin(getattr(belt, "sway", 0.0)) * 2.0))
+    m3d = getattr(sim, "mode3d", None)
+    if m3d is not None and getattr(m3d, "tables", None) is not None:
+        for tb in m3d.tables.tables:
+            tx, ty, _ = to_inches(tb.x, tb.y)
+            tz = (0.0 if tb.outside_ring else RS.MAT_H) + (38.0 if tb.state == "carried" else 0.0)
+            props.append(("table", tx, ty, tz, to_3d_facing(tb.yaw), tb.state == "broken"))
     return cage, props
 
 
@@ -1149,15 +1248,54 @@ def sprites_for(sim, cam: Camera) -> list:
     return out
 
 
+def _live_ref_item(sim):
+    """Render the referee using the live 3D rigged character (build/live/referee.npz) if available."""
+    if str(getattr(sim, "match_mode", "")) == "ROYAL RUMBLE":
+        return None
+    ref = getattr(sim, "ref", None)
+    if ref is None:
+        return None
+    try:
+        rig = _live_rig("referee")
+    except Exception:
+        return None
+    if rig is None:
+        return None
+    rx, ry, _ = to_inches(ref.x, ref.y)
+    act = [w for w in sim.wrestlers if w.role == "active"]
+    if act:
+        mx = sum(w.x for w in act) / len(act)
+        my = sum(w.y for w in act) / len(act)
+        fa = math.atan2(my - ref.y, mx - ref.x)
+    else:
+        fa = 0.0
+    rj = ref_pose(sim, ref)
+    floor = float(RS.MAT_H)
+    foot = (rx, ry, floor)
+    facing3d = to_3d_facing(fa)
+    # Use _live_item with open hands (fist=(0,0)) so the referee slaps the mat and checks holds naturally
+    return _live_item(
+        "referee", "stance", 0.0, True, facing3d, foot, floor,
+        who=None, override={"joints": rj, "fist": (0.0, 0.0), "ground": True},
+    )
+
+
 def scene(sim, cam: Camera):
     """(3D actors, sprites) for the current presentation mode."""
     global _LIVE_T, _LIVE_SIM
     _LIVE_T = sim.clock.tick / 60.0
     _LIVE_SIM = sim
-    if PRESENTATION == "sprites" and getattr(sim, "ref_anims", None) is not None:
+    has_live = bool(LIVE_LEGENDS) and any(
+        str(getattr(w, "roster_id", "")) in LIVE_LEGENDS for w in getattr(sim, "wrestlers", ())
+    )
+    if PRESENTATION == "sprites" and (getattr(sim, "ref_anims", None) is not None or has_live):
         spr = sprites_for(sim, cam)
         if LIVE_LEGENDS and LIVE_REF_3D:
-            ra = ref_actor(sim)                     # live wrestlers: the referee in 3D as well
+            live_ref = _live_ref_item(sim)
+            if live_ref is not None:
+                spr.append(live_ref)
+                return [], spr
+            ra = ref_actor(sim)                     # fallback: procedural 3D referee
             return ([ra] if ra is not None else []), spr
         return [], spr
     return actors_for(sim), []
@@ -1171,6 +1309,32 @@ RIG_SPRITE_DIRS = {"hogan": "build/sprites/hogan_rig", "warrior": "build/sprites
 RIG_CLIP_FILTER: set | None = None     # load only these clips (the prototype sets its basics set)
 CLIP_FALLBACK = {"kick": "big_boot", "body_hit": "hit", "fall": "down"}
 FALL_TIME = 0.42                       # knocked off the feet -> flat on the back (seconds)
+FALL_Z_SHOWN = 0.22                    # a knockdown is a back bump, not a launch: the sim's arc is drawn this tall
+DOWN_BOUNCE_SHOWN = 0.40               # ... and the sim's bounce off the mat (it lifted the whole body ~5 in)
+
+
+def fall_flight_time(w) -> float:
+    """Seconds the sim's knockdown arc lasts in all, from where it is now: the fall clip runs over
+    exactly that, so the body is flat as it lands (the clip used to finish in mid-air)."""
+    t = float(getattr(w, "state_time", 0.0))
+    z, vz = max(0.0, float(getattr(w, "z", 0.0))), float(getattr(w, "vz", 0.0))
+    import sim_style as _ss
+    g = _ss.SIM3D_GRAVITY
+    left = (vz + math.sqrt(max(0.0, vz * vz + 2.0 * g * z))) / g
+    return max(0.22, t + left)
+
+
+def shown_z(w) -> float:
+    """The height to draw a wrestler at: the sim's, except a knockdown's arc and bounce are drawn low."""
+    st = str(getattr(w, "state", ""))
+    z = float(getattr(w, "z", 0.0))
+    if st == "fall":
+        if getattr(w, "role", "") == "eliminated":
+            return z
+        return z * FALL_Z_SHOWN
+    if st == "down":
+        return z * DOWN_BOUNCE_SHOWN
+    return z
 _RIG: dict = {}
 
 
@@ -1240,6 +1404,47 @@ _LIVE_ITEMS: list = []
 _LIVE_RIGS: dict = {}
 
 
+# ---- pop absorber ---------------------------------------------------------------------------
+# Hand-overs re-pose a body in one frame (planted -> lifted in a throw, walking -> the cover, the
+# kick-out, the turnbuckle dismount): measured 20-48 in single-tick jumps. The drawn body may only
+# change speed by POP_ACCEL_IN per tick; what a jump exceeds that by is carried as an offset from
+# the true position and eased out, so the body travels there over a few frames instead.
+POP_ABSORB = True
+POP_ACCEL_IN = 3.2            # in / tick^2 the drawn hips may gain or lose (~30 g: real moves stay under)
+POP_DECAY_S = 0.085           # the offset's time constant
+POP_SNAP_IN = 64.0            # further than this is a real relocation (entrances, restarts): no easing
+_POP: dict = {}
+
+
+def _absorb_pop(who, rig, skin, foot, facing3d):
+    M = np.eye(4)
+    M[:3, :3] = FW_rot(facing3d)
+    M[:3, 3] = foot
+    raw = np.asarray(rig.bone_world("Hips", skin, M), float)
+    st = _POP.get(id(who))
+    if st is None or not (0.0 <= _LIVE_T - st["t"] <= 0.06):
+        _POP[id(who)] = {"t": _LIVE_T, "raw": raw, "vel": np.zeros(3), "off": np.zeros(3)}
+        return foot
+    if _LIVE_T > st["t"]:
+        ticks = max(1.0, round((_LIVE_T - st["t"]) * 60.0))
+        step = (raw - st["raw"]) / ticks
+        dv = step - st["vel"]
+        n = float(np.linalg.norm(dv))
+        allowed = st["vel"] + (dv if n <= POP_ACCEL_IN else dv * (POP_ACCEL_IN / n))
+        off = (st["off"] - (step - allowed) * ticks) * math.exp(-(_LIVE_T - st["t"]) / POP_DECAY_S)
+        if float(np.linalg.norm(off)) > POP_SNAP_IN:
+            off, allowed = np.zeros(3), step
+        # the offset easing out is itself motion: fold it into the drawn speed
+        st.update(t=_LIVE_T, raw=raw, vel=allowed, off=off)
+    off = st["off"]
+    return (foot[0] + float(off[0]), foot[1] + float(off[1]), foot[2] + float(off[2]))
+
+
+def FW_rot(a):
+    from render3d import footwork as _fw
+    return _fw._rot(a)
+
+
 def take_live() -> list:
     """Live characters gathered while building this frame's sprites (pass to renderer.render(live=))."""
     out = list(_LIVE_ITEMS)
@@ -1284,6 +1489,7 @@ def _mat_bounce(j: dict, since: float) -> dict:
     if u >= 1.0 or u < 0.0:
         return j
     b = math.sin(math.pi * min(1.0, u / 0.55)) * (1.0 - u) if u < 0.55 else 0.0
+    b *= 0.55                 # with the sim's own bounce (shown_z) this settles ~3 in, not 8
     if b <= 0.0:
         return j
     lift = {"pelvis": 3.4, "belly": 3.0, "hipL": 3.0, "hipR": 3.0, "chest": 2.0, "knL": 2.6, "knR": 2.6,
@@ -1312,8 +1518,8 @@ def _calm(w) -> float:
 def _live_rig(legend):
     rig = _LIVE_RIGS.get(legend)
     if rig is None:
-        from render3d.live_rig import LiveRig
-        rig = _LIVE_RIGS[legend] = LiveRig(legend)
+        from render3d.live_rig import get_live_rig
+        rig = _LIVE_RIGS[legend] = get_live_rig(legend)
     return rig
 
 
@@ -1359,12 +1565,13 @@ HIT_STOP = 0.055              # seconds both bodies hold at the moment of contac
 
 
 def _guard_up(w) -> float:
-    """0..1: how much a walking wrestler keeps his hands up (the opponent is close)."""
-    if _LIVE_SIM is None:
+    """0..1: smooth pro-wrestling fighting readiness across ring engagement (< 136 in, full by 72 in),
+    never while sprinting/running ropes! Prevents snapping into a stiff pedestrian walk 8 ft away."""
+    if _LIVE_SIM is None or str(getattr(w, "state", "")) in ("rope_run", "rope_rebound", "run"):
         return 0.0
     near = min((math.hypot(o.x - w.x, o.y - w.y) / PX_PER_IN for o in _LIVE_SIM.wrestlers if o is not w),
                default=999.0)
-    return max(0.0, min(1.0, (220.0 - near) / 80.0))
+    return max(0.0, min(1.0, (136.0 - near) / 64.0))
 
 
 def _opponent(w):
@@ -1390,7 +1597,6 @@ def _live_strike(who, clip, rig, st, foot, facing):
             d["sk_round"] = (t - d.get("last_punch_t", -99.0)) < SK.ROUNDHOUSE_AFTER_PUNCH
             lf = d.get("last_feet_world")
             d["sk_support"] = lf["L"] if lf else None
-            who.live_kick_variant = "roundhouse" if d["sk_round"] else "front"
     d["sk_last"] = stt
     dt = max(0.0, min(0.1, t - d.get("sk_t", t)))
     d["sk_t"] = t
@@ -1398,10 +1604,9 @@ def _live_strike(who, clip, rig, st, foot, facing):
         hit = bool(getattr(who, "attack_has_hit", False) or getattr(who, "attack_hit_ids", None))
         if hit and not d["sk_contact"]:
             d["sk_contact"] = True
-            d["sk_stop"] = t + HIT_STOP
-    if t < d["sk_stop"]:
-        d["sk_hold"] += dt
-    te = max(0.0, stt - d["sk_hold"])
+    # Simulation clock (who.state_time) already pauses during MatchSimulation.hit_stop / local_hit_stop;
+    # keep visual strike clock strictly locked to simulation state_time so render cadence never diverges!
+    te = max(0.0, stt)
     Rt = FW._rot(facing).T
     f = np.asarray(foot, float)
     fig = lambda pw: Rt @ (np.asarray(pw, float) - f)
@@ -1422,97 +1627,121 @@ def _live_strike(who, clip, rig, st, foot, facing):
         dvec[2] = 0.0
         n = float(np.linalg.norm(dvec))
         return pw + (dvec / n * by if n > 1e-6 else 0.0)
-    if clip == "punch" and getattr(who, "attack_momentum", False):
+    forced_run = str(getattr(who, "live_strike_id", "") or "")
+    if clip == "punch" and getattr(who, "attack_momentum", False) and forced_run not in SK.STRIKE_LIBRARY:
         u = te / 0.42
-        mode, j, feet = FW.locomotion(rig, st, facing, 1.0 / 60.0, rig.cycle_in("walk"),
+        mode, j, feet = FW.locomotion(rig, st, facing, dt if dt > 1e-6 else (1.0 / 60.0), rig.cycle_in("walk"),
                                       run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
-        who.live_punch_style = "clothesline"
         return j, SK.clothesline_hands(j, u), feet
-    if clip == "kick" and getattr(who, "attack_momentum", False):
-        who.live_kick_variant = "dropkick"
+    if clip == "kick" and getattr(who, "attack_momentum", False) and forced_run not in SK.STRIKE_LIBRARY:
         return SK.dropkick(te / 0.6), None, None
     if clip == "punch":
         step = 0 if getattr(who, "attack_momentum", False) else int(getattr(who, "combo_step", 0))
         if d.get("sk_style_for") != d["sk_t0"]:
             d["sk_style_for"] = d["sk_t0"]
             d["sk_style"] = _punch_style(who, opp, step, d)
+            forced_id = str(getattr(who, "live_strike_id", "") or "")
+            d["sk_move_id"] = forced_id if forced_id in SK.STRIKE_LIBRARY else SK.select_punch_move(
+                step, d["sk_style"], rig.legend, d.get("sk_n", 0)
+            )
         style = d["sk_style"]
-        who.live_punch_style = style
-        u = te / SK.PUNCH_DUR[max(0, min(2, step))]
-        whiff = 1.0 if (u > 0.45 and not d["sk_contact"]) else 0.0
+        move_id = d["sk_move_id"]
+        sdef = SK.STRIKE_LIBRARY[move_id]
+        # Renderer is strictly READ-ONLY for gameplay move identity (never mutates who.live_strike_id!)
+        who.__dict__["live_strike_fist"] = sdef.hand_fist
+        u = te / max(0.05, sdef.duration_s)
+        whiff = 1.0 if (u > sdef.contact_u + 0.08 and not d["sk_contact"]) else 0.0
         tgt = None
         if ow is not None:
-            if opp is not None and str(opp.state) == "block":
-                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -1.0), 6.0))   # into the forearms
-            elif style == "body":
-                tgt = fig(toward_me(np.asarray(ow["belly"], float) + (0, 0, 2.0), 4.0))
-            elif style == "uppercut":
-                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -4.0), 2.0))
+            if opp is not None and str(opp.state) == "block" and sdef.target_height in ("head", "chest"):
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -1.5), 5.5))
+            elif sdef.target_height == "midsection":
+                tgt = fig(toward_me(np.asarray(ow["belly"], float) + (0, 0, 2.5), 4.0))
+            elif sdef.target_height == "chest":
+                tgt = fig(toward_me(np.asarray(ow["chest"], float) + (0, 0, 0.5), 3.5))
+            elif move_id == "uppercut":
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -4.0), 2.5))
             else:
-                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -2.5), 3.0))
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -2.2), 3.5))
         if d["sk_contact"] and not d.get("sk_block_done") and opp is not None and str(opp.state) == "block":
             d["sk_block_done"] = True
             ost = _LIVE_FW.get(id(opp))
             if ost is not None:
                 ost.block_jolt_t = t                       # the blow drives the guard back
-                ost.__dict__["sk_stop_ext"] = t + HIT_STOP
+                ost.__dict__["sk_stop_ext"] = t + max(HIT_STOP, sdef.hit_stop_s)
         d["last_punch_t"] = t
-        base = rig.clip_joints("stance", (t * 0.6) % 1.0, True)
-        j, hands = SK.punch(base, step, u, tgt, whiff, style)
-        return j, hands, None
-    if clip == "kick" and getattr(who, "proto_spin", False):
-        u = te / (SK.KICK_DUR * SK.SPIN_DUR_SCALE)
-        whiff = 1.0 if (u > 0.4 and not d["sk_contact"]) else 0.0
-        who.live_kick_variant = "spin"
-        tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -8.0), 2.0)) if ow is not None else None
         base, bfeet = FW._base_feet(rig)
-        legs = rig.__dict__.get("_kick_legs")
-        if legs is None:
-            legs = rig.__dict__["_kick_legs"] = rig.leg_info(base, "R")
-        sup = d.get("sk_support")
-        sup_fig = (fig(sup[0]), fig(sup[1])) if sup is not None else None
-        return SK.spin_kick(base, bfeet, u, tgt, legs, sup_fig, whiff)
+        j, hands, feet, _ = SK.strike_pose(move_id, base, bfeet, u, tgt, whiff=whiff, rig_height=rig.height)
+        return j, hands, feet
     if clip == "kick":
-        u = te / SK.KICK_DUR
-        whiff = 1.0 if (u > 0.45 and not d["sk_contact"]) else 0.0
         rnd = d.get("sk_round", False)
+        if d.get("sk_kick_for") != d["sk_t0"]:
+            d["sk_kick_for"] = d["sk_t0"]
+            dist_in = 40.0
+            if opp is not None:
+                dist_in = math.hypot(opp.x - who.x, opp.y - who.y) / PX_PER_IN
+            forced_id = str(getattr(who, "live_strike_id", "") or "")
+            d["sk_move_id"] = forced_id if forced_id in SK.STRIKE_LIBRARY else SK.select_kick_move(
+                rnd, rig.legend, dist_in, d.get("sk_n", 0)
+            )
+        move_id = d["sk_move_id"]
+        sdef = SK.STRIKE_LIBRARY[move_id]
+        # Renderer is strictly READ-ONLY for gameplay move identity (never mutates who.live_strike_id!)
+        who.__dict__["live_strike_fist"] = sdef.hand_fist
+        u = te / max(0.05, sdef.duration_s)
+        whiff = 1.0 if (u > sdef.contact_u + 0.08 and not d["sk_contact"]) else 0.0
         tgt = None
         if ow is not None:
-            from render3d import style
-            high = rnd or style.get(rig.legend, "kick_high")
-            tgt = fig(toward_me(np.asarray(ow["chest" if high else "belly"], float) + (0, 0, -3.0 if high else 0.0),
-                                2.0 if rnd else 3.0))
+            if sdef.target_height == "head":
+                tgt = fig(toward_me(np.asarray(ow["head"], float) + (0, 0, -2.5), 3.0))
+            elif sdef.target_height == "chest":
+                tgt = fig(toward_me(np.asarray(ow["chest"], float) + (0, 0, -1.5), 2.5))
+            elif sdef.target_height == "low":
+                ow_kn = ow.get("knL", np.asarray(ow["belly"], float) + (0, 0, -18.0))
+                tgt = fig(toward_me(np.asarray(ow_kn, float) + (0, 0, 3.0), 2.0))
+            else:
+                tgt = fig(toward_me(np.asarray(ow["belly"], float) + (0, 0, 2.0), 3.0))
         base, bfeet = FW._base_feet(rig)
-        sup = d.get("sk_support")
-        sup_fig = (fig(sup[0]), fig(sup[1])) if sup is not None else None
-        from render3d import style
+        sup_fig = None
+        if not bool(getattr(who, "attack_momentum", False)) and move_id != "dropkick":
+            sup = d.get("sk_support")
+            if sup is not None:
+                sf_a, sf_t = fig(sup[0]), fig(sup[1])
+                # Only lock support foot if close to natural stance base (prevents Gumby leg stretch during forward lunge!)
+                # Keep ankle planted at sf_a, but clamp toe heading to a clean forward stance direction so
+                # a mid-turn / mid-walk foot angle can never twist the support leg backward during a kick!
+                if float(np.linalg.norm(sf_a[:2] - np.asarray(bfeet["L"][0], float)[:2])) <= 6.5:
+                    base_toe_off = np.asarray(bfeet["L"][1], float) - np.asarray(bfeet["L"][0], float)
+                    td = sf_t[:2] - sf_a[:2]
+                    if float(np.linalg.norm(td)) < 1e-4 or abs(math.atan2(-td[0], td[1])) > math.radians(32.0):
+                        sf_t = sf_a + base_toe_off
+                    sup_fig = (sf_a, sf_t)
         legs = rig.__dict__.get("_kick_legs")
         if legs is None:
             legs = rig.__dict__["_kick_legs"] = rig.leg_info(base, "R")
-        return SK.kick(base, bfeet, u, tgt, rnd, sup_fig, whiff, legs=legs, chamber=style.get(rig.legend, "chamber"))
-    # reactions matched to the blow
+        j, hands, feet, _ = SK.strike_pose(
+            move_id, base, bfeet, u, tgt, whiff=whiff, legs=legs, support_fig=sup_fig, rig_height=rig.height
+        )
+        return j, hands, feet
+    # Biomechanical hit reactions matched precisely to the incoming strike's zone, direction & power
     by = getattr(who, "struck_by", None)
     kind = getattr(who, "struck_kind", "")
-    if kind == "kick" and getattr(by, "live_kick_variant", "") == "spin":
-        return SK.reaction(te / 0.55, 2, -1.0, 1.75), None, None     # the heel to the head: snapped round hard
-    if kind == "kick" and getattr(by, "live_kick_variant", "") == "roundhouse":
-        return SK.reaction(te / 0.45, 2, -1.0), None, None
-    if kind == "punch" and clip == "hit":
-        step = int(getattr(who, "struck_step", 1))
-        style = getattr(by, "live_punch_style", "head")
-        if style == "body":
-            # a shot to the gut folds him over it - hips back, so he folds away from the puncher
-            from render3d.alive import HIPS, UPPER
-            j = {n: list(v) for n, v in rig.clip_joints("body_hit", min(1.0, te / 0.4), False).items()}
-            for n in HIPS + UPPER:
-                j[n][1] -= 5.0 if n in HIPS else 6.0
-            for n in ("knL", "knR"):
-                j[n][1] -= 2.0
-            return j, None, None
-        if style == "uppercut":
-            return SK.reaction(te / 0.45, 2, 0.25, 1.35), None, None   # the chin snaps up and back
-        return SK.reaction(te / 0.42, step, 1.0 if step == 0 else -1.0), None, None
-    return None
+    atk_move_id = str(getattr(by, "live_strike_id", "") or "") if by is not None else ""
+    base, bfeet = FW._base_feet(rig)
+    if atk_move_id in SK.STRIKE_LIBRARY:
+        sdef = SK.STRIKE_LIBRARY[atk_move_id]
+        rdur = 0.46 if sdef.heavy else 0.36
+        pwr = 1.15 if sdef.heavy else 0.85
+        return SK.hit_reaction_pose(
+            sdef.hit_reaction, min(1.0, te / rdur), base, bfeet,
+            hit_side=sdef.reaction_dir, intensity=pwr, rig_height=rig.height,
+        )
+    if clip == "body_hit" or kind == "kick":
+        return SK.hit_reaction_pose("body_fold", min(1.0, te / 0.44), base, bfeet, hit_side=0.0, intensity=1.0, rig_height=rig.height)
+    step = int(getattr(who, "struck_step", 1))
+    rkind = "head_light" if step == 0 else ("head_heavy" if step >= 2 else "head_medium")
+    rdir = 1.0 if step == 0 else -1.0
+    return SK.hit_reaction_pose(rkind, min(1.0, te / 0.42), base, bfeet, hit_side=rdir, intensity=1.0, rig_height=rig.height)
 
 
 def _punch_style(who, opp, step: int, d: dict) -> str:
@@ -1530,6 +1759,13 @@ def _punch_style(who, opp, step: int, d: dict) -> str:
     if (n * 7 + step * 3) % 10 < (4 if step == 1 else 3):
         return "body"
     return "head"
+
+
+FIST_CLOSED = 1.0
+FIST_RATE = 7.0                 # per second: a hand opens / closes in ~0.15 s
+OPEN_HAND_CLIPS = {"tie", "pin", "sub", "whip", "corner", "down", "getup", "hit", "body_hit", "fall", "cover"}
+OPEN_HAND_STATES = {"down", "getup", "fall", "down_roll", "floor_flat", "pin_atk", "pin_vic", "sub_atk", "sub_vic",
+                    "top_rope", "corner_stun", "dive", "grapple", "grapple_lock", "thrown", "lifted"}
 
 
 def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
@@ -1560,7 +1796,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             st.mode = ""
             st.planted.clear()
             st.step = None
-            for k in ("locks", "release", "springs", "last_feet_world", "feet_from", "lock_prev_y", "lim_L", "lim_t"):
+            for k in ("locks", "release", "springs", "last_feet_world", "feet_from", "last_hands_world", "hands_from", "lock_prev_y", "lim_L", "lim_t"):
                 st.__dict__.pop(k, None)
             st.facing = facing3d
             st.last_foot = np.asarray(foot_used, float)
@@ -1569,19 +1805,29 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         st.t = _LIVE_T
         FW.track_velocity(st, foot_used, dt)
         if solo:
-            from render3d import style
-            facing3d = FW.smooth_facing(st, facing3d, dt, style.get(legend, "turn_tau"))
+            wst_f = str(getattr(who, "state", ""))
+            if wst_f == "rope_brace" or (wst_f == "rope_rebound" and float(getattr(who, "state_time", 0.0)) < 0.08):
+                # Rope brace already smooth-pivots in sim; lock rendered facing so launch never plays backpedal/sidestep!
+                st.facing = facing3d
+            else:
+                from render3d import style
+                facing3d = FW.smooth_facing(st, facing3d, dt, style.get(legend, "turn_tau"))
         else:
             st.facing = facing3d                       # moves: the choreography's exact facing
         if clip in ("walk", "run") and joints is None:
             from sim_style import wear_of
+            is_run_st = str(getattr(who, "state", "")) in ("rope_run", "rope_rebound", "run")
             mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
-                                               guard=_guard_up(who), wear=wear_of(who),
-                                               run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
+                                               guard=0.0 if is_run_st else _guard_up(who), wear=wear_of(who),
+                                               run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0,
+                                               running=is_run_st)
             if str(getattr(who, "state", "")) == "rope_rebound":
                 joints = _rope_bounce(joints, float(getattr(who, "state_time", 0.0)))
     if joints is None and solo:
         rp = _ring_pose(who, rig, u, facing3d, foot_used, st)
+        if rp is not None and len(rp) == 3:
+            facing3d = rp[2]
+            rp = rp[:2]
         if rp is not None:
             joints, f3 = rp
             feet = f3 if f3 is not None else feet
@@ -1609,6 +1855,8 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
                 base = joints if joints is not None else rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
                 joints = recovery.stumble(base, _LIVE_T - st.stumble_t0, wear_of(who))
     hands = override.get("hands")
+    if hands is None and who is not None:
+        hands = who.__dict__.pop("live_ring_hands", None)          # a ring-layer pose's hands (the stomp)
     if joints is None and solo and LIVE_STRIKES and st is not None and str(who.state) == "block":
         from render3d import strikes as SK
         jt = st.__dict__.get("block_jolt_t", -9.0)
@@ -1628,6 +1876,9 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         from sim_style import wear_of
         joints = alive.apply(joints, clip, _LIVE_T, getattr(who, "roster_id", id(who)), wear_of(who), _winded(who),
                              _calm(who), _guard_up(who) if who.state == "idle" else 0.0)
+    if solo and who is not None and str(getattr(who, "state", "")) in ("hit", "block", "dizzy", "corner_stun", "idle", "walk"):
+        from render3d import feel as _feel
+        joints = _feel.live_recoil(who, joints, facing3d)      # the blow snaps the upper body away
     if st is not None:
         from render3d import footwork as FW
         joints = FW.crossfade(st, mode, joints, foot_used, facing3d, _LIVE_T)
@@ -1642,21 +1893,84 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         else:
             st.planted.clear()
             st.step = None
-        if mode not in ("walk", "backpedal", "run"):
-            st.__dict__.pop("locks", None)
-            st.__dict__.pop("release", None)
-            st.__dict__.pop("lock_prev_y", None)
+        if mode not in ("walk", "backpedal", "run", "sidestep"):
+            # Smooth 100ms release of planted foot locks across state boundaries (no abrupt pop!)
+            if "locks" in st.__dict__:
+                if "lock_exit_t" not in st.__dict__:
+                    st.lock_exit_t = _LIVE_T
+                elif (_LIVE_T - st.lock_exit_t) > 0.10 or mode in ("fall", "down", "dive"):
+                    st.__dict__.pop("locks", None)
+                    st.__dict__.pop("release", None)
+                    st.__dict__.pop("lock_prev_y", None)
+                    st.__dict__.pop("lock_exit_t", None)
+        else:
+            st.__dict__.pop("lock_exit_t", None)
     look = override.get("look")
-    if look is None and solo and LIVE_HEADLOOK and clip != "tie":
+    # Live-match ring entry/exit: smoothly duck/step through the parted ropes instead of walking upright through them!
+    if solo and who is not None:
+        rc_act = who.__dict__.get("rope_cross_active")
+        if rc_act is not None:
+            t0, rc_dir, p0, p1 = rc_act
+            rc_u = (_LIVE_T - t0) / ROPE_CROSS_DUR
+            if 0.0 <= rc_u <= 1.0:
+                from render3d import rope_clearance as RC
+                mx = p0[0] + (p1[0] - p0[0]) * rc_u
+                my = p0[1] + (p1[1] - p0[1]) * rc_u
+                foot_used = (mx, my, float(RS.MAT_H))
+                j_rc, hit_rc, _amt, h_rc = RC.solve_rope_crossing(
+                    foot_used, facing3d, joints,
+                    style="between_top_mid",
+                    entering=(rc_dir == "in"),
+                    ropes=_LAST_ROPES,
+                    rig_height=rig.height,
+                )
+                if hit_rc:
+                    joints = j_rc
+                    feet = None
+                    if h_rc is not None:
+                        hands = h_rc
+                    override = dict(override, ground=False)
+    if look is None and solo and LIVE_HEADLOOK:
         from render3d import headlook
         look = headlook.update(who, _LIVE_SIM, clip, _LIVE_T, facing3d, foot, joints, _foot_of)
     if st is not None:
         feet = FW.fade_feet(st, rig, joints, feet, foot_used, facing3d, _LIVE_T)
-    ground = clip not in rig.noground and not clip.startswith("mv-")
+        hands = FW.fade_hands(st, rig, joints, hands, foot_used, facing3d, _LIVE_T)
+    is_airborne_strike = (who is not None and str(getattr(who, "live_strike_id", "")) == "dropkick" and clip == "kick")
+    ground = bool(override["ground"]) if "ground" in override else (
+        not is_airborne_strike and clip not in rig.noground and not clip.startswith("mv-")
+    )
     skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                          state=st.__dict__ if st is not None else None, now=_LIVE_T,
                          limit=clip not in UNLIMITED_CLIPS)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
+    # closed fists for fighting (stance, footwork, strikes, the guard); open hands for chops, slaps,
+    # knee-clinch, grabs, holds, pins, selling and working the ropes. Eased smoothly per hand.
+    strike_fist = who.__dict__.pop("live_strike_fist", None) if who is not None else None
+    want = override.get("fist")
+    if want is not None:
+        want_pair = want if isinstance(want, tuple) else (float(want), float(want))
+    elif strike_fist is not None:
+        want_pair = (float(strike_fist[0]), float(strike_fist[1]))
+    elif clip == "walk" and (who is None or _guard_up(who) < 0.65):
+        # Relaxed, loosely curled natural hands while walking in the open ring (tightens to fists in close guard)
+        want_pair = (0.30, 0.30)
+    else:
+        wst = str(getattr(who, "state", "")) if who is not None else ""
+        open_ = (clip.startswith("mv-") or clip in OPEN_HAND_CLIPS or wst in OPEN_HAND_STATES
+                 or mode.startswith("ring:") and wst not in ("stomp", "elbow_drop", "knee_drop", "fist_drop"))
+        v = 0.0 if open_ else FIST_CLOSED
+        want_pair = (v, v)
+    if st is not None:
+        dtf = max(0.0, min(0.1, _LIVE_T - st.__dict__.get("fist_t", _LIVE_T)))
+        st.fist_t = _LIVE_T
+        cur = st.__dict__.get("fist_pair", want_pair)
+        step = FIST_RATE * dtf
+        cur_l = want_pair[0] if abs(want_pair[0] - cur[0]) <= step else cur[0] + math.copysign(step, want_pair[0] - cur[0])
+        cur_r = want_pair[1] if abs(want_pair[1] - cur[1]) <= step else cur[1] + math.copysign(step, want_pair[1] - cur[1])
+        st.fist_pair = (cur_l, cur_r)
+        want_pair = st.fist_pair
+    item["fist"] = (float(want_pair[0]), float(want_pair[1]))
     if st is not None:
         FW.remember_feet(st, rig, foot_used, facing3d)
         M = np.eye(4)
@@ -1668,6 +1982,8 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         item["dangle"] = (FW.hair_spring(st, rig.head_world(skin, M), hdt),
                           FW.hair_spring(st, rig.bone_world("LeftForeArm", skin, M), hdt, "armL", FW.TASSEL),
                           FW.hair_spring(st, rig.bone_world("RightForeArm", skin, M), hdt, "armR", FW.TASSEL))
+    if who is not None and POP_ABSORB:
+        item["foot"] = _absorb_pop(who, rig, skin, foot_used, facing3d)
     _LIVE_ITEMS.append(item)
     return {"shadow_only": True, "foot": foot, "floor_z": floor, "shadow": (16.0, 8.0)}
 
@@ -1721,7 +2037,7 @@ def _rig_clip(w):
     if st in ("hit", "corner_stun", "dizzy"):
         return ("body_hit" if getattr(w, "struck_kind", "") == "kick" else "hit"), min(1.0, t / 0.4), False
     if st == "fall":
-        return "fall", min(1.0, t / FALL_TIME), False
+        return "fall", min(1.0, t / fall_flight_time(w)), False
     if st == "getup":
         return "getup", min(1.0, t / max(0.3, getattr(w, "getup_dur", 0.7))), False
     if st in ("down", "floor_flat", "kneel", "bumped", "down_roll", "throw_vic"):
@@ -1739,7 +2055,14 @@ def rig_sprite(w, cam: Camera):
     if _clip_names(legend) is None:
         return None
     clip, u, loop = _rig_clip(w)
-    foot, floor = _foot_world(w.x, w.y, w.z, w.outside_ring)
+    foot, floor = _foot_world(w.x, w.y, shown_z(w), w.outside_ring)
+    if str(getattr(w, "state", "")) == "top_rope":
+        ct = max(0.0, float(getattr(w, "corner_climb_t", 0.0)))
+        start_xyz = getattr(w, "corner_climb_start", None)
+        if ct > 0.0 and start_xyz is not None:
+            k = max(0.0, min(1.0, ct / 0.24))
+            sf, _ = _foot_world(start_xyz[0], start_xyz[1], start_xyz[2], w.outside_ring)
+            foot = (foot[0] + (sf[0] - foot[0]) * k, foot[1] + (sf[1] - foot[1]) * k, foot[2] + (sf[2] - foot[2]) * k)
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
@@ -1754,6 +2077,22 @@ def _ring_pose(who, rig, u, facing, foot, st):
     wst = str(getattr(who, "state", ""))
     t = float(getattr(who, "state_time", 0.0))
     z = float(getattr(who, "z", 0.0))
+    if wst in ("cage_climb", "cage_top"):
+        # on the steel: climbing faces the wall (his back to the ring), hand over hand, a knee up
+        # with every pull; on top he crouches facing the ring, and swings a leg over as he escapes
+        out_dir = math.atan2(foot[1], foot[0]) if math.hypot(foot[0], foot[1]) > 1.0 else facing
+        if wst == "cage_climb":
+            ph = (z / 28.0) % 1.0
+            s_ = math.sin(2.0 * math.pi * ph)
+            j = P.pose(lean=6, legs=((58 + 30 * s_, 88 + 20 * s_), (58 - 30 * s_, 88 - 20 * s_)),
+                       arms=((158 + 14 * s_, 12, 30), (158 - 14 * s_, 12, 30)), stance_w=7.0,
+                       head_pitch=10.0, ground=False)
+            return j, None, out_dir
+        esc = max(0.0, min(1.0, float(getattr(who, "cage_escape_prog", 0.0))))
+        j = P.pose(lean=22 - 10 * esc, legs=((64 - 50 * esc, 96 - 60 * esc), (52, 84)),
+                   arms=((70 + 40 * esc, 70, 40), (70, 70, 40)), stance_w=7.0 + 10.0 * esc,
+                   head_pitch=-8.0, ground=True)
+        return j, None, out_dir + math.pi * (1.0 - 0.5 * esc)
     if wst == "top_rope":
         # crouched on the second rope in the corner, hands on the top rope either side, sizing him up
         climb = max(0.0, float(getattr(who, "corner_climb_t", 0.0)) / 0.24)
@@ -1764,15 +2103,46 @@ def _ring_pose(who, rig, u, facing, foot, st):
                                       ground=True), climb)
         return j, None
     if wst == "dive":
-        # off the top: launch, the body levels out arms wide (a flying body attack / crossbody), lands flat
+        # Off the top rope: distinct Frog Splash, Flying Crossbody (true 3D side-on), and Diving Elbow Drop
         vz = float(getattr(who, "vz", 0.0))
-        k = max(0.0, min(1.0, (265.0 - vz) / 330.0))
-        body = P.pose(lean=0, legs=((6, 14), (-4, 18)), arms=((150, 75, 15), (150, 75, 15)), stance_w=3.0,
-                      head_pitch=-30.0, ground=False)
-        cb = getattr(who, "dive_variant", "") == "crossbody"
-        j = P.tilt(body, (70.0 if cb else 85.0) * min(1.0, 0.35 + k), lift=-3.5)
-        if cb:                                            # turned side-on for the crossbody
-            j = {n: (v[0] * 0.6 + v[2] * 0.0, v[1], v[2]) for n, v in j.items()}
+        dv = str(getattr(who, "dive_variant", "") or "")
+        if dv == "frog_splash":
+            k = max(0.0, min(1.0, (340.0 - vz) / 420.0))
+            tuck = max(0.0, 1.0 - abs(k - 0.35) * 2.2)
+            body = P.pose(
+                lean=0,
+                legs=((8 + 62 * tuck, 18 + 92 * tuck), (8 + 62 * tuck, 18 + 92 * tuck)),
+                arms=((140 - 35 * tuck, 75 - 25 * tuck, 25 + 65 * tuck),
+                      (140 - 35 * tuck, 75 - 25 * tuck, 25 + 65 * tuck)),
+                stance_w=5.0 + 4.0 * tuck,
+                head_pitch=-26.0,
+                ground=False,
+            )
+            j = P.tilt(body, 86.0 * min(1.0, 0.35 + k), lift=-3.5)
+        elif dv == "crossbody":
+            k = max(0.0, min(1.0, (265.0 - vz) / 330.0))
+            body = P.pose(
+                lean=0,
+                twist=46.0,
+                legs=((10, 22), (-10, 20)),
+                arms=((145, 80, 20), (135, 80, 25)),
+                stance_w=4.5,
+                head_pitch=-24.0,
+                ground=False,
+            )
+            j = P.tilt(body, 74.0 * min(1.0, 0.40 + k), lift=-3.5)
+        else:
+            k = max(0.0, min(1.0, (265.0 - vz) / 330.0))
+            body = P.pose(
+                lean=0,
+                twist=-18.0,
+                legs=((10, 24), (-6, 18)),
+                arms=((135, 35, 110), (150, 78, 22)),
+                stance_w=4.0,
+                head_pitch=-28.0,
+                ground=False,
+            )
+            j = P.tilt(body, 80.0 * min(1.0, 0.38 + k), lift=-3.5)
         return j, None
     if wst == "corner_stun":
         # slumped back against the turnbuckle, arms draped along the top ropes, knees sagging
@@ -1780,30 +2150,191 @@ def _ring_pose(who, rig, u, facing, foot, st):
         j = {n: list(v) for n, v in P.pose(lean=-16, legs=((24, 46), (18, 40)), arms=((60, 85, 25), (60, 85, 25)),
                                             stance_w=6.0, head_pitch=22.0 + 6.0 * sway, ground=True).items()}
         return j, None
+    if wst == "rope_brace":
+        # Authentic pro-wrestling rope hit: solid wide athletic plant, back compresses into the cables
+        # with arms reaching wide & BACK (-24 deg) to grip the top rope, then smoothly driving forward
+        # into an athletic sprint posture for rope_rebound (no zombie arms, no double-bounce).
+        bdur = max(0.05, float(getattr(who, "rope_brace_dur", 0.22)))
+        u_b = max(0.0, min(1.0, 1.0 - float(getattr(who, "rope_brace_timer", 0.0)) / bdur))
+        comp = math.sin(math.pi * min(1.0, u_b * 1.15))
+        d_raw = max(0.0, min(1.0, (u_b - 0.56) / 0.44))
+        drive = d_raw * d_raw * (3.0 - 2.0 * d_raw)
+        lean_deg = -18.0 * comp + 20.0 * drive
+        twist_deg = 16.0 * (1.0 - u_b) * (1.0 - drive)
+        # Arms reach back & wide onto the top rope during compression, then tuck into sprint drive on launch
+        sh_pitch_l = -24.0 * comp + 16.0 * drive
+        sh_pitch_r = -24.0 * comp - 10.0 * drive
+        arm_abd = 50.0 * comp + 14.0 * (1.0 - comp)
+        el_flex = 28.0 + 38.0 * drive
+        j = {n: list(v) for n, v in P.pose(
+            lean=lean_deg,
+            twist=twist_deg,
+            legs=((18.0 + 10.0 * comp, 34.0 + 14.0 * comp), (14.0 + 8.0 * drive, 28.0 + 10.0 * drive)),
+            arms=((sh_pitch_l, arm_abd, el_flex, 0.08), (sh_pitch_r, arm_abd, el_flex, 0.08)),
+            stance_w=10.5,
+            head_pitch=-6.0 * comp + 4.0 * drive,
+            ground=True,
+        ).items()}
+        return j, None, facing
+    if wst == "dizzy":
+        # Unmistakable groggy STUN state: knees buckled, shoulders slumped, woozy sway & dangling arms!
+        sway = math.sin(t * 4.4)
+        bob = math.sin(t * 2.9)
+        j = {n: list(v) for n, v in P.pose(
+            lean=18.0 + 6.0 * bob,
+            twist=16.0 * sway,
+            legs=((20.0 + 6.0 * sway, 38.0 + 8.0 * abs(sway)), (18.0 - 6.0 * sway, 36.0 + 8.0 * abs(sway))),
+            arms=((14.0 + 10.0 * sway, 22.0, 28.0), (14.0 - 10.0 * sway, 22.0, 28.0)),
+            stance_w=9.5,
+            head_pitch=26.0 + 10.0 * bob,
+            ground=True,
+        ).items()}
+        return j, None
+    if getattr(who, "role", "active") == "apron":
+        # Tag Team apron partner: stands ready on the apron leaning in & reaching a hand out for the tag!
+        reach = 0.0
+        if _LIVE_SIM is not None:
+            tid = getattr(who, "team_id", 0)
+            mate = next((o for o in _LIVE_SIM.wrestlers if o is not who and getattr(o, "team_id", -1) == tid and getattr(o, "is_legal", False)), None)
+            if mate is not None:
+                d_mate = math.hypot(mate.x - who.x, mate.y - who.y)
+                reach = max(0.0, min(1.0, (240.0 - d_mate) / 130.0))
+        bob = math.sin(_LIVE_T * 3.6 + float(getattr(who, "team_id", 0)) * 2.1)
+        if reach > 0.25:
+            # Desperately reaching arm across the top rope for the hot tag!
+            j = P.pose(
+                lean=14.0 * reach,
+                legs=((8, 12), (6, 10)),
+                arms=((96.0 + 14.0 * reach, 20.0, 18.0), (54.0, 26.0, 42.0)),
+                stance_w=9.5,
+                head_pitch=-4.0,
+                ground=True,
+            )
+        else:
+            # Encouraging stance on the apron clapping/cheering on legal partner
+            j = P.pose(
+                lean=4.0,
+                legs=((6, 10), (6, 10)),
+                arms=((46.0 + 10.0 * bob, 26.0, 58.0), (46.0 - 10.0 * bob, 26.0, 58.0)),
+                stance_w=9.0,
+                head_pitch=-4.0,
+                ground=True,
+            )
+        face_in = 0.0 if getattr(who, "team_id", 0) == 0 else math.pi
+        return j, None, face_in
     if wst == "stomp":
-        # knee up high, the boot driven down onto the man on the mat
+        # the learned stomp: knee driven up high, leaning back, the boot slammed down onto the man
+        from render3d import strikes as SK
         base, bf = FW._base_feet(rig)
-        j = {n: list(v) for n, v in base.items()}
-        e = math.sin(math.pi * min(1.0, t / 0.42))
-        lift = max(0.0, math.sin(math.pi * min(1.0, t / 0.22)))
-        a0, t0 = np.asarray(bf["R"][0], float), np.asarray(bf["R"][1], float)
-        down = np.array((0.0, 13.0, 0.0))
-        up = np.array((0.0, 8.0, 18.0))
-        k = min(1.0, t / 0.22)
-        off = up * lift if k < 1.0 else down * min(1.0, (t - 0.22) / 0.06) + up * max(0.0, 1.0 - (t - 0.22) / 0.06)
-        feet = {"L": bf["L"], "R": (a0 + off, t0 + off, np.array((0.0, 1.0, 0.4)))}
-        _pitch_about(j, UPPER, list(j["pelvis"]), math.radians(8.0 * e))
+        tgt = None
+        opp = getattr(who, "target", None)
+        ost = _LIVE_FW.get(id(opp)) if opp is not None else None
+        if ost is not None and ost.last_world is not None:
+            body = (np.asarray(ost.last_world["belly"], float) + np.asarray(ost.last_world["chest"], float)) * 0.5
+            tgt = FW._rot(facing).T @ (body - np.asarray(foot, float))
+            tgt[2] = max(tgt[2], 4.0)
+        dur = SK.STRIKE_LIBRARY["standing_stomp"].duration_s
+        j, hands, feet = SK.learned_stomp(base, bf, t / max(0.05, dur), tgt, rig_height=rig.height)
+        who.live_strike_id = "standing_stomp"
+        who.__dict__["live_ring_hands"] = hands
         return j, feet
     if wst in ("elbow_drop", "leg_drop", "knee_drop", "fist_drop"):
         air = z > 6.0
         if wst == "leg_drop":
             j = choreo.base("legdrop_air" if air else "legdrop_sit")
+        elif wst == "knee_drop":
+            # upright hop, one knee tucked and driven down into him; lands kneeling on it
+            j = (P.pose(lean=8, legs=((62, 118), (18, 70)), arms=((70, 30, 60), (40, 26, 70)), stance_w=7.0, ground=False)
+                 if air else
+                 P.pose(lean=22, legs=((34, 128), (78, 96)), arms=((30, 22, 50), (36, 24, 60)), stance_w=9.0,
+                        head_pitch=-16.0))
+        elif wst == "fist_drop":
+            # the theatrical fist drop: fist cocked high on the hop, then down on one knee, fist driven in
+            j = (P.pose(lean=4, legs=((30, 60), (10, 50)), arms=((165, 14, 40), (30, 30, 50)), stance_w=8.0, ground=False)
+                 if air else
+                 P.pose(lean=38, legs=((80, 100), (20, 124)), arms=((58, 6, 12), (20, 34, 60)), stance_w=9.0,
+                        head_pitch=-24.0))
         else:
             # leaping: the body tips forward through the air, the elbow cocked under him; lands across him
             k = max(0.0, min(1.0, (60.0 - z) / 60.0)) if air else 1.0
             j = P.tilt(choreo.base("elbow_air"), 35.0 + 53.0 * k, lift=-3.5)
         return {n: list(v) for n, v in j.items()}, None
     return None
+
+
+CORNER_TIMES = {"STINGER SPLASH": (48 / 60.0, 22 / 60.0), "CORNER 10-PUNCH": (86 / 60.0, None)}
+
+
+def _live_corner(it):
+    """Corner moves on a man slumped against the turnbuckle (his back to the corner):
+      corner splash   the attacker charges the last steps and drives his chest into him, arms up on
+                      the top ropes either side, then peels off as the man sags
+      10 punches      the attacker climbs onto the second rope in front of him, straddling, and rains
+                      ten alternating punches down on his head, then hops off"""
+    from render3d import footwork as FW, poses as P
+    from render3d.alive import UPPER, _pitch_about
+    att, vic = it.winner, it.loser
+    dur, hit_t = CORNER_TIMES[str(it.move_name)]
+    tt = float(getattr(it, "timer", 0.0))
+    u = max(0.0, min(1.0, tt / dur))
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    # he faces out of the corner, toward the middle of the ring (the engine's facing is reset by the move)
+    out_dir = math.atan2(-vf[1], -vf[0]) if math.hypot(vf[0], vf[1]) > 1.0 else to_3d_facing(vic.facing_angle)
+    ux, uy = math.cos(out_dir), math.sin(out_dir)
+    sag = min(1.0, u * 1.4)
+    vj = P.pose(lean=-16 + 30 * max(0.0, u - 0.7) / 0.3, legs=((24 + 20 * sag, 46 + 30 * sag), (18 + 20 * sag, 40 + 30 * sag)),
+                arms=((60, 85, 25), (60, 85, 25)), stance_w=6.0, head_pitch=22.0, ground=True)
+    vrig, arig = _live_rig(vic.roster_id), _live_rig(att.roster_id)
+    vhead = FW.to_world(vj, (vf[0], vf[1], floor), out_dir)["head"]
+    a_face = out_dir + math.pi
+    base = arig.clip_joints("stance", 0.0, True)
+    if str(it.move_name) == "STINGER SPLASH":
+        hit_u = hit_t / dur
+        if u < hit_u:
+            gap = 46.0 * (1.0 - u / hit_u) ** 1.5 + 9.0
+            k = u / hit_u
+        else:
+            gap = 9.0 + 14.0 * max(0.0, (u - hit_u - 0.25) / 0.5)
+            k = 1.0
+        aj = {n: list(v) for n, v in base.items()}
+        _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(28.0 * k))
+        afoot = (vf[0] + ux * gap, vf[1] + uy * gap, floor)
+        # hands up on the top ropes either side of him
+        Rt = FW._rot(a_face).T
+        fa = np.asarray(afoot, float)
+        sx, sy = -uy, ux
+        hands = {}
+        for side, sgn in (("L", -1.0), ("R", 1.0)):
+            hw = np.array((vf[0] + sx * 18.0 * sgn + ux * 2.0, vf[1] + sy * 18.0 * sgn + uy * 2.0, floor + 44.0))
+            hands[side] = Rt @ (hw - fa)
+        a_over = {"joints": aj, "hands": hands, "look": (0.0, -0.1)}
+    else:
+        # up on the second rope, straddling him, punching down at his head ten times
+        up = min(1.0, u / 0.12) * (1.0 - max(0.0, (u - 0.9) / 0.1))
+        afoot = (vf[0] + ux * 11.0, vf[1] + uy * 11.0, floor + 20.0 * up)
+        aj = {n: list(v) for n, v in base.items()}
+        _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(18.0 * up))
+        _, bf = FW._base_feet(arig)
+        afeet = FW.set_width(bf, 30.0)
+        n = 10.0 * max(0.0, min(1.0, (u - 0.12) / 0.76))
+        ph = n % 1.0
+        side = "R" if int(n) % 2 == 0 else "L"
+        punch = math.sin(math.pi * ph) if 0.12 <= u <= 0.88 else 0.0
+        Rt = FW._rot(a_face).T
+        fa = np.asarray(afoot, float)
+        tgt = Rt @ (np.asarray(vhead, float) + np.array((0.0, 0.0, 1.0)) - fa)
+        head = np.asarray(aj["head"], float)
+        hands = {"L": head + np.array((-3.0, 5.0, -6.0)), "R": head + np.array((3.0, 5.0, -6.0))}
+        cock = np.asarray(aj["sh" + side], float) + np.array((3.0 if side == "R" else -3.0, 2.0, 6.0))
+        hands[side] = cock + (tgt - cock) * punch
+        a_over = {"joints": aj, "hands": hands, "feet": afeet, "look": (0.0, -0.45), "fist": 1.0}
+    out = []
+    for w, foot, fl, face, over in ((vic, (vf[0], vf[1], floor), floor, out_dir, {"joints": {n: list(v) for n, v in vj.items()}}),
+                                    (att, afoot, floor, a_face, a_over)):
+        sp = _live_item(w.roster_id, "corner", u, False, face, foot, fl, who=w, override=over)
+        if sp is not None:
+            out.append(sp)
+    return out
 
 
 def _live_whip(it):
@@ -1816,6 +2347,13 @@ def _live_whip(it):
     e = u * u * (3.0 - 2.0 * u)
     af, floor = _foot_world(att.x, att.y, att.z, att.outside_ring)
     vf, vfloor = _foot_world(vic.x, vic.y, vic.z, vic.outside_ring)
+    # the sim moves the whipped man in 12 fps keyframe steps (3-9 in hops, some backwards): draw him
+    # on a smoothed path so he swings round and away in one motion
+    prev = getattr(it, "_whip_draw", None)
+    if prev is not None and 0.0 <= _LIVE_T - prev[2] < 0.2:
+        k = 1.0 - math.exp(-(_LIVE_T - prev[2]) / 0.06)
+        vf = (prev[0] + (vf[0] - prev[0]) * k, prev[1] + (vf[1] - prev[1]) * k, vf[2])
+    it._whip_draw = (vf[0], vf[1], _LIVE_T)
     dx, dy = vf[0] - af[0], vf[1] - af[1]
     away = math.atan2(dy, dx) if math.hypot(dx, dy) > 1e-3 else to_3d_facing(att.facing_angle)
     # attacker: faces the victim, turning a little with the throw, weight sitting back
@@ -1846,19 +2384,114 @@ def _live_whip(it):
 
 
 def _rope_bounce(joints: dict, since: float) -> dict:
-    """Just off the ropes: the body leans back into them, arms swung back, then springs forward."""
+    """Smooth explosive forward launch off the ropes: blends a subtle forward acceleration lean
+    into the sprint without double-bouncing backward or yanking arms behind the torso."""
     from render3d.alive import UPPER, _pitch_about
-    if since < 0.0 or since >= ROPE_BOUNCE_TIME:
+    launch_dur = 0.18
+    if since < 0.0 or since >= launch_dur:
         return joints
-    k = math.sin(math.pi * since / ROPE_BOUNCE_TIME)
+    k = (1.0 - since / launch_dur) ** 2
     j = {n: list(v) for n, v in joints.items()}
-    _pitch_about(j, UPPER, list(j["pelvis"]), -math.radians(24.0) * k)
-    for side in ("L", "R"):
-        sh = j["sh" + side]
-        for n, back, down in (("el" + side, -8.0, -4.0), ("ha" + side, -14.0, -2.0)):
-            p_ = j[n]
-            j[n] = [p_[0], p_[1] + (sh[1] + back - p_[1]) * k, p_[2] + (sh[2] + down - p_[2]) * k * 0.6]
+    _pitch_about(j, UPPER, list(j["pelvis"]), math.radians(8.0) * k)
     return j
+
+
+def _live_pin(it):
+    """Standard pro-wrestling lateral chest-press pin: victim lies flat supine on the mat,
+    pinner kneels perpendicular (+/-90 deg) beside the ribs with chest pressed directly over top
+    of the victim's sternum and near arm hooking the leg."""
+    from render3d import grapple_library as GL, poses as P, footwork as FW
+    att, vic = it.actor, it.victim
+    vrig = _live_rig(vic.roster_id)
+    arig = _live_rig(att.roster_id)
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    vface = to_3d_facing(vic.facing_angle)
+
+    # 1. Pose victim supine on the mat with exact mesh-floor clamping (no hover/sink)
+    t_now = float(getattr(it, "timer", 0.0))
+    vj = P.down_face_up(breath=t_now * 0.45)
+    vskin = vrig.skin_mats(vj, ground=False, limit=False)
+    v_min_z = GL._mesh_min_z_world(vrig, vskin, (vf[0], vf[1], floor), vface)
+    vfoot = (vf[0], vf[1], floor + (floor - v_min_z))
+    vw = FW.to_world(vj, vfoot, vface)
+    Mv = np.eye(4)
+    Mv[:3, :3] = FW._rot(vface)
+    Mv[:3, 3] = vfoot
+    v_hips = np.asarray(vrig.bone_world("Hips", vskin, Mv), float)
+    v_sp2 = np.asarray(vrig.bone_world("Spine2", vskin, Mv), float)
+
+    # Spine axis from victim's pelvis -> head in world XY
+    sp_vec = v_sp2[:2] - v_hips[:2]
+    sp_n = float(math.hypot(float(sp_vec[0]), float(sp_vec[1])))
+    if sp_n > 1e-4:
+        ux, uy = float(sp_vec[0]) / sp_n, float(sp_vec[1]) / sp_n
+    else:
+        ux, uy = -math.cos(vface), -math.sin(vface)
+    sx, sy = -uy, ux  # perpendicular left side of victim spine
+
+    # Keep approach side deterministic & stable for the entire pin count
+    side = getattr(it, "_pin_side", None)
+    if side is None:
+        af0, _ = _foot_world(att.x, att.y, 0.0, att.outside_ring)
+        dot_s = (af0[0] - float(v_sp2[0])) * sx + (af0[1] - float(v_sp2[1])) * sy
+        side = 1.0 if dot_s >= 0.0 else -1.0
+        it._pin_side = side
+    px, py = side * sx, side * sy
+    aface = math.atan2(-py, -px)  # facing straight ACROSS victim's chest (exact +/-90 deg!)
+
+    # 2. Pinner lateral press pose: knees/legs stretched low behind, chest sprawled ACROSS sternum ON TOP
+    sway = 1.5 * math.sin(t_now * 3.8)
+    aj = P.pose(
+        lean=84.0,
+        legs=((-58.0, 22.0), (-38.0, 54.0)),
+        arms=((74.0, 24.0, 52.0, 0.35), (74.0, 24.0, 52.0, 0.35)),
+        stance_w=8.5,
+        twist=-(6.0 + sway) if side > 0 else (6.0 + sway),
+        head_pitch=-18.0,
+        ground=False,
+    )
+    askin = arig.skin_mats(aj, ground=False, limit=False)
+    # Place pinner pelvis back beside victim ribs (~15 in) so sprawled chest sits squarely over v_sp2
+    chest_local_y = float(aj["chest"][1]) - float(aj["pelvis"][1])
+    setback = max(13.0, chest_local_y * 0.78)
+    base_xy = (float(v_sp2[0]) + px * setback, float(v_sp2[1]) + py * setback)
+    a_min_z = GL._mesh_min_z_world(arig, askin, (base_xy[0], base_xy[1], floor), aface)
+    az_floor = floor + (floor - a_min_z)
+    Ma = np.eye(4)
+    Ma[:3, :3] = FW._rot(aface)
+    Ma[:3, 3] = (base_xy[0], base_xy[1], az_floor)
+    a_sp2 = np.asarray(arig.bone_world("Spine2", askin, Ma), float)
+    # Keep pinner's sprawled chest pressing onto victim's sternum (~+5.0 in over victim Spine2 center)
+    min_top_z = float(v_sp2[2]) + 5.0
+    top_lift = max(0.0, min_top_z - float(a_sp2[2]))
+    afoot = (base_xy[0], base_xy[1], az_floor + top_lift)
+
+    # 3. Hand IK: right_vec == -side * u -> side>0 puts L toward head (+u) & R toward legs (-u)
+    Rt_a = FW._rot(aface).T
+    af_arr = np.asarray(afoot, float)
+    head_hand = "L" if side > 0 else "R"
+    leg_hand = "R" if side > 0 else "L"
+    far_sh_tgt = np.asarray(vw["shL" if side > 0 else "shR"], float) + np.array([ux * 1.5, uy * 1.5, 2.0])
+    near_kn_tgt = np.asarray(vw["knR" if side > 0 else "knL"], float) + np.array([-px * 1.0, -py * 1.0, 2.5])
+    hands = {
+        head_hand: Rt_a @ (far_sh_tgt - af_arr),
+        leg_hand: Rt_a @ (near_kn_tgt - af_arr),
+    }
+
+    out = []
+    v_sp = _live_item(
+        vic.roster_id, "down", 0.0, False, vface, vfoot, floor, who=vic,
+        override={"joints": {n: list(v) for n, v in vj.items()}, "look": (0.0, 0.0), "ground": False},
+    )
+    if v_sp is not None:
+        out.append(v_sp)
+    a_sp = _live_item(
+        att.roster_id, "cover", 0.0, False, aface, afoot, floor, who=att,
+        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": False},
+    )
+    if a_sp is not None:
+        out.append(a_sp)
+    return out
 
 
 def _live_bridge_pin(it):
@@ -1886,7 +2519,114 @@ def _live_bridge_pin(it):
     return out
 
 
+def _live_pullup(it):
+    """Hair pull-up: the attacker bends over the downed man, takes hold and hauls him to his feet."""
+    from render3d import poses as P, recovery, footwork as FW
+    import prototype as _proto
+    att, vic = it.actor, it.victim
+    u = max(0.0, min(1.0, float(getattr(it, "timer", 0.0)) / max(0.05, _proto.PULLUP_TIME)))
+    out = []
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    vface = to_3d_facing(vic.facing_angle)
+    lying = poses.sell_down(_LIVE_T, wear_of(vic), _seed_of(vic), prone=bool(getattr(it, "_pull_prone", False)))
+    rise = recovery.getup_pose(u, 0.5, seated_start=False)
+    k0 = min(1.0, u / 0.18)                               # first the grab, then the haul
+    vj = P.lerp_pose(lying, rise, k0 * k0 * (3.0 - 2.0 * k0))
+    sp = _live_item(vic.roster_id, "pull", 0.0, False, vface, vf, floor, who=vic,
+                    override={"joints": {n: list(v) for n, v in vj.items()}, "look": (0.0, 0.2), "ground": True})
+    if sp is not None:
+        out.append(sp)
+    af, afloor = _foot_world(att.x, att.y, 0.0, att.outside_ring)
+    aface = math.atan2(vf[1] - af[1], vf[0] - af[0]) if math.hypot(vf[0] - af[0], vf[1] - af[1]) > 1.0 else to_3d_facing(att.facing_angle)
+    bend = math.sin(math.pi * min(1.0, u / 0.55)) if u < 0.55 else max(0.0, 1.0 - (u - 0.55) / 0.45) * 0.0
+    low = 1.0 - u if u > 0.25 else u / 0.25                # down to him, then straightening as he comes up
+    aj = P.pose(lean=10.0 + 42.0 * low, legs=((18 + 26 * low, 30 + 40 * low), (-14 - 8 * low, 22 + 30 * low)),
+                arms=((52 + 30 * (1.0 - low), 8, 30 + 30 * (1.0 - low)), (52 + 30 * (1.0 - low), 8, 30 + 30 * (1.0 - low))),
+                stance_w=9.0, head_pitch=-18.0 * low)
+    sp = _live_item(att.roster_id, "pull", 0.0, False, aface, af, afloor, who=att,
+                    override={"joints": {n: list(v) for n, v in aj.items()}, "look": (0.0, -0.3 * low), "ground": True})
+    if sp is not None:
+        out.append(sp)
+    return out
+
+
 def _live_submission(it):
+    from render3d import grapple_library as GL
+    att, vic = it.actor, it.victim
+    name = str(getattr(it, "move_name", "")).upper()
+    if "DREAM" in name or "SLEEPER" in name or "CLUTCH" in name:
+        sub_id = "sleeper_hold"
+    elif "CRAB" in name or "WALLS" in name:
+        sub_id = "boston_crab"
+    elif "FIGURE" in name or "LEG" in name:
+        sub_id = "figure_four"
+    else:
+        sub_id = "sharpshooter"
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    vface = to_3d_facing(vic.facing_angle)
+    res = GL.evaluate_submission_pair(
+        sub_id,
+        _live_rig(att.roster_id),
+        _live_rig(vic.roster_id),
+        (vf[0], vf[1]),
+        vface,
+        floor,
+        _LIVE_T,
+        hold_elapsed=float(getattr(it, "timer", 0.0)),
+    )
+    out = []
+    for w, j, foot, face, hands, feet, gnd in (
+        (vic, res["vic_joints"], res["vic_foot"], res["vic_facing"], res["vic_hands"], res["vic_feet"], res["vic_ground"]),
+        (att, res["atk_joints"], res["atk_foot"], res["atk_facing"], res["atk_hands"], res["atk_feet"], res["atk_ground"]),
+    ):
+        sp = _live_item(w.roster_id, "sub", 0.0, False, face, foot, floor, who=w,
+                        override={"joints": j, "hands": hands, "feet": feet, "ground": gnd, "look": (0.0, -0.15)})
+        if sp is not None:
+            out.append(sp)
+    return out
+
+
+def _live_sleeper(it):
+    """Million Dollar Dream (a cobra-clutch sleeper): the victim sat on the mat, slumping as he
+    fades, an arm pawing at the hold; the attacker down on one knee behind him, one arm round his
+    neck and the other hand clamping it in, cranking back."""
+    from render3d import footwork as FW, poses as P
+    from render3d.alive import UPPER, _pitch_about
+    att, vic = it.actor, it.victim
+    t = _LIVE_T
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    face = to_3d_facing(vic.facing_angle)
+    crank = 0.5 + 0.5 * math.sin(t * 2.2)
+    fade = min(1.0, float(getattr(it, "timer", 0.0)) / 6.0)
+    # victim: sitting, legs out in front, slumping forward and sideways as he fades
+    vj = {n: list(v) for n, v in P.getup(P.GETUP_SEATED).items()}
+    _pitch_about(vj, UPPER, list(vj["pelvis"]), math.radians(-12.0 + 18.0 * fade - 6.0 * crank))
+    vj["haR"] = list(np.asarray(vj["neck"], float) + np.array((2.5, 4.0, -1.0)))    # pawing at the arm
+    vj["elR"] = list(np.asarray(vj["shR"], float) + np.array((4.0, 5.0, -6.0)))
+    vfoot = (vf[0], vf[1], floor)
+    vw = FW.to_world(vj, vfoot, face)
+    neck = np.asarray(vw["neck"], float)
+    # attacker: on one knee right behind him, facing the same way, cranking back
+    ux, uy = math.cos(face), math.sin(face)
+    pel = np.asarray(vw["pelvis"], float)
+    afoot = (pel[0] - ux * 14.0, pel[1] - uy * 14.0, floor)
+    aj = {n: list(v) for n, v in P.pose(lean=14 - 8 * crank, legs=((84, 92), (6, 100)),
+                                         arms=((60, 40, 30), (60, 40, 30)), stance_w=6.0, ground=True).items()}
+    Rt = FW._rot(face).T
+    fa = np.asarray(afoot, float)
+    throat = neck + np.array((ux, uy, 0.0)) * 3.0 + np.array((0.0, 0.0, -0.5))
+    hands = {"R": Rt @ (throat - fa) + np.array((-2.0, 0.0, 0.0)),                      # arm round the neck
+             "L": Rt @ (neck + np.array((0.0, 0.0, 3.0)) - fa) + np.array((1.5, -2.0, 0.0))}  # clamping it in
+    out = []
+    for w, joints, foot, extra in ((vic, vj, vfoot, {}), (att, aj, afoot, {"hands": hands})):
+        sp = _live_item(w.roster_id, "sub", 0.0, False, face, foot, floor, who=w,
+                        override=dict({"joints": joints, "look": (0.0, -0.1)}, **extra))
+        if sp is not None:
+            out.append(sp)
+    return out
+
+
+def _live_sharpshooter(it):
     """Sharpshooter: the victim face down, legs crossed and bent up over his own back; the attacker
     stands over him facing his feet, his legs locked round the victim's, sitting back and pulling.
     A struggle sways the hold."""
@@ -1936,10 +2676,8 @@ LOCKUP_GAP_IN = 25.0          # pelvis to pelvis in the collar-and-elbow tie
 
 
 def _live_lockup(it, parts):
-    """Collar-and-elbow tie-up built from BOTH live bodies: they lean in with a staggered stance,
-    heads together on the shoulder, each with a hand behind the other's neck and one on his elbow;
-    the pair shoves back and forth (the pusher leaning harder) and slowly circles."""
-    from render3d import alive, footwork as FW
+    """Collar-and-elbow tie-up built from BOTH live bodies with real surface-socket IK & elbow poles."""
+    from render3d import grapple_library as GL
     w1, w2 = parts
     t = _LIVE_T
     f1, floor1 = _foot_world(w1.x, w1.y, w1.z, w1.outside_ring)
@@ -1948,39 +2686,45 @@ def _live_lockup(it, parts):
     dx, dy = f2[0] - f1[0], f2[1] - f1[1]
     ang = math.atan2(dy, dx) if math.hypot(dx, dy) > 1e-3 else to_3d_facing(w1.facing_angle)
     seed = (id(it) % 97) * 0.13
-    ang += math.radians(7.0) * math.sin(2.0 * math.pi * 0.17 * t + seed)          # slow circling
+    ang += math.radians(7.0) * math.sin(2.0 * math.pi * 0.17 * t + seed)
     push = 0.6 * math.sin(2.0 * math.pi * 0.5 * t + seed) + 0.4 * math.sin(2.0 * math.pi * 0.9 * t + 1.3)
-    ux, uy = math.cos(ang), math.sin(ang)
-    shift = 2.5 * push
-    bodies = []
-    for w, sign, floor in ((w1, -1.0, floor1), (w2, 1.0, floor2)):
-        rig = _live_rig(w.roster_id)
-        role = -sign                                   # w1 pushes when push > 0
-        foot = (mx + ux * (sign * LOCKUP_GAP_IN * 0.5 + shift), my + uy * (sign * LOCKUP_GAP_IN * 0.5 + shift), floor)
-        facing = ang if sign < 0 else ang + math.pi
-        base, bfeet = FW._base_feet(rig)
-        j = {k: list(v) for k, v in base.items()}
-        lean = math.radians(17.0 + 7.0 * push * role)
-        alive._pitch_about(j, alive.UPPER, j["pelvis"], lean)
-        for n in ("head", "neck"):
-            j[n][0] -= 2.5                             # head over to his left: cheek to cheek
-        for n in ("pelvis", "belly", "hipL", "hipR"):
-            j[n][1] -= 1.5 + 1.0 * push * role         # hips back, driving from the legs
-        feet = {"L": (bfeet["L"][0] + (-1.5, 5.0, 0.0), bfeet["L"][1] + (-1.5, 5.0, 0.0)),
-                "R": (bfeet["R"][0] + (1.5, -5.0, 0.0), bfeet["R"][1] + (1.5, -5.0, 0.0))}
-        bodies.append((w, rig, j, feet, foot, facing, floor))
-    worlds = [FW.to_world(b[2], b[4], b[5]) for b in bodies]
+    mash = getattr(it, "proto_mash", None)
+    if mash is not None and getattr(it, "phase", "") == "tie":
+        # the struggle shows who is winning the mash: he drives forward and leans in, the other is
+        # bent back and gives ground, with a quick jostle on top
+        lead = float(mash) if w1 is getattr(it, "p1", w1) else -float(mash)
+        prev_l, prev_t = getattr(it, "_lock_lead", (lead, t))
+        lead = prev_l + (lead - prev_l) * min(1.0, max(0.0, t - prev_t) / 0.09)
+        it._lock_lead = (lead, t)
+        push = 1.7 * lead + 0.30 * math.sin(2.0 * math.pi * 3.1 * t + seed) + 0.25 * push
+    hold = getattr(it, "proto_hold", None)
+    if hold is not None and getattr(it, "phase", "") == "tie" and hold.get("holder") in (w1, w2):
+        # chain wrestling (C5): the hold's own two-man pose. The victim stays where the pair stands;
+        # he faces the way he faced in the tie-up (toward the holder), the holder takes his place
+        holder, victim = hold["holder"], hold["victim"]
+        v_foot = f1 if victim is w1 else f2
+        h_foot = f2 if victim is w1 else f1
+        v_face = math.atan2(h_foot[1] - v_foot[1], h_foot[0] - v_foot[0])
+        if hold.get("_face") is None or hold.get("_face_name") != hold["name"]:
+            hold["_face"], hold["_face_name"] = v_face, hold["name"]      # fixed per hold: no spinning
+            hold["_anchor"] = (mx, my)
+        res_h = GL.evaluate_hold_pair(hold["name"], _live_rig(holder.roster_id), _live_rig(victim.roster_id),
+                                      hold["_anchor"], hold["_face"], floor1, t, ctrl=float(hold.get("ctrl", 0.0)))
+        res = {"p1": res_h["holder"] if holder is w1 else res_h["victim"],
+               "p2": res_h["victim"] if holder is w1 else res_h["holder"]}
+    else:
+        res = GL.evaluate_lockup_pair(_live_rig(w1.roster_id), _live_rig(w2.roster_id),
+                                      (mx, my), ang, floor1, t, push=push)
     out = []
-    for i, (w, rig, j, feet, foot, facing, floor) in enumerate(bodies):
-        ow, (_, _, _, _, ofoot, ofacing, _) = worlds[1 - i], bodies[1 - i]
-        back = np.array((-math.cos(ofacing), -math.sin(ofacing), 0.0))
-        neck = np.asarray(ow["neck"], float) + back * 2.5 + np.array((0.0, 0.0, 1.0))
-        elbow = np.asarray(ow["elL"], float)
-        R = FW._rot(facing).T
-        fo = np.asarray(foot, float)
-        hands = {"L": R @ (neck - fo), "R": R @ (elbow - fo)}
-        sp = _live_item(w.roster_id, "tie", 0.0, True, facing, foot, floor, who=w,
-                        override={"joints": j, "feet": feet, "hands": hands, "look": (math.radians(24.0), -0.12)})
+    lp = getattr(it, "_lockup_pose", None)
+    if lp is None:
+        lp = it._lockup_pose = {}
+    for w, key, fl in ((w1, "p1", floor1), (w2, "p2", floor2)):
+        d = res[key]
+        lp[id(w)] = (tuple(float(v) for v in d["foot"]), float(d["facing"]))
+        sp = _live_item(w.roster_id, "tie", 0.0, True, d["facing"], d["foot"], fl, who=w,
+                        override={"joints": d["joints"], "feet": d["feet"], "hands": d["hands"],
+                                  "ground": True, "look": d["look"]})
         if sp is not None:
             out.append(sp)
     return out
@@ -1992,28 +2736,75 @@ def rig_pair_sprites(it, cam: Camera):
     if not parts or not all(has_rig(p) for p in parts):
         return None
     out = []
+    if (it.kind == "grapple" and it.phase == "throw" and str(it.move_name) in ("STINGER SPLASH", "CORNER 10-PUNCH")
+            and it.winner is not None and it.loser is not None
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.winner, it.loser))):
+        return _live_corner(it)
     if (it.kind == "grapple" and it.phase == "throw" and str(it.move_name) == "IRISH WHIP"
             and it.winner is not None and it.loser is not None
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.winner, it.loser))):
         return _live_whip(it)
     if it.kind == "grapple" and it.phase == "throw" and it.winner is not None and it.loser is not None:
-        from render3d import choreo
+        from render3d import choreo, grapple_library as GL
         from render3d.renderer import Look
         import re
         slug = "mv-" + re.sub(r"[^a-z0-9]+", "-", str(it.move_name).lower()).strip("-")
         keys = choreo.keys_for(it.move_name)
         rs = _clip_names(it.winner.roster_id)
         live_ok = it.winner.roster_id in LIVE_LEGENDS and it.loser.roster_id in LIVE_LEGENDS
-        if keys and rs is not None and (f"{slug}-atk" in rs or live_ok):
+        gid_direct = GL.match_grapple_id(str(it.move_name)) if live_ok else None
+        if (gid_direct is not None) or (keys and rs is not None and (f"{slug}-atk" in rs or live_ok)):
             prog = max(0.0, move_progress(it))
-            end = keys[-1].p
-            a, v = choreo.actors(it.move_name, min(prog, end), _xf(it.winner), _xf(it.loser), Look(), Look())
-            u = min(1.0, prog / end)
-            live_pair = it.winner.roster_id in LIVE_LEGENDS and it.loser.roster_id in LIVE_LEGENDS
+            live_pair = live_ok
             last_p = _MOVE_P.get(id(it), 0.0)
             _MOVE_P[id(it)] = prog
             if last_p < 1.0 <= prog:
                 camera_kick(_move_kick(str(it.move_name)))
+            if live_pair:
+                gid = gid_direct
+                if gid is not None:
+                    gdef = GL.get_grapple(gid)
+                    floor_a = 0.0 if it.winner.outside_ring else RS.MAT_H
+                    floor_v = 0.0 if it.loser.outside_ring else RS.MAT_H
+                    res = GL.evaluate_grapple_pair(
+                        gdef, min(prog, gdef.end_p),
+                        _live_rig(it.winner.roster_id), _live_rig(it.loser.roster_id),
+                        _throw_origin_xf(it), floor_a, t_clock=_LIVE_T,
+                    )
+                    if last_p < 1.0 <= prog:
+                        try:
+                            from render3d import impact_vfx as _VFX
+                            vf = res["vic_foot"]
+                            _VFX.global_vfx().spawn_slam_dust((vf[0], vf[1], floor_v), heavy=gdef.heavy)
+                        except Exception:
+                            pass
+                    u = min(1.0, prog / max(1e-4, gdef.end_p))
+                    lp_map = getattr(it, "_lockup_pose", None)
+                    entry_w = max(0.0, min(1.0, prog / 0.16)) if lp_map else 1.0
+                    entry_k = entry_w * entry_w * (3.0 - 2.0 * entry_w)
+                    for w, role, j, ft, face, h_ik, f_ik, gnd, fl in (
+                        (it.winner, "atk", res["atk_joints"], res["atk_foot"], res["atk_facing"],
+                         res["atk_hands"], res["atk_feet"], res["atk_ground"], floor_a),
+                        (it.loser, "vic", res["vic_joints"], res["vic_foot"], res["vic_facing"],
+                         res["vic_hands"], res["vic_feet"], res["vic_ground"], floor_v),
+                    ):
+                        if entry_k < 1.0 and lp_map and id(w) in lp_map:
+                            ft0, fa0 = lp_map[id(w)]
+                            ft = (
+                                ft0[0] + (ft[0] - ft0[0]) * entry_k,
+                                ft0[1] + (ft[1] - ft0[1]) * entry_k,
+                                ft0[2] + (ft[2] - ft0[2]) * entry_k,
+                            )
+                            df = (face - fa0 + math.pi) % (2.0 * math.pi) - math.pi
+                            face = fa0 + df * entry_k
+                        sp = _live_item(w.roster_id, f"{slug}-{role}", u, False, face, ft, fl, who=w,
+                                        override={"joints": j, "hands": h_ik, "feet": f_ik, "ground": gnd})
+                        if sp is not None:
+                            out.append(sp)
+                    return out
+            end = keys[-1].p
+            a, v = choreo.actors(it.move_name, min(prog, end), _throw_origin_xf(it), _xf(it.loser), Look(), Look())
+            u = min(1.0, prog / end)
             for w, act, role in ((it.winner, a, "atk"), (it.loser, v, "vic")):
                 floor = 0.0 if w.outside_ring else RS.MAT_H
                 if live_pair:
@@ -2030,12 +2821,17 @@ def rig_pair_sprites(it, cam: Camera):
     if (it.kind == "grapple" and it.phase in ("approach", "mash", "tie", "choose") and len(parts) == 2
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in parts)):
         return _live_lockup(it, parts)
+    if (it.kind == "pullup" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
+        return _live_pullup(it)
     if (it.kind == "submission" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
         return _live_submission(it)
-    if (it.kind == "pin" and getattr(getattr(it, "actor", None), "proto_bridge_pin", False)
-            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in parts)):
-        return _live_bridge_pin(it)
+    if (it.kind == "pin" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
+            and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
+        if getattr(it.actor, "proto_bridge_pin", False):
+            return _live_bridge_pin(it)
+        return _live_pin(it)
     for w in parts:
         if it.kind == "pin":
             clip = "cover" if w is getattr(it, "actor", None) else "down"

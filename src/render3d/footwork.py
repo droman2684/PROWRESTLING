@@ -27,8 +27,8 @@ import numpy as np
 
 FADE_DEFAULT = 0.14
 FADE = {"punch": 0.05, "kick": 0.05, "hit": 0.05, "body_hit": 0.05, "fall": 0.07, "getup": 0.1}
-TURN_TAU = 0.075                 # seconds: facing spring time constant
-SIDESTEP_IN = 22.0               # body travel per full side-step cycle (both feet)
+TURN_TAU = 0.065                 # seconds: snappy facing spring
+SIDESTEP_IN = 34.0               # body travel per full side-step cycle (calm circling glide)
 STEP_DUR = 0.17                  # seconds for a catch-up step
 STEP_LIFT = 2.2                  # inches
 STEP_TRIGGER_IN = 4.0            # a planted foot this far from where the pose wants it -> step
@@ -57,6 +57,78 @@ class State:
         self.fade_dur = 0.0
         self.planted = {}                # side -> (ankle world, toe world)
         self.step = None                 # (side, from ankle, from toe, t0)
+
+
+_JOINT_EDGES = (
+    ("pelvis", "belly"), ("belly", "chest"), ("chest", "neck"), ("neck", "head"),
+    ("chest", "shL"), ("shL", "elL"), ("elL", "haL"),
+    ("chest", "shR"), ("shR", "elR"), ("elR", "haR"),
+    ("pelvis", "hipL"), ("hipL", "knL"), ("knL", "anL"), ("anL", "toL"),
+    ("pelvis", "hipR"), ("hipR", "knR"), ("knR", "anR"), ("anR", "toR"),
+)
+
+
+def _slerp_dir(u0: np.ndarray, u1: np.ndarray, w: float, fallback_axis: np.ndarray) -> np.ndarray:
+    """Spherical linear interpolation between two unit 3D direction vectors."""
+    d = max(-1.0, min(1.0, float(np.dot(u0, u1))))
+    if d > 0.9995:
+        v = u0 * (1.0 - w) + u1 * w
+        n = float(np.linalg.norm(v))
+        return v / n if n > 1e-9 else u1
+    if d < -0.999:
+        ax = fallback_axis - u0 * float(np.dot(fallback_axis, u0))
+        an = float(np.linalg.norm(ax))
+        if an < 1e-6:
+            ax = np.cross(u0, np.array((0.0, 0.0, 1.0)) if abs(u0[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
+            an = float(np.linalg.norm(ax))
+        ax = ax / max(an, 1e-9)
+        th = math.pi * w
+        return u0 * math.cos(th) + np.cross(ax, u0) * math.sin(th)
+    th = math.acos(d)
+    s = math.sin(th)
+    return (math.sin((1.0 - w) * th) * u0 + math.sin(w * th) * u1) / s
+
+
+def blend_pose_hierarchy(p0: dict, p1: dict, w: float, subset: set | None = None, as_array: bool = False) -> dict:
+    """Segment-length-preserving hierarchical blend between two 19-joint poses.
+
+    Blends pelvis linearly and spherically interpolates every child bone vector (parent -> child)
+    while interpolating segment length, preventing forearm/shin length collapse and 180-deg whips.
+    """
+    w = max(0.0, min(1.0, float(w)))
+    if w <= 1e-6:
+        return {k: (np.asarray(v, float).copy() if as_array else list(v)) for k, v in p0.items()}
+    if w >= 1.0 - 1e-6 and subset is None:
+        return {k: (np.asarray(v, float).copy() if as_array else list(v)) for k, v in p1.items()}
+    out: dict = {}
+    if "pelvis" in p0 and "pelvis" in p1:
+        a0, a1 = np.asarray(p0["pelvis"], float), np.asarray(p1["pelvis"], float)
+        out["pelvis"] = a0 + (a1 - a0) * (w if (subset is None or "pelvis" in subset) else 0.0)
+    for par, ch in _JOINT_EDGES:
+        if par not in p0 or ch not in p0 or par not in p1 or ch not in p1:
+            continue
+        if par not in out:
+            out[par] = np.asarray(p0[par], float).copy()
+        v0 = np.asarray(p0[ch], float) - np.asarray(p0[par], float)
+        if subset is not None and ch not in subset:
+            out[ch] = out[par] + v0
+            continue
+        v1 = np.asarray(p1[ch], float) - np.asarray(p1[par], float)
+        l0, l1 = float(np.linalg.norm(v0)), float(np.linalg.norm(v1))
+        if l0 < 1e-6 or l1 < 1e-6:
+            out[ch] = out[par] + v0 * (1.0 - w) + v1 * w
+            continue
+        u0, u1 = v0 / l0, v1 / l1
+        fb = np.array((1.0 if ch.endswith("R") else -1.0, 0.2, 0.0))
+        u = _slerp_dir(u0, u1, w, fb)
+        out[ch] = out[par] + u * (l0 + (l1 - l0) * w)
+    for k in p1:
+        if k not in out and k in p0:
+            a0, a1 = np.asarray(p0[k], float), np.asarray(p1[k], float)
+            out[k] = a0 + (a1 - a0) * (w if (subset is None or k in subset) else 0.0)
+    if as_array:
+        return out
+    return {k: [float(v[0]), float(v[1]), float(v[2])] for k, v in out.items()}
 
 
 # ---- frames ------------------------------------------------------------------------------------------
@@ -100,25 +172,21 @@ def track_velocity(st: State, foot, dt: float) -> None:
     st.last_foot = f
 
 
-WALK_SPEED_IN = 47.0             # sim_style.SIM3D_WALK_SPEED in inches / second
+WALK_SPEED_IN = 54.5             # sim_style.SIM3D_WALK_SPEED in inches / second (150 px/s)
 LEG_JOINTS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
 GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
 
 
-RUN_FROM_IN, RUN_FULL_IN = 62.0, 88.0     # inches / second: walk -> run blend
+RUN_FROM_IN, RUN_FULL_IN = 86.0, 128.0   # inches / second: walk -> run blend
 
 
 def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, guard: float = 0.0,
-               wear: float = 0.0, run_cycle_in: float = 0.0):
-    """(mode, joints, feet) while walking: forward walk, backpedal or side-step, distance driven.
+               wear: float = 0.0, run_cycle_in: float = 0.0, running: bool = False):
+    """(mode, joints, feet) while walking: forward walk, backpedal or circling side-step, distance driven.
 
-    The walk is the motion-capture cycle sampled continuously (not key frames), with:
-      stride by speed   slow steps are short steps (blended toward the stance), cadence follows
-      guard             near the opponent the hands stay up in the fighting stance (stalking him)
-                        instead of swinging like a stroll
-      hurt              worn down: the motion-capture hurt walk, heavier the more worn
-      lean              tips into a speed-up, sits back into a stop
-    feet: model foot targets (side-step, foot-locked walk)."""
+    Every cycle advances at true travel distance / cycle_in so feet never skate, while arm swing
+    and upper-body weight remain alive across forward walking, backpedaling, and lateral circling.
+    """
     from render3d import poses as P
     from render3d.alive import UPPER, _pitch_about
     a = -(facing - math.pi / 2.0)
@@ -127,69 +195,183 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     lat, fwd = c * vx - s_ * vy, s_ * vx + c * vy           # figure frame: x right, y forward
     st.s_fwd += fwd * dt
     st.s_lat += lat * dt
-    if abs(lat) > 1.25 * abs(fwd) and abs(lat) > MOVE_EPS:
-        joints, feet = sidestep(rig, (st.s_lat / SIDESTEP_IN) % 1.0)
+    if not running and abs(lat) > 1.20 * abs(fwd) and abs(lat) > MOVE_EPS:
+        _seed_start(st)
+        ph_s = (st.s_lat / SIDESTEP_IN) % 1.0
+        joints, feet = sidestep(rig, ph_s, guard=guard, t=st.t, dir_sign=(1.0 if lat >= 0.0 else -1.0))
+        # the planted foot is pinned to the mat: circling turns the body and adds forward drift, which
+        # the figure-space shuffle alone let slide under him
+        feet = lock_feet(st, rig, joints, facing, mf=feet,
+                         contact={"R": ph_s >= 0.5, "L": (ph_s + 0.5) % 1.0 >= 0.5})
         return "sidestep", joints, feet
     speed = math.hypot(vx, vy)
     from render3d import style
-    # stride: a shorter-striding wrestler takes smaller, quicker steps at the same speed (step length
-    # and cycle length scale together, so the planted foot still doesn't skate)
-    amp = max(0.45, min(1.05, speed / WALK_SPEED_IN))
+    import sim_style as _SS
+    # Calibrate reference walk speed to active feel profile (CLASSIC 74.5 in/s vs METHODICAL 54.5 in/s)
+    # so walking in CLASSIC doesn't peg stride at max cap and buzz-step!
+    ref_walk_spd = max(WALK_SPEED_IN, float(_SS.SIM3D_WALK_SPEED) / float(_SS.PX_PER_IN))
+    amp = max(0.32, min(1.08, speed / ref_walk_spd)) if speed < ref_walk_spd * 0.55 else max(0.85, min(1.08, speed / ref_walk_spd))
     stride = style.get(rig.legend, "stride") if run_cycle_in is not None else 1.0
     run_k = max(0.0, min(1.0, (speed - RUN_FROM_IN) / (RUN_FULL_IN - RUN_FROM_IN)))
+    # Calibrate run cycle to actual clip stride & sprinting speed (~86 in on 74 in wrestler), scaled by rig height
+    base_run_cyc = float(run_cycle_in or 72.0)
+    eff_run_cyc = max(80.0, min(102.0, base_run_cyc * 1.20 * (rig.height / 74.0)))
+    if running:
+        # Ramp run blend smoothly with actual speed (never snap to full sprint while stationary/blocked!)
+        run_k = max(run_k, max(0.0, min(1.0, (speed - 22.0) / 68.0)))
+        guard = guard * (1.0 - run_k)
     walk_cyc = walk_cycle_in * amp * stride
-    cyc = walk_cyc + (run_cycle_in - walk_cyc) * run_k if run_cycle_in else walk_cyc
-    ph = st.__dict__.get("walk_ph", 0.0) + fwd * dt / cyc
+    cyc = walk_cyc + (eff_run_cyc - walk_cyc) * run_k if run_cycle_in else walk_cyc
+    # Advance phase strictly from actual travel speed (zero forced treadmill cycling when blocked!)
+    if running:
+        step_fwd = max(0.0, fwd) if fwd > 2.0 else (min(speed, 18.0) if speed > 6.0 else 0.0)
+    else:
+        step_fwd = fwd
+    if _seed_start(st):
+        # setting off: pick up the cycle where its feet best match where his feet are, front foot down
+        lfw = st.__dict__.get("last_feet_world")
+        if lfw is not None:
+            fwd_axis = _rot(facing)[:, 1]
+            d = float((np.asarray(lfw["L"][0], float) - np.asarray(lfw["R"][0], float)) @ fwd_axis)
+            best = min(_gait_table(rig), key=lambda r: abs(r[1] - d) + (0.0 if ((r[2] <= r[3] + 0.5) if d >= 0.0 else (r[3] <= r[2] + 0.5)) else 6.0))
+            st.walk_ph = best[0]
+    ph = st.__dict__.get("walk_ph", 0.0) + step_fwd * dt / max(24.0, cyc)
     st.walk_ph = ph
     u = ph % 1.0
-    walkj = P.walk(u)
-    if wear > 0.45:
+    is_back = (not running) and (fwd < -MOVE_EPS)
+    walk_spd = amp * (0.78 if is_back else 1.0)
+    walkj = P.walk(u, speed=walk_spd)
+    if wear > 0.45 and not running:
         walkj = P.hurt_walk(u, (wear - 0.45) / 0.55, st.t)
     base = _base_feet(rig)[0]
-    j = {n: [base[n][i] + (walkj[n][i] - base[n][i]) * amp for i in range(3)] for n in walkj}
+    j = {n: list(walkj[n]) for n in walkj}
     if run_k > 0.0:
-        # running: the motion-capture run (arms pumping) takes over with speed
+        # running: full counter-phase pumping arms take over cleanly via segment-length-preserving blend
         runj = P.run(u)
-        j = {n: [j[n][i] + (runj[n][i] - j[n][i]) * run_k for i in range(3)] for n in j}
-        guard = guard * (1.0 - run_k)
-    if guard > 0.0:
-        # hands up: arms (relative to the chest) and head held as in the fighting stance
-        ch_w, ch_b = j["chest"], base["chest"]
-        g = 0.8 * guard
-        for n in GUARD_JOINTS:
-            want = [ch_w[i] + (base[n][i] - ch_b[i]) for i in range(3)]
-            j[n] = [j[n][i] + (want[i] - j[n][i]) * g for i in range(3)]
-    # lean with the change of speed
+        j = blend_pose_hierarchy(j, runj, run_k)
+        guard = guard * ((1.0 - run_k) ** 2)
+    if is_back:
+        # Athletic backpedal: keep eyes on opponent, athletic knee bend, true backpedal foot pitch
+        # (reach back softly onto the ball, plant flat on weight transfer — never reversed heel-strike)
+        py_bp = j["pelvis"][1]
+        fl_bp = min(j["anL"][2], j["anR"][2])
+        for side in ("L", "R"):
+            an = j["an" + side]
+            rel_y = an[1] - py_bp
+            lift = max(0.0, an[2] - fl_bp)
+            if rel_y < -3.5 and lift > 0.6:
+                pitch = -18.5
+            elif rel_y > 4.5 and lift > 0.8:
+                pitch = -11.0
+            else:
+                pitch = -14.0
+            P._set_fig_foot_pitch(j, side, pitch, toe_out_deg=8.5)
+        for kn_k in ("knL", "knR"):
+            j[kn_k][1] += 1.0
+            j[kn_k][2] -= 0.5
+        for hip_k in ("pelvis", "belly", "chest", "neck", "head", "shL", "shR"):
+            j[hip_k][2] -= 0.6
+        g_back = 0.58 if guard <= 0.1 else max(0.58, min(0.72, 0.62 * guard))
+        j = blend_pose_hierarchy(j, base, g_back, subset=set(GUARD_JOINTS))
+        # Subtle counter-balance shoulder/elbow sway synced to backpedal steps (length-preserving!)
+        s_leg = max(-1.0, min(1.0, (j["anL"][1] - j["anR"][1]) / 24.0))
+        for side, drv in (("L", -s_leg), ("R", s_leg)):
+            sh, el, ha = j["sh" + side], j["el" + side], j["ha" + side]
+            l1 = math.dist(sh, el) or 1.0
+            l2 = math.dist(el, ha) or 1.0
+            el_n = [el[0], el[1] + 1.2 * drv, el[2]]
+            d1 = math.dist(sh, el_n) or 1.0
+            el_n = [sh[i] + (el_n[i] - sh[i]) * l1 / d1 for i in range(3)]
+            ha_n = [ha[0], ha[1] + 1.6 * drv, ha[2] + 0.7 * drv]
+            d2 = math.dist(el_n, ha_n) or 1.0
+            j["el" + side] = el_n
+            j["ha" + side] = [el_n[i] + (ha_n[i] - el_n[i]) * l2 / d2 for i in range(3)]
+    elif guard > 0.0:
+        # Pro-wrestling stalking posture (WWF Attitude style): blend arms into ready stance hierarchically
+        # AND add subtle athletic crouch + forward fighting carriage so wrestlers don't pop bolt-upright
+        # into a casual stroll the moment they take a step!
+        g = 0.44 * guard
+        j = blend_pose_hierarchy(j, base, g, subset=set(GUARD_JOINTS))
+        crouch_k = guard * (1.0 - run_k)
+        if crouch_k > 0.02:
+            for n in ("pelvis", "belly", "hipL", "hipR", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+                j[n][2] -= 1.05 * crouch_k
+            for kn_k in ("knL", "knR"):
+                j[kn_k][1] += 0.95 * crouch_k
+                j[kn_k][2] -= 0.45 * crouch_k
+    # lean with the change of speed (+ athletic wrestling lean when stalking close)
     prev = st.__dict__.get("prev_fwd", fwd)
     acc = (fwd - prev) / max(1e-3, dt) if dt > 0 else 0.0
     st.prev_fwd = fwd
     sm = st.__dict__.get("acc_s", 0.0)
     sm += (acc - sm) * min(1.0, dt / 0.12)
     st.acc_s = sm
-    lean = max(-10.0, min(12.0, sm * 0.05)) + 9.0 * run_k        # runners lean into it
+    stalk_lean = 3.5 * guard * (1.0 - run_k) if (not is_back and guard > 0.0) else 0.0
+    lean = max(-10.0, min(12.0, sm * 0.05)) + 9.0 * run_k + stalk_lean + (-4.0 if is_back else 0.0)
     if abs(lean) > 0.2:
         _pitch_about(j, UPPER, j["pelvis"], math.radians(lean))
-    mode = "backpedal" if fwd < -MOVE_EPS else ("run" if run_k > 0.5 else "walk")
+    mode = "backpedal" if is_back else ("run" if run_k > 0.5 else "walk")
     from render3d import style
+    stride_lock = (amp * stride) + (1.0 - amp * stride) * run_k
+    # Widen step base subtly when stalking/squared up so feet feel planted & athletic, not on a tightrope
+    base_w = style.get(rig.legend, "walk_w")
+    eff_w = (base_w + 0.042 * guard * (1.0 - run_k)) * rig.height * (1.0 - 0.3 * run_k)
     return mode, j, lock_feet(st, rig, j, facing, "run" if run_k > 0.5 else "walk",
-                              style.get(rig.legend, "walk_w") * rig.height * (1.0 - 0.3 * run_k),
-                              stride + (1.0 - stride) * run_k)
+                              eff_w,
+                              stride_lock)
 
 
-CONTACT_IN = 1.0                 # a walk-cycle foot within this of the lower foot is on the ground
+LOCO_MODES = ("walk", "backpedal", "run", "sidestep")
+
+
+def _seed_start(st) -> bool:
+    """True on the first frame of moving off from a standing pose: the feet on the mat are then
+    pinned where they actually are, not where the gait cycle would have put them (that difference,
+    up to 20 in, was cross-faded in as a slide of the planted foot)."""
+    if st.mode in LOCO_MODES:
+        return False
+    if st.__dict__.get("seed_t") == st.t:
+        return True
+    st.seed_t = st.t
+    st.__dict__.pop("locks", None)
+    st.__dict__.pop("release", None)
+    st.lock_seed = True
+    return True
+
+
+def _gait_table(rig):
+    tab = rig.__dict__.get("_gait_tab")
+    if tab is None:
+        from render3d import poses as P
+        tab = []
+        for i in range(32):
+            mf = rig.model_feet(P.walk(i / 32.0))
+            tab.append((i / 32.0, float(mf["L"][0][1] - mf["R"][0][1]), float(mf["L"][0][2]), float(mf["R"][0][2])))
+        rig.__dict__["_gait_tab"] = tab
+    return tab
+
+
+CONTACT_IN = 0.85                # a walk-cycle foot within this of the lower foot is on the ground
 AIRBORNE_IN = 1.4                # the lower foot this far above the gait's floor: both feet are off the mat
-RELEASE_DUR = 0.07
+RELEASE_DUR = 0.08
+LOCK_TURN_RELEASE_RAD = math.radians(40.0)
 
 
 def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", width: float | None = None,
-              stride: float = 1.0):
+              stride: float = 1.0, mf: dict | None = None, contact: dict | None = None):
     """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
-    absorbs the cycle's uneven sweep); when it lifts it eases back onto the cycle's path."""
+    absorbs the cycle's uneven sweep); when it lifts, turns sharply, or nears model leg reach it
+    eases cleanly back onto the cycle's path without dragging."""
     foot = st.last_foot
     t = st.t
     R, f = _rot(facing), np.asarray(foot, float)
     Rt = R.T
-    mf = rig.model_feet(joints)
+    given = contact
+    if mf is None:
+        mf = rig.model_feet(joints)
+    else:
+        mf = {s_: (np.asarray(v[0], float), np.asarray(v[1], float)) for s_, v in mf.items()}
+    seed = st.__dict__.pop("lock_seed", False) and st.__dict__.get("last_feet_world")
     if width is not None:
         mf = set_width(mf, width)                 # each foot under its own hip, not on a tightrope
     if abs(stride - 1.0) > 1e-3:
@@ -202,16 +384,42 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
     # a run has moments with both feet in the air: then nothing is planted
     zmin = min(mf["L"][0][2], mf["R"][0][2])
     floor_z = getattr(rig, "gait_floor", {}).get(gait, zmin)
-    airborne = zmin > floor_z + AIRBORNE_IN
+    airborne = zmin > floor_z + AIRBORNE_IN and given is None
     locks = st.__dict__.setdefault("locks", {})
+    lock_meta = st.__dict__.setdefault("lock_meta", {})
     rel = st.__dict__.setdefault("release", {})
+    # Clear stale locks smoothly when locomotion gait switches (e.g. backpedal <-> sidestep <-> walk)
+    lock_tag = f"{gait}:{'given' if given is not None else 'auto'}"
+    if st.__dict__.get("lock_tag") != lock_tag:
+        st.lock_tag = lock_tag
+        for s_ in list(locks):
+            rel[s_] = (locks.pop(s_), t)
+            lock_meta.pop(s_, None)
+    # Model-scaled horizontal reach budget so short-legged rigs (e.g. owen) release cleanly right before IK saturates
+    leg_info = getattr(rig, "_legs", None)
+    arm_sc = getattr(rig, "_arm_scale", 1.0)
+    max_hip_xy = (0.64 * (leg_info["L"]["l1"] + leg_info["L"]["l2"]) * arm_sc) if leg_info else (0.28 * rig.height)
+    max_cycle_err = 0.25 * rig.height
+    pelvis_w = R @ (np.asarray(joints["pelvis"], float) * getattr(rig, "_hip_s", 1.0)) + f
     feet = {}
     for s_ in ("L", "R"):
         wa, wt = R @ mf[s_][0] + f, R @ mf[s_][1] + f
-        contact = (mf[s_][0][2] <= zmin + CONTACT_IN) and not airborne
-        if contact:
+        in_contact = ((mf[s_][0][2] <= zmin + CONTACT_IN) and not airborne) if given is None else bool(given[s_])
+        if in_contact and s_ in locks:
+            la, _lt = locks[s_]
+            hip_dist = float(np.linalg.norm(la[:2] - pelvis_w[:2]))
+            cyc_err = float(np.linalg.norm(la[:2] - wa[:2]))
+            turn_err = abs(_wrap(facing - lock_meta.get(s_, facing)))
+            if hip_dist > max_hip_xy or cyc_err > max_cycle_err or turn_err > LOCK_TURN_RELEASE_RAD:
+                in_contact = False
+        if in_contact:
             if s_ not in locks:
                 locks[s_] = (wa.copy(), wt.copy())
+                lock_meta[s_] = facing
+                if seed:
+                    sa, sto = np.asarray(seed[s_][0], float), np.asarray(seed[s_][1], float)
+                    if float(np.linalg.norm(sa[:2] - wa[:2])) < 14.0:
+                        locks[s_] = (np.array((sa[0], sa[1], wa[2])), np.array((sto[0], sto[1], wt[2])))
                 rel.pop(s_, None)
             la, lt = locks[s_]
             # keep the cycle's height (heel-toe roll), pin the ground position
@@ -220,6 +428,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
         else:
             if s_ in locks:
                 rel[s_] = (locks.pop(s_), t)
+                lock_meta.pop(s_, None)
             an, to = wa, wt
             if s_ in rel:
                 (la, lt), t0 = rel[s_]
@@ -271,28 +480,55 @@ def _base_feet(rig):
     return bf
 
 
-def sidestep(rig, ph: float):
-    """Side-step shuffle built from the stance: the body glides along x at a steady speed; each of
-    the MODEL's feet is planted half the cycle (sliding back relative to the body at exactly the
-    body's speed) and swings, lifted, the other half. Returns (joints, feet targets)."""
+def sidestep(rig, ph: float, guard: float = 0.0, t: float = 0.0, dir_sign: float = 1.0):
+    """Crouched athletic pro-wrestling circling shuffle: lead foot steps out cleanly, trail foot
+    closes without crossing, torso stays coiled and squared toward the opponent while hands &
+    shoulders actively bob and sway ready to lock up or strike."""
     base, bfeet = _base_feet(rig)
-    q = SIDESTEP_IN / 4.0
+    q = min(6.5, SIDESTEP_IN / 4.0)
     feet = {}
     for side, off in (("R", 0.0), ("L", 0.5)):
         p = (ph + off) % 1.0
-        if p < 0.5:                                         # swing: -q -> +q, lifted
+        if p < 0.5:                                         # swing: -q -> +q, lifted cleanly
             sw = p / 0.5
             sm = sw * sw * (3.0 - 2.0 * sw)
             dx, dz = -q + 2.0 * q * sm, STEP_LIFT * math.sin(math.pi * sw)
-        else:                                               # planted: +q -> -q with the body
+        else:                                               # planted: +q -> -q with the body, sole flat
             pl = (p - 0.5) / 0.5
             dx, dz = q - 2.0 * q * pl, 0.0
         an, to = bfeet[side]
         feet[side] = (an + (dx, 0.0, dz), to + (dx, 0.0, dz))
     j = {k: list(v) for k, v in base.items()}
-    bob = 0.6 * abs(math.sin(2.0 * math.pi * ph))
-    for n in ("pelvis", "belly", "hipL", "hipR", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+    s2 = math.sin(2.0 * math.pi * ph)
+    c2 = abs(math.cos(2.0 * math.pi * ph))
+    bob = 0.85 * abs(s2) + 0.6
+    # Shift pelvis & torso smoothly over whichever foot is currently planted (ph < 0.5 -> L planted, >= 0.5 -> R planted)
+    weight_x = -0.85 * math.sin(2.0 * math.pi * ph)
+    for n in ("pelvis", "belly", "hipL", "hipR"):
+        j[n][0] += weight_x
         j[n][2] -= bob
+    for n in ("chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+        j[n][0] += weight_x * 0.72
+        j[n][2] -= bob
+    for kn_k in ("knL", "knR"):
+        j[kn_k][0] += weight_x * 0.40
+        j[kn_k][1] += 1.4
+        j[kn_k][2] -= 0.6
+    # Live counter-balanced circling arms (length-preserving!)
+    for side, sgn in (("L", -1.0), ("R", 1.0)):
+        sh, el, ha = j["sh" + side], j["el" + side], j["ha" + side]
+        l1 = math.dist(sh, el) or 1.0
+        l2 = math.dist(el, ha) or 1.0
+        dy_arm = -sgn * 0.9 * s2
+        dz_arm = 0.8 * c2 + (0.7 if guard > 0.2 else 0.0)
+        sh[1] += sgn * 0.45 * s2
+        el_n = [el[0], el[1] + 0.6 + dy_arm, el[2] + 0.45 * dz_arm]
+        d1 = math.dist(sh, el_n) or 1.0
+        el_n = [sh[i] + (el_n[i] - sh[i]) * l1 / d1 for i in range(3)]
+        ha_n = [ha[0], ha[1] + 0.9 + dy_arm, ha[2] + dz_arm]
+        d2 = math.dist(el_n, ha_n) or 1.0
+        j["el" + side] = el_n
+        j["ha" + side] = [el_n[i] + (ha_n[i] - el_n[i]) * l2 / d2 for i in range(3)]
     return j, feet
 
 
@@ -350,21 +586,34 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step
 
 
 # ---- Phase 3: cross-fade ------------------------------------------------------------------------------
+FADE_CARRY_FREE_IN = 3.0      # root travel during a fade that the old pose does not follow (inches)
 def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float) -> dict:
     world = to_world(joints, foot, facing)
     if st.mode and mode != st.mode and st.last_world is not None:
         st.fade_from = st.last_world
         st.fade_t0 = t
         st.fade_dur = FADE.get(mode, FADE_DEFAULT)
+        st.fade_root = np.asarray(foot, float).copy()
     st.mode = mode
     out = world
+    # The pose being faded from travels with the body. Held in world space it stayed where the change
+    # began, so a man whipped into a run (root moving 6 in a tick) trailed up to 41 in behind himself.
+    # A root that is barely moving keeps the world-space blend (planted feet stay put).
+    if st.fade_from is not None and st.__dict__.get("fade_root") is not None:
+        root = np.asarray(foot, float)
+        move = root - st.fade_root
+        dist = float(np.linalg.norm(move))
+        if dist > FADE_CARRY_FREE_IN:
+            carry = move * ((dist - FADE_CARRY_FREE_IN) / dist)
+            st.fade_from = {n: p + carry for n, p in st.fade_from.items()}
+            st.fade_root = st.fade_root + carry
     if st.fade_from is not None:
         k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
         if k >= 1.0:
             st.fade_from = None
         else:
             sm = k * k * (3.0 - 2.0 * k)
-            out = {n: st.fade_from[n] + (world[n] - st.fade_from[n]) * sm for n in world if n in st.fade_from}
+            out = blend_pose_hierarchy(st.fade_from, world, sm, as_array=True)
     st.last_world = out
     return to_figure(out, foot, facing) if out is not world else joints
 
@@ -396,6 +645,74 @@ def remember_feet(st: State, rig, foot, facing: float) -> None:
     if lf is not None:
         R, f = _rot(facing), np.asarray(foot, float)
         st.last_feet_world = {s_: (R @ a + f, R @ b + f) for s_, (a, b) in lf.items()}
+    lh = getattr(rig, "last_hands", None)
+    if lh is not None:
+        R, f = _rot(facing), np.asarray(foot, float)
+        st.last_hands_world = {s_: R @ p + f for s_, p in lh.items()}
+        st.last_hands_fig = {s_: np.asarray(p, float).copy() for s_, p in lh.items()}
+
+
+def fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: float):
+    """During a cross-fade involving an IK hand state (strike, block), blend hand targets
+    smoothly in figure space along an arc that respects shoulder clearance, so arms never pop,
+    collapse through the chest, or reach backward to stale world coordinates.
+
+    For pure FK-to-FK locomotion/idle transitions (neither previous nor current state uses hand IK),
+    returns None so hierarchical FK crossfade owns the arms cleanly without IK/FK switching pops.
+    """
+    has_ik = hands is not None
+    prev_ik = bool(st.__dict__.get("had_hand_ik", False))
+    if st.__dict__.get("hands_fade_t0") != st.fade_t0 and st.fade_from is not None:
+        st.hands_fade_t0 = st.fade_t0
+        # Skip IK fade on paired grapple/throw modes (they own exact contact grips directly)
+        st.hands_fade_active = (has_ik or prev_ik) and not str(st.mode).startswith("mv-") and st.mode != "tie"
+        st.hands_from_fig = st.__dict__.get("last_hands_fig")
+    st.had_hand_ik = has_ik
+    if not st.__dict__.get("hands_fade_active", False):
+        return hands
+    if st.fade_from is None or st.__dict__.get("hands_from_fig") is None:
+        return hands
+    k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
+    if k >= 1.0:
+        st.hands_fade_active = False
+        return hands
+    sm = k * k * (3.0 - 2.0 * k)
+    model_h = None
+    out = {}
+    for s_ in ("L", "R"):
+        prev_f = st.hands_from_fig.get(s_)
+        if prev_f is None:
+            if hands is not None and s_ in hands:
+                out[s_] = hands[s_]
+            continue
+        pole = None
+        if hands is not None and s_ in hands and hands[s_] is not None:
+            hval = hands[s_]
+            if isinstance(hval, tuple) and len(hval) == 2 and not isinstance(hval[0], (int, float, np.floating)):
+                tgt_fig, pole = np.asarray(hval[0], float), hval[1]
+            else:
+                tgt_fig = np.asarray(hval, float)
+        else:
+            if model_h is None:
+                model_h = rig.model_hands(joints)
+            tgt_fig = model_h[s_]
+        # Spherically blend shoulder -> wrist direction so the wrist arcs around the torso
+        # instead of cutting straight through the shoulder/ribcage (prevents <10 deg elbow collapse)
+        sh_k = "sh" + s_
+        if sh_k in joints:
+            sh = np.asarray(joints[sh_k], float)
+            v0, v1 = prev_f - sh, tgt_fig - sh
+            l0, l1 = float(np.linalg.norm(v0)), float(np.linalg.norm(v1))
+            if l0 > 1e-4 and l1 > 1e-4:
+                fb = np.array((1.0 if s_ == "R" else -1.0, 0.3, -0.2))
+                u = _slerp_dir(v0 / l0, v1 / l1, sm, fb)
+                blended_fig = sh + u * (l0 + (l1 - l0) * sm)
+            else:
+                blended_fig = prev_f + (tgt_fig - prev_f) * sm
+        else:
+            blended_fig = prev_f + (tgt_fig - prev_f) * sm
+        out[s_] = (blended_fig, pole) if pole is not None else blended_fig
+    return out
 
 
 HAIR_OMEGA = 11.0                # rad/s

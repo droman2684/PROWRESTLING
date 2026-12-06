@@ -603,19 +603,34 @@ class RuntimeRigSolver:
         game_leg_len = float(_norm(v["knL"] - v["hipL"]) + _norm(v["anL"] - v["knL"]))
         leg_scale = (self.len_thigh + self.len_calf) / max(1e-3, game_leg_len)
         foot_min_z = 999.0
+        nat_pole = _unit(Fp[:, 1] * 0.85 + np.array((0.0, 0.0, 0.45), dtype=np.float64))
         for sd, ms in (("L", "l"), ("R", "r")):
             hip_p = P_pelvis + R_pelvis @ self.hip_off[sd]
             an_target = hip_p + (v["an" + sd] - v["hip" + sd]) * leg_scale
             mid_g = 0.5 * (v["hip" + sd] + v["an" + sd])
             kn_pole = v["kn" + sd] - mid_g
             if float(_norm(kn_pole)) < 0.8:
-                kn_pole = Fp[:, 1]
+                kn_pole = nat_pole
+            u_leg = _unit(an_target - hip_p)
+            if float(_unit(kn_pole) @ nat_pole) < 0.12:
+                kn_pole = _perp(nat_pole, u_leg)
             knee_p, ank_p = _solve_two_bone_ik(hip_p, an_target, self.len_thigh, self.len_calf, kn_pole)
+            thigh_dir = _unit(knee_p - hip_p)
+            bend_fwd_t = _unit(_perp(kn_pole, thigh_dir))
             d0_t = _unit(j0[f"{ms}-knee"] - j0[f"{ms}-upper-leg"])
-            R_thigh = _swing(R_pelvis @ d0_t, _unit(knee_p - hip_p)) @ R_pelvis
+            f0_t = _perp(np.array((0.0, 1.0, 0.0), dtype=np.float64), d0_t)
+            F0_t = _frame(_cross(f0_t, d0_t), f0_t, d0_t)
+            F1_t = _frame(_cross(bend_fwd_t, thigh_dir), bend_fwd_t, thigh_dir)
+            R_thigh = F1_t @ F0_t.T
             mats[f"thigh_{ms}"] = _affine(R_thigh, j0[f"{ms}-upper-leg"], hip_p)
+
+            shin_dir = _unit(ank_p - knee_p)
+            bend_fwd_c = _unit(_perp(kn_pole, shin_dir))
             d0_c = _unit(j0[f"{ms}-ankle"] - j0[f"{ms}-knee"])
-            R_calf = _swing(R_thigh @ d0_c, _unit(ank_p - knee_p)) @ R_thigh
+            f0_c = _perp(np.array((0.0, 1.0, 0.0), dtype=np.float64), d0_c)
+            F0_c = _frame(_cross(f0_c, d0_c), f0_c, d0_c)
+            F1_c = _frame(_cross(bend_fwd_c, shin_dir), bend_fwd_c, shin_dir)
+            R_calf = F1_c @ F0_c.T
             mats[f"calf_{ms}"] = _affine(R_calf, j0[f"{ms}-knee"], knee_p)
             g_foot_dir = v["to" + sd] - v["an" + sd]
             foot_fwd = np.array((g_foot_dir[0], g_foot_dir[1], 0.0), dtype=np.float64)

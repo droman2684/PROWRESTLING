@@ -50,7 +50,7 @@ def _ease(k: float) -> float:
 def down_pose(w, wear: float) -> dict:
     """Lying and selling; the last stretch of the knockdown sits him up."""
     t = float(getattr(w, "state_time", 0.0))
-    j = P.sell_down(t, max(0.0, min(1.0, wear)), _seed(w))
+    j = P.sell_down(t, max(0.0, min(1.0, wear)), _seed(w), prone=bool(getattr(w, "down_prone", False)))
     if getattr(w, "sim_seated", False):
         from sim_positions import sim_seated_window
         dd = float(getattr(w, "down_duration", 1.0))

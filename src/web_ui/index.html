@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Empire Sports Pro Wrestling — PC Front Office</title>
+<style>
+  :root {
+    --bg: #0b101d; --panel: #111829; --panel-2: #172038; --border: #263354;
+    --ink: #e8eefc; --muted: #8ea0c6; --gold: #f0be3c; --blue: #3b82f6;
+    --green: #22c55e; --red: #ef4444; --amber: #f59e0b; --purple: #a855f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; font-size: 13px; }
+  .sidebar { width: 226px; background: #0e1424; border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 14px 12px; gap: 6px; position: sticky; top: 0; height: 100vh; }
+  .brand { text-align: center; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+  .brand img { max-width: 176px; height: auto; display: block; margin: 0 auto 6px; }
+  .brand .sub { font-size: 11px; color: var(--gold); font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+  .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; color: var(--ink); border: 1px solid transparent; padding: 9px 11px; border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 13px; text-align: left; }
+  .nav-btn:hover { background: var(--panel-2); border-color: var(--border); }
+  .nav-btn.active { background: #1e2d52; border-color: var(--gold); color: var(--gold); }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: #223055; color: var(--ink); font-weight: 700; }
+  .sidebar-foot { margin-top: auto; border-top: 1px solid var(--border); padding-top: 10px; font-size: 11px; color: var(--muted); }
+  .main { flex: 1; padding: 18px 22px; overflow-y: auto; max-width: 1480px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+  .topbar h1 { margin: 0; font-size: 20px; color: var(--gold); letter-spacing: .3px; }
+  .topbar .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select, input { font-family: inherit; font-size: 12px; }
+  .btn { background: var(--panel-2); color: var(--ink); border: 1px solid var(--border); padding: 7px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  .btn:hover { border-color: var(--gold); color: #fff; }
+  .btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .btn.success { background: #16a34a; border-color: #22c55e; color: #fff; }
+  .btn.gold { background: #b48312; border-color: var(--gold); color: #fff; }
+  .btn.danger { background: #b91c1c; border-color: #ef4444; color: #fff; }
+  .btn.sm { padding: 4px 8px; font-size: 11px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  select, input[type=text] { background: #0d1425; color: var(--ink); border: 1px solid var(--border); padding: 5px 8px; border-radius: 5px; }
+  select:focus, input:focus { outline: none; border-color: var(--gold); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 14px; margin-bottom: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 14px; color: var(--gold); text-transform: uppercase; letter-spacing: .5px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 8px; border-bottom: 1px solid #1d2844; text-align: left; vertical-align: middle; }
+  th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; user-select: none; }
+  th.sort { cursor: pointer; }
+  th.sort:hover { color: var(--gold); }
+  tr:hover td { background: rgba(59,130,246,.06); }
+  .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .month-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 12px; }
+  .m-pill { padding: 7px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); color: var(--ink); cursor: pointer; font-weight: 700; font-size: 11px; text-align: center; }
+  .m-pill.cur { border-color: var(--gold); color: var(--gold); }
+  .m-pill.sel { background: #b48312; border-color: var(--gold); color: #fff; }
+  .m-pill.done { border-color: #22c55e; }
+  .cal-row { display: grid; grid-template-columns: 64px 1fr 220px; gap: 8px; margin-bottom: 8px; }
+  .cal-wk { background: #141d35; border: 1px solid var(--border); border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; }
+  .cal-cell { background: #131b31; border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; }
+  .cal-cell.today { border: 2px solid var(--gold); background: #262010; }
+  .cal-cell.done { border-color: #16a34a; background: #10241b; }
+  .cal-cell.ppv { border-color: var(--blue); background: #171e3f; }
+  .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+  .pill.face { background: #1d4ed8; color: #fff; }
+  .pill.heel { background: #b91c1c; color: #fff; }
+  .pill.gold { background: #a16207; color: #fef08a; }
+  .pill.green { background: #15803d; color: #dcfce7; }
+  .pill.blue { background: #1e40af; color: #dbeafe; }
+  .bar-bg { height: 7px; background: #1f2b49; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+  .bar-fg { height: 100%; background: var(--blue); }
+  .bar-fg.red { background: var(--red); }
+  .bar-fg.gold { background: var(--gold); }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: #1e293b; border: 1px solid var(--gold); color: var(--gold); padding: 10px 16px; border-radius: 8px; font-weight: 700; z-index: 99; display: none; }
+  .live-banner { background: #1e3a8a; border: 1px solid #60a5fa; padding: 9px 14px; border-radius: 7px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/logo.png" alt="Empire Sports Pro Wrestling" />
+      <div class="sub" id="sb-fed-name">Empire Sports Pro Wrestling</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:3px" id="sb-date">Loading...</div>
+    </div>
+    <button class="nav-btn active" data-tab="card">Tonight's Card <span class="badge" id="b-card">0</span></button>
+    <button class="nav-btn" data-tab="calendar">Calendar <span class="badge" id="b-cal">Y1</span></button>
+    <button class="nav-btn" data-tab="quick">Quick Match</button>
+    <button class="nav-btn" data-tab="roster">Roster &amp; Ratings <span class="badge" id="b-rost">0</span></button>
+    <button class="nav-btn" data-tab="rivalries">Rivalries <span class="badge" id="b-riv">0</span></button>
+    <button class="nav-btn" data-tab="titles">Titles &amp; Rankings</button>
+    <button class="nav-btn" data-tab="settings">Settings</button>
+    <div class="sidebar-foot">
+      <div>AI Difficulty:
+        <select id="global-diff" style="width:100%;margin-top:4px"></select>
+      </div>
+      <div style="margin-top:8px">PC Front Office &bull; 3D Engine Ready</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div id="live-banner" class="live-banner" style="display:none">
+      <span><strong>3D Match Running:</strong> <span id="live-label"></span> — Result will auto-sync when the match finishes.</span>
+      <button class="btn sm" onclick="loadState()">Refresh</button>
+    </div>
+    <div id="view"></div>
+  </main>
+  <div id="toast" class="toast"></div>
+
+<script>
+let S = null;
+let curTab = "card";
+let calMonth = 1;
+let rosterSearch = "";
+let rosterSort = { key: "ovr", dir: -1 };
+let expandedWrestler = null;
+let qm = { p1: "hogan", p2: "bret", p1_partner: "macho", p2_partner: "anvil", mode: "singles", ring: "wwf", cpu_only: false };
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.style.display = "none", 2600);
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (j.state) { S = j.state; render(); }
+  if (!j.ok && j.error) toast("Error: " + j.error);
+  return j;
+}
+
+async function loadState() {
+  const r = await fetch("/api/state");
+  const prevRun = S && S.active_match && S.active_match.running;
+  S = await r.json();
+  if (!calMonth) calMonth = S.federation.month;
+  if (prevRun && !S.active_match.running) toast("3D Match finished — Federation synced!");
+  render();
+}
+
+function wName(id) {
+  const w = S.roster.find(x => x.id === id);
+  return w ? w.name : (id || "").toUpperCase();
+}
+function wOpts(selected) {
+  return S.roster.map(w => `<option value="${w.id}" ${w.id===selected?"selected":""}>${w.name} (${w.ovr})</option>`).join("");
+}
+
+function renderSidebar() {
+  document.getElementById("sb-fed-name").textContent = S.federation.fed_name;
+  document.getElementById("sb-date").textContent = S.federation.date_label;
+  document.getElementById("b-card").textContent = S.federation.card.length;
+  document.getElementById("b-cal").textContent = "M" + S.federation.month + "W" + S.federation.week;
+  document.getElementById("b-rost").textContent = S.roster.length;
+  document.getElementById("b-riv").textContent = S.federation.rivalries.length;
+  const gd = document.getElementById("global-diff");
+  gd.innerHTML = S.difficulties.map(d => `<option value="${d}" ${d===S.difficulty?"selected":""}>${d}</option>`).join("");
+  const lb = document.getElementById("live-banner");
+  lb.style.display = S.active_match.running ? "flex" : "none";
+  document.getElementById("live-label").textContent = S.active_match.label || "";
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === curTab));
+}
+
+function renderCard() {
+  const f = S.federation;
+  const anyPlayed = f.card.some(m => m.played);
+  const rows = f.card.map((m, i) => `
+    <tr>
+      <td><strong>#${i+1}</strong><div style="font-size:10px;color:var(--muted)">${m.label}</div></td>
+      <td>
+        <select ${m.played?"disabled":""} onchange="editMatch(${i}, {mode:this.value})">
+          ${S.bookable_modes.map(bm => `<option value="${bm.id}" ${bm.id===m.mode?"selected":""}>${bm.label}</option>`).join("")}
+        </select>
+        <div style="margin-top:4px">
+          <select ${m.played?"disabled":""} onchange="editMatch(${i}, {title_id:this.value})">
+            <option value="" ${!m.title_id?"selected":""}>Non-Title</option>
+            ${m.mode==="tag"
+              ? `<option value="tag" ${m.title_id==="tag"?"selected":""}>World Tag Titles</option>`
+              : `<option value="world" ${m.title_id==="world"?"selected":""}>World Title</option><option value="ic" ${m.title_id==="ic"?"selected":""}>IC Title</option>`}
+          </select>
+        </div>
+      </td>
+      <td>
+        <select ${m.played?"disabled":""} onchange="editMatch(${i}, {p1:this.value})">${wOpts(m.p1)}</select>
+        ${m.mode==="tag"?`<div style="margin-top:4px"><select ${m.played?"disabled":""} onchange="editMatch(${i}, {p1_partner:this.value})">${wOpts(m.p1_partner||m.p1)}</select></div>`:""}
+      </td>
+      <td>
+        ${m.mode==="rumble" ? `<span class="pill gold">20-Man Rumble</span>` : `
+        <select ${m.played?"disabled":""} onchange="editMatch(${i}, {p2:this.value})">${wOpts(m.p2)}</select>
+        ${m.mode==="tag"?`<div style="margin-top:4px"><select ${m.played?"disabled":""} onchange="editMatch(${i}, {p2_partner:this.value})">${wOpts(m.p2_partner||m.p2)}</select></div>`:""}`}
+      </td>
+      <td>
+        <select ${m.played?"disabled":""} onchange="editMatch(${i}, {pre_angle:this.value})">
+          ${S.pre_angles.map(a => `<option value="${a.id}" ${a.id===m.pre_angle?"selected":""}>Pre: ${a.label}</option>`).join("")}
+        </select>
+        <div style="margin-top:4px">
+          <select ${m.played?"disabled":""} onchange="editMatch(${i}, {post_angle:this.value})">
+            ${S.post_angles.map(a => `<option value="${a.id}" ${a.id===m.post_angle?"selected":""}>Post: ${a.label}</option>`).join("")}
+          </select>
+        </div>
+        ${m.rivalry_heat!=null?`<div style="margin-top:3px"><span class="pill heel">FEUD ${m.rivalry_heat}</span></div>`:""}
+      </td>
+      <td>
+        ${m.played
+          ? `<span class="pill green">DONE &bull; ${m.stars}/5</span><div style="font-size:11px;margin-top:3px">Winner: <strong>${wName(m.winner_id)}</strong></div>`
+          : `<div class="btn-row">
+               <button class="btn sm primary" onclick="playSlot(${i},0)">Play P1</button>
+               <button class="btn sm" onclick="playSlot(${i},1)">Play P2</button>
+               <button class="btn sm" onclick="playSlot(${i},null)">Watch</button>
+               <button class="btn sm gold" onclick="simSlot(${i})">Sim</button>
+               <button class="btn sm" onclick="swapSlot(${i})" title="Swap Sides">&#8646;</button>
+               ${i>0?`<button class="btn sm" onclick="moveSlot(${i},${i-1})">&uarr;</button>`:""}
+               ${i<f.card.length-1?`<button class="btn sm" onclick="moveSlot(${i},${i+1})">&darr;</button>`:""}
+             </div>`}
+      </td>
+    </tr>
+  `).join("");
+
+  return `
+    <div class="topbar">
+      <div><h1>${f.show_name}</h1><div class="meta">${f.date_label} &bull; Show Rating Avg: ${f.show_avg_stars}/5</div></div>
+      <div class="btn-row">
+        <button class="btn" ${anyPlayed?"disabled":""} onclick="api('/api/fed/autobook')">Auto-Book Card</button>
+        <button class="btn gold" ${f.card_complete?"disabled":""} onclick="api('/api/fed/sim-all')">Sim Remaining</button>
+        <button class="btn success" ${!f.card_complete?"disabled":""} onclick="api('/api/fed/advance').then(()=>toast('Advanced to next show!'))">Advance Show &rarr;</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Match Card Builder (Edit Inline &bull; Launch 3D Match or Sim)</h2>
+      <table>
+        <thead><tr><th>Slot</th><th>Type / Title</th><th>Side 1</th><th>Side 2</th><th>Angles / Feud</th><th>Actions / Result</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderCalendar() {
+  const f = S.federation;
+  const m = f.calendar.find(x => x.month === calMonth) || f.calendar[0];
+  const pills = f.calendar.map(mo => {
+    const cls = ["m-pill", mo.month===calMonth?"sel":"", mo.is_current?"cur":"", mo.is_completed?"done":""].join(" ");
+    const tag = mo.prebooked.length ? ` (${mo.prebooked.length})` : (mo.is_current ? " *" : "");
+    return `<button class="${cls}" onclick="calMonth=${mo.month};render()">${mo.month_short}${tag}</button>`;
+  }).join("");
+
+  const wkRows = m.weeks.map(w => {
+    const sat = w.week < 4
+      ? `<div class="cal-cell"><div style="font-size:11px;color:var(--muted);font-weight:700">ROAD TO ${m.ppv_name}</div><div style="font-size:11px;color:#64748b;margin-top:6px">House Shows &amp; Promos</div><div style="font-size:11px;color:var(--blue);margin-top:8px">${4-w.week} wk(s) to PPV</div></div>`
+      : `<div class="cal-cell ${m.ppv_status==='today'?'today':(m.ppv_status==='completed'?'done':'ppv')}">
+           <div style="font-weight:800;color:var(--gold)">${m.ppv_name}</div>
+           <div style="font-size:11px;color:var(--muted);margin-top:2px">Ring: ${m.ppv_ring.toUpperCase()}</div>
+           <div style="margin-top:8px">
+             ${m.ppv_status==='today' ? `<button class="btn sm gold" onclick="curTab='card';render()">PPV Live — Open Card &rarr;</button>`
+               : (m.ppv_status==='completed' ? `<span class="pill green">Done &bull; ${m.ppv_avg_stars||'-'}/5</span>`
+               : `<span class="pill blue">${m.prebooked.length ? `Pre-Booked (${m.prebooked.length}/4)` : 'Upcoming PPV'}</span>`)}
+           </div>
+         </div>`;
+    return `
+      <div class="cal-row">
+        <div class="cal-wk"><span>WK ${w.week}</span><span style="font-size:10px;color:var(--muted)">M${String(m.month).padStart(2,'0')}</span></div>
+        <div class="cal-cell ${w.status==='today'?'today':(w.status==='completed'?'done':'')}">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>${w.show_name}</strong>
+            ${w.status==='today' ? `<span class="pill gold">Tonight's Show</span>`
+              : (w.status==='completed' ? `<span class="pill green">Done &bull; ${w.avg_stars||'-'}/5</span>` : `<span class="pill blue">Scheduled TV</span>`)}
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px">
+            ${w.status==='today' ? `${w.match_count} matches booked on Tonight's Card <button class="btn sm success" style="margin-left:8px" onclick="curTab='card';render()">Open Card &rarr;</button>`
+              : (w.results.length ? w.results[w.results.length-1] : `${w.match_count}-Match Weekly Card`)}
+          </div>
+        </div>
+        ${sat}
+      </div>
+    `;
+  }).join("");
+
+  const canPre = (m.month > f.month) || (m.month === f.month && !f.is_ppv);
+  const preHtml = m.prebooked.length
+    ? m.prebooked.map(pm => `<div style="padding:7px 9px;background:#16203d;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;display:flex;justify-content:space-between">
+        <span><strong>${wName(pm.p1)}</strong> vs <strong>${wName(pm.p2)}</strong></span>
+        <span class="pill gold">${pm.title_id ? pm.title_id.toUpperCase()+' TITLE' : pm.mode.toUpperCase()}</span>
+      </div>`).join("")
+    : `<div style="color:var(--muted);padding:12px 0">No marquee matches pre-booked yet. Use the 1-click buttons below!</div>`;
+
+  const archHtml = m.ppv_results.length
+    ? m.ppv_results.map(r => `<div style="padding:5px 0;border-bottom:1px solid #1d2844">&bull; ${r}</div>`).join("")
+    : `<div style="color:var(--muted)">Completed month archived.</div>`;
+
+  return `
+    <div class="topbar">
+      <div><h1>Year ${f.year} Federation Calendar</h1><div class="meta">Browse all 12 months, weekly Monday shows, and Saturday PPVs</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <h2>${m.month_name} — 4-Week Schedule</h2>
+        <div class="month-strip">${pills}</div>
+        ${wkRows}
+      </div>
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <h2 style="margin:0">M${String(m.month).padStart(2,'0')} &bull; ${m.ppv_name}</h2>
+          <button class="btn sm" onclick="api('/api/fed/calendar/ring',{month:${m.month}})">Ring: ${m.ppv_ring.toUpperCase()} &rsaquo;</button>
+        </div>
+        <div style="color:var(--muted);font-size:12px;margin-bottom:12px">${m.ppv_tagline}</div>
+        ${canPre ? `
+          <div style="font-size:11px;font-weight:700;color:var(--gold);margin-bottom:6px">PRE-BOOKED PPV MATCHES (${m.prebooked.length}/4)</div>
+          ${preHtml}
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn sm gold" onclick="api('/api/fed/calendar/prebook',{month:${m.month},kind:'world'})">+ World Title</button>
+            <button class="btn sm danger" onclick="api('/api/fed/calendar/prebook',{month:${m.month},kind:'feud'})">+ Top Feud</button>
+            <button class="btn sm success" onclick="api('/api/fed/calendar/prebook',{month:${m.month},kind:'tag'})">+ Tag Titles</button>
+            <button class="btn sm" onclick="api('/api/fed/calendar/prebook',{month:${m.month},kind:'clear'})">Clear</button>
+          </div>
+        ` : `<div style="font-size:11px;font-weight:700;color:var(--green);margin-bottom:6px">ARCHIVED PPV RESULTS (${m.ppv_avg_stars||'-'}/5)</div>${archHtml}`}
+      </div>
+    </div>
+  `;
+}
+
+function renderQuickMatch() {
+  const w1 = S.roster.find(x => x.id === qm.p1) || S.roster[0];
+  const w2 = S.roster.find(x => x.id === qm.p2) || S.roster[1];
+  const stats = ["ovr","pwr","spd","tec","tou","sub","stm","cha"];
+  const cmpRows = stats.map(k => `
+    <tr>
+      <td style="font-weight:700;color:var(--gold);text-transform:uppercase">${k}</td>
+      <td><strong>${w1[k]}</strong><div class="bar-bg"><div class="bar-fg" style="width:${w1[k]}%"></div></div></td>
+      <td><strong>${w2[k]}</strong><div class="bar-bg"><div class="bar-fg red" style="width:${w2[k]}%"></div></div></td>
+    </tr>
+  `).join("");
+  return `
+    <div class="topbar">
+      <div><h1>Exhibition Quick Match</h1><div class="meta">Configure wrestlers, stipulation, promotion ring &amp; launch directly into 3D</div></div>
+      <div class="btn-row">
+        <button class="btn success" onclick="launchQuick(false)">&#9654; Launch 3D Match (Play P1)</button>
+        <button class="btn" onclick="launchQuick(true)">&#128065; Watch CPU vs CPU</button>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <h2>Match Setup</h2>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div><label style="color:var(--muted);font-size:11px;font-weight:700">PLAYER 1</label><br/>
+            <select style="width:100%;margin-top:4px" onchange="qm.p1=this.value;render()">${wOpts(qm.p1)}</select></div>
+          <div><label style="color:var(--muted);font-size:11px;font-weight:700">CPU OPPONENT</label><br/>
+            <select style="width:100%;margin-top:4px" onchange="qm.p2=this.value;render()">${wOpts(qm.p2)}</select></div>
+          ${qm.mode==="tag" ? `
+            <div><label style="color:var(--muted);font-size:11px;font-weight:700">P1 TAG PARTNER</label><br/>
+              <select style="width:100%;margin-top:4px" onchange="qm.p1_partner=this.value;render()">${wOpts(qm.p1_partner)}</select></div>
+            <div><label style="color:var(--muted);font-size:11px;font-weight:700">CPU TAG PARTNER</label><br/>
+              <select style="width:100%;margin-top:4px" onchange="qm.p2_partner=this.value;render()">${wOpts(qm.p2_partner)}</select></div>
+          ` : ""}
+          <div><label style="color:var(--muted);font-size:11px;font-weight:700">MATCH TYPE</label><br/>
+            <select style="width:100%;margin-top:4px" onchange="qm.mode=this.value;render()">
+              ${S.modes.map(m => `<option value="${m.id}" ${m.id===qm.mode?"selected":""}>${m.label}</option>`).join("")}
+            </select></div>
+          <div><label style="color:var(--muted);font-size:11px;font-weight:700">PROMOTION RING</label><br/>
+            <select style="width:100%;margin-top:4px" onchange="qm.ring=this.value;render()">
+              ${S.rings.map(r => `<option value="${r.id}" ${r.id===qm.ring?"selected":""}>${r.name} — ${r.subtitle}</option>`).join("")}
+            </select></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>0–99 Ratings Tale of the Tape</h2>
+        <table>
+          <thead><tr><th>Stat</th><th>${w1.name} (${w1.archetype})</th><th>${w2.name} (${w2.archetype})</th></tr></thead>
+          <tbody>${cmpRows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderRoster() {
+  const q = rosterSearch.toLowerCase();
+  let list = S.roster.filter(w => !q || w.name.toLowerCase().includes(q) || w.archetype.toLowerCase().includes(q));
+  list.sort((a, b) => {
+    const va = a[rosterSort.key], vb = b[rosterSort.key];
+    return typeof va === "string" ? va.localeCompare(vb) * rosterSort.dir : (va - vb) * rosterSort.dir;
+  });
+  const rows = list.map(w => `
+    <tr>
+      <td><a href="#" style="color:var(--gold);font-weight:700;text-decoration:none" onclick="expandedWrestler=(expandedWrestler==='${w.id}'?null:'${w.id}');render();return false">${w.name}</a>
+          <div style="font-size:10px;color:var(--muted)">${w.archetype}</div></td>
+      <td><strong>${w.ovr}</strong></td>
+      <td>${w.pwr}</td><td>${w.spd}</td><td>${w.tec}</td><td>${w.tou}</td><td>${w.sub}</td><td>${w.stm}</td><td>${w.cha}</td>
+      <td>${w.wins}-${w.losses}</td>
+      <td><span class="pill ${w.alignment==='FACE'?'face':'heel'}">${w.alignment}</span></td>
+      <td>
+        <button class="btn sm" onclick="api('/api/fed/roster/align',{id:'${w.id}'})">Flip</button>
+        <button class="btn sm gold" onclick="api('/api/fed/roster/crown',{belt:'world',id:'${w.id}'})">World</button>
+        <button class="btn sm" onclick="api('/api/fed/roster/crown',{belt:'ic',id:'${w.id}'})">IC</button>
+      </td>
+    </tr>
+    ${expandedWrestler===w.id ? `<tr><td colspan="12" style="background:#0d1426">
+      <div style="font-weight:700;color:var(--gold);margin-bottom:6px">${w.name} — DIRECTION + A / B / X MOVE LIST (Finisher: ${w.finisher})</div>
+      <table><thead><tr><th>Input</th><th>Neutral</th><th>Toward</th><th>Away</th><th>Side (Up/Dn)</th></tr></thead>
+      <tbody>${w.movelist.map(m=>`<tr><td><strong>${m.input}</strong></td><td>${m.neutral}</td><td>${m.toward}</td><td>${m.away}</td><td>${m.side}</td></tr>`).join("")}</tbody></table>
+    </td></tr>` : ""}
+  `).join("");
+  return `
+    <div class="topbar">
+      <div><h1>Roster &amp; 0–99 Ratings (${list.length} Legends)</h1><div class="meta">Click column headers to sort &bull; Click any wrestler name to inspect their Direction + A/B/X Move List</div></div>
+      <input type="text" placeholder="Search wrestler or archetype..." value="${rosterSearch}" oninput="rosterSearch=this.value;render()" style="width:240px" />
+    </div>
+    <div class="panel">
+      <table>
+        <thead><tr>
+          <th class="sort" onclick="sortR('name')">Wrestler</th>
+          <th class="sort" onclick="sortR('ovr')">OVR</th>
+          <th class="sort" onclick="sortR('pwr')">PWR</th><th class="sort" onclick="sortR('spd')">SPD</th>
+          <th class="sort" onclick="sortR('tec')">TEC</th><th class="sort" onclick="sortR('tou')">TOU</th>
+          <th class="sort" onclick="sortR('sub')">SUB</th><th class="sort" onclick="sortR('stm')">STM</th>
+          <th class="sort" onclick="sortR('cha')">CHA</th>
+          <th class="sort" onclick="sortR('wins')">W-L</th><th>Align</th><th>Actions</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderRivalries() {
+  const f = S.federation;
+  const rows = f.rivalries.map(r => `
+    <tr>
+      <td><strong>${r.side_a.map(wName).join(' & ')}</strong> vs <strong>${r.side_b.map(wName).join(' & ')}</strong></td>
+      <td><strong>${r.heat}/100</strong> (${r.intensity})<div class="bar-bg"><div class="bar-fg red" style="width:${r.heat}%"></div></div></td>
+      <td>M${r.target_ppv_month} PPV</td>
+      <td class="btn-row">
+        <button class="btn sm primary" onclick="api('/api/fed/rivalry/action',{id:'${r.id}',action:'book'}).then(()=>toast('Booked on Tonight\\'s Card!'))">Book Tonight</button>
+        <button class="btn sm gold" onclick="api('/api/fed/rivalry/action',{id:'${r.id}',action:'promo'})">Cut Promo (+Heat)</button>
+        <button class="btn sm danger" onclick="api('/api/fed/rivalry/action',{id:'${r.id}',action:'end'})">End Feud</button>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="4" style="color:var(--muted)">No active rivalries. Create one below!</td></tr>`;
+  return `
+    <div class="topbar"><div><h1>Active Rivalries</h1><div class="meta">Build heat with promos and blow off feuds at monthly PPVs</div></div></div>
+    <div class="panel">
+      <h2>Current Feuds</h2>
+      <table><thead><tr><th>Rivalry</th><th>Heat</th><th>Blowoff</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Create New Singles Rivalry</h2>
+      <div class="btn-row">
+        <select id="riv-p1">${wOpts("hogan")}</select>
+        <span>VS</span>
+        <select id="riv-p2">${wOpts("flair")}</select>
+        <button class="btn success" onclick="api('/api/fed/rivalry/create',{p1:document.getElementById('riv-p1').value,p2:document.getElementById('riv-p2').value})">+ Start Rivalry</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderTitles() {
+  const cards = S.federation.titles.map(t => `
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2>${t.name}</h2>
+        <button class="btn sm gold" onclick="api('/api/fed/title/book',{belt:'${t.id}'}).then(()=>toast('Title Defense booked on Tonight\\'s Card!'))">Book Defense</button>
+      </div>
+      <div style="font-size:16px;font-weight:800;margin-bottom:4px">${t.holder_label}</div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:10px">${t.defenses} Successful Defense(s)</div>
+      <table><thead><tr><th>#</th><th>Contender</th><th>W-L</th></tr></thead>
+      <tbody>${t.contenders.map(c => `<tr><td>${c.rank}</td><td>${c.name}</td><td>${c.wins}-${c.losses}</td></tr>`).join("")}</tbody></table>
+    </div>
+  `).join("");
+  return `<div class="topbar"><div><h1>Championships &amp; Contenders</h1><div class="meta">Track title reigns and book championship defenses</div></div></div><div class="grid-3">${cards}</div>`;
+}
+
+function renderSettings() {
+  const f = S.federation;
+  return `
+    <div class="topbar"><div><h1>Federation Settings</h1><div class="meta">Customize promotion identity, weekly show name, and difficulty</div></div></div>
+    <div class="panel" style="max-width:560px">
+      <h2>Promotion &amp; Show</h2>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <label>Federation Name<br/><input id="set-fed" type="text" value="${f.fed_name}" style="width:100%;margin-top:4px"/></label>
+        <label>Weekly TV Show Name<br/><input id="set-wk" type="text" value="${f.weekly_show_name}" style="width:100%;margin-top:4px"/></label>
+        <div class="btn-row" style="margin-top:6px">
+          <button class="btn success" onclick="api('/api/fed/settings',{fed_name:document.getElementById('set-fed').value,weekly_show_name:document.getElementById('set-wk').value}).then(()=>toast('Settings saved!'))">Save Settings</button>
+          <button class="btn danger" onclick="if(confirm('Start a brand-new Year 1 Federation?')) api('/api/fed/new').then(()=>toast('New Federation created!'))">New Year 1 Federation</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function sortR(key) {
+  if (rosterSort.key === key) rosterSort.dir *= -1;
+  else { rosterSort.key = key; rosterSort.dir = key === "name" ? 1 : -1; }
+  render();
+}
+function editMatch(slot, patch) { api("/api/fed/edit-match", Object.assign({ slot }, patch)); }
+function swapSlot(slot) { api("/api/fed/swap-sides", { slot }); }
+function moveSlot(a, b) { api("/api/fed/move-slot", { from: a, to: b }); }
+function simSlot(slot) { api("/api/fed/sim-match", { slot }); }
+async function playSlot(slot, play_side) {
+  const res = await api("/api/fed/play-slot", { slot, play_side });
+  if (res.ok) { toast("Launching 3D Match: " + res.launched); loadState(); }
+}
+async function launchQuick(cpu_only) {
+  const res = await api("/api/match/launch", Object.assign({}, qm, { difficulty: S.difficulty, cpu_only }));
+  if (res.ok) { toast("Launching 3D Match: " + res.launched); loadState(); }
+}
+
+function render() {
+  if (!S) return;
+  renderSidebar();
+  const v = document.getElementById("view");
+  if (curTab === "card") v.innerHTML = renderCard();
+  else if (curTab === "calendar") v.innerHTML = renderCalendar();
+  else if (curTab === "quick") v.innerHTML = renderQuickMatch();
+  else if (curTab === "roster") v.innerHTML = renderRoster();
+  else if (curTab === "rivalries") v.innerHTML = renderRivalries();
+  else if (curTab === "titles") v.innerHTML = renderTitles();
+  else v.innerHTML = renderSettings();
+}
+
+document.querySelectorAll(".nav-btn").forEach(b => b.addEventListener("click", () => { curTab = b.dataset.tab; render(); }));
+document.getElementById("global-diff").addEventListener("change", e => api("/api/difficulty", { difficulty: e.target.value }).then(() => toast("Difficulty: " + e.target.value)));
+loadState();
+setInterval(() => { if (S && S.active_match && S.active_match.running) loadState(); }, 2000);
+</script>
+</body>
+</html>

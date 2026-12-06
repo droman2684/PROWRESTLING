@@ -425,6 +425,8 @@ class HomeScreen:
             cards += [
                 {"id": "play", "title": "EXHIBITION", "subtitle": "Quick match, your rules", "status": f"{len(ROSTER)} LEGENDS  •  12 MATCH TYPES",
                  "accent": acc, "art": self._head(spot)},
+                {"id": "wrestlefest", "title": "WRESTLEFEST", "subtitle": "1991 320x240 Arcade Mode", "status": "ROYAL RUMBLE  •  TAG MATCH",
+                 "accent": (244, 212, 32), "art": self._head("hogan")},
                 {"id": "quick_match", "title": "QUICK MATCH", "subtitle": "Random legends, instant bell", "status": "ONE CLICK TO THE RING",
                  "accent": acc, "art": self._icon("dice", acc)},
                 {"id": "training", "title": "TRAINING", "subtitle": "Practice ring & drills", "status": "1 VS 1 DUMMY AI",

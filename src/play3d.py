@@ -20,8 +20,14 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+try:
+    from app_paths import get_resource_root
+    ROOT = Path(get_resource_root())
+except Exception:
+    ROOT = Path(__file__).resolve().parents[1]
+_SRC_P = str(ROOT / "src")
+if _SRC_P not in sys.path and (ROOT / "src").is_dir():
+    sys.path.insert(0, _SRC_P)
 
 DT = 1.0 / 60.0
 
@@ -45,21 +51,41 @@ class _QuietSFX:
         return lambda *a, **k: None
 
 
-MODES = {"singles": "SINGLES", "tag": "TAG TEAM", "cage": "STEEL CAGE", "ladder": "LADDER",
-         "rumble": "ROYAL RUMBLE", "nodq": "NO DQ"}
+MODES = {
+    "singles": "SINGLES",
+    "tag": "TAG TEAM",
+    "cage": "STEEL CAGE",
+    "ladder": "LADDER",
+    "rumble": "ROYAL RUMBLE",
+    "nodq": "NO DQ",
+    "lms": "LAST MAN STANDING",
+    "fca": "FALLS COUNT ANYWHERE",
+    "tables": "TABLES MATCH",
+    "hiac": "HELL IN A CELL",
+}
 
 
-def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20) -> dict:
-    from roster import ROSTER
+def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
+              p1_partner: str | None = None, p2_partner: str | None = None,
+              rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
+              rumble_max_active: int = 5, cpu_only: bool = False) -> dict:
+    from roster import ROSTER, three_d_ids
     mm = MODES.get(mode, "SINGLES")
+    pool = three_d_ids() or [r["id"] for r in ROSTER]
     ids = [p1, p2]
     if mm == "TAG TEAM":
-        extra = [r["id"] for r in ROSTER if r["id"] not in ids][:2]
-        ids = [p1, extra[0], p2, extra[1]]
+        used = {p1, p2}
+        t1b = p1_partner if (p1_partner and p1_partner not in used) else next((i for i in pool if i not in used), p1)
+        used.add(t1b)
+        t2b = p2_partner if (p2_partner and p2_partner not in used) else next((i for i in pool if i not in used), p2)
+        ids = [p1, t1b, p2, t2b]
     elif mm == "ROYAL RUMBLE":
         ids = [p1]
     return {"roster_ids": ids, "p2_is_human": False, "match_mode": mm, "sim_style": "sim3d",
-            "rumble_size": rumble_size, "rumble_entry": "#1 IRONMAN", "rumble_interval": "12s TURBO"}
+            "tag_control_mode": "1P_CPU", "cpu_only": bool(cpu_only),
+            "rumble_size": rumble_size, "rumble_entry": rumble_entry,
+            "rumble_interval": rumble_interval, "rumble_max_active": rumble_max_active,
+            "rumble_pool": list(pool)}
 
 
 def _display_ready() -> bool:
@@ -67,18 +93,41 @@ def _display_ready() -> bool:
     return bool(pygame.display.get_init() and pygame.display.get_surface() is not None)
 
 
-def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles", rumble_size: int = 20):
+def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles", rumble_size: int = 20,
+               ai_difficulty: str = "NORMAL", p1_partner: str | None = None, p2_partner: str | None = None,
+               rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
+               rumble_max_active: int = 5, cpu_only: bool = False):
     import main
+    from ai_brain import normalize_difficulty
+    import feel_profile
+    feel_profile.apply()                      # CLASSIC (2D pace) or METHODICAL, from game_settings.json
     from render3d import sim_bridge as _SB
+    load_2d = (_SB.PRESENTATION == "sprites" and _display_ready() and not _SB.LIVE_LEGENDS)
     sim = main.MatchSimulation(assets_dir=str(ROOT / "assets"), root_dir=str(ROOT), seed=seed,
-                               load_assets=(_SB.PRESENTATION == "sprites" and _display_ready()))
+                               load_assets=load_2d)
+    diff = normalize_difficulty(ai_difficulty)
+    sim.ai_difficulty = diff
+    sim.match.ai_difficulty = diff
     sfx = _QuietSFX()
     if not headless:
         try:
             sfx = main.SoundBank()
         except Exception:
             sfx = _QuietSFX()
-    sim.start_match(match_cfg(mode, p1, p2, rumble_size), sfx, seed=seed)
+    sim.start_match(
+        match_cfg(mode, p1, p2, rumble_size, p1_partner=p1_partner, p2_partner=p2_partner,
+                  rumble_entry=rumble_entry, rumble_interval=rumble_interval,
+                  rumble_max_active=rumble_max_active, cpu_only=cpu_only),
+        sfx, seed=seed,
+    )
+    sim.ai_difficulty = diff
+    sim.match.ai_difficulty = diff
+    if MODES.get(mode) == "STEEL CAGE":
+        sim.rules.win_cage_escape = True          # classic cage: pin him or climb out over the top
+    import match_modes3d as M3D
+    M3D.attach_mode3d(sim)
+    import difficulty3d
+    difficulty3d.apply(sim, ai_difficulty)        # damage, CPU pace, kick-out windows (human matches only)
     return sim, sfx
 
 
@@ -98,7 +147,7 @@ def scripted_p1(sim, t: int):
     return (mx, my, False)
 
 
-def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", rumble_size=20, cpu_p1=False):
+def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", rumble_size=20, cpu_p1=False, ring="wwf"):
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     import moderngl
@@ -115,6 +164,7 @@ def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", r
                 w.control = "CPU"
     ctx = moderngl.create_standalone_context(require=330)
     r = WrestlingRenderer(ctx, size=size)
+    r.set_ring_theme(ring)
     director = CameraDirector(aspect=size[0] / size[1])
     director.snap(SB.focus_points(sim))
     Path(out_prefix).parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +201,8 @@ def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", r
         print(f"bench: {len(times)} frames  avg {avg:.2f} ms ({1000.0 / avg:.0f} fps)  worst {max(times) * 1000:.2f} ms")
 
 
-def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20, cpu_p1=False):
+def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20, cpu_p1=False, ring="wwf",
+               ai_difficulty="NORMAL", p1_partner=None, p2_partner=None, result_out=None):
     import moderngl
     import pygame
     from render3d.camera import CameraDirector
@@ -164,9 +215,10 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
     pygame.display.set_mode(size, pygame.OPENGL | pygame.DOUBLEBUF)
-    pygame.display.set_caption("FPS:PW 3D")
+    pygame.display.set_caption("Empire Sports Pro Wrestling 3D")
     ctx = moderngl.create_context()
-    sim, sfx = make_match(p1, p2, seed, headless=False, mode=mode, rumble_size=rumble_size)
+    sim, sfx = make_match(p1, p2, seed, headless=False, mode=mode, rumble_size=rumble_size,
+                          ai_difficulty=ai_difficulty, p1_partner=p1_partner, p2_partner=p2_partner, cpu_only=cpu_p1)
     if cpu_p1:
         for w in sim.wrestlers:
             if w.control == "P1":
@@ -183,12 +235,14 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
         ctx.scissor = (x0, y0, max(1, int(w0 * frac)), h0)
         ctx.clear(0.95, 0.8, 0.15)
         ctx.scissor = None
-        pygame.display.set_caption(f"FPS:PW 3D   loading {legend} ... {int(frac * 100)}%")
+        pygame.display.set_caption(f"Empire Sports Pro Wrestling 3D   loading {legend} ... {int(frac * 100)}%")
         pygame.display.flip()
     _loading(0.0, "wrestlers")
     SB.preload_rigs(sim, _loading)
     r = WrestlingRenderer(ctx, size=size)
-    director = CameraDirector(aspect=size[0] / size[1])
+    r.set_ring_theme(ring)
+    from render3d import camera as _cam
+    director = CameraDirector(aspect=size[0] / size[1], zoom_preset=_cam.saved_zoom())
     director.snap(SB.focus_points(sim))
     binds = sim.bindings
     pad = None
@@ -217,6 +271,10 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
                 running = False
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F1:
                 show_hud = not show_hud
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
+                director.cycle_zoom()
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F3:
+                r.cycle_visual_style()
             elif ev.type == pygame.KEYDOWN:
                 act = binds.action_for_p1_key(ev.key)
                 if act and act != "GUARD":
@@ -225,9 +283,9 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
                 act = binds.action_for_pad_button(ev.button)
                 if act and act not in ("BACK", "START"):
                     sim.push_edge("P1", act, mx, my)
-        from sim_style import SIM3D_TIME_SCALE
+        import sim_style as _ssty
         import sim_grapple as _sg
-        acc += min(dt, 0.1) * SIM3D_TIME_SCALE * _sg.presentation_time_scale(sim)
+        acc += min(dt, 0.1) * _ssty.SIM3D_TIME_SCALE * _sg.presentation_time_scale(sim)
         while acc >= DT:
             sim.step_fixed_tick(sim.clock.tick + 1, (mx, my, guard), (0.0, 0.0, False), sfx)
             sim.clock.tick += 1
@@ -262,11 +320,27 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
         if now - fps_t >= 0.5:
             w1, w2 = sim.wrestlers[:2]
             pygame.display.set_caption(
-                f"FPS:PW 3D   {w1.name} vs {w2.name}   {frames / (now - fps_t):.0f} fps   (F1: HUD)"
+                f"Empire Sports Pro Wrestling 3D   {w1.name} vs {w2.name}   {frames / (now - fps_t):.0f} fps   (F1: HUD)"
                 + ("   |  A punch  B kick  Y ropes  X lock-up (mash; A/B/X, stick+A/B/X, Y whip)  X on a downed man: cover"
                    if "prototype" in sys.modules else "")
                 + ("   MATCH OVER" if sim.match.is_victory else ""))
             fps_t, frames = now, 0
+    if result_out:
+        import json as _json
+        winner = getattr(sim.match, "winner", None)
+        rating = getattr(sim.match, "sim_rating", None)
+        out_payload = {
+            "completed": bool(getattr(sim.match, "is_victory", False)),
+            "winner_id": str(getattr(winner, "roster_id", "")) if winner is not None else "",
+            "winner_name": str(getattr(winner, "name", "")) if winner is not None else "",
+            "stars": round(float(getattr(rating, "stars", 3.5)), 2) if rating is not None else 3.5,
+            "method": str(getattr(sim.match, "banner_text", "") or "Pinfall"),
+            "duration_s": round(float(getattr(sim, "match_elapsed", 0.0)), 1),
+        }
+        try:
+            Path(result_out).write_text(_json.dumps(out_payload, indent=2), encoding="utf-8")
+        except Exception:
+            pass
     pygame.quit()
 
 
@@ -279,8 +353,6 @@ def main():
     if "--proto" in sys.argv:
         import prototype
         prototype.install()
-        # --p1 / --p2 pick any legend with a live model (build/live/<id>.npz); default Hogan vs Warrior
-        mode = "singles"
     if "--proto" in sys.argv and "--sprites" in sys.argv:
         from render3d import choreo
         choreo.BODY_SLAM_STYLE = ""          # the baked sprite frames use the original slam
@@ -296,12 +368,19 @@ def main():
             print(f"no live model for {', '.join(missing)} (have: {', '.join(sorted(SB.LIVE_LEGENDS))})")
             return
     rsize = int(_parse("--rumble-size", "20"))
+    ring = _parse("--ring", "wwf")
+    diff = _parse("--difficulty", "NORMAL")
+    p1p = _parse("--p1-partner", None)
+    p2p = _parse("--p2-partner", None)
+    res_out = _parse("--result-out", None)
     if shots or bench:
         run_headless([int(s) for s in shots.split(",")] if shots else [], _parse("--out", "screenshots/3d/play"),
-                     (w, h), int(bench or 0), p1, p2, seed, mode=mode, rumble_size=rsize, cpu_p1="--cpu" in sys.argv)
+                     (w, h), int(bench or 0), p1, p2, seed, mode=mode, rumble_size=rsize, cpu_p1="--cpu" in sys.argv,
+                     ring=ring)
     else:
         run_window((w, h), p1, p2, seed, int(_parse("--frames", "0")), mode=mode, rumble_size=rsize,
-                   cpu_p1="--cpu" in sys.argv)
+                   cpu_p1="--cpu" in sys.argv, ring=ring, ai_difficulty=diff,
+                   p1_partner=p1p, p2_partner=p2p, result_out=res_out)
 
 
 if __name__ == "__main__":

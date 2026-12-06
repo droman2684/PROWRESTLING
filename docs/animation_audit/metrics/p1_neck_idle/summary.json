@@ -1,0 +1,277 @@
+{
+  "tag": "p1_neck_idle",
+  "scenarios": [
+    {
+      "id": "B01",
+      "title": "Idle 10s (far opponent)",
+      "character": "hogan",
+      "frames": 600,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 2.1,
+        "p95": 53.0,
+        "max": 101.6,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 6.5,
+        "p95": 8.2,
+        "max": 8.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 1.7,
+        "p95": 51.3,
+        "max": 162.3,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 56.1,
+        "max": 84.1
+      },
+      "leg_ang_deg_s": {
+        "p50": 4.7,
+        "p95": 12.1,
+        "max": 15.3
+      },
+      "knee_deg": {
+        "min": 118.5,
+        "max": 146.0
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0,
+        "samples": 599
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 2.76,
+        "p95": 3.38
+      },
+      "capture": null
+    },
+    {
+      "id": "B02",
+      "title": "Wrestling stance 10s (guard)",
+      "character": "hogan",
+      "frames": 600,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 1.4,
+        "p95": 4.6,
+        "max": 19.6,
+        "spikes_gt_400": 0
+      },
+      "neck_tilt_deg": {
+        "p50": 6.2,
+        "p95": 7.3,
+        "max": 7.4
+      },
+      "arm_ang_deg_s": {
+        "p50": 2.1,
+        "p95": 12.9,
+        "max": 19.5,
+        "spikes_gt_600": 0
+      },
+      "elbow_deg": {
+        "min": 55.6,
+        "max": 60.7
+      },
+      "leg_ang_deg_s": {
+        "p50": 12.2,
+        "p95": 33.4,
+        "max": 46.3
+      },
+      "knee_deg": {
+        "min": 115.1,
+        "max": 146.0
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0,
+        "samples": 599
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 2.78,
+        "p95": 3.75
+      },
+      "capture": null
+    },
+    {
+      "id": "B11",
+      "title": "Receive light/heavy hits",
+      "character": "hogan",
+      "frames": 170,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.001,
+      "neck_head_ang_deg_s": {
+        "p50": 8.9,
+        "p95": 63.3,
+        "max": 688.4,
+        "spikes_gt_400": 3
+      },
+      "neck_tilt_deg": {
+        "p50": 6.3,
+        "p95": 16.4,
+        "max": 20.9
+      },
+      "arm_ang_deg_s": {
+        "p50": 10.9,
+        "p95": 464.6,
+        "max": 1469.5,
+        "spikes_gt_600": 17
+      },
+      "elbow_deg": {
+        "min": 51.5,
+        "max": 106.5
+      },
+      "leg_ang_deg_s": {
+        "p50": 16.2,
+        "p95": 150.2,
+        "max": 603.8
+      },
+      "knee_deg": {
+        "min": 109.8,
+        "max": 139.2
+      },
+      "planted_foot_drift_cm": {
+        "p50": 23.59,
+        "p95": 67.18,
+        "max": 67.37,
+        "samples": 255
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 2.74,
+        "p95": 3.37
+      },
+      "capture": null
+    },
+    {
+      "id": "B12",
+      "title": "Enter/hold/exit grapple",
+      "character": "hogan",
+      "frames": 150,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 5.2,
+        "p95": 24.4,
+        "max": 658.3,
+        "spikes_gt_400": 1
+      },
+      "neck_tilt_deg": {
+        "p50": 10.9,
+        "p95": 12.3,
+        "max": 12.4
+      },
+      "arm_ang_deg_s": {
+        "p50": 54.9,
+        "p95": 268.3,
+        "max": 1212.2,
+        "spikes_gt_600": 8
+      },
+      "elbow_deg": {
+        "min": 56.4,
+        "max": 152.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 12.3,
+        "p95": 40.5,
+        "max": 282.6
+      },
+      "knee_deg": {
+        "min": 120.9,
+        "max": 156.5
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0,
+        "samples": 14
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.91,
+        "p95": 4.68
+      },
+      "capture": null
+    },
+    {
+      "id": "B13",
+      "title": "Throw & knockdown",
+      "character": "hogan",
+      "frames": 180,
+      "render_fps": 60,
+      "nan_count": 0,
+      "max_limb_length_err_pct": 0.0,
+      "neck_head_ang_deg_s": {
+        "p50": 5.3,
+        "p95": 21.4,
+        "max": 742.5,
+        "spikes_gt_400": 1
+      },
+      "neck_tilt_deg": {
+        "p50": 11.0,
+        "p95": 12.3,
+        "max": 12.5
+      },
+      "arm_ang_deg_s": {
+        "p50": 63.5,
+        "p95": 259.7,
+        "max": 1704.0,
+        "spikes_gt_600": 8
+      },
+      "elbow_deg": {
+        "min": 56.4,
+        "max": 152.8
+      },
+      "leg_ang_deg_s": {
+        "p50": 13.7,
+        "p95": 39.0,
+        "max": 329.6
+      },
+      "knee_deg": {
+        "min": 121.7,
+        "max": 155.4
+      },
+      "planted_foot_drift_cm": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "max": 0.0,
+        "samples": 9
+      },
+      "sole_penetration_cm": {
+        "p95": 0.0,
+        "max": 0.0
+      },
+      "pose_update_ms": {
+        "p50": 3.9,
+        "p95": 5.31
+      },
+      "capture": null
+    }
+  ],
+  "fps_consistency": [],
+  "isolation": []
+}
