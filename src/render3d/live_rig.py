@@ -1061,12 +1061,33 @@ FACIAL_EXPRESSIONS: tuple[str, ...] = ("neutral", "grit", "pain", "roar", "exhau
 USE_DQ_SKINNING: bool = True    # AAA-3: GPU Dual-Quaternion skinning eliminates shoulder/wrist candy-wrapper pinch!
 
 
-def _skin_mats_to_dq32(mats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Convert up to 32 (4,4) bone skin matrices to unit dual quaternions (dq_real, dq_dual) of shape (32, 4)."""
+def _rig_anatomy_mats32(rig) -> tuple[np.ndarray, np.ndarray, bytes]:
+    """Build constant (32,4,4) rest-space anatomy scale matrices `Sc`, their inverses `Sc_inv`,
+    and GL column-major bytes so DQ skinning preserves exact head/hand/foot proportions!"""
+    sc = np.broadcast_to(np.eye(4, dtype=np.float64), (32, 4, 4)).copy()
+    sc_inv = np.broadcast_to(np.eye(4, dtype=np.float64), (32, 4, 4)).copy()
+    for ids, piv, k in getattr(rig, "anatomy", ()):
+        M = np.eye(4, dtype=np.float64)
+        M[:3, :3] = k
+        M[:3, 3] = piv - k @ piv
+        M_inv = np.linalg.inv(M)
+        for bi in ids:
+            if 0 <= int(bi) < 32:
+                sc[int(bi)] = sc[int(bi)] @ M
+                sc_inv[int(bi)] = M_inv @ sc_inv[int(bi)]
+    gl_bytes = np.ascontiguousarray(sc.astype(np.float32).transpose(0, 2, 1), dtype="f4").tobytes()
+    return sc.astype(np.float32), sc_inv.astype(np.float32), gl_bytes
+
+
+def _skin_mats_to_dq32(mats: np.ndarray, sc_inv: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Convert up to 32 (4,4) bone skin matrices to unit dual quaternions (dq_real, dq_dual) of shape (32, 4).
+    When `sc_inv` is provided, removes rest-space anatomy scale first so `S = S_rigid @ Sc` is exact."""
     from render3d.rig_solver import skin_mats_to_dual_quats
     n = min(32, len(mats))
     padded = np.broadcast_to(np.eye(4, dtype=np.float32), (32, 4, 4)).copy()
     padded[:n] = mats[:n]
+    if sc_inv is not None:
+        padded = padded @ sc_inv
     r, d, _sc = skin_mats_to_dual_quats(padded)
     return r[:32].astype(np.float32), d[:32].astype(np.float32)
 
@@ -1076,6 +1097,7 @@ VS = """
 uniform mat4 u_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
+uniform mat4 u_scale[32];
 uniform vec4 u_dq_real[32];
 uniform vec4 u_dq_dual[32];
 uniform float u_use_dq;
@@ -1106,7 +1128,12 @@ void main() {
     vec3 p0 = in_pos + in_fist * u_fist[int(in_fch + 0.5)];
     vec3 sp, sn;
     if (u_use_dq > 0.5) {
-        skin_dq32(p0, in_norm, in_bi, in_bw, sp, sn);
+        ivec4 ji = ivec4(in_bi + 0.5);
+        mat4 Sc = u_scale[ji.x] * in_bw.x + u_scale[ji.y] * in_bw.y
+                + u_scale[ji.z] * in_bw.z + u_scale[ji.w] * in_bw.w;
+        vec3 ps = (Sc * vec4(p0, 1.0)).xyz;
+        vec3 ns = mat3(Sc) * in_norm;
+        skin_dq32(ps, ns, in_bi, in_bw, sp, sn);
     } else {
         mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
                + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
@@ -1305,7 +1332,8 @@ class LiveDrawer:
             tex = self.ctx.texture(surf.get_size(), 4, pygame.image.tobytes(surf, "RGBA"))
             tex.build_mipmaps()
             tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
-            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out)
+            _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)
+            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl)
         return m
 
     @staticmethod
@@ -1325,7 +1353,7 @@ class LiveDrawer:
         ps = self.prog_sh
         ps["u_light_vp"].write(_gl(light_vp))
         for it in items:
-            _rig, _vao, _tex, n, vao_sh, _vo = self.model(it["legend"])
+            _rig, _vao, _tex, n, vao_sh, _vo, _sc_inv, _sc_gl = self.model(it["legend"])
             bones, M = self._bones_model(it)
             ps["u_bones"].write(bones)
             ps["u_model"].write(_gl(M))
@@ -1367,14 +1395,15 @@ class LiveDrawer:
         pr["u_view"].value = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
         prepared = []
         for it in items:
-            rig, vao, tex, n, _vsh, vao_out = self.model(it["legend"])
+            rig, vao, tex, n, _vsh, vao_out, sc_inv, sc_gl = self.model(it["legend"])
             bones, M = self._bones_model(it)
             dangle = np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes()
             fl, fr = it.get("fist", (0.0, 0.0))
             fist_v = (0.0, float(fl), float(fr))
             pr["u_bones"].write(bones)
+            pr["u_scale"].write(sc_gl)
             if USE_DQ_SKINNING:
-                dqr, dqd = _skin_mats_to_dq32(it["skin"])
+                dqr, dqd = _skin_mats_to_dq32(it["skin"], sc_inv=sc_inv)
                 pr["u_dq_real"].write(dqr.tobytes())
                 pr["u_dq_dual"].write(dqd.tobytes())
                 pr["u_use_dq"].value = 1.0

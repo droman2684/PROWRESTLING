@@ -69,9 +69,21 @@ def test_aaa3_hdr_visuals_camera() -> None:
     rows = vfx.gpu_particle_rows()
     assert len(rows) > 40 and rows.shape[1] == 8
 
-    # Ensure LiveRig DQ skinning flag & helper work
+    # Ensure LiveRig DQ skinning flag, helper & exact anatomy scale preservation work
     assert LR.USE_DQ_SKINNING is True
     assert "grip" in LR.HAND_POSES and "roar" in LR.FACIAL_EXPRESSIONS
+    rig_h = LR.get_live_rig("hogan")
+    S_h = rig_h.skin_mats(rig_h.clip_joints("stance", 0.0, True))
+    sc_h, sc_inv_h, _ = LR._rig_anatomy_mats32(rig_h)
+    rq_h, dq_h = LR._skin_mats_to_dq32(S_h, sc_inv=sc_inv_h)
+    for bname in ("Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"):
+        bi = rig_h.idx[bname]
+        pt = np.array([2.0, -3.0, 62.0])
+        p_lbs = (S_h[bi] @ np.append(pt, 1.0))[:3]
+        ps = (sc_h[bi] @ np.append(pt, 1.0))[:3]
+        br, bd = rq_h[bi], dq_h[bi]
+        p_dqs = ps + 2.0 * np.cross(br[:3], np.cross(br[:3], ps) + br[3] * ps) + 2.0 * (br[3] * bd[:3] - bd[3] * br[:3] + np.cross(br[:3], bd[:3]))
+        assert float(np.linalg.norm(p_lbs - p_dqs)) < 1e-3, f"DQ-S broke anatomy proportion on {bname}"
 
     # Step sim slightly & render full HDR perspective frame with live rigs + GPU VFX + flashbulbs
     SB.LIVE_LEGENDS = {"hogan", "macho"}
