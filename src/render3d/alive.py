@@ -148,6 +148,49 @@ def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: flo
         _pitch_about(j, UPPER, j["pelvis"], math.radians(14.0) * h)
         for n in ("haL", "haR", "elL", "elR"):
             _add(j, n, dz=-2.2 * h * (1.0 if n.startswith("ha") else 0.5))
+    # ---- archetype posture shaping (feet stay 100% planted; gives each style an unmistakable silhouette) ----
+    if clip == "stance" and key:
+        _k = str(key).lower()
+        if not _k.startswith("ent-") and _k != "referee":
+            try:
+                from movesets import wrestler_archetype
+                _arch = wrestler_archetype(_k)
+            except Exception:
+                _arch = ""
+            _is_giant = _k in ("vader", "bundy", "undertaker", "bambam", "bossman", "earthquake", "andre", "yokozuna", "sid", "diesel", "kane")
+            _fresh = max(0.0, 1.0 - f * 1.2) * max(0.0, 1.0 - winded)
+            if _fresh > 0.05:
+                if _is_giant:
+                    # Tall, looming monster: upright torso, heavy wide clubbing hands
+                    _pitch_about(j, UPPER, j["pelvis"], math.radians(-6.5) * _fresh)
+                    _add(j, "haL", dx=-2.0 * _fresh, dz=-3.4 * _fresh)
+                    _add(j, "haR", dx=2.0 * _fresh, dz=-3.4 * _fresh)
+                    _add(j, "elL", dx=-1.4 * _fresh, dz=-1.4 * _fresh)
+                    _add(j, "elR", dx=1.4 * _fresh, dz=-1.4 * _fresh)
+                elif _arch == "technician":
+                    # Compact amateur shooter crouch: lower hips/knees & tight tucked shooter guard (keeps head over pelvis)
+                    _pitch_about(j, UPPER, j["pelvis"], math.radians(2.2) * _fresh)
+                    for n in HIPS + UPPER:
+                        _add(j, n, dz=-1.3 * _fresh)
+                    for n in ("knL", "knR"):
+                        _add(j, n, dy=1.2 * _fresh, dz=-0.7 * _fresh)
+                    _add(j, "haL", dy=1.6 * _fresh, dz=-1.2 * _fresh)
+                    _add(j, "haR", dy=1.6 * _fresh, dz=-1.2 * _fresh)
+                elif _arch == "dirty_heel":
+                    # Cocky chin-up strut: upright chest, swaggering higher lead hand
+                    _pitch_about(j, UPPER, j["pelvis"], math.radians(-4.5) * _fresh)
+                    _add(j, "head", dy=-0.6 * _fresh, dz=0.6 * _fresh)
+                    _add(j, "haL", dx=-1.2 * _fresh, dy=1.4 * _fresh, dz=1.4 * _fresh)
+                    _add(j, "haR", dx=1.4 * _fresh, dz=-1.4 * _fresh)
+                elif _arch == "brawler":
+                    # Tight forward boxing dukes protecting the chin
+                    _pitch_about(j, UPPER, j["pelvis"], math.radians(4.0) * _fresh)
+                    _add(j, "haL", dx=1.0 * _fresh, dy=1.4 * _fresh, dz=1.8 * _fresh)
+                    _add(j, "haR", dx=-1.0 * _fresh, dy=1.2 * _fresh, dz=1.8 * _fresh)
+                elif _arch == "showstopper":
+                    # Loose athletic stance: light elevated guard ready to explode
+                    _add(j, "haL", dx=-1.4 * _fresh, dy=1.0 * _fresh, dz=0.6 * _fresh)
+                    _add(j, "haR", dx=1.4 * _fresh, dy=0.8 * _fresh, dz=0.6 * _fresh)
     # ---- squared up: a light bounce on the balls of the feet (knees give, fists bob) --------------
     if clip == "stance" and guard > 0.0:
         from render3d import style

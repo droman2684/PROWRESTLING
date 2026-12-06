@@ -189,19 +189,21 @@ def test_tag_duo_entrances() -> None:
     surf = pygame.Surface((1280, 720), pygame.SRCALPHA)
     dt = 1.0 / 60.0
 
-    # Walk partway down ramp for Team 1 (2 rigs visible)
+    # Walk partway down ramp for Team 1 (2 wrestler rigs visible + live 3D referee waiting in ring)
     for _ in range(int(3.0 / dt)):
         ed.update(dt)
     items_t1 = ed.build_live_items()
-    assert len(items_t1) == 2, f"Expected 2 rigs during 1st team ramp walk, got {len(items_t1)}"
+    wrestlers_t1 = [it for it in items_t1 if it.get("legend") != "referee"]
+    assert len(wrestlers_t1) == 2, f"Expected 2 wrestler rigs during 1st team ramp walk, got {len(wrestlers_t1)}"
     hud3d.draw_entrance(surf, ed, 3.0)
 
-    # Advance to Team 2's ramp walk -> all 4 rigs visible simultaneously (Team 1 waiting in ring/apron + Team 2 on ramp)
+    # Advance to Team 2's ramp walk -> all 4 wrestler rigs visible simultaneously (Team 1 in ring/apron + Team 2 on ramp)
     for _ in range(int((ENTRANCE_DURATION_S + 0.5) / dt)):
         ed.update(dt)
     assert ed.active_idx == 1
     items_t2 = ed.build_live_items()
-    assert len(items_t2) == 4, f"Expected all 4 rigs visible during 2nd team entrance, got {len(items_t2)}"
+    wrestlers_t2 = [it for it in items_t2 if it.get("legend") != "referee"]
+    assert len(wrestlers_t2) == 4, f"Expected all 4 wrestler rigs visible during 2nd team entrance, got {len(wrestlers_t2)}"
     hud3d.draw_entrance(surf, ed, ENTRANCE_DURATION_S + 3.5)
 
     # Finish entrance + handoff cleanly

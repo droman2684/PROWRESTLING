@@ -1649,7 +1649,13 @@ def _live_strike(who, clip, rig, st, foot, facing):
         sdef = SK.STRIKE_LIBRARY[move_id]
         # Renderer is strictly READ-ONLY for gameplay move identity (never mutates who.live_strike_id!)
         who.__dict__["live_strike_fist"] = sdef.hand_fist
-        u = te / max(0.05, sdef.duration_s)
+        try:
+            from ratings import strike_tempo_mult as _st_tempo
+            _tp = 1.0 if bool(getattr(who, "attack_momentum", False)) else _st_tempo(who)
+            _dur_s = max(0.05, sdef.duration_s * _tp)
+        except Exception:
+            _dur_s = max(0.05, sdef.duration_s)
+        u = te / _dur_s
         whiff = 1.0 if (u > sdef.contact_u + 0.08 and not d["sk_contact"]) else 0.0
         tgt = None
         if ow is not None:
@@ -1688,7 +1694,13 @@ def _live_strike(who, clip, rig, st, foot, facing):
         sdef = SK.STRIKE_LIBRARY[move_id]
         # Renderer is strictly READ-ONLY for gameplay move identity (never mutates who.live_strike_id!)
         who.__dict__["live_strike_fist"] = sdef.hand_fist
-        u = te / max(0.05, sdef.duration_s)
+        try:
+            from ratings import strike_tempo_mult as _st_tempo
+            _tp = 1.0 if bool(getattr(who, "attack_momentum", False)) else _st_tempo(who)
+            _dur_s = max(0.05, sdef.duration_s * _tp)
+        except Exception:
+            _dur_s = max(0.05, sdef.duration_s)
+        u = te / _dur_s
         whiff = 1.0 if (u > sdef.contact_u + 0.08 and not d["sk_contact"]) else 0.0
         tgt = None
         if ow is not None:

@@ -76,20 +76,20 @@ def draw_pill_button(
 ) -> None:
     """Draw a crisp broadcast clickable pill/action button with hover & active feedback."""
     if disabled:
-        bg = (16, 22, 42, 160)
-        edge = (46, 56, 86)
-        txt_col = (108, 118, 146)
+        bg = (18, 20, 26, 155)
+        edge = (50, 54, 66)
+        txt_col = (108, 114, 128)
     elif active:
-        bg = (min(255, accent[0] + 18), min(255, accent[1] + 18), min(255, accent[2] + 18), 240)
-        edge = UI.GOLD if hovered else (246, 222, 130)
+        bg = (min(255, accent[0] + 12), min(255, accent[1] + 8), min(255, accent[2] + 8), 240)
+        edge = UI.WHITE if hovered else (238, 240, 246)
         txt_col = UI.WHITE
     elif hovered:
-        bg = (min(255, accent[0] + 10), min(255, accent[1] + 10), min(255, accent[2] + 10), 232)
-        edge = UI.GOLD
+        bg = (min(255, accent[0] + 6), min(255, accent[1] + 6), min(255, accent[2] + 6), 226)
+        edge = UI.WHITE
         txt_col = UI.WHITE
     else:
-        bg = (max(14, accent[0] // 2), max(20, accent[1] // 2), max(40, accent[2] // 2), 210)
-        edge = accent
+        bg = (24, 26, 34, 214)
+        edge = (76, 82, 98)
         txt_col = UI.INK
     pg.draw.rect(surf, bg, rect, border_radius=radius)
     pg.draw.rect(surf, edge, rect, 2 if (hovered or active) else 1, border_radius=radius)

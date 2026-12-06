@@ -77,15 +77,15 @@ def tile_art(surf, kind: str, rect, selected: bool = False, radius: int = 8) -> 
         # Subtle dark mood tint when unselected; crisp full-vibrance + subtle bottom vignette when selected
         grade = pygame.Surface(r.size, pygame.SRCALPHA)
         if not selected:
-            grade.fill((10, 18, 42, 72))
+            grade.fill((12, 13, 18, 86))
         else:
             # Subtle top broadcast sheen
-            pygame.draw.rect(grade, (255, 255, 255, 18), (0, 0, r.w, max(6, r.h // 5)))
+            pygame.draw.rect(grade, (255, 255, 255, 22), (0, 0, r.w, max(6, r.h // 5)))
         # Bottom gradient vignette so text/badges always pop cleanly
         vh = max(12, r.h // 3)
         for dy in range(vh):
-            a = int(120 * (dy / max(1, vh - 1)) ** 1.4)
-            pygame.draw.line(grade, (6, 10, 24, a), (0, r.h - vh + dy), (r.w, r.h - vh + dy))
+            a = int(140 * (dy / max(1, vh - 1)) ** 1.4)
+            pygame.draw.line(grade, (8, 9, 14, a), (0, r.h - vh + dy), (r.w, r.h - vh + dy))
         scaled.blit(grade, (0, 0))
 
         # Apply crisp rounded-corner alpha mask
@@ -96,26 +96,28 @@ def tile_art(surf, kind: str, rect, selected: bool = False, radius: int = 8) -> 
         rounded.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
 
         # Clean inner frame line
-        edge_col = (*GOLD, 210) if selected else (86, 114, 178, 130)
-        pygame.draw.rect(rounded, edge_col, rounded.get_rect(), 1, border_radius=radius)
+        edge_col = (*WHITE, 235) if selected else (96, 102, 118, 140)
+        pygame.draw.rect(rounded, edge_col, rounded.get_rect(), 2 if selected else 1, border_radius=radius)
         cached = _CACHE[key] = rounded
     surf.blit(cached, r)
     return True
 
-NAVY_TOP = (16, 26, 58)
-NAVY_LOW = (5, 9, 22)
-BAND = (8, 12, 28)
-CARD_BG = (13, 21, 46)
-CARD_EDGE = (74, 102, 168)
-GOLD = (255, 200, 46)
-RED = (226, 36, 52)
-BLUE = (64, 140, 255)
-WHITE = (246, 248, 252)
-INK = (218, 226, 242)
-MUTED = (150, 164, 196)
-KEYCAP_BG = (22, 32, 64)
-KEYCAP_EDGE = (118, 144, 202)
-GREEN = (60, 214, 120)
+NAVY_TOP = (24, 26, 33)
+NAVY_LOW = (10, 11, 15)
+BAND = (10, 11, 16)
+CARD_BG = (20, 22, 28)
+CARD_EDGE = (74, 78, 92)
+CRIMSON = (204, 24, 38)
+CRIMSON_DARK = (118, 12, 20)
+GOLD = (245, 196, 48)
+RED = (218, 28, 42)
+BLUE = (56, 134, 245)
+WHITE = (248, 250, 252)
+INK = (224, 228, 238)
+MUTED = (156, 162, 178)
+KEYCAP_BG = (28, 30, 38)
+KEYCAP_EDGE = (116, 122, 138)
+GREEN = (56, 208, 114)
 AMBER = (246, 196, 52)
 ORANGE = (246, 132, 44)
 DANGER = (232, 52, 60)
@@ -185,41 +187,315 @@ def panel(surf, rect, alpha=214, radius=10, edge=CARD_EDGE, fill=CARD_BG, top_ru
 
 
 def veil(surf, alpha=150):
-    """The studio gradient laid over the live 3D scene behind a menu (navy, darker toward the
-    bottom, a soft overhead spotlight and an edge vignette)."""
+    """Dark broadcast-studio charcoal gradient with soft arena overhead spotlights and vignette."""
     W, H = surf.get_size()
-    key = ("veil", W, H, alpha)
+    key = ("veil2k", W, H, alpha)
     v = _CACHE.get(key)
     if v is None:
         w, h = max(160, W // 4), max(90, H // 4)
         s = pygame.Surface((w, h), pygame.SRCALPHA)
         for y in range(h):
-            k = (y / max(1, h - 1)) ** 0.8
+            k = (y / max(1, h - 1)) ** 0.85
             col = tuple(int(a + (b - a) * k) for a, b in zip(NAVY_TOP, NAVY_LOW))
-            pygame.draw.line(s, (*col, min(255, int(alpha + 60 * k))), (0, y), (w, y))
+            pygame.draw.line(s, (*col, min(255, int(alpha + 66 * k))), (0, y), (w, y))
         glow = pygame.Surface((w, h), pygame.SRCALPHA)
-        for i in range(24, 0, -1):
-            rr = int(w * 0.55 * i / 24)
-            pygame.draw.ellipse(glow, (96, 132, 255, 4), (w // 2 - rr, int(-rr * 0.5), 2 * rr, int(rr * 1.1)))
+        # Soft overhead stadium spotlight glow (WWE 2K17/2K25 studio feel)
+        for sx in (int(w * 0.50), int(w * 0.72), int(w * 0.28)):
+            for i in range(18, 0, -1):
+                rr = int(w * 0.34 * i / 18)
+                a_g = 5 if sx == int(w * 0.50) else 3
+                pygame.draw.ellipse(glow, (220, 226, 240, a_g), (sx - rr, int(-rr * 0.55), 2 * rr, int(rr * 1.05)))
         s.blit(glow, (0, 0))
         for i in range(14):
-            a = int(80 * (1.0 - i / 14.0) ** 2)
+            a = int(92 * (1.0 - i / 14.0) ** 2)
             pygame.draw.rect(s, (0, 0, 0, max(1, a // 4)), (i * 2, i, w - i * 4, h - i * 2), 3)
         v = _CACHE[key] = pygame.transform.smoothscale(s, (W, H))
     surf.blit(v, (0, 0))
 
 
+def stage_backdrop(surf, show_title: str = "", brand_logo=None, accent=CRIMSON, is_ppv: bool = False):
+    """WWE 2K25/2K26 Universe broadcast stage backdrop: rich opaque obsidian studio wall,
+    soft radial spotlight behind the Titantron, diagonal brand laser beams, side LED truss strips,
+    and giant backlit centered show/PPV logo."""
+    W, H = surf.get_size()
+    key = ("stage2k_v2", W, H, tuple(accent[:3]), bool(is_ppv))
+    bg = _CACHE.get(key)
+    if bg is None:
+        bg = pygame.Surface((W, H), pygame.SRCALPHA)
+        # 1. Rich opaque obsidian studio wall (never washes out on alpha compositing!)
+        for y in range(H):
+            k = y / max(1, H - 1)
+            c0 = (20, 21, 26) if not is_ppv else (26, 22, 16)
+            c1 = (8, 9, 13)
+            col = tuple(int(a + (b - a) * k) for a, b in zip(c0, c1))
+            pygame.draw.line(bg, (*col, 255), (0, y), (W, y))
+        # 2. Soft backlit radial glow behind the center Titantron logo
+        glow = pygame.Surface((W, H), pygame.SRCALPHA)
+        for i in range(22, 0, -1):
+            rx = int(W * 0.38 * i / 22)
+            ry = int(H * 0.30 * i / 22)
+            pygame.draw.ellipse(glow, (*accent[:3], 8), (W // 2 - rx, int(H * 0.25) - ry, 2 * rx, 2 * ry))
+        bg.blit(glow, (0, 0))
+        # 3. Subtle diagonal broadcast LED laser beams (blitted cleanly on an overlay layer)
+        fx = pygame.Surface((W, H), pygame.SRCALPHA)
+        pygame.draw.line(fx, (*accent[:3], 44), (0, int(H * 0.14)), (W, int(H * 0.25)), 16)
+        pygame.draw.line(fx, (*accent[:3], 185), (0, int(H * 0.14)), (W, int(H * 0.25)), 3)
+        pygame.draw.line(fx, (*accent[:3], 30), (0, int(H * 0.37)), (W, int(H * 0.28)), 10)
+        pygame.draw.line(fx, (*accent[:3], 150), (0, int(H * 0.37)), (W, int(H * 0.28)), 2)
+        # Left & right vertical LED stage truss strips (like RAW stage columns)
+        for side_x, tilt in ((0, 1), (W - 72, -1)):
+            for row in range(10):
+                ry = int(H * 0.08) + row * 46
+                pts = [
+                    (side_x, ry),
+                    (side_x + 72, ry + tilt * 12),
+                    (side_x + 72, ry + tilt * 12 + 11),
+                    (side_x, ry + 11),
+                ]
+                pygame.draw.polygon(fx, (220, 224, 236, 46 if row % 2 == 0 else 24), pts)
+        bg.blit(fx, (0, 0))
+        # 4. Smooth dark lower stage vignette (blitted via SRCALPHA layer so alpha stays 255!)
+        vig = pygame.Surface((W, H), pygame.SRCALPHA)
+        vh = int(H * 0.46)
+        for dy in range(vh):
+            a = int(210 * (dy / max(1, vh - 1)) ** 1.15)
+            pygame.draw.line(vig, (5, 6, 9, a), (0, H - vh + dy), (W, H - vh + dy))
+        bg.blit(vig, (0, 0))
+        _CACHE[key] = bg
+    surf.blit(bg, (0, 0))
+
+    # Giant centered backlit show / PPV logo on the Titantron
+    cx, cy = W // 2, int(H * 0.24)
+    if brand_logo is not None:
+        lr = brand_logo.get_rect(center=(cx, cy))
+        surf.blit(brand_logo, lr)
+    elif show_title:
+        txt = str(show_title).upper()
+        px = 82
+        while px > 36 and text_w(txt, px, "ExtraBold") > int(W * 0.54):
+            px -= 4
+        tw = text_w(txt, px, "ExtraBold")
+        bar_y = cy + int(px * 0.36)
+        pts = [
+            (cx - tw // 2 - 22, bar_y),
+            (cx + tw // 2 + 28, bar_y - 6),
+            (cx + tw // 2 + 16, bar_y + 12),
+            (cx - tw // 2 - 34, bar_y + 16),
+        ]
+        bar_s = pygame.Surface((W, H), pygame.SRCALPHA)
+        pygame.draw.polygon(bar_s, (*accent[:3], 228), pts)
+        surf.blit(bar_s, (0, 0))
+        text(surf, cx, cy, txt, px, WHITE, "ExtraBold", anchor="center")
+
+
+def calendar_backdrop(surf):
+    """WWE 2K17 Universe Calendar studio backdrop: deep opaque charcoal with soft overhead
+    stadium spotlight bank on top-right and smooth edge vignette."""
+    W, H = surf.get_size()
+    key = ("cal2k17_bg", W, H)
+    bg = _CACHE.get(key)
+    if bg is None:
+        bg = pygame.Surface((W, H), pygame.SRCALPHA)
+        for y in range(H):
+            k = y / max(1, H - 1)
+            c_v = int(34 - 14 * k)
+            pygame.draw.line(bg, (c_v, c_v + 1, c_v + 4, 255), (0, y), (W, y))
+        glow = pygame.Surface((W, H), pygame.SRCALPHA)
+        # Top-right overhead arena stadium lights (signature WWE 2K17 calendar look)
+        for lx in (int(W * 0.65), int(W * 0.70), int(W * 0.75), int(W * 0.84)):
+            for i in range(14, 0, -1):
+                rr = int(58 * i / 14)
+                pygame.draw.ellipse(glow, (235, 240, 250, 5), (lx - rr, int(H * 0.11) - rr // 2, 2 * rr, rr))
+        # Subtle radial vignette around outer edges
+        for i in range(18):
+            a = int(120 * (1.0 - i / 18.0) ** 2)
+            pygame.draw.rect(glow, (6, 7, 10, max(1, a // 3)), (i * 8, i * 5, W - i * 16, H - i * 10), 10)
+        bg.blit(glow, (0, 0))
+        _CACHE[key] = bg
+    surf.blit(bg, (0, 0))
+
+
+def alpha_rect(surf, rect, rgba, border_col=None, border_w: int = 1, radius: int = 0):
+    """Blit a translucent rectangle cleanly onto `surf` (properly alpha-blends even on SRCALPHA targets)."""
+    r = pygame.Rect(rect)
+    if r.w < 1 or r.h < 1:
+        return r
+    box = pygame.Surface(r.size, pygame.SRCALPHA)
+    pygame.draw.rect(box, rgba, box.get_rect(), border_radius=radius)
+    if border_col is not None and border_w > 0:
+        pygame.draw.rect(box, border_col, box.get_rect(), border_w, border_radius=radius)
+    surf.blit(box, r)
+    return r
+
+
+def match_card_tile(
+    surf,
+    rect,
+    slot_label: str,
+    format_label: str,
+    stip_label: str,
+    side1_lines: list[str],
+    side2_lines: list[str],
+    selected: bool = False,
+    hovered: bool = False,
+    accent=CRIMSON,
+    footer_badge: str = "",
+    footer_col=WHITE,
+    completed: bool = False,
+    top_tag: str = "",
+    t: float = 0.0,
+):
+    """WWE 2K25/2K26 Universe horizontal Match Card tile with crimson/brand selected highlight,
+    crisp white outer frame, angled corner tabs, centered format/stipulation, and VS matchup."""
+    r = pygame.Rect(rect)
+    if selected:
+        r = r.move(0, -6)
+    body = pygame.Surface(r.size, pygame.SRCALPHA)
+    if selected:
+        # Rich crimson / brand vertical gradient fill (WWE 2K25 active match card)
+        c_hi = tuple(min(255, int(c * 0.96)) for c in accent[:3])
+        c_lo = tuple(max(8, int(c * 0.42)) for c in accent[:3])
+        for y in range(r.h):
+            k = y / max(1, r.h - 1)
+            col = tuple(int(a + (b - a) * k) for a, b in zip(c_hi, c_lo))
+            pygame.draw.line(body, (*col, 242), (0, y), (r.w, y))
+        # Subtle inner inset highlight frame
+        pygame.draw.rect(body, (255, 255, 255, 42), (6, 6, r.w - 12, r.h - 12), 1)
+    else:
+        # Dark matte translucent slate tile
+        base_a = 224 if hovered else (172 if completed else 208)
+        for y in range(r.h):
+            k = y / max(1, r.h - 1)
+            c_v = int(34 - 12 * k)
+            pygame.draw.line(body, (c_v, c_v + 2, c_v + 6, base_a), (0, y), (r.w, y))
+        border_c = (210, 216, 228, 210) if hovered else (82, 86, 100, 175)
+        pygame.draw.rect(body, border_c, body.get_rect(), 1)
+
+    surf.blit(body, r)
+
+    # Crisp white outer border + angled white corner tabs on the selected card
+    if selected:
+        pygame.draw.rect(surf, WHITE, r, 3)
+        # Signature 2K25 small corner accent notches
+        pygame.draw.polygon(surf, WHITE, [(r.left, r.top + 18), (r.left + 8, r.top + 24), (r.left, r.top + 30)])
+        pygame.draw.polygon(surf, WHITE, [(r.right, r.bottom - 30), (r.right - 8, r.bottom - 24), (r.right, r.bottom - 18)])
+        pygame.draw.rect(surf, WHITE, (r.centerx + 4, r.bottom - 7, r.w // 2 - 14, 5))
+
+    # Optional small top-left status ribbon (e.g., "TITLE MATCH" / "MODIFIED")
+    if top_tag:
+        tr = pygame.Rect(r.left, r.top - 18, min(r.w, text_w(top_tag, 10, "ExtraBold") + 16), 18)
+        alpha_rect(surf, tr, (18, 20, 26, 236))
+        pygame.draw.rect(surf, accent[:3], (tr.left, tr.top, 3, tr.h))
+        text(surf, tr.left + 8, tr.centery, top_tag, 10, INK, "ExtraBold", anchor="midleft", shadow=False)
+
+    # Top-right slot index ("MATCH 1", "MAIN EVENT")
+    text(surf, r.right - 10, r.top + 8, slot_label, 10, (240, 224, 224) if selected else MUTED,
+         "SemiBold", anchor="topright", shadow=False)
+
+    # Centered Match Format ("ONE ON ONE" / "TWO ON TWO") & Stipulation ("NORMAL" / "STEEL CAGE")
+    text(surf, r.centerx, r.top + 22, format_label, 15, WHITE, "ExtraBold", anchor="midtop", shadow=False)
+    text(surf, r.centerx, r.top + 41, stip_label, 12, (248, 236, 236) if selected else INK,
+         "SemiBold", anchor="midtop", shadow=False)
+
+    # Thin crimson/white horizontal accent rule below header
+    rule_col = WHITE if selected else accent[:3]
+    pygame.draw.line(surf, rule_col, (r.left + 12, r.top + 60), (r.right - 12, r.top + 60), 2)
+
+    # Centered matchup block: Side 1 / — VS. — / Side 2
+    mid_y = r.top + int((r.h - 60) * 0.44) + 56
+    max_tw = r.w - 22
+
+    def _fit_line(s: str, base_px: int) -> int:
+        px = base_px
+        while px > 10 and text_w(s, px, "ExtraBold") > max_tw:
+            px -= 1
+        return px
+
+    if side2_lines:
+        # Draw — VS. — centered
+        vs_r = text(surf, r.centerx, mid_y, "VS.", 11, (250, 230, 230) if selected else MUTED,
+                    "ExtraBold", anchor="center", shadow=False)
+        pygame.draw.line(surf, (230, 210, 210) if selected else (102, 108, 124),
+                         (vs_r.left - 24, mid_y), (vs_r.left - 6, mid_y), 1)
+        pygame.draw.line(surf, (230, 210, 210) if selected else (102, 108, 124),
+                         (vs_r.right + 6, mid_y), (vs_r.right + 24, mid_y), 1)
+        # Side 1 above VS
+        step1 = 17 if len(side1_lines) > 1 else 0
+        y1_start = mid_y - 16 - step1 * (len(side1_lines) - 1)
+        for i, ln in enumerate(side1_lines[:2]):
+            px = _fit_line(ln, 14 if len(side1_lines) == 1 else 13)
+            text(surf, r.centerx, y1_start + i * 16, ln, px, WHITE, "ExtraBold", anchor="center", shadow=False)
+        # Side 2 below VS
+        y2_start = mid_y + 16
+        for i, ln in enumerate(side2_lines[:2]):
+            px = _fit_line(ln, 14 if len(side2_lines) == 1 else 13)
+            text(surf, r.centerx, y2_start + i * 16, ln, px, WHITE, "ExtraBold", anchor="center", shadow=False)
+    else:
+        for i, ln in enumerate(side1_lines[:3]):
+            px = _fit_line(ln, 15 if i == 0 else 12)
+            text(surf, r.centerx, mid_y - 14 + i * 20, ln, px, WHITE if i == 0 else INK,
+                 "ExtraBold", anchor="center", shadow=False)
+
+    # Bottom status badge ("RIVALRY ACTION" / "WORLD TITLE" / "4.50 ★ DONE")
+    if footer_badge:
+        text(surf, r.centerx, r.bottom - 14, footer_badge, 11, WHITE if selected else footer_col,
+             "ExtraBold", anchor="center", shadow=False)
+    return r
+
+
+def controller_footer(surf, items):
+    """WWE 2K25/2K26 sleek dark footer bar with circular colored gamepad buttons (A/B/X/Y/LB/RB/START)
+    and crisp uppercase labels."""
+    W, H = surf.get_size()
+    u = scale(surf)
+    bh = int(40 * u)
+    y0 = H - bh
+    pygame.draw.rect(surf, (8, 9, 13, 255), (0, y0, W, bh))
+    pygame.draw.rect(surf, (48, 52, 64), (0, y0, W, 1))
+    btn_cols = {
+        "A": (52, 186, 86),
+        "B": (214, 46, 56),
+        "X": (48, 132, 232),
+        "Y": (236, 184, 38),
+    }
+    cy = y0 + bh // 2
+    x = int(32 * u)
+    gap = int(20 * u)
+    t_px = int(13 * u)
+    for key, label in items:
+        k_up = str(key).upper()
+        if k_up in btn_cols:
+            rad = int(10 * u)
+            pygame.draw.circle(surf, (18, 20, 26), (x + rad, cy), rad)
+            pygame.draw.circle(surf, btn_cols[k_up], (x + rad, cy), rad, 2)
+            text(surf, x + rad, cy, k_up, int(11 * u), btn_cols[k_up], "ExtraBold", anchor="center", shadow=False)
+            x += rad * 2 + int(7 * u)
+        elif k_up:
+            kw = text_w(k_up, int(10 * u), "ExtraBold") + int(12 * u)
+            kh = int(18 * u)
+            kr = pygame.Rect(x, cy - kh // 2, kw, kh)
+            pygame.draw.rect(surf, (26, 28, 36), kr, border_radius=4)
+            pygame.draw.rect(surf, (176, 182, 196), kr, 1, border_radius=4)
+            text(surf, kr.centerx, kr.centery, k_up, int(10 * u), WHITE, "ExtraBold", anchor="center", shadow=False)
+            x += kw + int(7 * u)
+        tr = text(surf, x, cy, str(label).upper(), t_px, INK, "SemiBold", anchor="midleft", shadow=False)
+        x = tr.right + gap
+    return bh
+
+
 def header(surf, title, subtitle="", accent=(RED, GOLD)):
-    """Full-width header band: gold title, gold rule, two trim stripes, subtitle on the right."""
+    """Full-width dark broadcast header band: crisp title, crimson/gold trim line, subtitle on right."""
     W = surf.get_width()
     u = scale(surf)
-    hh = int(60 * u)
+    hh = int(56 * u)
     pygame.draw.rect(surf, BAND, (0, 0, W, hh))
-    pygame.draw.rect(surf, GOLD, (0, hh - max(2, int(2 * u)), W, max(2, int(2 * u))))
-    pygame.draw.rect(surf, accent[0], (0, hh, W, max(2, int(3 * u))))
-    text(surf, int(34 * u), hh // 2, str(title).upper(), int(32 * u), GOLD, "ExtraBold", anchor="midleft")
+    pygame.draw.rect(surf, accent[0], (0, hh - max(2, int(2 * u)), W, max(2, int(2 * u))))
+    pygame.draw.rect(surf, (46, 50, 62), (0, hh, W, 1))
+    # Subtle left brand accent tab
+    pygame.draw.rect(surf, accent[0], (0, 0, int(6 * u), hh))
+    text(surf, int(26 * u), hh // 2, str(title).upper(), int(28 * u), WHITE, "ExtraBold", anchor="midleft")
     if subtitle:
-        text(surf, W - int(30 * u), hh // 2, str(subtitle).upper(), int(16 * u), MUTED, "SemiBold", anchor="midright")
+        text(surf, W - int(26 * u), hh // 2, str(subtitle).upper(), int(15 * u), GOLD, "SemiBold", anchor="midright")
     return hh
 
 
@@ -260,16 +536,28 @@ def hint_bar(surf, items, band=True):
     return bh
 
 
-def card(surf, rect, selected=False, t=0.0, alpha=226, radius=12, accent=CARD_EDGE, sel_col=GOLD):
-    """A menu card: rounded, translucent, lifted with a pulsing edge when selected."""
+def card(surf, rect, selected=False, t=0.0, alpha=226, radius=8, accent=CARD_EDGE, sel_col=CRIMSON):
+    """A 2K broadcast menu card: dark charcoal matte surface, crimson/gold lifted highlight + crisp white edge when selected."""
     r = pygame.Rect(rect)
     if selected:
         r = r.move(0, -4)
-    panel(surf, r, alpha=alpha, radius=radius, edge=sel_col if selected else accent, top_rule=sel_col)
-    if selected:
-        pulse = 0.5 + 0.5 * math.sin(t * 6.0)
-        c = tuple(min(255, int(v * (0.75 + 0.25 * pulse))) for v in sel_col)
-        pygame.draw.rect(surf, c, r.inflate(6, 6), 3, border_radius=radius + 3)
+        body = pygame.Surface(r.size, pygame.SRCALPHA)
+        c_hi = tuple(min(255, int(c * 0.85)) for c in sel_col[:3])
+        c_lo = tuple(max(12, int(c * 0.34)) for c in sel_col[:3])
+        for y in range(r.h):
+            k = y / max(1, r.h - 1)
+            col = tuple(int(a + (b - a) * k) for a, b in zip(c_hi, c_lo))
+            pygame.draw.line(body, (*col, min(246, alpha + 16)), (0, y), (r.w, y))
+        sh = pygame.Surface(r.size, pygame.SRCALPHA)
+        pygame.draw.rect(sh, (0, 0, 0, 120), sh.get_rect(), border_radius=radius)
+        surf.blit(sh, r.move(3, 6))
+        surf.blit(body, r)
+        pulse = 0.5 + 0.5 * math.sin(t * 5.0)
+        ec = tuple(min(255, int(225 + 30 * pulse)) for _ in range(3))
+        pygame.draw.rect(surf, ec, r, 2, border_radius=radius)
+        pygame.draw.rect(surf, sel_col, (r.left + 2, r.top, r.w - 4, 3))
+    else:
+        panel(surf, r, alpha=alpha, radius=radius, edge=accent, top_rule=None)
     return r
 
 

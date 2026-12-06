@@ -88,9 +88,14 @@ def apply_sim_style(w, style: str) -> None:
     """Configure a Wrestler for a sim style (CLASSIC leaves it untouched)."""
     if style != SIM3D:
         return
+    from ratings import sim3d_speed_mult
     w.free_facing = True
     w.walk_speed_x = SIM3D_WALK_SPEED
     w.walk_speed_y = SIM3D_WALK_SPEED
+    # RC1.5: apply authentic per-wrestler SPD + weight-class speed separation (~0.76x Giant .. ~1.24x Showstopper)
+    sp = sim3d_speed_mult(w)
+    w.speed_mult = sp
+    w.proto_base_speed = sp
     w.rope_speed_mult = SIM3D_ROPE_SPEED_MULT
     w.turn_rate = SIM3D_TURN_RATE
     w.sim_dmg_scale = SIM3D_DAMAGE_MULT

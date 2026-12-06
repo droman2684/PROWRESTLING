@@ -104,10 +104,20 @@ def wear(w) -> float:
 
 
 def size_edge(attacker, defender) -> float:
-    """Power/mass matchup in wear units: lifting a heavier, stronger man needs more wear."""
+    """Power/mass matchup in wear units: lifting a heavier, stronger man needs more wear.
+    RC1.5: Lighter wrestlers trying to hoist a fresh Super-Heavyweight face steeper lift resistance."""
     pa = getattr(attacker, "power_mult", 1.0) * getattr(attacker, "mass", 1.0) ** 0.5
     pd = getattr(defender, "power_mult", 1.0) * getattr(defender, "mass", 1.0) ** 0.5
-    return max(-0.18, min(0.18, (pa - pd) * 0.25))
+    edge = (pa - pd) * 0.25
+    try:
+        from ratings import is_super_heavy
+        if is_super_heavy(defender) and not is_super_heavy(attacker):
+            wc_a = str(getattr(attacker, "weight_class", "heavy") or "heavy").lower()
+            if wc_a in ("cruiser", "cruiserweight", "light") and float(getattr(defender, "damage", 0.0)) < 28.0:
+                edge -= 0.14
+    except Exception:
+        pass
+    return max(-0.28, min(0.20, edge))
 
 
 def success_chance(tier: str, attacker, defender) -> float:

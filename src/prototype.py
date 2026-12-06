@@ -82,9 +82,55 @@ RUNNING_SUBSTITUTE = {"LOU THESZ PRESS": "SCOOP POWERSLAM"}
 DAMAGE_PHASES = (25.0, 50.0)
 PHASE_TIER = ("weak", "medium", "strong")
 CORNER_MOVES = {"splash": "STINGER SPLASH", "grapple": "CORNER 10-PUNCH"}
+# RC1.5 Archetype Grapple Tables: every archetype plays a genuinely different lock-up game
+# across fresh (<25%), worn (25-50%), and beaten (50%+) phases from the opening bell!
+ARCHETYPE_GRAPPLE_TABLE: dict[str, dict[str, tuple[str, str, str]]] = {
+    "powerhouse": {
+        "A":  ("BODY SLAM",       "SCOOP POWERSLAM",      "SPINEBUSTER"),
+        "B":  ("HEADBUTT",        "SIDEWALK SLAM",        "POWERBOMB"),
+        "X":  ("BODY SLAM",       "BACKBREAKER",          "CHOKESLAM"),
+        "TA": ("HEADBUTT",        "SCOOP POWERSLAM",      "DDT"),
+        "TB": ("BODY SLAM",       "SPINEBUSTER",          "POWERBOMB"),
+        "TX": ("SIDEWALK SLAM",   "BACKBREAKER",          "CHOKESLAM"),
+    },
+    "technician": {
+        "A":  ("ARM DRAG",        "RUSSIAN LEG SWEEP",    "BELLY-TO-BELLY SUPLEX"),
+        "B":  ("SNAPMARE",        "VERTICAL SUPLEX",      "GERMAN SUPLEX"),
+        "X":  ("HIP TOSS",        "BACKBREAKER",          "PILEDRIVER"),
+        "TA": ("SNAPMARE",        "DDT",                  "DDT"),
+        "TB": ("ARM DRAG",        "VERTICAL SUPLEX",      "GERMAN SUPLEX"),
+        "TX": ("HIP TOSS",        "BACKBREAKER",          "PILEDRIVER"),
+    },
+    "showstopper": {
+        "A":  ("HIP TOSS",        "ARM DRAG",             "SWINGING NECKBREAKER"),
+        "B":  ("ARM DRAG",        "DDT",                  "GERMAN SUPLEX"),
+        "X":  ("SNAPMARE",        "VERTICAL SUPLEX",      "BACK DROP"),
+        "TA": ("HIP TOSS",        "DDT",                  "SWINGING NECKBREAKER"),
+        "TB": ("ARM DRAG",        "VERTICAL SUPLEX",      "SPINEBUSTER"),
+        "TX": ("SNAPMARE",        "SWINGING NECKBREAKER", "PILEDRIVER"),
+    },
+    "brawler": {
+        "A":  ("HEADBUTT",        "BODY SLAM",            "DDT"),
+        "B":  ("BODY SLAM",       "SPINEBUSTER",          "POWERBOMB"),
+        "X":  ("EYE RAKE",        "SWINGING NECKBREAKER", "PILEDRIVER"),
+        "TA": ("HEADBUTT",        "DDT",                  "DDT"),
+        "TB": ("BODY SLAM",       "SPINEBUSTER",          "POWERBOMB"),
+        "TX": ("EYE RAKE",        "BACKBREAKER",          "PILEDRIVER"),
+    },
+    "dirty_heel": {
+        "A":  ("EYE RAKE",        "SNAPMARE",             "BACKBREAKER"),
+        "B":  ("SNAPMARE",        "ATOMIC DROP",          "SWINGING NECKBREAKER"),
+        "X":  ("HIP TOSS",        "BACKBREAKER",          "PILEDRIVER"),
+        "TA": ("EYE RAKE",        "DDT",                  "CHOKEHOLD"),
+        "TB": ("SNAPMARE",        "ATOMIC DROP",          "BACK DROP"),
+        "TX": ("EYE RAKE",        "BACKBREAKER",          "PILEDRIVER"),
+    },
+}
+
 ALLOWED = (
     {m for row in GRAPPLE_TABLE.values() for m in row}
     | {m for row in TOWARD_MAP.values() for m in row}
+    | {m for tbl in ARCHETYPE_GRAPPLE_TABLE.values() for row in tbl.values() for m in row}
     | {m for kit in LEGEND_GRAPPLE_OVERRIDES.values() for m in kit.values()}
     | set(TOWARD_TABLE)
     | {WHIP}
@@ -94,8 +140,56 @@ ALLOWED = (
 )
 FINISHER_TIER = "medium"              # finisher on a fresh opponent: needs him a little worn
 FINISHER_SURE_DMG = 35.0              # from this damage on, a full meter's finisher lands
-# the CPU's lock-up buttons (T = stick toward the opponent)
+# the CPU's lock-up buttons (T = stick toward the opponent) — default fallback + RC1.5 archetype profiles
 CPU_GRAPPLE_WEIGHTS = (("A", 0.22), ("B", 0.20), ("X", 0.18), ("TA", 0.12), ("TB", 0.08), ("TX", 0.06), ("Y", 0.14))
+ARCHETYPE_CPU_PROFILE: dict[str, dict] = {
+    "powerhouse": {
+        "grapple_w": (("A", 0.26), ("B", 0.18), ("X", 0.14), ("TA", 0.10), ("TB", 0.14), ("TX", 0.08), ("Y", 0.10)),
+        "guard_mult": 0.72,
+        "react_mult": 0.80,
+        "top_rope_mult": 0.35,
+        "lockup_gap_mult": 1.05,
+    },
+    "technician": {
+        "grapple_w": (("A", 0.18), ("B", 0.26), ("X", 0.22), ("TA", 0.12), ("TB", 0.08), ("TX", 0.04), ("Y", 0.10)),
+        "guard_mult": 1.28,
+        "react_mult": 1.00,
+        "top_rope_mult": 0.75,
+        "lockup_gap_mult": 0.84,
+    },
+    "showstopper": {
+        "grapple_w": (("A", 0.16), ("B", 0.20), ("X", 0.16), ("TA", 0.12), ("TB", 0.08), ("TX", 0.06), ("Y", 0.22)),
+        "guard_mult": 0.95,
+        "react_mult": 1.00,
+        "top_rope_mult": 1.75,
+        "lockup_gap_mult": 1.08,
+    },
+    "brawler": {
+        "grapple_w": (("A", 0.24), ("B", 0.16), ("X", 0.14), ("TA", 0.16), ("TB", 0.14), ("TX", 0.06), ("Y", 0.10)),
+        "guard_mult": 0.78,
+        "react_mult": 0.88,
+        "top_rope_mult": 0.55,
+        "lockup_gap_mult": 1.12,
+    },
+    "dirty_heel": {
+        "grapple_w": (("A", 0.20), ("B", 0.18), ("X", 0.16), ("TA", 0.18), ("TB", 0.08), ("TX", 0.12), ("Y", 0.08)),
+        "guard_mult": 1.35,
+        "react_mult": 1.00,
+        "top_rope_mult": 0.40,
+        "lockup_gap_mult": 0.95,
+    },
+}
+
+
+def _cpu_profile(w) -> dict:
+    from movesets import wrestler_archetype
+    lid = str(getattr(w, "roster_id", "") or "").lower()
+    arch = wrestler_archetype(lid, str(getattr(w, "ai_style", "")))
+    prof = dict(ARCHETYPE_CPU_PROFILE.get(arch, ARCHETYPE_CPU_PROFILE["brawler"]))
+    if lid in ("vader", "bambam"):
+        # Agile super-heavy monsters famous for moonsaults & Vader Bombs!
+        prof["top_rope_mult"] = 1.15
+    return prof
 GRAPPLE_BUTTONS = ("A", "B", "X", "Y")
 
 # ---- the mash lock-up (classic tug-of-war + rate cap + timed leverage window) ----
@@ -150,6 +244,12 @@ def grapple_move(btn: str, defender, attacker=None) -> tuple[str, str]:
     ov = LEGEND_GRAPPLE_OVERRIDES.get(lid, {}).get((btn, ph))
     if ov:
         return ov, PHASE_TIER[ph]
+    if lid:
+        from movesets import wrestler_archetype
+        arch = wrestler_archetype(lid, str(getattr(attacker, "ai_style", "")))
+        atbl = ARCHETYPE_GRAPPLE_TABLE.get(arch)
+        if atbl and btn in atbl:
+            return atbl[btn][ph], PHASE_TIER[ph]
     if btn in TOWARD_MAP:
         return TOWARD_MAP[btn][ph], PHASE_TIER[ph]
     if btn.startswith("T") and len(btn) == 2:
@@ -259,6 +359,8 @@ def cpu_guard_tactics(w, dec, rng=None):
     import random as _random
     from sim_style import PX_PER_IN
     r = rng or _random
+    if getattr(w, "control", "CPU") != "CPU":
+        return dec
     opp = getattr(w, "target", None)
     if opp is None or str(w.state) not in ("idle", "walk", "block"):
         return dec
@@ -279,16 +381,17 @@ def cpu_guard_tactics(w, dec, rng=None):
     if dist > GUARD_RANGE_IN or dec.btn:
         return dec
     # a strike already on its way: rarely reacts in time (a late guard is a parry)
+    prof = _cpu_profile(w)
     if ost in ("punch", "kick"):
         n = (id(opp), int(getattr(opp, "proto_strike_n", 0)))
         if getattr(w, "proto_seen_strike", None) != n:
             w.proto_seen_strike = n
-            if r.random() < CPU_REACT_BLOCK * float(getattr(w, "diff_react_block", 1.0)):
+            if r.random() < CPU_REACT_BLOCK * prof["react_mult"] * float(getattr(w, "diff_react_block", 1.0)):
                 w.proto_block_until = now + 0.45
                 dec.blocking, dec.btn = True, ""
         return dec
     # squared up: cover up for a moment now and then
-    if ost in ("idle", "walk") and r.random() < CPU_GUARD_UP_PER_S / 60.0:
+    if ost in ("idle", "walk") and r.random() < (CPU_GUARD_UP_PER_S * prof["guard_mult"]) / 60.0:
         w.proto_block_until = now + CPU_GUARD_HOLD[0] + (CPU_GUARD_HOLD[1] - CPU_GUARD_HOLD[0]) * r.random()
         dec.blocking, dec.btn = True, ""
         dec.move_x = dec.move_y = 0.0
@@ -678,7 +781,8 @@ def cpu_top_rope(w, dec, ring, rng=None):
             cs = [(CENTER_X + ax * ROPE_HALF * 0.97, CENTER_Y + ay * ROPE_HALF * 0.97) for ax in (-1, 1) for ay in (-1, 1)]
             cx, cy = min(cs, key=lambda c: (c[0] - w.x) ** 2 + (c[1] - w.y) ** 2)
             d = _m.hypot(cx - w.x, cy - w.y) / PX_PER_IN
-            if left > 2.2 and d < CPU_CLIMB_FROM_IN and r.random() < CPU_CLIMB_CHANCE:
+            climb_ch = min(0.85, CPU_CLIMB_CHANCE * _cpu_profile(w)["top_rope_mult"])
+            if left > 2.2 and d < CPU_CLIMB_FROM_IN and r.random() < climb_ch:
                 w.proto_tr_plan = (cx, cy, now + left - 0.6)
     return dec
 
@@ -1147,9 +1251,9 @@ def filter_action(sim, actor, btn: str):
         now = float(getattr(sim, "match_elapsed", 0.0))
         if now < getattr(actor, "proto_next_lockup", 0.0):
             return "pass", ("A" if (int(now * 7) % 3) else "B")
-        # difficulty (D3): a harder CPU ties up sooner again (its pause scale, w.diff_gap)
+        # difficulty (D3) + archetype lock-up cadence (Technicians tie up more often than Brawlers)
         gap = CPU_LOCKUP_GAP[0] + (CPU_LOCKUP_GAP[1] - CPU_LOCKUP_GAP[0]) * ((now * 0.37) % 1.0)
-        actor.proto_next_lockup = now + gap * float(getattr(actor, "diff_gap", 1.0))
+        actor.proto_next_lockup = now + gap * float(getattr(actor, "diff_gap", 1.0)) * _cpu_profile(actor)["lockup_gap_mult"]
     return "pass", btn
 
 
@@ -1308,9 +1412,10 @@ def install() -> None:
     # --- lock-up: A / B / X / Y from GRAPPLE_TABLE by the opponent's damage -------------------------
     orig_begin, orig_press = sim_grapple.begin_tie, sim_grapple.press
 
-    def _cpu_button(rng):
+    def _cpu_button(rng, w=None):
+        weights = _cpu_profile(w)["grapple_w"] if w is not None else CPU_GRAPPLE_WEIGHTS
         r, acc = rng.random(), 0.0
-        for b, wgt in CPU_GRAPPLE_WEIGHTS:
+        for b, wgt in weights:
             acc += wgt
             if r < acc:
                 return b
@@ -1326,7 +1431,7 @@ def install() -> None:
             # the CPU saves its finisher for a worn opponent (where it lands); until then, X is only an X move
             ready = (float(getattr(w, "momentum", 0.0)) >= 100.0
                      and float(getattr(other, "damage", 0.0)) >= FINISHER_SURE_DMG)
-            b = "X" if ready else _cpu_button(it.rng)
+            b = "X" if ready else _cpu_button(it.rng, w)
             # difficulty (D3): a harder CPU goes with its planned tier (match psychology, cap lifted
             # by level) instead of a random button - the way a player picks his best move
             planned = str(p_[1])
@@ -1716,6 +1821,22 @@ def install() -> None:
                     self.state = "idle"
                     self.block_hold_time = 0.0
 
+        # RC1.5: Giant / Super-Heavyweight Poise — fresh monsters shrug off light Step-0 punches
+        # from smaller foes without staggering, forcing combos, kicks, or heavy blows to rock them!
+        from ratings import giant_poise_active, strike_impact_mult
+        if not was_blocking and giant_poise_active(self, attacker, is_kick=is_kick, heavy=heavy):
+            base_chip = (float(sdef.damage) if sdef is not None else 2.2) * 0.65 * strike_impact_mult(attacker)
+            self.damage = min(100.0, float(getattr(self, "damage", 0.0)) + base_chip * float(getattr(self, "sim_dmg_scale", 1.0)))
+            self.since_hit_timer = 0.0
+            if rec is not None:
+                rec.hit_target_ids.add(id(self))
+                rec.outcome = "hit"
+            try:
+                sfx.play("body_hit", x=self.x)
+            except Exception:
+                pass
+            return (False, False, False, sx_hit, sy_hit)
+
         dmg_before = float(getattr(self, "damage", 0.0))
         _state_before = str(self.state)
         out = orig_take(self, attacker, heavy, sfx, is_kick)
@@ -1726,12 +1847,14 @@ def install() -> None:
             else:
                 rec.outcome = "hit"
 
-        # Apply authoritative low-stamina damage scaling
-        if sdef is not None:
+        # Apply authoritative low-stamina + per-wrestler impact power scaling
+        if sdef is not None and float(self.damage) > dmg_before:
             _rm, dm = stamina_penalties(float(getattr(attacker, "stamina", 100.0)))
-            if dm < 0.999 and float(self.damage) > dmg_before:
+            imp_m = strike_impact_mult(attacker)
+            tot_m = dm * imp_m
+            if abs(tot_m - 1.0) > 1e-3:
                 delta = float(self.damage) - dmg_before
-                self.damage = min(100.0, dmg_before + delta * dm)
+                self.damage = min(100.0, dmg_before + delta * tot_m)
 
         if str(self.state) == "hit":
             if sdef is not None and sdef.sfx_event in ("chop", "slap", "superkick", "club", "body_hit"):
@@ -1784,7 +1907,9 @@ def install() -> None:
                     step = max(0, min(2, int(getattr(actor, "combo_step", 0))))
                     mid = ("jab", "straight_punch", "right_hook")[step]
             sdef = STRIKE_LIBRARY[mid]
-            dur = sdef.duration_s
+            from ratings import strike_tempo_mult
+            tempo = 1.0 if bool(getattr(actor, "attack_momentum", False)) else strike_tempo_mult(actor)
+            dur = sdef.duration_s * tempo
             p_now = float(actor.state_time) / max(1e-4, dur)
             lo, hi = sdef.active_u_window
         return dur, p_now, lo, hi
@@ -1816,8 +1941,10 @@ def install() -> None:
                     step = a[0] if a else k.get("combo_step", getattr(w, "combo_step", 0) if w is not None else 0)
                     mid = ("jab", "straight_punch", "right_hook")[max(0, min(2, int(step or 0)))]
             sdef = STRIKE_LIBRARY[mid]
-            base = sdef.duration_s if landed else sdef.whiff_duration_s
-            return base + (sdef.recovery_frames / 60.0) * max(0.0, rec_mult - 1.0)
+            from ratings import strike_tempo_mult
+            tempo = 1.0 if (w is None or running or bool(getattr(w, "attack_momentum", False))) else strike_tempo_mult(w)
+            base = (sdef.duration_s if landed else sdef.whiff_duration_s) * tempo
+            return base + (sdef.recovery_frames / 60.0) * tempo * max(0.0, rec_mult - 1.0)
         return orig_total(state, *a, **k)
 
     def update(self, *a, **k):

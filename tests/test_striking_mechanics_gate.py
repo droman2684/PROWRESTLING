@@ -365,6 +365,7 @@ def test_live_match_integration():
                     _QuietSFX(), seed=42)
     sim.ref_anims = {}  # enable live 3D bridge path in headless mode without loading classic 2D sprite sheets
     p1, p2 = sim.wrestlers[0], sim.wrestlers[1]
+    sim.p2_is_human = True
     p2.control = "P2"  # keep P2 stationary for deterministic strike exchange
     # Position at authentic fighting spacing (38 in)
     from sim_style import CENTER_X, CENTER_Y, PX_PER_IN

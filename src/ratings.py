@@ -244,3 +244,103 @@ def fed_sim_rating(roster_id: str) -> float:
     """Federation auto-sim base strength derived from OVR (matches legacy ~1.6..2.2 scale)."""
     ovr = get_ratings(roster_id).ovr
     return (ovr / 100.0) * 2.25
+
+
+# ---------------------------------------------------------------------------
+# RC1.5 Wrestler Identity & Archetype Feel Profile (Single Source of Truth)
+# ---------------------------------------------------------------------------
+def is_super_heavy(w) -> bool:
+    """True for true Giants / Super-Heavyweights (Vader, Bundy, Undertaker, Bam Bam, etc.)."""
+    wc = str(getattr(w, "weight_class", "") or "").lower()
+    if wc == "super_heavy":
+        return True
+    r = ratings_of(w)
+    return r.pwr >= 95 and r.spd <= 76
+
+
+def sim3d_speed_mult(w) -> float:
+    """Authentic per-wrestler movement speed multiplier in SIM3D:
+    ~0.76x for 450 lb Giants (Bundy/Andre/Vader) up to ~1.22x for Showstoppers (HBK/Jannetty/Owen).
+    Hogan (~0.93x) and Bret (~1.06x) straddle 1.0x cleanly to preserve Classic feel pacing."""
+    r = ratings_of(w)
+    wc = str(getattr(w, "weight_class", "heavy") or "heavy").lower()
+    wc_off = {
+        "cruiser": 0.07,
+        "cruiserweight": 0.07,
+        "light": 0.05,
+        "medium": 0.02,
+        "heavy": 0.0,
+        "heavyweight": 0.0,
+        "super_heavy": -0.09,
+    }.get(wc, 0.0)
+    spd_off = (float(r.spd) - 82.0) / 105.0
+    return max(0.74, min(1.24, 1.0 + spd_off + wc_off))
+
+
+def strike_tempo_mult(w) -> float:
+    """Strike duration scale: <1.0 = snappy fast hands/feet (HBK/Owen/Bret),
+    >1.0 = heavy telegraphed wind-up (Vader/Bundy/Hogan)."""
+    r = ratings_of(w)
+    wc = str(getattr(w, "weight_class", "heavy") or "heavy").lower()
+    wc_off = {
+        "cruiser": -0.06,
+        "cruiserweight": -0.06,
+        "light": -0.04,
+        "super_heavy": 0.09,
+    }.get(wc, 0.0)
+    spd_off = -(float(r.spd) - 82.0) / 170.0
+    return max(0.84, min(1.20, 1.0 + spd_off + wc_off))
+
+
+def strike_impact_mult(w) -> float:
+    """Per-wrestler strike impact weight (0.90x light cruisers .. 1.24x super-heavy monsters)."""
+    r = ratings_of(w)
+    wc = str(getattr(w, "weight_class", "heavy") or "heavy").lower()
+    wc_off = {
+        "cruiser": -0.04,
+        "cruiserweight": -0.04,
+        "super_heavy": 0.08,
+    }.get(wc, 0.0)
+    pwr_off = (float(r.pwr) - 86.0) / 110.0
+    return max(0.88, min(1.26, 1.0 + pwr_off + wc_off))
+
+
+def giant_poise_active(defender, attacker, is_kick: bool = False, heavy: bool = False) -> bool:
+    """Fresh Super-Heavyweights shrug off light Step-0 non-kick strikes from smaller foes
+    without staggering, forcing combos, kicks, running charges, or heavy blows to rock them."""
+    if is_kick or heavy:
+        return False
+    if not is_super_heavy(defender):
+        return False
+    if float(getattr(defender, "damage", 0.0)) >= 35.0:
+        return False
+    if str(getattr(defender, "state", "")) not in ("idle", "walk", "taunt"):
+        return False
+    if is_super_heavy(attacker):
+        return False
+    step = int(getattr(attacker, "combo_step", 0))
+    if step >= 1 or bool(getattr(attacker, "attack_momentum", False)):
+        return False
+    return True
+
+
+def climb_speed_mult(w) -> float:
+    """Turnbuckle climb cadence: Showstoppers/Cruisers scale up fast (1.35x); Giants are deliberate (0.72x)."""
+    r = ratings_of(w)
+    wc = str(getattr(w, "weight_class", "heavy") or "heavy").lower()
+    if wc in ("cruiser", "cruiserweight", "light") or r.spd >= 90:
+        return 1.32
+    if wc == "super_heavy" or r.spd <= 72:
+        return 0.74
+    return 1.0
+
+
+def aerial_power_mult(w) -> float:
+    """Diving attack bonus for agile Showstoppers / High-Flyers (HBK, Macho, Jannetty, Owen)."""
+    from movesets import wrestler_archetype
+    arch = wrestler_archetype(str(getattr(w, "roster_id", "")), str(getattr(w, "ai_style", "")))
+    if arch == "showstopper":
+        return 1.20
+    if arch == "technician":
+        return 1.08
+    return 1.0

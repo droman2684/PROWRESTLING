@@ -142,12 +142,34 @@ def select_punch_move(step: int, style: str = "head", legend: str = "", strike_n
         if mv in STRIKE_LIBRARY:
             return mv
     if step == 0:
-        if str(legend) in ("dibiase", "perfect") and (strike_n % 4 == 3):
-            return "open_hand_slap"
+        if legend:
+            from movesets import STANDING_STRIKES, wrestler_archetype
+            lid_l = str(legend).lower()
+            arch = wrestler_archetype(lid_l)
+            # Signature press-#1 strike identity so every archetype feels distinct on the very first punch!
+            if lid_l in ("flair", "rude", "jake"):
+                return "backhand_chop"
+            if lid_l in ("vader", "bundy", "undertaker", "bambam", "bossman", "earthquake", "andre", "yokozuna"):
+                return "overhead_club" if (int(strike_n) % 2 == 0) else "forearm_smash"
+            mv0 = STANDING_STRIKES.get(arch, {}).get("A", {}).get("neutral", "jab")
+            if mv0 in STRIKE_LIBRARY:
+                return mv0
         return "jab"
     if step == 1:
-        if str(legend) in ("perfect", "owen", "hbk") and (strike_n % 3 == 2):
-            return "backhand_chop"
+        if legend:
+            from movesets import wrestler_archetype
+            lid_l = str(legend).lower()
+            arch = wrestler_archetype(lid_l)
+            if arch == "dirty_heel":
+                return "backhand_chop" if (int(strike_n) % 2 == 0) else "open_hand_slap"
+            if arch == "brawler":
+                return "forearm_smash" if (int(strike_n) % 2 == 0) else "left_hook"
+            if arch == "powerhouse":
+                return "forearm_smash"
+            if arch == "showstopper":
+                return "backhand_chop" if (int(strike_n) % 2 == 0) else "open_hand_slap"
+            if arch == "technician":
+                return "uppercut" if (int(strike_n) % 2 == 0) else "backhand_chop"
         return "straight_punch"
     kit = _HEAVY_PUNCH_KIT.get(str(legend), ("right_hook", "forearm_smash", "left_hook"))
     return kit[int(strike_n) % len(kit)]
