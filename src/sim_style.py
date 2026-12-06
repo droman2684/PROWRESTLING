@@ -124,7 +124,20 @@ class SquareRing(WrestlingRing):
 
     def __init__(self, theme: str = "CLASSIC WWF") -> None:
         super().__init__(assets_dir=None, theme=theme)
-        self.chair_available = False
+        self.chair_available = True
+        self.table_broken = False
+        self.steel_steps_pos = (
+            (CENTER_X + APRON_HALF + 42.0, CENTER_Y + APRON_HALF - 44.0),
+            (CENTER_X - APRON_HALF - 42.0, CENTER_Y - APRON_HALF + 44.0),
+        )
+        self.announce_table_pos = (CENTER_X, CENTER_Y + APRON_HALF + 108.0)
+        self._under_apron_weapons = ["CHAIR", "KENDO STICK", "TRASH CAN"]
+        self._weapon_pull_idx = 0
+
+    def reset_ringside_props(self) -> None:
+        self.chair_available = True
+        self.table_broken = False
+        self._weapon_pull_idx = 0
 
     # --- in-ring bounds -------------------------------------------------------------------
     @property
@@ -224,12 +237,29 @@ class SquareRing(WrestlingRing):
     def ringside_bounds(self) -> tuple[float, float, float, float]:
         return (CENTER_X - FLOOR_HALF, CENTER_X + FLOOR_HALF, CENTER_Y + APRON_HALF + 30.0, CENTER_Y + FLOOR_HALF)
 
-    # --- ringside props: not placed in SIM3D yet -------------------------------------------
-    def near_steel_steps(self, x: float, y: float) -> bool:
-        return False
+    # --- 3D ringside props (AAA-2: Steel Steps, Announce Table, Barricade & Under-Apron Weapons) ---
+    def near_steel_steps(self, x: float, y: float, radius: float = 82.0) -> bool:
+        return any(math.hypot(x - sx, y - sy) <= radius for sx, sy in self.steel_steps_pos)
 
-    def try_break_table(self, x: float, y: float) -> bool:
+    def near_barricade(self, x: float, y: float, margin: float = 42.0) -> bool:
+        return (
+            abs(x - CENTER_X) >= FLOOR_HALF - margin
+            or abs(y - CENTER_Y) >= FLOOR_HALF - margin
+        )
+
+    def try_break_table(self, x: float, y: float, radius: float = 115.0) -> bool:
+        if self.table_broken:
+            return False
+        tx, ty = self.announce_table_pos
+        if math.hypot(x - tx, y - ty) <= radius:
+            self.table_broken = True
+            return True
         return False
 
     def try_pickup_ringside_weapon(self, x: float, y: float, radius: float = 96.0) -> str:
-        return ""
+        """Pull a Steel Chair, Kendo Stick, or Trash Can from under the ring apron when standing outside."""
+        if self.nearest_apron_side_outside(x, y, margin=radius) is None:
+            return ""
+        wpn = self._under_apron_weapons[self._weapon_pull_idx % len(self._under_apron_weapons)]
+        self._weapon_pull_idx += 1
+        return wpn

@@ -20,6 +20,7 @@ class Referee:
         self.prev_x = self.x
         self.prev_y = self.y
         self.facing = "R"
+        self.facing_angle = 0.0
         self.state = "idle"
         self.anim_time = 0.0
         self.anim_dist = 0.0
@@ -34,13 +35,19 @@ class Referee:
         return self.bump_timer > 0.0
 
     def is_watching(self, target_x: float, target_y: float) -> bool:
-        """True if the Referee is upright and looking toward (target_x, target_y) — enables dirty tactics behind Ref's back!"""
+        """True if the Referee is upright and target lies within their 110-deg forward 360° vision cone."""
         if self.is_bumped or self.state == "bumped":
             return False
-        dx = target_x - self.x
-        if abs(dx) < 36.0:
+        dx = float(target_x) - float(self.x)
+        dy = float(target_y) - float(self.y)
+        dist = math.hypot(dx, dy)
+        if dist < 36.0:
             return True
-        return (dx >= 0.0 and self.facing == "R") or (dx <= 0.0 and self.facing == "L")
+        ang = getattr(self, "facing_angle", 0.0 if self.facing == "R" else math.pi)
+        fx, fy = math.cos(ang), math.sin(ang)
+        dot = (dx * fx + dy * fy) / dist
+        # 110-deg total cone (±55 deg from facing vector): cos(55 deg) ~= 0.5736
+        return dot >= 0.5736
 
     def is_looking_at(self, target) -> bool:
         """Convenience wrapper around `is_watching(target.x, target.y)` for Pack 05 rope-cheat checks."""
@@ -55,6 +62,8 @@ class Referee:
     def reset_match(self) -> None:
         self.x, self.y, self.state = 640.0, 275.0, "idle"
         self.prev_x, self.prev_y = self.x, self.y
+        self.facing = "R"
+        self.facing_angle = 0.0
         self.bump_timer = 0.0
         self.bump_vx = 0.0
         self.slap_timer = 0.0
@@ -71,9 +80,9 @@ class Referee:
         self.slap_timer = 0.0
         self.state = "rope_break"
 
-    def trigger_bump(self, push_dir: float = 1.0) -> None:
-        """Knock the Referee dazed onto the mat for 3.2 seconds (delays pinfalls & adds classic drama!)."""
-        self.bump_timer = 3.2
+    def trigger_bump(self, push_dir: float = 1.0, duration: float | None = None) -> None:
+        """Knock the Referee dazed onto the mat (3.2s light bump, or 9.5s dramatic heavy Ref Bump!)."""
+        self.bump_timer = float(duration) if duration is not None else 3.2
         self.bump_vx = (1.0 if push_dir >= 0 else -1.0) * 240.0
         self.slap_timer = 0.0
         self.rope_break_timer = 0.0
@@ -117,15 +126,39 @@ class Referee:
                 self.state = "victory"
             return
 
+        watch_x, watch_y = anchor_x, anchor_y
+        allow_outside = False
         if ref_mode == "pin":
-            goal_x = anchor_x - 92.0 if anchor_x > 640 else anchor_x + 92.0
-            goal_y = max(ring.min_y + 10.0, anchor_y - 34.0)
-            speed = 290.0
+            min_ax, max_ax = ring.bounds_at_y(anchor_y)
+            outside_pin = (
+                anchor_x < min_ax - 12.0 or anchor_x > max_ax + 12.0
+                or anchor_y < ring.min_y - 12.0 or anchor_y > ring.max_y + 12.0
+            )
+            if outside_pin:
+                allow_outside = True
+                goal_x = anchor_x - 76.0 if anchor_x > 640.0 else anchor_x + 76.0
+                goal_y = anchor_y - 26.0
+                speed = 320.0
+            else:
+                goal_x = anchor_x - 92.0 if anchor_x > 640 else anchor_x + 92.0
+                goal_y = max(ring.min_y + 10.0, anchor_y - 34.0)
+                speed = 290.0
             self.facing = "R" if anchor_x >= self.x else "L"
         elif ref_mode == "submission":
-            goal_x = anchor_x - 84.0 if anchor_x > 640 else anchor_x + 84.0
-            goal_y = max(ring.min_y + 10.0, anchor_y - 18.0)
-            speed = 240.0
+            min_ax, max_ax = ring.bounds_at_y(anchor_y)
+            outside_sub = (
+                anchor_x < min_ax - 12.0 or anchor_x > max_ax + 12.0
+                or anchor_y < ring.min_y - 12.0 or anchor_y > ring.max_y + 12.0
+            )
+            if outside_sub:
+                allow_outside = True
+                goal_x = anchor_x - 72.0 if anchor_x > 640.0 else anchor_x + 72.0
+                goal_y = anchor_y - 18.0
+                speed = 280.0
+            else:
+                goal_x = anchor_x - 84.0 if anchor_x > 640 else anchor_x + 84.0
+                goal_y = max(ring.min_y + 10.0, anchor_y - 18.0)
+                speed = 240.0
             self.facing = "R" if anchor_x >= self.x else "L"
         elif ref_mode == "count_out":
             goal_y = ring.max_y - 18.0 if anchor_y >= 360.0 else ring.min_y + 20.0
@@ -139,6 +172,7 @@ class Referee:
                 in_ring = wrestlers
             mid_x = sum(w.x for w in in_ring) / max(1, len(in_ring))
             mid_y = sum(w.y for w in in_ring) / max(1, len(in_ring))
+            watch_x, watch_y = mid_x, mid_y
             goal_x = 640.0 + (-185.0 if mid_x > 640.0 else 185.0)
             goal_y = ring.min_y + 22.0 if mid_y > 335.0 else ring.max_y - 36.0
             speed = 158.0
@@ -154,9 +188,22 @@ class Referee:
             self.y += (dy / dist) * step
             self.anim_dist += step
 
-        min_x, max_x = ring.bounds_at_y(self.y)
-        self.x = max(min_x + 12.0, min(max_x - 12.0, self.x))
-        self.y = max(ring.min_y + 6.0, min(ring.max_y - 6.0, self.y))
+        if allow_outside and hasattr(ring, "clamp_ringside"):
+            self.x, self.y = ring.clamp_ringside(self.x, self.y)
+        else:
+            min_x, max_x = ring.bounds_at_y(self.y)
+            self.x = max(min_x + 12.0, min(max_x - 12.0, self.x))
+            self.y = max(ring.min_y + 6.0, min(ring.max_y - 6.0, self.y))
+
+        # Smooth continuous 360-deg facing angle toward watched action (feeds 110° vision cone!)
+        wdx, wdy = watch_x - self.x, watch_y - self.y
+        if abs(wdx) + abs(wdy) > 4.0:
+            tgt_ang = math.atan2(wdy, wdx)
+            cur_ang = getattr(self, "facing_angle", 0.0)
+            diff = (tgt_ang - cur_ang + math.pi) % math.tau - math.pi
+            max_turn = math.radians(260.0) * max(dt, 1.0 / 60.0)
+            self.facing_angle = cur_ang + max(-max_turn, min(max_turn, diff))
+            self.facing = "R" if math.cos(self.facing_angle) >= 0.0 else "L"
 
         if self.rope_break_timer > 0.0 and ref_mode not in ("pin", "submission"):
             self.state = "rope_break"

@@ -63,10 +63,15 @@ def press_error(t: float) -> float:
 
 
 def tiebreak_score(w) -> float:
-    """Who wins two equally timed presses: power, technique (speed) and condition."""
+    """Who wins two equally timed presses: power, technique (speed), grapple skill and condition."""
     stamina = getattr(w, "stamina", 100.0) / 100.0
     wear = getattr(w, "damage", 0.0) / 100.0
-    return getattr(w, "power_mult", 1.0) * 0.6 + getattr(w, "speed_mult", 1.0) * 0.4 + stamina * 0.3 - wear * 0.5
+    try:
+        from ratings import grapple_advantage_mult
+        g_adv = grapple_advantage_mult(w)
+    except Exception:
+        g_adv = 1.0
+    return (getattr(w, "power_mult", 1.0) * 0.6 + getattr(w, "speed_mult", 1.0) * 0.4) * g_adv + stamina * 0.3 - wear * 0.5
 
 
 def resolve_lockup(p1, p2, press1: Press | None, press2: Press | None, rng) -> tuple[str, object | None]:

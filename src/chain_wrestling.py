@@ -42,6 +42,14 @@ HOLDS: dict[str, dict] = {
 }
 HOLD_FOR_BUTTON = {"A": "SIDE HEADLOCK", "TA": "SIDE HEADLOCK", "B": "WRISTLOCK", "TB": "WRISTLOCK",
                    "X": "FRONT FACELOCK", "TX": "FRONT FACELOCK", "Y": "REAR WAISTLOCK"}
+HOLD_POSES: dict[str, str] = {
+    "SIDE HEADLOCK": "hold_headlock",
+    "FRONT FACELOCK": "hold_facelock",
+    "WRISTLOCK": "hold_wristlock",
+    "HAMMERLOCK": "hold_hammerlock",
+    "REAR WAISTLOCK": "hold_waistlock",
+}
+SIPHON_STAMINA = 2.4       # stamina/s recovered by dominant holder while wearing down victim
 
 ENABLED = True
 HOLD_CHANCE = 0.5          # share of bell-settled lock-ups that become a hold (the rest: the move)
@@ -99,8 +107,9 @@ def start_hold(it, holder, victim, name: str, sfx, manager, chain: int = 0, ctrl
         "cpu_act_at": (CPU_ACT[0] + (CPU_ACT[1] - CPU_ACT[0]) * rng.random()) * float(getattr(holder, "diff_gap", 1.0)),
         "cpu_moved": False,
     }
+    pose_tag = HOLD_POSES.get(name, "grapple_lock")
     for w in (holder, victim):
-        w.pose_override = "grapple_lock"
+        w.pose_override = pose_tag
     _set_bar(it)
     try:
         sfx.play("grab", x=it.anchor_x)
@@ -172,6 +181,9 @@ def transition(it, sfx, manager) -> None:
     h = it.proto_hold
     nxt = HOLDS[h["name"]]["next"]
     h["name"] = nxt
+    pose_tag = HOLD_POSES.get(nxt, "grapple_lock")
+    for w in (h["holder"], h["victim"]):
+        w.pose_override = pose_tag
     h["ctrl"] = max(-1.0, h["ctrl"] - 0.08)      # shifting position costs a little control
     h["cpu_moved"] = True
     try:
@@ -252,11 +264,14 @@ def update(it, dt: float, sfx, manager, callouts, sg) -> None:
     h["t"] += dt
     t = h["t"]
     holder, victim = h["holder"], h["victim"]
+    pose_tag = HOLD_POSES.get(h["name"], "grapple_lock")
     for w in (holder, victim):
-        w.pose_override = "grapple_lock"
-    # the hold wears him down
+        w.pose_override = pose_tag
+    # the hold wears him down (and siphons stamina back to a dominant holder!)
     victim.damage = min(100.0, float(victim.damage) + WEAR_DMG * dt * float(getattr(victim, "sim_dmg_scale", 1.0)))
     victim.stamina = max(0.0, float(getattr(victim, "stamina", 100.0)) - WEAR_STAMINA * dt)
+    if h["ctrl"] > 0.15:
+        holder.stamina = min(100.0, float(getattr(holder, "stamina", 100.0)) + SIPHON_STAMINA * dt)
     from prototype import mash_strength, MASH_HUMAN_MAX_HZ
     # CPU pushes, at its lock-up rate (the same scale as a human's credited presses)
     for w, sign in ((holder, 1.0), (victim, -1.0)):
