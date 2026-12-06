@@ -330,6 +330,28 @@ def apply_booking_plan(fed_state: FED.FederationState, plan: dict[str, Any]) -> 
                 tm_obj = fed_state.get_team(tid)
                 changes.append(f"#1 TAG CONTENDERS: {tm_obj.name if tm_obj else tid}")
 
+    # 6. AAA-6 Claude Booker 2.0: In-Ring Promo Scripts, Custom Commentary & MITB Cash-In!
+    for pr in (plan.get("promo_scripts") or []):
+        if isinstance(pr, dict) and pr.get("line"):
+            spk = _resolve_legend_id(pr.get("speaker"), pool) or str(pr.get("speaker") or "hogan")
+            tgt = _resolve_legend_id(pr.get("target"), pool) or ""
+            fed_state.pending_promos.append({
+                "speaker": spk,
+                "target": tgt,
+                "line": str(pr.get("line", ""))[:120],
+                "kind": str(pr.get("kind", "promo")),
+            })
+            changes.append(f"SCRIPTED PROMO: {FED._legend_name(spk)}")
+    for cl in (plan.get("custom_commentary") or []):
+        if isinstance(cl, str) and cl.strip():
+            fed_state.custom_commentary.append(cl.strip()[:120])
+            changes.append("ADDED CUSTOM COMMENTARY")
+    if plan.get("mitb_holder"):
+        mh = _resolve_legend_id(plan.get("mitb_holder"), pool)
+        if mh:
+            fed_state.mitb_holder = mh
+            changes.append(f"MITB BRIEFCASE: {FED._legend_name(mh)}")
+
     # 5. Tonight's Card Slots (respecting already-played slots!)
     n_slots = len(fed_state.card)
     for sl in (plan.get("card_slots") or []):
@@ -463,6 +485,19 @@ class ClaudeBookerSession:
         self.last_changes: list[str] = []
         self.error_msg: str = ""
         self.history: list[dict[str, Any]] = []
+        self._undo_stack: list[dict[str, Any]] = []
+
+    def can_undo(self) -> bool:
+        return bool(self._undo_stack)
+
+    def undo_last_plan(self, fed_state: FED.FederationState) -> bool:
+        """AAA-6: Roll back the most recently applied Claude Booker plan cleanly."""
+        if not self._undo_stack:
+            return False
+        snap = self._undo_stack.pop()
+        restored = FED.FederationState.from_dict(snap)
+        fed_state.__dict__.update(restored.__dict__)
+        return True
 
     @property
     def available(self) -> bool:
@@ -511,6 +546,8 @@ class ClaudeBookerSession:
                 self.status = "idle"
         if plan is None:
             return None
+        self._undo_stack.append(fed_state.to_dict())
+        self._undo_stack = self._undo_stack[-5:]
         res = apply_booking_plan(fed_state, plan)
         self.last_note = res["booker_note"]
         self.last_changes = list(res["changes"])

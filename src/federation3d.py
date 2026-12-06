@@ -434,6 +434,17 @@ class FederationState:
     rivalry_seq: int = 1
     team_seq: int = 1
     seed_counter: int = 1000
+    # AAA-6: Living Universe 2.0 — GM Mode / Ratings War, Fatigue/Morale, MITB & Promo Scripts
+    gm_mode: bool = False
+    budget: int = 250000
+    tv_rating: float = 3.2
+    rival_rating: float = 3.0
+    brand_map: dict[str, str] = field(default_factory=dict)         # lid -> "RAW" | "NITRO"
+    fatigue: dict[str, int] = field(default_factory=dict)           # lid -> 0..100
+    morale: dict[str, int] = field(default_factory=dict)            # lid -> 0..100
+    mitb_holder: Optional[str] = None
+    pending_promos: list[dict[str, Any]] = field(default_factory=list)
+    custom_commentary: list[str] = field(default_factory=list)
 
     # ---- Show & Calendar Metadata ----
     @property
@@ -1138,9 +1149,81 @@ class FederationState:
                     mm.slot_idx = si
 
         self.card = matches
-        # Link any active rivalries that overlap booked matches & inject feud into opener if unlinked
+        # AAA-6: Auto-inject active Rivalries onto weekly/PPV cards & auto-blowoff at target_ppv_month!
         self._link_card_rivalries()
+        if self.active_rivalries():
+            linked_ids = {m.rivalry_id for m in self.card if m.rivalry_id}
+            # Prioritize blowoff feuds due at this PPV month, then hottest unbooked rivalry
+            cands = sorted(
+                (r for r in self.active_rivalries() if r.rivalry_id not in linked_ids),
+                key=lambda r: (1 if (self.is_ppv and r.target_ppv_month == self.month) else 0, r.heat),
+                reverse=True,
+            )
+            if cands:
+                top_r = cands[0]
+                slot_i = next((i for i, m in enumerate(self.card) if not m.played and not m.title_id and m.mode != "rumble"), None)
+                if slot_i is None and self.is_ppv and top_r.target_ppv_month == self.month:
+                    slot_i = next((i for i, m in enumerate(self.card) if not m.played and m.title_id != "world" and m.mode != "rumble"), None)
+                if slot_i is not None:
+                    self.book_rivalry_on_card(top_r.rivalry_id, slot_i)
+                    if self.is_ppv and top_r.target_ppv_month == self.month:
+                        self.card[slot_i].pre_angle = "callout"
+                        self.card[slot_i].mode = "cage" if top_r.kind == "singles" else "tag"
         return self.card
+
+    # ---- AAA-6: Living Universe 2.0 (GM Ratings War, Fatigue/Morale, MITB Cash-In & Season Progression) ----
+    def enable_gm_mode(self, enabled: bool = True) -> None:
+        self.gm_mode = bool(enabled)
+        if self.gm_mode and not self.brand_map:
+            pool = list(_available_3d_roster())
+            for i, lid in enumerate(pool):
+                self.brand_map[lid] = "RAW" if i % 2 == 0 else "NITRO"
+            self._push_news("GM RATINGS WAR LAUNCHED! ROSTER DRAFTED ACROSS RAW & NITRO!")
+
+    def evaluate_weekly_ratings(self) -> dict[str, Any]:
+        """Compute weekly TV Rating, rival brand rating & budget delta from Tonight's Show quality."""
+        avg_s = float(self.show_avg_stars()) if hasattr(self, "show_avg_stars") else 3.2
+        hot_bonus = 0.25 * sum(1 for m in self.card if m.rivalry_id)
+        title_bonus = 0.20 * sum(1 for m in self.card if m.title_id)
+        self.tv_rating = round(max(1.0, min(9.9, 1.4 + avg_s * 0.72 + hot_bonus + title_bonus)), 2)
+        rng = random.Random(self.year * 541 + self.month * 37 + self.week * 11)
+        self.rival_rating = round(max(1.2, min(9.5, 2.8 + rng.uniform(-0.6, 1.3))), 2)
+        won_night = self.tv_rating >= self.rival_rating
+        gate = int(self.tv_rating * (42000 if self.is_ppv else 18000)) - 32000
+        self.budget = max(0, int(self.budget) + gate)
+        # Update fatigue for booked wrestlers & recover rested talent
+        booked = set()
+        for m in self.card:
+            for lid in (m.p1, m.p2, m.p1_partner, m.p2_partner):
+                if lid:
+                    booked.add(lid)
+        for lid in _available_3d_roster():
+            f_cur = int(self.fatigue.get(lid, 0))
+            m_cur = int(self.morale.get(lid, 75))
+            if lid in booked:
+                self.fatigue[lid] = min(100, f_cur + (18 if self.is_ppv else 12))
+                self.morale[lid] = min(100, m_cur + 4)
+            else:
+                self.fatigue[lid] = max(0, f_cur - 15)
+                self.morale[lid] = max(20, m_cur - 2)
+        res = {"tv_rating": self.tv_rating, "rival_rating": self.rival_rating, "won_night": won_night, "budget": self.budget}
+        self._push_news(f"RATINGS WAR: OUR SHOW {self.tv_rating:.2f} vs RIVAL {self.rival_rating:.2f} ({'WIN!' if won_night else 'LOSS'})")
+        return res
+
+    def trigger_mitb_cashin(self, challenger_id: Optional[str] = None, title_id: str = "world") -> Optional[BookedMatch]:
+        """AAA-6: Cash in the Money in the Bank contract for an immediate championship match!"""
+        holder = challenger_id or self.mitb_holder
+        champ = self.title_holder(title_id)
+        if not holder or not champ or holder == champ:
+            return None
+        bm = BookedMatch(
+            len(self.card), "MITB CASH-IN!!", "singles", champ, holder,
+            title_id=title_id, pre_angle="ambush",
+        )
+        self.card.append(bm)
+        self.mitb_holder = None
+        self._push_news(f"CASH-IN ALERT!! {_legend_name(holder)} CASHES IN ON {_legend_name(champ)}!!")
+        return bm
 
     # ---- Rivalries & Storyline Engine ----
     def _push_news(self, headline: str) -> None:
@@ -1647,6 +1730,10 @@ class FederationState:
                 beat_parts.append(POST_ANGLE_LABELS.get(m.post_angle, m.post_angle.upper()))
             self.escalate_rivalry(riv.rivalry_id, total_delta, " • ".join(beat_parts))
             outcome["rivalry_note"] = f"{riv.intensity_label()}  •  HEAT {riv.heat}/100"
+            # AAA-6: Auto-resolve rivalry blowoff cleanly at target PPV month!
+            if self.is_ppv and riv.target_ppv_month == self.month:
+                self.end_rivalry(riv.rivalry_id, f"PPV BLOWOFF SETTLED AT {self.show_name()}")
+                outcome["rivalry_note"] = f"PPV BLOWOFF SETTLED! ({self.show_name()})"
         elif m.title_changed and winner_id is not None and m.mode == "tag":
             sa = [m.p1, m.p1_partner] if m.p1_partner else [m.p1]
             sb = [m.p2, m.p2_partner] if m.p2_partner else [m.p2]
@@ -1787,6 +1874,16 @@ class FederationState:
             "rivalry_seq": int(self.rivalry_seq),
             "team_seq": int(self.team_seq),
             "seed_counter": int(self.seed_counter),
+            "gm_mode": bool(self.gm_mode),
+            "budget": int(self.budget),
+            "tv_rating": float(self.tv_rating),
+            "rival_rating": float(self.rival_rating),
+            "brand_map": dict(self.brand_map),
+            "fatigue": dict(self.fatigue),
+            "morale": dict(self.morale),
+            "mitb_holder": self.mitb_holder,
+            "pending_promos": list(self.pending_promos[-12:]),
+            "custom_commentary": list(self.custom_commentary[-16:]),
         }
 
     @classmethod
@@ -1855,6 +1952,16 @@ class FederationState:
             rivalry_seq=int(d.get("rivalry_seq", 1 + len(d.get("rivalries") or []))),
             team_seq=int(d.get("team_seq", 1 + len(raw_teams))),
             seed_counter=int(d.get("seed_counter", 1000)),
+            gm_mode=bool(d.get("gm_mode", False)),
+            budget=int(d.get("budget", 250000)),
+            tv_rating=float(d.get("tv_rating", 3.2)),
+            rival_rating=float(d.get("rival_rating", 3.0)),
+            brand_map={str(k): str(v) for k, v in (d.get("brand_map") or {}).items()},
+            fatigue={str(k): int(v) for k, v in (d.get("fatigue") or {}).items()},
+            morale={str(k): int(v) for k, v in (d.get("morale") or {}).items()},
+            mitb_holder=d.get("mitb_holder"),
+            pending_promos=[dict(x) for x in (d.get("pending_promos") or []) if isinstance(x, dict)],
+            custom_commentary=[str(x) for x in (d.get("custom_commentary") or [])],
         )
         if not st.teams:
             st._seed_default_teams()
