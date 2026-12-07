@@ -2506,6 +2506,97 @@ def _live_pin(it):
     return out
 
 
+def _live_rip_pin(it):
+    """The Undertaker's iconic Rest In Peace pin cover: victim flat on back with both forearms
+    folded cleanly in an X across their chest; Undertaker kneeling solemnly right beside/over
+    the sternum, pressing their crossed arms flat with head bowed / eyes rolled back."""
+    from render3d import poses as P, footwork as FW, grapple_library as GL
+    att, vic = it.actor, it.victim
+    vrig = _live_rig(vic.roster_id)
+    arig = _live_rig(att.roster_id)
+    vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
+    vface = to_3d_facing(vic.facing_angle)
+
+    # 1. Victim flat supine with forearms folded cleanly in an X across sternum (RIP pose!)
+    vj = P.pose(
+        lean=0.0,
+        legs=((4.0, 6.0), (4.0, 6.0)),
+        arms=((36.0, 14.0, 118.0, 0.25), (36.0, 14.0, 118.0, 0.25)),
+        stance_w=5.5,
+        head_pitch=-8.0,
+        ground=False,
+    )
+    vj = {n: list(v) for n, v in P.tilt(vj, -90.0).items()}
+    # Cross wrists neatly over chest center
+    ch_v = np.asarray(vj["chest"], float)
+    vj["haL"] = [float(ch_v[0] + 3.2), float(ch_v[1] + 0.5), float(ch_v[2] + 3.8)]
+    vj["haR"] = [float(ch_v[0] - 3.2), float(ch_v[1] - 0.5), float(ch_v[2] + 4.4)]
+    vskin = vrig.skin_mats(vj, ground=False, limit=False)
+    v_min_z = GL._mesh_min_z_world(vrig, vskin, (vf[0], vf[1], floor), vface)
+    vfoot = (vf[0], vf[1], floor + (floor - v_min_z))
+    vw = FW.to_world(vj, vfoot, vface)
+    v_chest = np.asarray(vw["chest"], float)
+    v_pel = np.asarray(vw["pelvis"], float)
+
+    # Spine direction (pelvis -> chest) and perpendicular side
+    sp_xy = v_chest[:2] - v_pel[:2]
+    sp_n = math.hypot(float(sp_xy[0]), float(sp_xy[1]))
+    if sp_n > 1e-3:
+        ux, uy = float(sp_xy[0]) / sp_n, float(sp_xy[1]) / sp_n
+    else:
+        ux, uy = -math.cos(vface), -math.sin(vface)
+    sx, sy = -uy, ux
+
+    side = getattr(it, "_pin_side", None)
+    if side is None:
+        af0, _ = _foot_world(att.x, att.y, 0.0, att.outside_ring)
+        dot_s = (af0[0] - float(v_chest[0])) * sx + (af0[1] - float(v_chest[1])) * sy
+        side = 1.0 if dot_s >= 0.0 else -1.0
+        it._pin_side = side
+    px, py = side * sx, side * sy
+    aface = math.atan2(-py, -px)
+
+    # 2. Undertaker kneeling solemnly on both knees right beside victim's chest, leaning forward!
+    aj = P.pose(
+        lean=34.0,
+        legs=((88.0, 96.0), (88.0, 96.0)),
+        arms=((64.0, 18.0, 52.0, 0.3), (64.0, 18.0, 52.0, 0.3)),
+        stance_w=8.5,
+        head_pitch=-22.0,
+        ground=True,
+    )
+    afoot_xy = (float(v_chest[0]) + px * 17.5, float(v_chest[1]) + py * 17.5)
+    askin0 = arig.skin_mats(aj, ground=True, limit=False)
+    a_min_z = GL._mesh_min_z_world(arig, askin0, (afoot_xy[0], afoot_xy[1], floor), aface)
+    afoot = (afoot_xy[0], afoot_xy[1], floor + max(0.0, floor - a_min_z))
+
+    # 3. Hand IK pressing both of victim's crossed wrists flat on their chest!
+    Rt_a = FW._rot(aface).T
+    af_arr = np.asarray(afoot, float)
+    gdz_a = np.array([0.0, 0.0, float(getattr(arig, "last_ground_dz", 0.0))], float)
+    w_haL = np.asarray(vw["haL"], float) + np.array([0.0, 0.0, 1.5])
+    w_haR = np.asarray(vw["haR"], float) + np.array([0.0, 0.0, 1.5])
+    hands = {
+        "L": Rt_a @ (w_haL - af_arr) - gdz_a,
+        "R": Rt_a @ (w_haR - af_arr) - gdz_a,
+    }
+
+    out = []
+    v_sp = _live_item(
+        vic.roster_id, "down", 0.0, False, vface, vfoot, floor, who=vic,
+        override={"joints": vj, "look": (0.0, 0.0), "ground": False},
+    )
+    if v_sp is not None:
+        out.append(v_sp)
+    a_sp = _live_item(
+        att.roster_id, "cover", 0.0, False, aface, afoot, floor, who=att,
+        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": True, "look": (0.0, 0.35)},
+    )
+    if a_sp is not None:
+        out.append(a_sp)
+    return out
+
+
 def _live_bridge_pin(it):
     """Bridging pin (the Perfect-plex): the victim flat on his back, the attacker bridged up beside
     him, holding the leg."""
@@ -2576,6 +2667,9 @@ def _live_submission(it):
         sub_id = "sharpshooter"
     vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
     vface = to_3d_facing(vic.facing_angle)
+    near_rope = (not bool(vic.outside_ring)) and (
+        abs(vf[0]) >= RS.RING_HALF - 44.0 or abs(vf[1]) >= RS.RING_HALF - 44.0
+    )
     res = GL.evaluate_submission_pair(
         sub_id,
         _live_rig(att.roster_id),
@@ -2585,6 +2679,7 @@ def _live_submission(it):
         floor,
         _LIVE_T,
         hold_elapsed=float(getattr(it, "timer", 0.0)),
+        near_rope=near_rope,
     )
     out = []
     for w, j, foot, face, hands, feet, gnd in (
@@ -2783,7 +2878,18 @@ def rig_pair_sprites(it, cam: Camera):
                         _live_rig(it.winner.roster_id), _live_rig(it.loser.roster_id),
                         _throw_origin_xf(it), floor_a, t_clock=_LIVE_T,
                     )
+                    # Batch 1 bespoke finisher mid-sequence beat feedback (Hogan Big Boot & flashbulb surge)
+                    if gid == "atomic_leg_drop" and last_p < 0.18 <= prog:
+                        camera_kick(1.35)
+                        try:
+                            from render3d import impact_vfx as _VFX
+                            vf_b = res["vic_foot"]
+                            _VFX.global_vfx().spawn_strike_impact((vf_b[0], vf_b[1], floor_v + 56.0), heavy=True)
+                        except Exception:
+                            pass
                     if last_p < 1.0 <= prog:
+                        if gid in ("atomic_leg_drop", "tombstone_piledriver"):
+                            camera_kick(2.65)
                         try:
                             from render3d import impact_vfx as _VFX
                             vf = res["vic_foot"]
@@ -2841,6 +2947,8 @@ def rig_pair_sprites(it, cam: Camera):
         return _live_submission(it)
     if (it.kind == "pin" and getattr(it, "actor", None) is not None and getattr(it, "victim", None) is not None
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.actor, it.victim))):
+        if getattr(it.actor, "proto_rip_pin", False):
+            return _live_rip_pin(it)
         if getattr(it.actor, "proto_bridge_pin", False):
             return _live_bridge_pin(it)
         return _live_pin(it)

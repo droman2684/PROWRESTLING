@@ -5262,8 +5262,25 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if _cm is not None and state == "match":
                     excite_val = _cm.update(sim, sfx, dt, excite_val + _cm.heat_baseline(sim))
                 if not pure_2d:
+                    # Batch 1 bespoke finisher lighting & flashbulb presentation:
+                    # - Undertaker Tombstone / RIP pin: eerie arena house-light dip (u_house -> 0.42)
+                    # - Hogan Atomic Leg Drop: peak 90s camera flashbulb surge
+                    tomb_dark = False
+                    legdrop_flash = False
+                    for _it_fx in getattr(sim.match, "interactions", ()):
+                        if getattr(_it_fx, "done", False):
+                            continue
+                        _mv_fx = str(getattr(_it_fx, "move_name", "")).upper()
+                        if _it_fx.kind == "grapple" and _mv_fx == "TOMBSTONE PILEDRIVER":
+                            tomb_dark = True
+                        elif _it_fx.kind == "pin" and getattr(getattr(_it_fx, "actor", None), "proto_rip_pin", False):
+                            tomb_dark = True
+                        elif _it_fx.kind == "grapple" and _mv_fx in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP"):
+                            legdrop_flash = True
+                    if legdrop_flash:
+                        excite_val = max(excite_val, 0.96)
                     r.excite = excite_val
-                    r.house_light = 0.80 - 0.16 * max(0.0, excite_val - 0.35)
+                    r.house_light = 0.42 if tomb_dark else (0.80 - 0.16 * max(0.0, excite_val - 0.35))
                 sfx.update(dt, crowd_excitement=excite_val)
                 if pure_2d:
                     cage_mode_2d = (

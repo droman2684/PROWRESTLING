@@ -149,9 +149,18 @@ _POSES_FN = {
     "atk_lying":    lambda: _mk_pose(lean=0, legs=((6, 12), (-2, 8)), arms=((38, 36, 30), (38, 36, 30)), stance_w=7),
     "atk_bridge":   lambda: _mk_pose(lean=-22, legs=((32, 82), (32, 82)), arms=((144, 20, 24), (144, 20, 24)), stance_w=9),
     "atk_turn":     lambda: _mk_pose(lean=18, legs=((26, 42), (8, 30)), arms=((78, 28, 56), (44, 28, 58)), stance_w=10, twist=38),
+    # Batch 1 bespoke finisher poses (Hulk Hogan Atomic Leg Drop & Undertaker Tombstone Piledriver)
+    "atk_big_boot":        lambda: _mk_pose(lean=-14, legs=((8, 12), (88, 6)), arms=((44, 48, 34), (44, 48, 34)), stance_w=8, twist=-14),
+    "atk_sprint":          lambda: _mk_pose(lean=26, legs=((42, 64), (-26, 48)), arms=((62, 22, 86), (-22, 22, 74)), stance_w=8, twist=12),
+    "atk_legdrop_air":     lambda: _mk_pose(lean=-14, legs=((38, 92), (94, 8)), arms=((72, 68, 22), (72, 68, 22)), stance_w=7, ground=False),
+    "atk_legdrop_land":    lambda: _mk_pose(lean=-8, legs=((72, 86), (88, 10)), arms=((38, 52, 28), (38, 52, 28)), stance_w=8, ground=False),
+    "atk_fistpump":        lambda: _mk_pose(lean=-4, legs=((16, 24), (-4, 16)), arms=((42, 26, 44), (162, 18, 18)), stance_w=10, twist=-10),
+    "atk_throat_slash":    lambda: _mk_pose(lean=-4, legs=((10, 14), (-2, 10)), arms=((30, 18, 36), (86, 36, 98)), stance_w=9, head_pitch=-6),
+    "atk_tombstone_kneel": lambda: _mk_pose(lean=4, legs=((88, 96), (88, 96)), arms=((66, 22, 56, 0.35), (66, 22, 56, 0.35)), stance_w=9),
 
     # Victim poses (NOTE: vic_bent keeps BOTH feet planted cleanly on the mat — NO mid-air legs!)
-    "vic_stand":    lambda: _mk_pose(lean=8, legs=((10, 16), (-2, 12)), arms=((26, 20, 34), (26, 20, 34)), stance_w=7),
+    "vic_stand":        lambda: _mk_pose(lean=8, legs=((10, 16), (-2, 12)), arms=((26, 20, 34), (26, 20, 34)), stance_w=7),
+    "vic_boot_stagger": lambda: _mk_pose(lean=-22, legs=((14, 24), (-10, 18)), arms=((78, 52, 34), (74, 48, 30)), stance_w=8, head_pitch=-28),
     "vic_bent":     lambda: _mk_pose(lean=68, legs=((18, 28), (8, 22)), arms=((34, 20, 36), (34, 20, 36)), stance_w=8, head_pitch=16),
     "vic_bent_deep":lambda: _mk_pose(lean=82, legs=((24, 36), (14, 28)), arms=((28, 18, 32), (28, 18, 32)), stance_w=8, head_pitch=14),
     "vic_tuck":     lambda: _mk_pose(lean=20, legs=((68, 92), (56, 86)), arms=((62, 32, 58), (62, 32, 58)), stance_w=5),
@@ -570,7 +579,7 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
         display_name="Piledriver",
         category="driver",
         tier="strong",
-        patterns=(r"PILEDRIVER|TOMBSTONE|ASBURY PARK",),
+        patterns=(r"PILEDRIVER|ASBURY PARK",),
         duration_s=1.65,
         damage=11.8,
         stamina_cost=9.5,
@@ -807,16 +816,113 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
                             grip=None, grip_w=0.0, aground=True, vground=True),
         ),
     ),
+
+    # -----------------------------------------------------------------------
+    # BESPOKE SIGNATURE FINISHERS (Batch 1: Hogan & Undertaker)
+    # -----------------------------------------------------------------------
+
+    # HULK HOGAN — ATOMIC LEG DROP
+    # Beat 1: Towering Big Boot flattens victim dead-center -> Beat 2: Rope Rebound ->
+    # Beat 3: High Vertical Leap & Horizontal Atomic Leg Drop across throat -> Beat 4: Fist-Pump Pop-Up!
+    "atomic_leg_drop": GrappleDef(
+        move_id="atomic_leg_drop",
+        display_name="Atomic Leg Drop",
+        category="finisher",
+        tier="finisher",
+        patterns=(r"ATOMIC LEG DROP|HOLLYWOOD LEG DROP",),
+        duration_s=1.95,
+        damage=10.2,
+        stamina_cost=9.0,
+        sfx_impact="slam_finisher",
+        camera_shake_in=2.85,
+        hit_stop_frames=7,
+        heavy=True,
+        phases=(
+            # Face-to-face setup
+            GrappleKeyframe(0.00, "atk_stance", "vic_stand", (0, 0, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, aground=True, vic_standing=True),
+            # Beat 1 — THE BIG BOOT: towering straight boot right into the jaw!
+            GrappleKeyframe(0.18, "atk_big_boot", "vic_boot_stagger", (0, 4, None), (0, 0), (0, 28, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
+            # Victim crashes flat on back dead-center; Hogan pivots away to hit the ropes
+            GrappleKeyframe(0.38, "atk_sprint", "vic_flat", (0, -24, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
+            # Beat 2 — ROPE REBOUND: full-tilt bounce off the ropes charging back in!
+            GrappleKeyframe(0.56, "atk_sprint", "vic_flat", (0, -44, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="inout", aground=True, vground=True),
+            GrappleKeyframe(0.70, "atk_sprint", "vic_flat", (-4, -10, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            # Beat 3 — HIGH VERTICAL LEAP: right leg extended horizontally right over victim's throat/chest!
+            GrappleKeyframe(0.84, "atk_legdrop_air", "vic_flat", (-6, 16, 48), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
+            # ATOMIC LEG DROP IMPACT (p=1.0): driving leg down across throat/chest with thunderous bounce!
+            GrappleKeyframe(1.00, "atk_legdrop_land", "vic_flat", (-6, 20, 14), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            # Heavy mat shockwave bounce sell
+            GrappleKeyframe(1.16, "atk_legdrop_land", "vic_flat", (-8, 18, 14), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=1.40),
+            # Beat 4 — Pop up pumping fist to the crowd, poised beside opponent for hook-the-leg pin!
+            GrappleKeyframe(1.34, "atk_fistpump", "vic_flat", (-10, 14, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="inout", aground=True, vground=True),
+        ),
+    ),
+
+    # THE UNDERTAKER — TOMBSTONE PILEDRIVER
+    # Beat 1: Throat-Slash Tease & Over-Shoulder Scoop -> Belly-to-Belly Inverted Hang ->
+    # Beat 2: Straight Vertical Drop onto BOTH KNEES (NOT sit-out!) -> Beat 3: Collapse into RIP Pin!
+    "tombstone_piledriver": GrappleDef(
+        move_id="tombstone_piledriver",
+        display_name="Tombstone Piledriver",
+        category="finisher",
+        tier="finisher",
+        patterns=(r"TOMBSTONE",),
+        duration_s=2.05,
+        damage=11.8,
+        stamina_cost=9.5,
+        sfx_impact="slam_finisher",
+        camera_shake_in=2.90,
+        hit_stop_frames=7,
+        heavy=True,
+        phases=(
+            # Beat 1 — Eerie Throat-Slash Tease as house lights dim
+            GrappleKeyframe(0.00, "atk_throat_slash", "vic_stand", (0, 0, None), (0, 0), (0, 24, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, aground=True, vic_standing=True),
+            # Scoop up over right shoulder
+            GrappleKeyframe(0.24, "atk_squat", "vic_bent", (0, 2, None), (0, 0), (4, 18, None), (0, 0, 180),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True, vic_standing=True),
+            GrappleKeyframe(0.42, "atk_carry", "vic_tuck", (0, 0, None), (-4, 0), (6, 14, 54), (-78, -14, 180),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True),
+            # Slide smoothly vertically upside-down BELLY-TO-BELLY (yaw=0 with pitch=180 faces attacker!)
+            GrappleKeyframe(0.62, "atk_carry", "vic_piked", (0, 0, None), (-4, 0), (0, 12, 58), (180, 0, 0),
+                            grip="piledriver_lock", grip_w=1.0, ease="out", aground=True),
+            # 0.25s Dramatic Hang at Peak Height — arms locked tight around waist!
+            GrappleKeyframe(0.82, "atk_carry", "vic_piked", (0, 0, None), (-5, 0), (0, 11, 61), (180, 0, 0),
+                            grip="piledriver_lock", grip_w=1.0, aground=True),
+            # Beat 2 — KNEELING TOMBSTONE DROP (p=1.0): straight down onto BOTH KNEES!
+            GrappleKeyframe(1.00, "atk_tombstone_kneel", "vic_piked", (0, 0, None), (0, 0), (0, 12, 32), (180, 0, 0),
+                            grip="piledriver_lock", grip_w=0.95, ease="snap", aground=True, vground=True),
+            # Hold kneeling impact beat
+            GrappleKeyframe(1.14, "atk_tombstone_kneel", "vic_piked", (0, 0, None), (0, 0), (0, 13, 32), (180, 0, 0),
+                            grip="piledriver_lock", grip_w=0.60, aground=True, vground=True),
+            # Beat 3 — Victim collapses flat onto back cleanly in front; Undertaker stays kneeling poised for RIP Pin!
+            GrappleKeyframe(1.34, "atk_tombstone_kneel", "vic_flat", (0, -2, None), (0, 0), (0, 26, 8), (-90, 0, 180),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=0.85),
+        ),
+    ),
 }
 
 GRAPPLE_ORDER: Tuple[str, ...] = (
     "body_slam", "vertical_suplex", "ddt", "powerbomb", "piledriver", "german_suplex",
     "backbreaker", "hip_toss", "snapmare", "arm_drag", "spinebuster", "chokeslam",
 )
+FINISHER_ORDER: Tuple[str, ...] = (
+    "atomic_leg_drop", "tombstone_piledriver",
+)
 SUBMISSION_ORDER: Tuple[str, ...] = ("sharpshooter", "sleeper_hold", "boston_crab", "figure_four")
 
-# Match more specific names first (e.g. GERMAN SUPLEX before generic SUPLEX; CHOKESLAM/POWERBOMB/SPINEBUSTER before generic SLAM)
+# Match more specific names first (bespoke finishers before generic archetypes!)
 _MATCH_PRIORITY: Tuple[str, ...] = (
+    "tombstone_piledriver", "atomic_leg_drop",
     "german_suplex", "piledriver", "powerbomb", "ddt", "backbreaker",
     "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
     "vertical_suplex", "body_slam",
@@ -960,7 +1066,8 @@ def evaluate_grapple_pair(
     )
 
     # Weight-bearing counterbalance: when victim is hoisted high close to attacker, attacker loads heels & knees
-    atk_standing = abs(arot[0]) < 28.0 and (a.aground or b.aground)
+    aground_w = (1.0 if a.aground else 0.0) * (1.0 - k) + (1.0 if b.aground else 0.0) * k
+    atk_standing = abs(arot[0]) < 28.0 and (a.aground and b.aground)
     if atk_standing and vpos[2] > 42.0 * sc_a:
         load = max(0.0, min(1.0, (vpos[2] - 42.0 * sc_a) / (26.0 * sc_a)))
         aj_raw = P._upper_shift(aj_raw, dy=-2.6 * load, dz=-1.8 * load)
@@ -1019,7 +1126,7 @@ def evaluate_grapple_pair(
     # 2. Compute ATTACKER grounded feet & continuous dual-character Surface-Socket Hand IK!
     atk_feet = None
     atk_ground_flag = bool(atk_standing)
-    if atk_standing and abs(arot[0]) < 22.0 and a.atk not in ("atk_kneel", "atk_sit", "atk_lying") and b.atk not in ("atk_kneel", "atk_sit", "atk_lying"):
+    if atk_standing and abs(arot[0]) < 22.0 and a.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying", "atk_legdrop_air", "atk_legdrop_land") and b.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying", "atk_legdrop_air", "atk_legdrop_land"):
         _, abf = FW._base_feet(atk_rig)
         # Slightly wider athletic base during heavy lifts/slams
         wid_scale = 1.15 if (a.atk in ("atk_squat", "atk_slam") or b.atk in ("atk_squat", "atk_slam")) else 1.0
@@ -1212,6 +1319,7 @@ def evaluate_submission_pair(
     floor_z: float,
     t_clock: float,
     hold_elapsed: float = 1.5,
+    near_rope: bool = False,
 ) -> dict:
     """Evaluate any of the 4 live 3D submission holds with real dual-rig surface-socket IK:
       - `sharpshooter`
@@ -1306,9 +1414,127 @@ def evaluate_submission_pair(
                 "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
                 "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
 
-    # Default: SHARPSHOOTER
-    vj = P.pose(lean=0, legs=((-18, 118 + 10 * crank), (-14, 124 + 10 * crank)),
-                arms=((148, 40, 28), (148, 40, 28)), stance_w=1.5, head_pitch=-30.0, ground=False)
+    # Default: BRET HART SHARPSHOOTER (3-Beat Choreographed Entry -> Deep Sit-Down Torque Crank!)
+    # Beat 1 (0.00s..0.45s): Step-through & cross victim's ankles around left thigh while victim is supine
+    # Beat 2 (0.45s..1.05s): Clean 180-degree counterclockwise turnover flipping victim onto stomach
+    # Beat 3 (1.05s+):       Deep sit-down crank with back-arch torque & rope-crawl reach when near ropes
+    t_sub = max(0.0, float(hold_elapsed))
+    ux, uy = math.cos(vic_facing), math.sin(vic_facing)
+    base_a, bf_a = FW._base_feet(atk_rig)
+
+    if t_sub < 1.05:
+        if t_sub < 0.45:
+            # Beat 1 — Step-Through & Cross Ankles (victim supine on back, legs raised into Bret's grasp)
+            k1 = ease_g(t_sub / 0.45, "inout")
+            vj = P.pose(
+                lean=0,
+                legs=((56.0 + 18.0 * k1, 46.0 + 26.0 * k1), (50.0 + 22.0 * k1, 52.0 + 24.0 * k1)),
+                arms=((44.0 + 18.0 * k1, 46.0, 32.0), (50.0 + 14.0 * k1, 46.0, 32.0)),
+                stance_w=5.0 - 3.5 * k1,
+                head_pitch=-10.0,
+                ground=False,
+            )
+            vj = {n: list(v) for n, v in P.tilt(vj, -90.0).items()}
+            # Smoothly cross victim's ankles around Bret's stepping left leg
+            vj["anL"][0] = _lerp(-4.0, 2.2, k1)
+            vj["anR"][0] = _lerp(4.0, -2.2, k1)
+            vskin = vic_rig.skin_mats(vj, ground=False)
+            min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+            vfoot = (vx, vy, floor_z + (floor_z - min_vz))
+
+            # Bret stands at victim's feet facing victim's head (vic_facing), stepping left leg through!
+            pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+            aface = vic_facing
+            afoot = (float(pel_w[0] + ux * (28.0 - 10.0 * k1)), float(pel_w[1] + uy * (28.0 - 10.0 * k1)), floor_z)
+            aj = {n: list(v) for n, v in base_a.items()}
+            _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(26.0 + 8.0 * k1))
+            for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
+                aj[n][2] -= 2.5 + 2.0 * k1
+            afeet = {
+                "L": (bf_a["L"][0] + np.array((-1.0, 7.0 * k1, 0.0)), bf_a["L"][1] + np.array((-1.0, 7.0 * k1, 0.0)), None),
+                "R": (bf_a["R"][0] + np.array((2.5 * k1, -4.0 * k1, 0.0)), bf_a["R"][1] + np.array((2.5 * k1, -4.0 * k1, 0.0)), None),
+            }
+            atk_rig.skin_mats(aj, ground=True, feet=afeet)
+            ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "ankles", "ankles", 0.0, 0.35 + 0.65 * k1,
+                                             vic_rig, vskin, vfoot, vic_facing,
+                                             atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+            askin = atk_rig.skin_mats(aj, ground=True, feet=afeet, hands=ahands)
+            return {"atk_foot": afoot, "atk_facing": aface, "atk_joints": aj, "atk_hands": ahands,
+                    "atk_feet": afeet, "atk_skin": askin, "atk_ground": True,
+                    "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                    "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+
+        # Beat 2 (0.45s..1.05s) — The 180-Degree Counterclockwise Turnover!
+        k2 = ease_g((t_sub - 0.45) / 0.60, "inout")
+        # Victim rolls 180 deg around long spine axis from supine (-90 pitch) -> prone (+90 pitch)
+        v_sup = P.pose(
+            lean=0, legs=((74.0, 72.0), (72.0, 76.0)),
+            arms=((62.0, 46.0, 32.0), (64.0, 46.0, 32.0)),
+            stance_w=1.5, head_pitch=-12.0, ground=False,
+        )
+        v_prn = P.pose(
+            lean=0, legs=((-18.0, 118.0), (-14.0, 124.0)),
+            arms=((148.0, 40.0, 28.0), (148.0, 40.0, 28.0)),
+            stance_w=1.5, head_pitch=-30.0, ground=False,
+        )
+        vj_u = P.lerp_pose(v_sup, v_prn, k2)
+        # Rotate cleanly about long body axis by spinning supine->side->prone with smooth arc clearance
+        v_sup_t = P.tilt(vj_u, -90.0)
+        # Rotate around figure Y-axis (long spine axis once tilted horizontal!) by pi * k2
+        roll_a = math.pi * k2
+        cr, sr = math.cos(roll_a), math.sin(roll_a)
+        py_c = float(v_sup_t["pelvis"][1])
+        pz_c = float(v_sup_t["pelvis"][2])
+        vj = {}
+        for nm, (jx, jy, jz) in v_sup_t.items():
+            dx_r, dz_r = jx, jz - pz_c
+            nx = dx_r * cr - dz_r * sr
+            nz = dx_r * sr + dz_r * cr + pz_c
+            vj[nm] = [nx, jy, nz]
+        vj["anL"][0], vj["anR"][0] = 1.8, -1.8
+        vskin = vic_rig.skin_mats(vj, ground=False)
+        min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+        roll_lift = 3.5 * math.sin(math.pi * k2)
+        vfoot = (vx, vy, floor_z + (floor_z - min_vz) + roll_lift)
+
+        # Bret pivots smoothly 180 deg counterclockwise (vic_facing -> vic_facing + pi) stepping over victim's legs!
+        aface = vic_facing + math.pi * k2
+        pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+        off_d = _lerp(18.0, -8.0, k2)
+        afoot = (float(pel_w[0] + ux * off_d), float(pel_w[1] + uy * off_d), floor_z)
+        aj = {n: list(v) for n, v in base_a.items()}
+        lean_deg = _lerp(32.0, -18.0, k2)
+        _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(lean_deg))
+        drop_z = _lerp(4.5, 6.5, k2)
+        for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
+            aj[n][2] -= drop_z
+            aj[n][1] -= 3.0 * k2
+        afeet = FW.set_width(bf_a, _lerp(12.0, 18.0, k2))
+        atk_rig.skin_mats(aj, ground=True, feet=afeet)
+        ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "ankles", "ankles", 0.0, 1.0,
+                                         vic_rig, vskin, vfoot, vic_facing,
+                                         atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+        askin = atk_rig.skin_mats(aj, ground=True, feet=afeet, hands=ahands)
+        return {"atk_foot": afoot, "atk_facing": aface, "atk_joints": aj, "atk_hands": ahands,
+                "atk_feet": afeet, "atk_skin": askin, "atk_ground": True,
+                "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+
+    # Beat 3 (1.05s+) — Deep Sit-Down Crank (visible torque waves, deep back arch & rope-crawl reach!)
+    k3 = ease_g(min(1.0, (t_sub - 1.05) / 0.30), "out")
+    if near_rope:
+        crawl = 0.5 + 0.5 * math.sin(t_clock * 5.2)
+        v_arms = ((166.0 + 6.0 * crawl, 22.0, 16.0), (160.0 - 6.0 * crawl, 24.0, 18.0))
+    else:
+        v_arms = ((148.0, 40.0, 28.0), (148.0, 40.0, 28.0))
+    vj = P.pose(
+        lean=0,
+        legs=((-20.0 - 4.0 * k3, 120.0 + 11.0 * crank), (-16.0 - 4.0 * k3, 126.0 + 11.0 * crank)),
+        arms=v_arms,
+        stance_w=1.5,
+        head_pitch=-32.0 - 7.0 * crank * k3,
+        ground=False,
+    )
     vj = {n: list(v) for n, v in P.tilt(vj, 90.0).items()}
     vj["anL"][0], vj["anR"][0] = 1.5, -1.5
     vskin = vic_rig.skin_mats(vj, ground=False)
@@ -1319,13 +1545,12 @@ def evaluate_submission_pair(
     aux, auy = math.cos(aface), math.sin(aface)
     pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
     afoot = (float(pel_w[0] + aux * 8.0), float(pel_w[1] + auy * 8.0), floor_z)
-    base_a, bf_a = FW._base_feet(atk_rig)
     aj = {n: list(v) for n, v in base_a.items()}
-    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(22.0 + 10.0 * crank))
+    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(24.0 + 11.0 * crank * k3))
     for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
-        aj[n][2] -= 6.0 + 3.0 * crank
-        aj[n][1] -= 3.0
-    afeet = FW.set_width(bf_a, 18.0)
+        aj[n][2] -= 6.5 + 3.5 * crank * k3
+        aj[n][1] -= 3.2
+    afeet = FW.set_width(bf_a, 18.5)
     atk_rig.skin_mats(aj, ground=True, feet=afeet)
     ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "ankles", "ankles", 0.0, 1.0,
                                      vic_rig, vskin, vfoot, vic_facing,

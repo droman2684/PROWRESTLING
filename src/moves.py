@@ -426,10 +426,11 @@ MOVE_DEFS = {
     # -------------------------------------------------------------------------
     #  SIGNATURE FINISHERS — DIRECT RR MIRRORS + RR-STYLE ADAPTED FINISHERS
     # -------------------------------------------------------------------------
-    # Direct Genesis RR Finisher: Hulk Hogan (0x170, 6f x 10, oy=-52)
+    # Direct Genesis RR Finisher: Hulk Hogan (0x170, 6f x 10, oy=-52) -> Batch 1 AAA 4-beat Atomic Leg Drop
     "ATOMIC LEG DROP": {
-        "dur": 0.80, "dmg": 9.5, "impact_t": 0.74, "attacker_falls": False,
+        "dur": 1.95, "dmg": 10.2, "impact_t": 0.72, "attacker_falls": False,
         "end_atk_dx": 10.0, "end_vic_dx": 38.0, "kind": "leg_drop", "tier": "finisher",
+        "replay_label": "FINISHER: ATOMIC LEG DROP!!",
         "rr_action": "0x170",
     },
     # Direct Genesis RR Finisher: Razor Ramon / Scott Hall (0x16E/0x15A, 7f x 26, oy=-59)

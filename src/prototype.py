@@ -869,6 +869,8 @@ def cpu_leverage(it, w, sign: float, p: float) -> None:
 
 
 BRIDGE_PIN_MOVES = {"PERFECT-PLEX"}
+RIP_PIN_MOVES = {"TOMBSTONE PILEDRIVER"}
+DOWNED_FINISHER_MOVES = {"ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "SHARPSHOOTER"}
 
 
 def bridge_pin(sim, att, vic, sfx) -> bool:
@@ -885,6 +887,27 @@ def bridge_pin(sim, att, vic, sfx) -> bool:
     ok = bool(sim.match.try_pin(att, vic, sfx))
     if not ok:
         att.proto_bridge_pin = False
+    return ok
+
+
+def rip_pin(sim, att, vic, sfx) -> bool:
+    """Undertaker's Rest In Peace pin cover after Tombstone Piledriver: stays kneeling and folds
+    the opponent's arms cleanly across their chest into the iconic RIP pinfall cover."""
+    import math as _m
+    if not bool(getattr(getattr(sim.match, "rules", None), "win_pin", True)):
+        return False
+    if str(getattr(sim.match, "match_mode", "")) in ("LADDER", "ROYAL RUMBLE", "LAST MAN STANDING", "TABLES"):
+        return False
+    if str(att.state) in ("getup", "down", "fall"):
+        att.start_state("idle")
+    from sim_style import PX_PER_IN
+    hx, hy = vic.forward() if getattr(vic, "down_prone", False) else (-vic.forward()[0], -vic.forward()[1])
+    att.x, att.y = vic.x + hx * 16.0 * PX_PER_IN, vic.y + hy * 16.0 * PX_PER_IN
+    att.set_facing_angle(_m.atan2(vic.y - att.y, vic.x - att.x))
+    att.proto_rip_pin = True
+    ok = bool(sim.match.try_pin(att, vic, sfx))
+    if not ok:
+        att.proto_rip_pin = False
     return ok
 CPU_WHIP_CORNER = 0.35                # how often the CPU whips the man into a corner
 
@@ -1301,13 +1324,16 @@ _ENGINE_MOVES: dict = {}
 
 
 def finisher_target(sim, actor):
-    """The 2D game's finisher button: with a full SPECIAL meter, the nearest standing opponent in reach."""
+    """The 2D game's finisher button: with a full SPECIAL meter, the nearest opponent in reach
+    (standing foes for all finishers, plus downed foes for ground-capable finishers like Atomic Leg Drop & Sharpshooter)."""
     if float(getattr(actor, "momentum", 0.0)) < 100.0 or sim.match.is_busy(actor):
         return None
     from main import active_enemies
+    fin_up = str(getattr(actor, "finisher_name", "")).upper()
+    allowed_states = FIN_TARGET_STATES | ({"down", "floor_flat"} if fin_up in DOWNED_FINISHER_MOVES else set())
     best, best_d = None, FIN_REACH ** 2
     for e in active_enemies(actor, sim.wrestlers):
-        if e.outside_ring != actor.outside_ring or str(e.state) not in FIN_TARGET_STATES or sim.match.is_busy(e):
+        if e.outside_ring != actor.outside_ring or str(e.state) not in allowed_states or sim.match.is_busy(e):
             continue
         d = (e.x - actor.x) ** 2 + (e.y - actor.y) ** 2
         if d <= best_d:
@@ -1860,6 +1886,11 @@ def install() -> None:
                 self.match.interactions.append(it_f)
                 # AAA-1 fix: route through sim_grapple._finisher so momentum resets to 0, finisher_stun_timer
                 # is set, and submission finishers lock in cleanly (closes infinite stun-finisher exploit!)
+                if str(getattr(actor, "finisher_name", "")).upper() == "TOMBSTONE PILEDRIVER":
+                    try:
+                        sfx.play("bell", volume=0.72, use_bell_bus=True)
+                    except Exception:
+                        pass
                 sim_grapple._finisher(it_f, actor, tgt_s, 0.0, sfx, self.match, None)
                 sfx.play_crowd_pop(0.95)
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
@@ -1893,6 +1924,8 @@ def install() -> None:
         elif kind == "fin_finisher":
             tgt_f = finisher_target(self, actor)
             if tgt_f is not None:
+                was_down = str(getattr(tgt_f, "state", "")) in ("down", "floor_flat")
+                fin_up = str(getattr(actor, "finisher_name", "")).upper()
                 it_f = Interaction("grapple", self.match.paired_anims, self.match.grapple_mode, rng=self.match.rng)
                 it_f.p1, it_f.p2 = actor, tgt_f
                 it_f.winner, it_f.loser = actor, tgt_f
@@ -1901,7 +1934,15 @@ def install() -> None:
                 import math as _m
                 actor.set_facing_angle(_m.atan2(tgt_f.y - actor.y, tgt_f.x - actor.x))
                 self.match.interactions.append(it_f)
+                if fin_up == "TOMBSTONE PILEDRIVER":
+                    try:
+                        sfx.play("bell", volume=0.72, use_bell_bus=True)
+                    except Exception:
+                        pass
                 sim_grapple._finisher(it_f, actor, tgt_f, 0.0, sfx, self.match, None)
+                if was_down and fin_up in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP") and it_f.kind == "grapple":
+                    # Opponent already flattened on back -> skip Beat 1 Big Boot straight into Rope Rebound & Leg Drop!
+                    it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.52)
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
         elif kind == "kick":
             actor.proto_strike_dir = _strike_direction(actor, stick_x, stick_y)
@@ -2409,6 +2450,9 @@ def install() -> None:
         bridging = [it for it in self.match.interactions
                     if not it.done and it.kind == "grapple" and it.phase == "throw"
                     and it.winner is not None and it.move_name in BRIDGE_PIN_MOVES]
+        ripping = [it for it in self.match.interactions
+                   if not it.done and it.kind == "grapple" and it.phase == "throw"
+                   and it.winner is not None and it.move_name in RIP_PIN_MOVES]
         cpu_throw_reversals(self, sfx_arg)
         out = orig_step(self, *args, **kwargs)
         whip_direction(self)
@@ -2417,11 +2461,20 @@ def install() -> None:
             if it.done and it.loser is not None and str(it.loser.state) in ("down", "floor_flat") \
                     and getattr(it, "sim_result", "landed") != "reversed":
                 bridge_pin(self, it.winner, it.loser, sfx_arg)
+        for it in ripping:
+            # Undertaker's Tombstone Piledriver -> iconic Rest In Peace crossed-arms kneeling pin cover!
+            if it.done and it.loser is not None and str(it.loser.state) in ("down", "floor_flat") \
+                    and getattr(it, "sim_result", "landed") != "reversed":
+                rip_pin(self, it.winner, it.loser, sfx_arg)
         for w in self.wrestlers:
             if getattr(w, "proto_bridge_pin", False) and not any(
                     i.kind == "pin" and not i.done and getattr(i, "actor", None) is w for i in self.match.interactions):
                 if str(w.state) not in ("throw_atk", "pin_atk"):
                     w.proto_bridge_pin = False
+            if getattr(w, "proto_rip_pin", False) and not any(
+                    i.kind == "pin" and not i.done and getattr(i, "actor", None) is w for i in self.match.interactions):
+                if str(w.state) not in ("throw_atk", "pin_atk"):
+                    w.proto_rip_pin = False
         for it in throwing:
             # moves that take the attacker down with them (suplexes, DDT, piledriver): he gets up off
             # the mat, not out of thin air
