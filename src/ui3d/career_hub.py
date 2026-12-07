@@ -84,9 +84,11 @@ def draw_career_slots(menu, surf, t: float, store: C3.CareerStore, cursor: int, 
             draw_pill_button(surf, pg, UI, del_r, "DELETE SAVE", hovered=del_r.collidepoint(mouse_pos), accent=(118, 30, 38), text_size=10)
             menu.hits.add(del_r, "career_slot_delete", slot, priority=5)
         else:
-            UI.text(surf, rect.centerx, rect.top + 148, "EMPTY CAREER SLOT", 18, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
-            UI.text(surf, rect.centerx, rect.top + 180, "Start from scratch at 68 OVR as a custom", 12, UI.MUTED, "SemiBold", anchor="center", shadow=False)
-            UI.text(surf, rect.centerx, rect.top + 198, "Rookie CAW, or rewrite history with any Legend!", 12, UI.MUTED, "SemiBold", anchor="center", shadow=False)
+            well = pg.Rect(rect.left + 16, rect.top + 46, rect.w - 32, 168)
+            UI.tile_art(surf, "career", well, selected=sel, radius=8)
+            UI.text(surf, rect.centerx, well.bottom + 24, "EMPTY CAREER SLOT", 18, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
+            UI.text(surf, rect.centerx, well.bottom + 52, "Start from scratch at 68 OVR as a custom", 12, UI.MUTED, "SemiBold", anchor="center", shadow=False)
+            UI.text(surf, rect.centerx, well.bottom + 70, "Rookie CAW, or rewrite history with any Legend!", 12, UI.MUTED, "SemiBold", anchor="center", shadow=False)
 
             caw_r = pg.Rect(rect.left + 20, rect.bottom - 122, rect.w - 40, 40)
             leg_r = pg.Rect(rect.left + 20, rect.bottom - 70, rect.w - 40, 40)

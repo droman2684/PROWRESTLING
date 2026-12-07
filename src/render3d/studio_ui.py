@@ -23,6 +23,7 @@ UI3D_DIR = _ROOT / "assets" / "ui3d"
 _ART_RAW: dict[str, pygame.Surface | None] = {}
 _TILE_FILES = {
     "exhibition": "tile_exhibition.png",
+    "career": "tile_career.png",
     "title_ladder": "tile_title_ladder.png",
     "federation": "tile_federation.png",
     "belt": "tile_title_ladder.png",
@@ -31,6 +32,8 @@ _TILE_FILES = {
     "tag": "tile_tag_team.png",
     "rumble": "tile_royal_rumble.png",
     "cage": "tile_steel_cage.png",
+    "ladder": "tile_ladder_match.png",
+    "nodq": "tile_nodq_extreme.png",
     "lms": "tile_last_man_standing.png",
     "fca": "tile_falls_count_anywhere.png",
     "tables": "tile_tables_match.png",
