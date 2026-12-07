@@ -870,7 +870,11 @@ def cpu_leverage(it, w, sign: float, p: float) -> None:
 
 BRIDGE_PIN_MOVES = {"PERFECT-PLEX"}
 RIP_PIN_MOVES = {"TOMBSTONE PILEDRIVER"}
-DOWNED_FINISHER_MOVES = {"ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "SHARPSHOOTER", "MACHO ELBOW DROP"}
+DOWNED_FINISHER_MOVES = {
+    "ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "SHARPSHOOTER", "MACHO ELBOW DROP",
+    "VADER BOMB", "EARTHQUAKE SPLASH",
+    "FIGURE-FOUR", "FIGURE-FOUR LEGLOCK", "SLEEPER HOLD", "MILLION DOLLAR DREAM",
+}
 
 
 def bridge_pin(sim, att, vic, sfx) -> bool:
@@ -1946,6 +1950,12 @@ def install() -> None:
                 elif was_down and fin_up == "MACHO ELBOW DROP" and it_f.kind == "grapple":
                     # Opponent already flattened -> skip Beat 1 Scoop Slam straight into Top-Rope Ascent & Sky-Point!
                     it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.54)
+                elif was_down and fin_up == "VADER BOMB" and it_f.kind == "grapple":
+                    # Opponent already flattened -> skip Beat 1 slam straight into Vader Time Salute & Middle-Rope Slingshot!
+                    it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.56)
+                elif was_down and fin_up == "EARTHQUAKE SPLASH" and it_f.kind == "grapple":
+                    # Opponent already flattened -> skip Beat 1 slam straight into Seismic Stomp Dance & Splash!
+                    it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.42)
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
         elif kind == "kick":
             actor.proto_strike_dir = _strike_direction(actor, stick_x, stick_y)

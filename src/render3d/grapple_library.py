@@ -32,6 +32,7 @@ import numpy as np
 
 from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
+from render3d import finisher_library as FL
 
 REF_HEIGHT_IN = 74.0
 Vec3 = Tuple[float, float, float]
@@ -185,6 +186,7 @@ _POSES_FN = {
     "vic_flat":     lambda: _mk_pose(lean=0, legs=((4, 8), (-2, 6)), arms=((32, 48, 24), (32, 48, 24)), stance_w=8),
     "vic_prone":    lambda: _mk_pose(lean=0, legs=((4, 10), (-2, 10)), arms=((36, 44, 32), (36, 44, 32)), stance_w=7),
 }
+_POSES_FN.update(FL._make_finisher_poses(_mk_pose))
 _POSE_CACHE: Dict[str, dict] = {}
 
 
@@ -363,7 +365,7 @@ def _victim_surface_sockets(
         rh = 0.5 * (vb("RightLeg") + vb("RightFoot"))
         return lh, rh
 
-    return None
+    return FL.compute_finisher_socket(grip, vb, sc, hips, sp1, sp2, neck, head, right, fwd, up, near_sign)
 
 
 def _attacker_grip_hands(
@@ -1074,6 +1076,8 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
     ),
 }
 
+GRAPPLE_LIBRARY.update(FL.build_batch3_to_12_finishers(GrappleDef, GrappleKeyframe))
+
 GRAPPLE_ORDER: Tuple[str, ...] = (
     "body_slam", "vertical_suplex", "ddt", "powerbomb", "piledriver", "german_suplex",
     "backbreaker", "hip_toss", "snapmare", "arm_drag", "spinebuster", "chokeslam",
@@ -1081,13 +1085,14 @@ GRAPPLE_ORDER: Tuple[str, ...] = (
 FINISHER_ORDER: Tuple[str, ...] = (
     "atomic_leg_drop", "tombstone_piledriver",
     "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
-)
+) + FL.BATCH3_TO_12_ORDER
 SUBMISSION_ORDER: Tuple[str, ...] = ("sharpshooter", "sleeper_hold", "boston_crab", "figure_four")
 
-# Match more specific names first (bespoke finishers before generic archetypes!)
+# Match more specific names first (ALL 30 bespoke impact finishers before generic archetypes!)
 _MATCH_PRIORITY: Tuple[str, ...] = (
     "tombstone_piledriver", "atomic_leg_drop",
     "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
+) + FL.BATCH3_TO_12_ORDER + (
     "german_suplex", "piledriver", "powerbomb", "ddt", "backbreaker",
     "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
     "vertical_suplex", "body_slam",
@@ -1291,15 +1296,15 @@ def evaluate_grapple_pair(
     # 2. Compute ATTACKER grounded feet & continuous dual-character Surface-Socket Hand IK!
     atk_feet = None
     atk_ground_flag = bool(atk_standing)
+    _non_gnd_poses = (
+        "atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
+        "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
+        "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
+        "atk_crouch_ready", "atk_superkick", "atk_band_stomp",
+    ) + tuple(FL.NON_GROUNDED_FINISHER_POSES)
     if (atk_standing and abs(arot[0]) < 22.0
-            and a.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
-                              "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
-                              "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
-                              "atk_crouch_ready", "atk_superkick", "atk_band_stomp")
-            and b.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
-                              "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
-                              "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
-                              "atk_crouch_ready", "atk_superkick", "atk_band_stomp")):
+            and a.atk not in _non_gnd_poses
+            and b.atk not in _non_gnd_poses):
         _, abf = FW._base_feet(atk_rig)
         # Slightly wider athletic base during heavy lifts/slams
         wid_scale = 1.15 if (a.atk in ("atk_squat", "atk_slam") or b.atk in ("atk_squat", "atk_slam")) else 1.0
@@ -1508,10 +1513,60 @@ def evaluate_submission_pair(
     ux, uy = math.cos(vic_facing), math.sin(vic_facing)
 
     if sub_key == "sleeper_hold":
-        fade = min(1.0, hold_elapsed / 6.0)
-        vj = {n: list(v) for n, v in P.getup(P.GETUP_SEATED).items()}
+        # 3-Beat Choreographed Sleeper Hold / Million Dollar Dream (DiBiase & Brutus Beefcake!)
+        # Beat 1 (0.00..0.45s): Spin behind standing/kneeling victim & hook Cobra Clutch / Sleeper wrap
+        # Beat 2 (0.45..1.00s): Drag victim smoothly down to the mat onto one knee
+        # Beat 3 (1.00s+):      Deep wrenching crank & gradual fade as victim paws weakly at the arm
+        t_sub = max(0.0, float(hold_elapsed))
+        v_stand = P.pose(lean=10, legs=((14, 22), (2, 16)), arms=((62, 34, 68), (52, 30, 56)), stance_w=7, ground=True)
+        v_seat = {n: list(v) for n, v in P.getup(P.GETUP_SEATED).items()}
+        if t_sub < 0.45:
+            k1 = ease_g(t_sub / 0.45, "inout")
+            vj = {n: list(v) for n, v in v_stand.items()}
+            _pitch_about(vj, UPPER, list(vj["pelvis"]), math.radians(-12.0 * k1))
+            vskin = vic_rig.skin_mats(vj, ground=True)
+            vfoot = (vx, vy, floor_z)
+            pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+            afoot = (float(pel_w[0] - ux * (20.0 - 6.0 * k1)), float(pel_w[1] - uy * (20.0 - 6.0 * k1)), floor_z)
+            aj = {n: list(v) for n, v in P.pose(lean=16.0 - 10.0 * k1, legs=((22, 34), (4, 24)),
+                                                arms=((74, 34, 64), (74, 34, 64)), stance_w=8.5, ground=True).items()}
+            atk_rig.skin_mats(aj, ground=True)
+            ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, vic_facing, "sleeper", "sleeper", 0.0, 0.4 + 0.6 * k1,
+                                             vic_rig, vskin, vfoot, vic_facing,
+                                             atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+            askin = atk_rig.skin_mats(aj, ground=True, hands=ahands)
+            return {"atk_foot": afoot, "atk_facing": vic_facing, "atk_joints": aj, "atk_hands": ahands,
+                    "atk_feet": None, "atk_skin": askin, "atk_ground": True,
+                    "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                    "vic_feet": None, "vic_skin": vskin, "vic_ground": True}
+        if t_sub < 1.00:
+            k2 = ease_g((t_sub - 0.45) / 0.55, "inout")
+            vj = {n: list(v) for n, v in P.lerp_pose(v_stand, v_seat, k2).items()}
+            _pitch_about(vj, UPPER, list(vj["pelvis"]), math.radians(-12.0))
+            vskin = vic_rig.skin_mats(vj, ground=False)
+            min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+            vfoot = (vx, vy, floor_z + (floor_z - min_vz))
+            pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+            afoot = (float(pel_w[0] - ux * 14.0), float(pel_w[1] - uy * 14.0), floor_z)
+            a_st = P.pose(lean=8, legs=((22, 34), (4, 24)), arms=((74, 34, 64), (74, 34, 64)), stance_w=8.5, ground=True)
+            a_kn = P.pose(lean=14, legs=((84, 92), (6, 100)), arms=((60, 40, 30), (60, 40, 30)), stance_w=6.5, ground=True)
+            aj = {n: list(v) for n, v in P.lerp_pose(a_st, a_kn, k2).items()}
+            atk_rig.skin_mats(aj, ground=True)
+            ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, vic_facing, "sleeper", "sleeper", 0.0, 1.0,
+                                             vic_rig, vskin, vfoot, vic_facing,
+                                             atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+            askin = atk_rig.skin_mats(aj, ground=True, hands=ahands)
+            return {"atk_foot": afoot, "atk_facing": vic_facing, "atk_joints": aj, "atk_hands": ahands,
+                    "atk_feet": None, "atk_skin": askin, "atk_ground": True,
+                    "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                    "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+        fade = min(1.0, max(0.0, t_sub - 1.00) / 5.5)
+        vj = v_seat
         _pitch_about(vj, UPPER, list(vj["pelvis"]), math.radians(-10.0 + 16.0 * fade - 6.0 * crank))
-        vj["haR"] = list(_v(vj["neck"]) + np.array((2.5, 4.0, -1.0)))
+        if near_rope:
+            vj["haR"] = list(_v(vj["chest"]) + np.array((6.0, 14.0, 4.0 * crank)))
+        else:
+            vj["haR"] = list(_v(vj["neck"]) + np.array((2.5, 4.0, -1.0)))
         vj["elR"] = list(_v(vj["shR"]) + np.array((4.0, 5.0, -6.0)))
         vskin = vic_rig.skin_mats(vj, ground=False)
         min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
@@ -1561,7 +1616,70 @@ def evaluate_submission_pair(
                 "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
 
     if sub_key == "figure_four":
-        # Victim flat on back, legs raised/crossed; attacker seated PAST victim's feet FACING victim, leaning back with torque!
+        # 3-Beat Choreographed Ric Flair / Tito Santana FIGURE-FOUR LEGLOCK!
+        # Beat 1 (0.00..0.45s): Shin-wrap setup — grabs left ankle & hooks leg behind knee
+        # Beat 2 (0.45..1.05s): Iconic 360-degree spinning Figure-Four lock-in dropping straight to mat!
+        # Beat 3 (1.05s+):      Deep lean-back bridge torque (+ dirty bottom-rope leverage when near_rope!)
+        t_sub = max(0.0, float(hold_elapsed))
+        base_a, bf_a = FW._base_feet(atk_rig)
+        if t_sub < 1.05:
+            if t_sub < 0.45:
+                k1 = ease_g(t_sub / 0.45, "inout")
+                vj = P.pose(lean=0, legs=((44.0 + 12.0 * k1, 34.0), (18.0 + 10.0 * k1, 24.0)),
+                            arms=((58.0, 46.0, 26.0), (68.0, 44.0, 26.0)),
+                            stance_w=4.5 - 2.0 * k1, head_pitch=-14.0, ground=False)
+                vj = {n: list(v) for n, v in P.tilt(vj, -90.0).items()}
+                vskin = vic_rig.skin_mats(vj, ground=False)
+                min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+                vfoot = (vx, vy, floor_z + (floor_z - min_vz))
+
+                aface = vic_facing + math.pi
+                pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+                afoot = (float(pel_w[0] + ux * (40.0 - 4.0 * k1)), float(pel_w[1] + uy * (40.0 - 4.0 * k1)), floor_z)
+                aj = {n: list(v) for n, v in base_a.items()}
+                _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(24.0 + 10.0 * k1))
+                for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
+                    aj[n][2] -= 2.5 * k1
+                atk_rig.skin_mats(aj, ground=True)
+                ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "figure_four", "figure_four", 0.0, 0.35 + 0.65 * k1,
+                                                 vic_rig, vskin, vfoot, vic_facing,
+                                                 atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+                askin = atk_rig.skin_mats(aj, ground=True, hands=ahands)
+                return {"atk_foot": afoot, "atk_facing": aface, "atk_joints": aj, "atk_hands": ahands,
+                        "atk_feet": None, "atk_skin": askin, "atk_ground": True,
+                        "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                        "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+
+            # Beat 2 (0.45..1.05s): Full 360-degree spinning lock-in & drop to mat!
+            k2 = ease_g((t_sub - 0.45) / 0.60, "inout")
+            vj = P.pose(lean=0, legs=((56.0 - 30.0 * k2, 34.0 - 10.0 * k2), (28.0 - 6.0 * k2, 34.0)),
+                        arms=((62.0, 48.0, 28.0), (88.0, 42.0, 24.0)),
+                        stance_w=2.5, head_pitch=-18.0, ground=False)
+            vj = {n: list(v) for n, v in P.tilt(vj, -90.0).items()}
+            vskin = vic_rig.skin_mats(vj, ground=False)
+            min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+            vfoot = (vx, vy, floor_z + (floor_z - min_vz))
+
+            # Full 360-degree Nature Boy spin around victim's trapped leg!
+            aface = vic_facing + math.pi + 2.0 * math.pi * k2
+            pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+            afoot = (float(pel_w[0] + ux * _lerp(36.0, 44.0, k2)), float(pel_w[1] + uy * _lerp(36.0, 44.0, k2)), floor_z)
+            a_st = base_a
+            a_se = P.getup(P.GETUP_SEATED)
+            aj = {n: list(v) for n, v in P.lerp_pose(a_st, a_se, k2).items()}
+            _pitch_about(aj, UPPER, list(aj["pelvis"]), math.radians(_lerp(28.0, -16.0, k2)))
+            pre_s = atk_rig.skin_mats(aj, ground=False)
+            min_az = _mesh_min_z_world(atk_rig, pre_s, afoot, aface)
+            afoot = (afoot[0], afoot[1], floor_z + (floor_z - min_az))
+            ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "figure_four", "figure_four", 0.0, 1.0,
+                                             vic_rig, vskin, vfoot, vic_facing)
+            askin = atk_rig.skin_mats(aj, ground=False, hands=ahands)
+            return {"atk_foot": afoot, "atk_facing": aface, "atk_joints": aj, "atk_hands": ahands,
+                    "atk_feet": None, "atk_skin": askin, "atk_ground": False,
+                    "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                    "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+
+        # Beat 3 (1.05s+): Deep Lean-Back Bridge & Heel Rope Leverage!
         vj = P.pose(lean=0, legs=((26, 24), (22, 34)),
                     arms=((55 + 24 * math.sin(t_clock * 3.5), 48, 28), (95, 40, 22)),
                     stance_w=2.5, head_pitch=-18.0 + 8.0 * crank, ground=False)
@@ -1570,17 +1688,21 @@ def evaluate_submission_pair(
         min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
         vfoot = (vx, vy, floor_z + (floor_z - min_vz))
 
-        # P.tilt(-90) lays victim supine with head toward -ux and feet toward +ux; place attacker at +ux facing -ux!
         aface = vic_facing + math.pi
         pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
         afoot = (float(pel_w[0] + ux * 44.0), float(pel_w[1] + uy * 44.0), floor_z)
         aj = {n: list(v) for n, v in P.getup(P.GETUP_SEATED).items()}
-        _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(16.0 + 10.0 * crank))
+        _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(18.0 + 12.0 * crank))
+        if near_rope:
+            # Dirty Nature Boy bottom-rope leverage behind his back!
+            aj["haR"] = list(_v(aj["shR"]) + np.array((4.0, -14.0, 12.0)))
         pre_s = atk_rig.skin_mats(aj, ground=False)
         min_az = _mesh_min_z_world(atk_rig, pre_s, afoot, aface)
         afoot = (afoot[0], afoot[1], floor_z + (floor_z - min_az))
         ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "figure_four", "figure_four", 0.0, 1.0,
                                          vic_rig, vskin, vfoot, vic_facing)
+        if near_rope and ahands is not None and "R" in ahands:
+            ahands = {"L": ahands["L"]}
         askin = atk_rig.skin_mats(aj, ground=False, hands=ahands)
         return {"atk_foot": afoot, "atk_facing": aface, "atk_joints": aj, "atk_hands": ahands,
                 "atk_feet": None, "atk_skin": askin, "atk_ground": False,

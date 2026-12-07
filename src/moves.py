@@ -453,12 +453,14 @@ MOVE_DEFS = {
         "replay_label": "FINISHER: GORILLA PRESS & SPLASH!!",
     },
     "SCORPION DEATH DROP": {
-        "dur": 0.74, "dmg": 9.5, "impact_t": 0.72, "attacker_falls": True,
+        "dur": 1.80, "dmg": 10.2, "impact_t": 0.72, "attacker_falls": False,
         "end_atk_dx": -32.0, "end_vic_dx": 46.0, "kind": "reverse_ddt", "tier": "finisher",
+        "replay_label": "FINISHER: SCORPION DEATH DROP!!",
     },
     "JACKKNIFE POWERBOMB": {
-        "dur": 0.90, "dmg": 10.8, "impact_t": 0.80, "attacker_falls": False,
+        "dur": 1.85, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": -24.0, "end_vic_dx": 74.0, "kind": "powerbomb", "tier": "finisher",
+        "replay_label": "FINISHER: JACKKNIFE POWERBOMB!!",
     },
     "SWEET CHIN MUSIC": {
         "dur": 58.0 / 60.0, "dmg": 9.5, "impact_t": 28.0 / 58.0, "attacker_falls": False,
@@ -491,32 +493,37 @@ MOVE_DEFS = {
         "end_atk_dx": -12.0, "end_vic_dx": 68.0, "kind": "scissor_kick", "tier": "finisher",
     },
     "EARTHQUAKE SPLASH": {
-        "dur": 0.92, "dmg": 10.8, "impact_t": 0.74, "attacker_falls": False,
+        "dur": 2.15, "dmg": 11.2, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+        "replay_label": "FINISHER: EARTHQUAKE SPLASH!!",
     },
     "BANZAI DROP": {
         "dur": 0.92, "dmg": 11.5, "impact_t": 0.72, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 32.0, "kind": "banzai_drop", "tier": "finisher",
     },
     "SYCHO POWERBOMB": {
-        "dur": 0.92, "dmg": 10.8, "impact_t": 0.79, "attacker_falls": True,
+        "dur": 1.90, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 6.0, "end_vic_dx": 72.0, "kind": "sycho_powerbomb", "tier": "finisher",
+        "replay_label": "FINISHER: SYCHO POWERBOMB!!",
     },
     "ATTITUDE ADJUSTMENT": {
         "dur": 0.86, "dmg": 10.2, "impact_t": 0.78, "attacker_falls": False,
         "end_atk_dx": -22.0, "end_vic_dx": 68.0, "kind": "firemans_carry", "tier": "finisher",
     },
     "SNAKE DDT": {
-        "dur": 0.78, "dmg": 10.5, "impact_t": 0.68, "attacker_falls": True,
+        "dur": 1.65, "dmg": 10.6, "impact_t": 0.72, "attacker_falls": False,
         "end_atk_dx": -44.0, "end_vic_dx": 62.0, "kind": "snake_ddt", "tier": "finisher",
+        "replay_label": "FINISHER: SNAKE DDT!!",
     },
     "PERFECT-PLEX": {
-        "dur": 0.90, "dmg": 10.2, "impact_t": 0.76, "attacker_falls": True,
+        "dur": 1.75, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": True,
         "end_atk_dx": 28.0, "end_vic_dx": -68.0, "kind": "perfect_plex", "tier": "finisher",
+        "replay_label": "FINISHER: PERFECT-PLEX!!",
     },
     "RUDE AWAKENING": {
-        "dur": 0.78, "dmg": 10.0, "impact_t": 0.72, "attacker_falls": True,
+        "dur": 1.80, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": -30.0, "end_vic_dx": 50.0, "kind": "rude_awakening", "tier": "finisher",
+        "replay_label": "FINISHER: RUDE AWAKENING!!",
     },
     "ISABEL'S EDGE": {
         "dur": 0.78, "dmg": 10.2, "impact_t": 0.62, "attacker_falls": False,
@@ -524,32 +531,36 @@ MOVE_DEFS = {
     },
     # Expanded 23-Legend Roster Signature Finishers
     "SHAKE RATTLE & ROLL": {
-        "dur": 0.78, "dmg": 10.0, "impact_t": 0.72, "attacker_falls": True,
+        "dur": 1.80, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": -30.0, "end_vic_dx": 50.0, "kind": "rude_awakening", "tier": "finisher",
+        "replay_label": "FINISHER: SHAKE RATTLE & ROLL!!",
     },
     "THE STROKE": {
         "dur": 0.74, "dmg": 9.8, "impact_t": 0.72, "attacker_falls": True,
         "end_atk_dx": -32.0, "end_vic_dx": 46.0, "kind": "reverse_ddt", "tier": "finisher",
     },
     "THE WRITE-OFF": {
-        "dur": 0.76, "dmg": 9.8, "impact_t": 0.66, "attacker_falls": False,
+        "dur": 1.65, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": -12.0, "end_vic_dx": 68.0, "kind": "cutter", "tier": "finisher",
+        "replay_label": "FINISHER: THE WRITE-OFF!!",
     },
     "X-FACTOR": {
         "dur": 0.78, "dmg": 9.8, "impact_t": 0.68, "attacker_falls": False,
         "end_atk_dx": -18.0, "end_vic_dx": 58.0, "kind": "stunner", "tier": "finisher",
     },
     "ANVIL FLATTENER": {
-        "dur": 0.78, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "dur": 1.80, "dmg": 10.6, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 60.0, "kind": "rock_bottom", "tier": "finisher",
+        "replay_label": "FINISHER: ANVIL FLATTENER!!",
     },
     "SHATTERED DREAMS": {
         "dur": 0.78, "dmg": 10.0, "impact_t": 0.68, "attacker_falls": False,
         "end_atk_dx": -14.0, "end_vic_dx": 82.0, "kind": "rude_awakening", "tier": "finisher",
     },
     "BOSS MAN SLAM": {
-        "dur": 0.76, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "dur": 1.65, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 62.0, "kind": "rock_bottom", "tier": "finisher",
+        "replay_label": "FINISHER: BOSS MAN SLAM!!",
     },
     "VOODOO SHOULDERBREAKER": {
         "dur": 0.88, "dmg": 10.2, "impact_t": 0.78, "attacker_falls": False,
@@ -568,8 +579,9 @@ MOVE_DEFS = {
         "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
     },
     "RUNNING POWERSLAM": {
-        "dur": 0.88, "dmg": 10.6, "impact_t": 0.78, "attacker_falls": False,
+        "dur": 1.90, "dmg": 10.6, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": -18.0, "end_vic_dx": 68.0, "kind": "gorilla_press", "tier": "finisher",
+        "replay_label": "FINISHER: RUNNING POWERSLAM!!",
     },
     "JACKHAMMER": {
         "dur": 0.90, "dmg": 11.0, "impact_t": 0.78, "attacker_falls": True,
@@ -582,6 +594,63 @@ MOVE_DEFS = {
     "GIANT ELBOW DROP": {
         "dur": 0.92, "dmg": 11.4, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+    },
+    # Complete 36-Legend 3D Roster Signature Finishers (Batches 3–12)
+    "VADER BOMB": {
+        "dur": 2.10, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "splash", "tier": "finisher",
+        "replay_label": "FINISHER: IT'S VADER TIME — VADER BOMB!!",
+    },
+    "GREETINGS FROM ASBURY PARK": {
+        "dur": 1.95, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 0.0, "end_vic_dx": 34.0, "kind": "piledriver", "tier": "finisher",
+        "replay_label": "FINISHER: GREETINGS FROM ASBURY PARK!!",
+    },
+    "AVALANCHE SPLASH": {
+        "dur": 2.05, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 36.0, "kind": "splash", "tier": "finisher",
+        "replay_label": "FINISHER: FIVE-COUNT AVALANCHE SPLASH!!",
+    },
+    "SHOCK STICK SLAM": {
+        "dur": 1.80, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 10.0, "end_vic_dx": 42.0, "kind": "chokeslam", "tier": "finisher",
+        "replay_label": "FINISHER: SHOCK STICK SLAM!!",
+    },
+    "DOOMSDAY DEVICE": {
+        "dur": 1.95, "dmg": 10.8, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 16.0, "end_vic_dx": 64.0, "kind": "superkick", "tier": "finisher",
+        "replay_label": "FINISHER: DOOMSDAY DEVICE!!",
+    },
+    "LOD POWERSLAM": {
+        "dur": 1.80, "dmg": 10.6, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 10.0, "end_vic_dx": 48.0, "kind": "gorilla_press", "tier": "finisher",
+        "replay_label": "FINISHER: LOD POWERSLAM!!",
+    },
+    "DEMOLITION DECAPITATION": {
+        "dur": 1.95, "dmg": 10.6, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 14.0, "end_vic_dx": 36.0, "kind": "elbow_drop", "tier": "finisher",
+        "replay_label": "FINISHER: DEMOLITION DECAPITATION!!",
+    },
+    "SMASH POWERSLAM": {
+        "dur": 1.75, "dmg": 10.5, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 10.0, "end_vic_dx": 44.0, "kind": "rock_bottom", "tier": "finisher",
+        "replay_label": "FINISHER: SMASH POWERSLAM!!",
+    },
+    "THREE-POINT STANCE": {
+        "dur": 1.80, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 16.0, "end_vic_dx": 64.0, "kind": "superkick", "tier": "finisher",
+        "replay_label": "FINISHER: THREE-POINT STANCE!!",
+    },
+    "ROCKER DROPPER": {
+        "dur": 1.60, "dmg": 10.2, "impact_t": 0.74, "attacker_falls": False,
+        "victim_prone": True,
+        "end_atk_dx": 10.0, "end_vic_dx": 42.0, "kind": "leg_drop", "tier": "finisher",
+        "replay_label": "FINISHER: ROCKER DROPPER!!",
+    },
+    "ROMAN POWERBOMB": {
+        "dur": 1.95, "dmg": 11.0, "impact_t": 0.74, "attacker_falls": False,
+        "end_atk_dx": 6.0, "end_vic_dx": 48.0, "kind": "powerbomb", "tier": "finisher",
+        "replay_label": "FINISHER: ROMAN POWERBOMB!!",
     },
 }
 
