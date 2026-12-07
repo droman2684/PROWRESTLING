@@ -56,7 +56,14 @@ class CAWProfile:
         return max(60, min(99, int(round(sum(vals) / len(vals)))))
 
     def to_roster_entry(self) -> dict[str, Any]:
-        return {
+        base: dict[str, Any] = {}
+        try:
+            import roster as R
+            src = R.ROSTER_BY_ID.get(self.base_legend) or R.ROSTER_BY_ID.get("hogan") or {}
+            base = dict(src)
+        except Exception:
+            base = {}
+        base.update({
             "id": self.caw_id,
             "name": self.name.upper(),
             "nickname": self.nickname.upper(),
@@ -67,11 +74,14 @@ class CAWProfile:
             "finisher_type": self.finisher_type,
             "power": round(0.85 + (self.strength - 70) / 100.0, 2),
             "speed": round(0.85 + (self.speed - 70) / 100.0, 2),
+            "color": tuple(int(c) for c in self.attire_rgb[:3]),
+            "accent": tuple(int(c) for c in self.pyro_rgb[:3]),
             "is_caw": True,
             "base_legend": self.base_legend,
             "attire_rgb": list(self.attire_rgb),
             "pyro_rgb": list(self.pyro_rgb),
-        }
+        })
+        return base
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

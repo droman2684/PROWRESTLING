@@ -1402,6 +1402,17 @@ LIVE_LEGENDS: set = set()     # legends drawn as live skinned models (render3d.l
 LIVE_SMOOTH = True            # live: blend between key poses instead of stepping frame to frame
 _LIVE_ITEMS: list = []
 _LIVE_RIGS: dict = {}
+_LIVE_ALIASES: dict = {}      # CAW id -> base live 3D legend id (e.g. "caw_s1_titan" -> "hogan")
+
+
+def register_live_alias(alias_id: str, base_legend: str) -> None:
+    """Map a custom Career/CAW wrestler id onto a live 3D skinned legend rig."""
+    aid = str(alias_id or "").strip()
+    bid = str(base_legend or "hogan").strip()
+    if not aid:
+        return
+    _LIVE_ALIASES[aid] = bid
+    LIVE_LEGENDS.add(aid)
 
 
 # ---- pop absorber ---------------------------------------------------------------------------
@@ -1516,10 +1527,11 @@ def _calm(w) -> float:
 
 
 def _live_rig(legend):
-    rig = _LIVE_RIGS.get(legend)
+    base = _LIVE_ALIASES.get(legend, legend)
+    rig = _LIVE_RIGS.get(base)
     if rig is None:
         from render3d.live_rig import get_live_rig
-        rig = _LIVE_RIGS[legend] = get_live_rig(legend)
+        rig = _LIVE_RIGS[base] = get_live_rig(base)
     return rig
 
 

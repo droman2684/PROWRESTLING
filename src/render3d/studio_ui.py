@@ -609,6 +609,16 @@ def icon(surf, kind, center, size, col=WHITE):
         for x in (ring.left, ring.right):
             pygame.draw.line(surf, col, (x, ring.top - int(s * 0.12)), (x, ring.bottom), lw + 1)
         pygame.draw.circle(surf, GOLD, (cx, ring.top - int(s * 0.2)), int(s * 0.1), lw)
+    elif kind == "career":                         # Superstar Career trophy & rising star icon
+        pts = []
+        for k in range(10):
+            ang = math.radians(-90.0 + k * 36.0)
+            rad = s * (0.42 if k % 2 == 0 else 0.19)
+            pts.append((cx + int(math.cos(ang) * rad), cy - int(s * 0.06) + int(math.sin(ang) * rad)))
+        pygame.draw.polygon(surf, GOLD, pts, 0)
+        pygame.draw.polygon(surf, col, pts, max(2, lw - 1))
+        base_r = pygame.Rect(cx - int(s * 0.28), cy + int(s * 0.30), int(s * 0.56), max(4, int(s * 0.10)))
+        pygame.draw.rect(surf, col, base_r, border_radius=2)
     elif kind == "quit":
         r = pygame.Rect(0, 0, int(s * 0.5), int(s * 0.7))
         r.midright = (cx + int(s * 0.05), cy)

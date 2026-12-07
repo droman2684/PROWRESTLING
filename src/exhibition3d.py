@@ -49,6 +49,7 @@ DT = 1.0 / 60.0
 
 TITLE_TILES = (
     ("EXHIBITION", "Pick wrestlers & match type", "exhibition"),
+    ("CAREER MODE", "Rise to the Hall of Fame", "career"),
     ("TITLE LADDER", "WWF Heavyweight Championship", "title_ladder"),
     ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
     ("QUIT", "Back to the desktop", "quit"),
@@ -354,7 +355,7 @@ class Menu:
                           tooltip=f"Click to select {e['name']}  (OVR {_gr(e['id']).ovr})")
 
     # ---- title ------------------------------------------------------------------------------
-    def draw_title(self, surf, t, cursor, store=None, fed_store=None, mouse_pos=(-1, -1)):
+    def draw_title(self, surf, t, cursor, store=None, fed_store=None, career_store=None, mouse_pos=(-1, -1)):
         pg, UI = self.pg, self.UI
         self.hits.clear()
         self.mouse_pos = mouse_pos
@@ -365,7 +366,7 @@ class Menu:
             a, b = (self._name(x)[0] for x in self.featured)
             UI.text(surf, 640, 366, f"FEATURED MATCHUP:  {a}  VS  {b}", 16, UI.GOLD, "ExtraBold", anchor="center")
             pg.draw.line(surf, (44, 68, 118), (180, 392), (1100, 392), 1)
-            tw, th, gap = 248, 196, 18
+            tw, th, gap = 220, 196, 14
             total_w = len(TITLE_TILES) * tw + (len(TITLE_TILES) - 1) * gap
             x0, y0 = 640 - total_w // 2, 418
             for i, (title, sub, ic) in enumerate(TITLE_TILES):
@@ -378,7 +379,10 @@ class Menu:
                 if not UI.tile_art(surf, ic, well, selected=sel, radius=8):
                     pg.draw.rect(surf, (30, 44, 96) if sel else (20, 30, 66), well, border_radius=8)
                     UI.icon(surf, ic, well.center, 58, UI.GOLD if sel else UI.WHITE)
-                if ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
+                if ic == "career" and career_store is not None and career_store.state is not None:
+                    cst = career_store.state
+                    UI.tag(surf, well.right - 6, well.top + 14, f"Y{cst.year} M{cst.month} OVR{cst.ovr}", (184, 132, 20), 10, anchor="midright")
+                elif ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
                     run = store.active_run
                     badge = "CHAMPION" if run.is_champion else f"RUNG {run.current_idx + 1}/{run.total_rungs}"
                     UI.tag(surf, well.right - 6, well.top + 14, badge,
@@ -404,7 +408,7 @@ class Menu:
             surf.blit(hero_r, hero_r.get_rect(midbottom=(1045, 650)))
         UI.logo(surf, (640, 212), 450)
         UI.text(surf, 640, 356, f"FEATURED MATCHUP   •   {a}   VS   {b}", 17, UI.INK, "ExtraBold", anchor="center")
-        tw, th, gap = 250, 194, 16
+        tw, th, gap = 220, 194, 14
         total_w = len(TITLE_TILES) * tw + (len(TITLE_TILES) - 1) * gap
         x0, y0 = (1280 - total_w) // 2, 424
         for i, (title, sub, ic) in enumerate(TITLE_TILES):
@@ -417,7 +421,10 @@ class Menu:
             if not UI.tile_art(surf, ic, well, selected=sel, radius=6):
                 pg.draw.rect(surf, (46, 22, 28) if sel else (24, 26, 34), well, border_radius=6)
                 UI.icon(surf, ic, well.center, 62, UI.WHITE)
-            if ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
+            if ic == "career" and career_store is not None and career_store.state is not None:
+                cst = career_store.state
+                UI.tag(surf, well.right - 6, well.top + 14, f"Y{cst.year} M{cst.month} OVR{cst.ovr}", (184, 132, 20), 10, anchor="midright")
+            elif ic == "title_ladder" and store is not None and store.active_run is not None and not store.active_run.reign_ended:
                 run = store.active_run
                 badge = "CHAMPION" if run.is_champion else f"RUNG {run.current_idx + 1}/{run.total_rungs}"
                 UI.tag(surf, well.right - 6, well.top + 14, badge,
@@ -3404,6 +3411,28 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     ex_custom_rules = _MatchRules()
     in_ladder_match = False
     in_fed_match = False
+    in_career_match = False
+    import career3d as _C3
+    from ui3d import career_hub as _CHUB
+    career_store = _C3.CareerStore()
+    career_slot_cursor = 0
+    career_target_slot = 1
+    career_tab = 0
+    career_sub_cursor = 0
+    career_legend_cursor = 0
+    career_legend_diff_idx = 1
+    career_caw_row = 0
+    career_finishers_36 = _C3.all_36_finisher_choices()
+    career_caw_draft = {
+        "slot": 1, "name": "TITAN", "archetype": "powerhouse", "alignment": "FACE",
+        "base_legend": legend_ids[0] if legend_ids else "hogan",
+        "finisher": career_finishers_36[0][0] if career_finishers_36 else "ATOMIC LEG DROP",
+        "finisher_type": career_finishers_36[0][1] if career_finishers_36 else "impact",
+        "difficulty": "NORMAL",
+    }
+    career_recap = None
+    career_angle = None
+    career_angle_next = "career_hub"
     fed_slot_cursor = 0
     fed_edit_cursor = 0
     fed_active_slot = 0
@@ -3516,15 +3545,15 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             state = "ladder_select"
 
-    def new_match(p1, p2, mode=None, ai_difficulty="NORMAL", is_ladder=False, is_fed=False, banner=None, ring_id=None,
+    def new_match(p1, p2, mode=None, ai_difficulty="NORMAL", is_ladder=False, is_fed=False, is_career=False, banner=None, ring_id=None,
                   with_entrance: bool = True, p1_partner=None, p2_partner=None, cpu_only: bool = False,
                   champ_override: str | None = None, custom_teams: dict | None = None,
                   rivalry_banner: tuple[str, int] | None = None, title_ribbon: str | None = None,
                   custom_rules=None):
-        nonlocal sim, sfx, director, entrance, acc, over_t, in_ladder_match, in_fed_match, ladder_banner, ladder_outcome, fed_outcome
+        nonlocal sim, sfx, director, entrance, acc, over_t, in_ladder_match, in_fed_match, in_career_match, ladder_banner, ladder_outcome, fed_outcome, career_recap
         nonlocal paused
         paused = False
-        if not is_ladder and not is_fed:
+        if not is_ladder and not is_fed and not is_career:
             import difficulty3d as _D3           # exhibition: the saved difficulty (F5 / pause menu)
             ai_difficulty = _D3.saved()
         from render3d.entrance3d import EntranceDirector
@@ -3536,10 +3565,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             r.set_ring_theme(use_ring)
         use_rules = custom_rules if custom_rules is not None else (
-            None if (is_ladder or is_fed or ex_custom_rules.is_default()) else ex_custom_rules
+            None if (is_ladder or is_fed or is_career or ex_custom_rules.is_default()) else ex_custom_rules
         )
-        use_p2_human = (not is_ladder and not is_fed and ex_control_mode in ("1P_2P", "2P_COOP_TAG") and not cpu_only)
-        use_cpu_only = bool(cpu_only or (not is_ladder and not is_fed and ex_control_mode == "CPU_CPU"))
+        use_p2_human = (not is_ladder and not is_fed and not is_career and ex_control_mode in ("1P_2P", "2P_COOP_TAG") and not cpu_only)
+        use_cpu_only = bool(cpu_only or (not is_ladder and not is_fed and not is_career and ex_control_mode == "CPU_CPU"))
         use_tag_ctrl = "2P_COOP" if (use_p2_human and ex_control_mode == "2P_COOP_TAG") else "1P_CPU"
         use_rsize = _RUMBLE_SIZES[ex_rumble_size_idx % len(_RUMBLE_SIZES)]
         sim, sfx = play3d.make_match(p1, p2, random.randrange(1 << 30), headless=False,
@@ -3585,9 +3614,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         replay3d.clear()
         in_ladder_match = bool(is_ladder)
         in_fed_match = bool(is_fed)
+        in_career_match = bool(is_career)
         ladder_banner = banner
         ladder_outcome = None
         fed_outcome = None
+        career_recap = None
         import prototype as _PR
         if with_entrance:
             _PR.LIVE_CROWD_AUDIO = False
@@ -3696,10 +3727,40 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         )
         state = "entrance" if (with_entrance and entrance is not None and not entrance.done) else "match"
 
+    def start_career_match(with_entrance: bool = True):
+        nonlocal state
+        cst = career_store.state
+        if cst is None:
+            return
+        _C3.ensure_career_superstar_registered(cst)
+        card = cst.next_match or _C3.generate_next_match(cst)
+        champ_ov = None
+        title_rib = None
+        if card.title_id in ("world", "ic"):
+            champ_ov = str(cst.champions.get(card.title_id, ""))
+            title_rib = "WORLD HEAVYWEIGHT CHAMPION" if card.title_id == "world" else "INTERCONTINENTAL CHAMPION"
+        elif card.title_id == "tag":
+            title_rib = "WORLD TAG TEAM CHAMPIONS"
+        riv_ban = (cst.rivalry.intensity(), int(cst.rivalry.heat)) if cst.rivalry is not None else None
+        new_match(
+            cst.player_id, card.opponent_id, mode=card.mode, ai_difficulty=card.difficulty,
+            is_ladder=False, is_fed=False, is_career=True,
+            banner=(card.show_name, card.label, bool(card.is_title_shot or card.is_ppv)),
+            ring_id=card.ring_theme, with_entrance=with_entrance,
+            p1_partner=card.partner_id, p2_partner=card.opp_partner_id,
+            champ_override=champ_ov, rivalry_banner=riv_ban, title_ribbon=title_rib,
+        )
+        if sim is not None and sim.wrestlers:
+            p1_w = sim.wrestlers[0]
+            opp_w = sim.wrestlers[2] if (card.mode == "tag" and len(sim.wrestlers) >= 3) else (sim.wrestlers[1] if len(sim.wrestlers) > 1 else None)
+            _C3.apply_career_modifiers_to_sim(cst, sim, p1_w, opp_w)
+        state = "entrance" if (with_entrance and entrance is not None and not entrance.done) else "match"
+
     def menu_press(kind):
         nonlocal state, cursor, p1_pick, step, main_cursor, type_cursor, hub_cursor, ring_cursor, ring_return_state, match_mode
         nonlocal tag_cursor, p1_partner_pick, cpu_partner_pick, tag_step
         nonlocal fed_slot_cursor, fed_edit_cursor, fed_tab, fed_roster_sub, fed_sel_lid, fed_almanac_month, fed_settings_focus, fed_pick_field, fed_claude_prompt, fed_toast, fed_toast_until
+        nonlocal career_slot_cursor, career_target_slot, career_tab, career_sub_cursor, career_legend_cursor, career_legend_diff_idx, career_caw_row, career_recap, career_angle, career_angle_next, toast_txt, toast_until
         from render3d.ring_themes import RING_THEMES
         n = len(legends)
         if state == "main":
@@ -3714,6 +3775,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         cursor %= n
                         if cursor == p1_pick:
                             cursor = (p1_pick + 1) % n
+                elif picked == "CAREER MODE":
+                    career_slot_cursor = max(0, min(_C3.MAX_CAREER_SLOTS - 1, career_store.active_slot - 1))
+                    state = "career_slots"
                 elif picked == "TITLE LADDER":
                     hub_cursor = 0
                     if store.active_run is not None and not store.active_run.reign_ended:
@@ -4053,10 +4117,97 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     claude_session.submit(fst, fed_claude_prompt)
             elif kind == "back":
                 state = "fed_hub"
+        elif state == "career_slots":
+            if kind in ("left", "right", "up", "down"):
+                career_slot_cursor = (career_slot_cursor + (-1 if kind in ("left", "up") else 1)) % _C3.MAX_CAREER_SLOTS
+            elif kind == "ok":
+                sl = career_slot_cursor + 1
+                if career_store.load_slot(sl) is not None:
+                    career_tab = 0
+                    state = "career_dilemma" if career_store.state.pending_dilemma else "career_hub"
+                else:
+                    career_target_slot = sl
+                    career_caw_draft["slot"] = sl
+                    career_caw_row = 0
+                    state = "career_new_caw"
+            elif kind == "back":
+                state = "main"
+        elif state == "career_new_caw":
+            caw_keys = ("name", "archetype", "alignment", "base_legend", "finisher", "difficulty")
+            if kind in ("up", "down"):
+                career_caw_row = (career_caw_row + (-1 if kind == "up" else 1)) % len(caw_keys)
+            elif kind in ("left", "right"):
+                d_step = -1 if kind == "left" else 1
+                fk = caw_keys[career_caw_row]
+                if fk == "archetype":
+                    archs = list(_C3.ARCHETYPE_TEMPLATES.keys())
+                    career_caw_draft["archetype"] = archs[(archs.index(career_caw_draft["archetype"]) + d_step) % len(archs)]
+                elif fk == "alignment":
+                    career_caw_draft["alignment"] = "HEEL" if career_caw_draft["alignment"] == "FACE" else "FACE"
+                elif fk == "base_legend" and legend_ids:
+                    bi = legend_ids.index(career_caw_draft["base_legend"]) if career_caw_draft["base_legend"] in legend_ids else 0
+                    career_caw_draft["base_legend"] = legend_ids[(bi + d_step) % len(legend_ids)]
+                elif fk == "finisher" and career_finishers_36:
+                    fnames = [x[0] for x in career_finishers_36]
+                    fi = fnames.index(career_caw_draft["finisher"]) if career_caw_draft["finisher"] in fnames else 0
+                    nxt = career_finishers_36[(fi + d_step) % len(career_finishers_36)]
+                    career_caw_draft["finisher"], career_caw_draft["finisher_type"] = nxt[0], nxt[1]
+                elif fk == "difficulty":
+                    di = _CHUB.DIFF_OPTIONS.index(career_caw_draft["difficulty"]) if career_caw_draft["difficulty"] in _CHUB.DIFF_OPTIONS else 1
+                    career_caw_draft["difficulty"] = _CHUB.DIFF_OPTIONS[(di + d_step) % len(_CHUB.DIFF_OPTIONS)]
+            elif kind == "ok":
+                st_new = _C3.create_caw_career(
+                    career_caw_draft["slot"], career_caw_draft["name"] or "TITAN",
+                    archetype=career_caw_draft["archetype"], alignment=career_caw_draft["alignment"],
+                    base_legend=career_caw_draft["base_legend"],
+                    finisher=career_caw_draft["finisher"], finisher_type=career_caw_draft["finisher_type"],
+                    difficulty=career_caw_draft["difficulty"],
+                )
+                career_store.save(st_new)
+                career_tab = 0
+                state = "career_hub"
+            elif kind == "back":
+                state = "career_slots"
+        elif state == "career_new_legend":
+            if kind in ("left", "right"):
+                career_legend_cursor = (career_legend_cursor + (-1 if kind == "left" else 1)) % max(1, n)
+            elif kind in ("up", "down"):
+                career_legend_cursor = (career_legend_cursor + (-6 if kind == "up" else 6)) % max(1, n)
+            elif kind == "ok":
+                lid = legends[career_legend_cursor % max(1, n)]["id"]
+                st_new = _C3.create_legend_career(career_target_slot, lid, difficulty=_CHUB.DIFF_OPTIONS[career_legend_diff_idx % len(_CHUB.DIFF_OPTIONS)])
+                career_store.save(st_new)
+                career_tab = 0
+                state = "career_hub"
+            elif kind == "back":
+                state = "career_slots"
+        elif state == "career_hub":
+            if kind in ("menu_lb", "left"):
+                career_tab = (career_tab - 1) % len(_CHUB.CAREER_TABS)
+            elif kind in ("menu_rb", "right"):
+                career_tab = (career_tab + 1) % len(_CHUB.CAREER_TABS)
+            elif kind == "ok":
+                if career_tab == 0 and career_store.state is not None:
+                    start_career_match(with_entrance=True)
+            elif kind == "back":
+                state = "career_slots"
+        elif state == "career_dilemma":
+            if kind == "ok" and career_store.state is not None and career_store.state.pending_dilemma:
+                hl = _C3.resolve_dilemma(career_store.state, 0)
+                career_store.save()
+                toast_txt, toast_until = hl[:44], time.perf_counter() - t0 + 3.2
+                state = "career_hub"
+            elif kind == "back":
+                state = "career_hub"
+        elif state == "career_recap":
+            if kind in ("ok", "back"):
+                career_recap = None
+                state = "career_dilemma" if (career_store.state is not None and career_store.state.pending_dilemma) else "career_hub"
         return None
 
     def handle_mouse_click(lx: int, ly: int, button: int):
         nonlocal state, main_cursor, cursor, p1_pick, step, type_cursor, ring_cursor, match_mode, tag_cursor, tag_step, p1_partner_pick, cpu_partner_pick, fed_slot_cursor, fed_edit_cursor, fed_tab, fed_roster_sub, fed_sel_lid, fed_almanac_month, fed_settings_focus, fed_pick_field, fed_claude_prompt, fed_toast, fed_toast_until
+        nonlocal career_slot_cursor, career_target_slot, career_tab, career_sub_cursor, career_legend_cursor, career_legend_diff_idx, career_caw_row, career_recap, career_angle, career_angle_next, toast_txt, toast_until
         hz = menu.hits.hit(lx, ly)
         if button == 3:
             # Right-click context action: swap sides in Match Builder / close modals cleanly
@@ -4565,6 +4716,122 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif act == "claude_send":
                 if fed_claude_prompt.strip() and claude_session.available:
                     claude_session.submit(fst, fed_claude_prompt)
+        # Career Mode Mouse Dispatch
+        if act == "career_back_title":
+            state = "main"
+        elif act == "career_to_slots":
+            state = "career_slots"
+        elif act == "career_slot_focus":
+            career_slot_cursor = int(pay)
+        elif act == "career_slot_resume":
+            if career_store.load_slot(int(pay)) is not None:
+                career_tab = 0
+                state = "career_dilemma" if career_store.state.pending_dilemma else "career_hub"
+        elif act == "career_slot_delete":
+            career_store.delete_slot(int(pay))
+            toast_txt, toast_until = f"SAVE SLOT {int(pay)} DELETED", time.perf_counter() - t0 + 2.0
+        elif act == "career_new_caw":
+            career_target_slot = int(pay)
+            career_caw_draft["slot"] = int(pay)
+            career_caw_row = 0
+            state = "career_new_caw"
+        elif act == "career_new_legend":
+            career_target_slot = int(pay)
+            career_legend_cursor = 0
+            state = "career_new_legend"
+        elif act == "caw_row_focus":
+            career_caw_row = int(pay)
+        elif act == "caw_field_step":
+            fk, d_step = pay
+            if fk == "archetype":
+                archs = list(_C3.ARCHETYPE_TEMPLATES.keys())
+                career_caw_draft["archetype"] = archs[(archs.index(career_caw_draft["archetype"]) + d_step) % len(archs)]
+            elif fk == "alignment":
+                career_caw_draft["alignment"] = "HEEL" if career_caw_draft["alignment"] == "FACE" else "FACE"
+            elif fk == "base_legend" and legend_ids:
+                bi = legend_ids.index(career_caw_draft["base_legend"]) if career_caw_draft["base_legend"] in legend_ids else 0
+                career_caw_draft["base_legend"] = legend_ids[(bi + d_step) % len(legend_ids)]
+            elif fk == "finisher" and career_finishers_36:
+                fnames = [x[0] for x in career_finishers_36]
+                fi = fnames.index(career_caw_draft["finisher"]) if career_caw_draft["finisher"] in fnames else 0
+                nxt = career_finishers_36[(fi + d_step) % len(career_finishers_36)]
+                career_caw_draft["finisher"], career_caw_draft["finisher_type"] = nxt[0], nxt[1]
+            elif fk == "difficulty":
+                di = _CHUB.DIFF_OPTIONS.index(career_caw_draft["difficulty"]) if career_caw_draft["difficulty"] in _CHUB.DIFF_OPTIONS else 1
+                career_caw_draft["difficulty"] = _CHUB.DIFF_OPTIONS[(di + d_step) % len(_CHUB.DIFF_OPTIONS)]
+        elif act == "caw_confirm_start":
+            menu_press("ok")
+        elif act == "career_legend_pick":
+            career_legend_cursor = int(pay)
+        elif act == "career_legend_diff":
+            career_legend_diff_idx = (career_legend_diff_idx + 1) % len(_CHUB.DIFF_OPTIONS)
+        elif act == "career_legend_confirm":
+            menu_press("ok")
+        elif act == "career_tab":
+            career_tab = int(pay) % len(_CHUB.CAREER_TABS)
+        elif act == "career_play_match" and career_store.state is not None:
+            start_career_match(with_entrance=True)
+        elif act == "career_quick_sim" and career_store.state is not None:
+            ok_s, res_s = _C3.quick_sim_tv_match(career_store.state)
+            if ok_s:
+                career_recap = res_s
+                career_store.save()
+                state = "career_recap"
+            else:
+                toast_txt, toast_until = str(res_s)[:44], time.perf_counter() - t0 + 2.4
+        elif act == "career_mitb_cashin" and career_store.state is not None:
+            ok_c, msg_c = _C3.trigger_mitb_cash_in(career_store.state)
+            toast_txt, toast_until = msg_c[:44], time.perf_counter() - t0 + 2.6
+            if ok_c:
+                career_store.save()
+                start_career_match(with_entrance=True)
+        elif act == "career_weekly_action" and career_store.state is not None:
+            ok_w, msg_w, ang_w = _C3.perform_weekly_action(career_store.state, str(pay))
+            toast_txt, toast_until = msg_w[:44], time.perf_counter() - t0 + 2.8
+            if ok_w:
+                career_store.save()
+                if ang_w is not None and not pure_2d:
+                    career_angle = ang_w
+                    career_angle_next = "career_hub"
+                    state = "career_angle"
+        elif act == "career_upgrade_attr" and career_store.state is not None:
+            _, msg_u = _C3.upgrade_attribute(career_store.state, str(pay))
+            career_store.save()
+            toast_txt, toast_until = msg_u[:44], time.perf_counter() - t0 + 2.2
+        elif act == "career_toggle_perk" and career_store.state is not None:
+            _, msg_p = _C3.toggle_or_buy_perk(career_store.state, str(pay))
+            career_store.save()
+            toast_txt, toast_until = msg_p[:44], time.perf_counter() - t0 + 2.2
+        elif act == "career_hire_manager" and career_store.state is not None:
+            _, msg_m = _C3.hire_or_select_manager(career_store.state, str(pay))
+            career_store.save()
+            toast_txt, toast_until = msg_m[:44], time.perf_counter() - t0 + 2.2
+        elif act == "career_cycle_finisher" and career_store.state is not None and career_finishers_36:
+            fnames = [x[0] for x in career_finishers_36]
+            fi = fnames.index(career_store.state.finisher) if career_store.state.finisher in fnames else 0
+            nxt = career_finishers_36[(fi + int(pay)) % len(career_finishers_36)]
+            _, msg_f = _C3.set_career_finisher(career_store.state, nxt[0], nxt[1])
+            career_store.save()
+            toast_txt, toast_until = msg_f[:44], time.perf_counter() - t0 + 2.2
+        elif act == "career_challenge_title" and career_store.state is not None:
+            ok_ch, msg_ch = _C3.challenge_for_title(career_store.state, str(pay))
+            toast_txt, toast_until = msg_ch[:44], time.perf_counter() - t0 + 2.6
+            if ok_ch:
+                career_store.save()
+                career_tab = 0
+        elif act == "career_induct_hof" and career_store.state is not None:
+            ok_h, msg_h = _C3.induct_into_hall_of_fame(career_store.state)
+            toast_txt, toast_until = msg_h[:44], time.perf_counter() - t0 + 3.2
+            if ok_h:
+                career_store.save()
+        elif act == "career_dilemma_choice" and career_store.state is not None:
+            hl = _C3.resolve_dilemma(career_store.state, int(pay))
+            career_store.save()
+            toast_txt, toast_until = hl[:44], time.perf_counter() - t0 + 3.0
+            state = "career_hub"
+        elif act == "career_recap_continue":
+            career_recap = None
+            state = "career_dilemma" if (career_store.state is not None and career_store.state.pending_dilemma) else "career_hub"
         return None
 
     def _finish_ladder_post_match(rematch: bool):
@@ -4605,7 +4872,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             events.append(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
         presses = []
         mouse_clicks = []
-        in_live_scene = state in ("match", "entrance")
+        in_live_scene = state in ("match", "entrance", "career_angle")
         try:
             pygame.mouse.set_visible(not in_live_scene)
         except Exception:
@@ -4671,6 +4938,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif ev.type == pygame.MOUSEBUTTONDOWN and not in_live_scene:
                 mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
                 mouse_clicks.append((mouse_pos[0], mouse_pos[1], ev.button))
+            elif ev.type == pygame.TEXTINPUT and state == "career_new_caw" and career_caw_row == 0:
+                txt = "".join(ch for ch in str(getattr(ev, "text", "")) if 32 <= ord(ch) <= 126).upper()
+                if txt:
+                    career_caw_draft["name"] = (str(career_caw_draft.get("name", "")) + txt)[:18]
             elif ev.type == pygame.TEXTINPUT and state == "fed_claude":
                 if claude_session.status != "running":
                     txt = "".join(ch for ch in str(getattr(ev, "text", "")) if 32 <= ord(ch) <= 126)
@@ -4690,7 +4961,20 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         fst_t.weekly_show_name = (fst_t.weekly_show_name + txt)[:28]
                     fed_store.save()
             elif ev.type == pygame.KEYDOWN and not in_live_scene:
-                if state == "fed_claude":
+                if state == "career_new_caw" and career_caw_row == 0:
+                    if ev.key == pygame.K_BACKSPACE:
+                        career_caw_draft["name"] = str(career_caw_draft.get("name", ""))[:-1]
+                    elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        presses.append("ok")
+                    elif ev.key == pygame.K_ESCAPE:
+                        presses.append("back")
+                    elif ev.key in (pygame.K_UP, pygame.K_DOWN):
+                        presses.append("up" if ev.key == pygame.K_UP else "down")
+                elif state == "career_hub" and ev.key == pygame.K_TAB:
+                    career_tab = (career_tab + 1) % len(_CHUB.CAREER_TABS)
+                elif state == "career_new_legend" and ev.key == pygame.K_d:
+                    career_legend_diff_idx = (career_legend_diff_idx + 1) % len(_CHUB.DIFF_OPTIONS)
+                elif state == "fed_claude":
                     if ev.key == pygame.K_v and (ev.mod & pygame.KMOD_CTRL) and claude_session.status != "running":
                         clip = " ".join(_read_clipboard_text().split())
                         if clip:
@@ -4771,6 +5055,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     fed_tab = (fed_tab - 1) % 6
                 elif sp_k == "tab_next" and state == "fed_hub":
                     fed_tab = (fed_tab + 1) % 6
+                elif sp_k == "tab_prev" and state == "career_hub":
+                    career_tab = (career_tab - 1) % len(_CHUB.CAREER_TABS)
+                elif sp_k == "tab_next" and state == "career_hub":
+                    career_tab = (career_tab + 1) % len(_CHUB.CAREER_TABS)
                 elif sp_k in ("left", "right", "up", "down"):
                     presses.append(sp_k)
         for kind in presses:
@@ -4797,7 +5085,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 fed_toast_until = now + 4.5
 
         overlay.fill((0, 0, 0, 0))
-        if state in ("main", "select", "type", "tag_partners", "ring", "ladder_select", "ladder_hub", "ladder_champ", "fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude"):
+        if state in ("main", "select", "type", "tag_partners", "ring", "ladder_select", "ladder_hub", "ladder_champ",
+                     "fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude",
+                     "career_slots", "career_new_caw", "career_new_legend", "career_hub", "career_dilemma", "career_recap"):
             from render3d.ring_themes import RING_THEMES
             orbit += dt * 6.0
             active_ring_id = None
@@ -4844,7 +5134,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 preview_props = [("table", 34.0, 28.0, arena.MAT_H, 0.25, False)] if show_table else []
                 r.render(cam, [], target=ctx.screen, cage=show_cage, props=preview_props)
             if state == "main":
-                menu.draw_title(overlay, now, main_cursor, store=store, fed_store=fed_store, mouse_pos=mouse_pos)
+                menu.draw_title(overlay, now, main_cursor, store=store, fed_store=fed_store, career_store=career_store, mouse_pos=mouse_pos)
             elif state == "select":
                 menu.draw_select(overlay, now, cursor, p1_pick, step, mouse_pos=mouse_pos)
             elif state == "type":
@@ -4893,6 +5183,40 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 menu.draw_fed_team_new(overlay, now, fed_store.ensure_active(), fed_team_draft, mouse_pos=mouse_pos)
             elif state == "fed_claude":
                 menu.draw_fed_claude(overlay, now, fed_store.ensure_active(), claude_session, fed_claude_prompt, mouse_pos=mouse_pos)
+            elif state == "career_slots":
+                _CHUB.draw_career_slots(menu, overlay, now, career_store, career_slot_cursor, mouse_pos=mouse_pos)
+            elif state == "career_new_caw":
+                _CHUB.draw_career_new_caw(menu, overlay, now, career_caw_draft, career_caw_row, mouse_pos=mouse_pos)
+            elif state == "career_new_legend":
+                _CHUB.draw_career_new_legend(menu, overlay, now, career_target_slot, career_legend_cursor, career_legend_diff_idx, mouse_pos=mouse_pos)
+            elif state == "career_hub" and career_store.state is not None:
+                _CHUB.draw_career_hub(menu, overlay, now, career_store.state, career_tab, career_sub_cursor, mouse_pos=mouse_pos)
+            elif state == "career_dilemma" and career_store.state is not None:
+                _CHUB.draw_career_dilemma(menu, overlay, now, career_store.state, mouse_pos=mouse_pos)
+            elif state == "career_recap" and career_store.state is not None and career_recap is not None:
+                _CHUB.draw_career_recap(menu, overlay, now, career_store.state, career_recap, mouse_pos=mouse_pos)
+            if toast_txt and now < toast_until and str(state).startswith("career"):
+                from render3d import studio_ui as _UIc
+                tr_c = pygame.Rect(SIZE[0] // 2 - 210, 68, 420, 32)
+                _UIc.panel(overlay, tr_c, alpha=232, radius=8, edge=_UIc.GOLD, top_rule=_UIc.GOLD)
+                _UIc.text(overlay, tr_c.centerx, tr_c.centery, toast_txt[:52], 14, _UIc.GOLD, "ExtraBold", anchor="center")
+        elif state == "career_angle" and career_angle is not None:
+            for ev in events:
+                if (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE)) or (
+                    ev.type == pygame.JOYBUTTONDOWN and ev.button in (0, 1, 7)
+                ):
+                    career_angle.skip()
+            step_dt = min(dt, 0.05)
+            career_angle.update(step_dt)
+            if not pure_2d:
+                r.update(step_dt)
+                r.house_light = 0.56
+                live_ang = career_angle.build_live_items()
+                r.render(career_angle.cam, [], target=ctx.screen, cage=False, props=[], live=live_ang)
+            career_angle.draw_overlay(overlay)
+            if career_angle.done:
+                career_angle = None
+                state = career_angle_next
         elif state == "entrance" and entrance is not None and sim is not None:
             from render3d import hud3d, studio_ui as UI
             for ev in events:
@@ -5101,7 +5425,18 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     leave_now = True
                 elif ev.type == pygame.KEYDOWN and over_t is not None and now - over_t > 1.5 \
                         and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                    if in_fed_match:
+                    if in_career_match:
+                        if career_recap is not None and career_recap.post_angle and not pure_2d and career_store.state is not None:
+                            from render3d.angle_director import AngleDirector3D as _AD3
+                            _me_r = career_store.state.base_legend if career_store.state.is_caw else career_store.state.player_id
+                            career_angle = _AD3(career_recap.post_angle, career_recap.post_angle_actor or _me_r, _me_r,
+                                                actor_a_name=career_recap.opponent_name, actor_b_name=career_store.state.player_name,
+                                                show_name=career_recap.show_name)
+                            career_angle_next = "career_recap"
+                            state = "career_angle"
+                        else:
+                            state = "career_recap" if career_recap is not None else "career_hub"
+                    elif in_fed_match:
                         if fed_store.state is not None and fed_store.state.card_complete():
                             fed_slot_cursor = len(fed_store.state.card)
                         state = "fed_hub"
@@ -5151,7 +5486,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         sim.rumble.menu_cursor = (sim.rumble.menu_cursor + 1) % 3
                 elif ev.type == pygame.JOYBUTTONDOWN:
                     if over_t is not None and now - over_t > 1.5 and ev.button in (0, 7):
-                        if in_fed_match:
+                        if in_career_match:
+                            state = "career_recap" if career_recap is not None else "career_hub"
+                        elif in_fed_match:
                             if fed_store.state is not None and fed_store.state.card_complete():
                                 fed_slot_cursor = len(fed_store.state.card)
                             state = "fed_hub"
@@ -5166,7 +5503,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                                 new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
                                           with_entrance=False)
                     elif over_t is not None and now - over_t > 1.5 and ev.button in (1, 6):
-                        if in_fed_match:
+                        if in_career_match:
+                            state = "career_recap" if career_recap is not None else "career_hub"
+                        elif in_fed_match:
                             if fed_store.state is not None and fed_store.state.card_complete():
                                 fed_slot_cursor = len(fed_store.state.card)
                             state = "fed_hub"
@@ -5190,7 +5529,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 import prototype as _PR
                 _PR.LIVE_CROWD_AUDIO = False
                 _PR.set_live_crowd_bed(sfx, False)
-                if in_fed_match:
+                if in_career_match:
+                    state = "career_recap" if (over_t is not None and career_recap is not None) else "career_hub"
+                elif in_fed_match:
                     if fed_store.state is not None and fed_store.state.card_complete():
                         fed_slot_cursor = len(fed_store.state.card)
                     state = "fed_hub"
@@ -5311,7 +5652,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     SB.draw_count_overlay(overlay, sim, director.cam)
                 from render3d import hud3d, studio_ui as UI
                 from render3d.broadcast3d import draw_broadcast_overlay as _draw_bcast
-                active_banner = ladder_banner if (in_ladder_match or in_fed_match) else None
+                active_banner = ladder_banner if (in_ladder_match or in_fed_match or in_career_match) else None
                 _draw_bcast(overlay, sim, now, ladder_banner=active_banner,
                             commentary_enabled=commentary_enabled, replay=replay3d)
                 if toast_txt and now < toast_until:
@@ -5321,7 +5662,24 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if sim.match.is_victory:
                     if over_t is None:
                         over_t = now
-                        if in_fed_match and fed_outcome is None and fed_store.state is not None:
+                        if in_career_match and career_recap is None and career_store.state is not None:
+                            winner = getattr(sim.match, "winner", None)
+                            p1_w = sim.wrestlers[0] if sim.wrestlers else None
+                            p1_won = bool(winner is p1_w or getattr(winner, "control", "") == "P1")
+                            rating = getattr(sim.match, "sim_rating", None)
+                            stars = float(getattr(rating, "stars", 3.2)) if rating is not None else 3.2
+                            method = str(getattr(sim.match, "banner_text", "") or "PINFALL")[:24]
+                            fin_hits = int(getattr(getattr(sim.match, "telemetry", None), "finishers_hit", 0))
+                            p1_dmg = float(getattr(p1_w, "damage", 40.0)) if p1_w is not None else 40.0
+                            p1_fills = int(getattr(p1_w, "proto_fin_fills", 1)) if p1_w is not None else 1
+                            career_recap = _C3.record_career_match_result(
+                                career_store.state,
+                                won=p1_won, stars=stars, method=method,
+                                finishers_hit=fin_hits, player_damage_taken=p1_dmg, momentum_fills=p1_fills,
+                                simmed=False,
+                            )
+                            career_store.save()
+                        elif in_fed_match and fed_outcome is None and fed_store.state is not None:
                             winner = getattr(sim.match, "winner", None)
                             win_id = str(getattr(winner, "roster_id", "")) if winner is not None else None
                             rating = getattr(sim.match, "sim_rating", None)
