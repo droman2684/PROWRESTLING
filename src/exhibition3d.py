@@ -3293,7 +3293,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     import sim_style as SSTY
     import sim_grapple as SG
 
-    pure_2d = (os.environ.get("FPSPW_PURE_2D") == "1")
+    # The Pure 2D arcade edition (FPSPW_PURE_2D) was archived on 2026-12-07 (see archive/README.md);
+    # the 3D version is the official game, so its 2D branches below are now inert.
+    pure_2d = False
     install_crash_handler()
     pygame.init()
     icon_p = ROOT / "assets" / "ui3d" / "epw_icon.png"
