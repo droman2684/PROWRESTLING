@@ -5275,7 +5275,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                             tomb_dark = True
                         elif _it_fx.kind == "pin" and getattr(getattr(_it_fx, "actor", None), "proto_rip_pin", False):
                             tomb_dark = True
-                        elif _it_fx.kind == "grapple" and _mv_fx in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP"):
+                        elif _it_fx.kind == "grapple" and _mv_fx in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "MACHO ELBOW DROP", "GORILLA PRESS", "SWEET CHIN MUSIC"):
                             legdrop_flash = True
                     if legdrop_flash:
                         excite_val = max(excite_val, 0.96)

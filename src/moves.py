@@ -439,16 +439,18 @@ MOVE_DEFS = {
         "end_atk_dx": -16.0, "end_vic_dx": 84.0, "kind": "crucifix_bomb", "tier": "finisher",
         "rr_action": "0x16E/0x15A",
     },
-    # Direct Genesis RR Finisher: Randy Savage (0x166/0x152, 6f x 19, oy=-68)
+    # Direct Genesis RR Finisher: Randy Savage (0x166/0x152, 6f x 19, oy=-68) -> Batch 2 AAA 4-beat Macho Elbow Drop
     "MACHO ELBOW DROP": {
-        "dur": 0.88, "dmg": 10.2, "impact_t": 0.72, "attacker_falls": False,
+        "dur": 2.05, "dmg": 10.4, "impact_t": 0.74, "attacker_falls": False,
         "end_atk_dx": 14.0, "end_vic_dx": 34.0, "kind": "elbow_drop", "tier": "finisher",
+        "replay_label": "FINISHER: MACHO ELBOW DROP!!",
         "rr_action": "0x166/0x152",
     },
-    # RR-Style Adapted Finishers (stepped 6f/7f cel cadence & RR trajectories)
+    # Batch 2 AAA 4-beat Gorilla Press + Ultimate Running Splash
     "GORILLA PRESS": {
-        "dur": 0.92, "dmg": 10.2, "impact_t": 0.80, "attacker_falls": False,
+        "dur": 2.15, "dmg": 10.6, "impact_t": 0.76, "attacker_falls": False,
         "end_atk_dx": -24.0, "end_vic_dx": 72.0, "kind": "gorilla_press", "tier": "finisher",
+        "replay_label": "FINISHER: GORILLA PRESS & SPLASH!!",
     },
     "SCORPION DEATH DROP": {
         "dur": 0.74, "dmg": 9.5, "impact_t": 0.72, "attacker_falls": True,

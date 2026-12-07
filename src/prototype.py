@@ -870,7 +870,7 @@ def cpu_leverage(it, w, sign: float, p: float) -> None:
 
 BRIDGE_PIN_MOVES = {"PERFECT-PLEX"}
 RIP_PIN_MOVES = {"TOMBSTONE PILEDRIVER"}
-DOWNED_FINISHER_MOVES = {"ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "SHARPSHOOTER"}
+DOWNED_FINISHER_MOVES = {"ATOMIC LEG DROP", "HOLLYWOOD LEG DROP", "SHARPSHOOTER", "MACHO ELBOW DROP"}
 
 
 def bridge_pin(sim, att, vic, sfx) -> bool:
@@ -1943,6 +1943,9 @@ def install() -> None:
                 if was_down and fin_up in ("ATOMIC LEG DROP", "HOLLYWOOD LEG DROP") and it_f.kind == "grapple":
                     # Opponent already flattened on back -> skip Beat 1 Big Boot straight into Rope Rebound & Leg Drop!
                     it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.52)
+                elif was_down and fin_up == "MACHO ELBOW DROP" and it_f.kind == "grapple":
+                    # Opponent already flattened -> skip Beat 1 Scoop Slam straight into Top-Rope Ascent & Sky-Point!
+                    it_f.timer = max(float(getattr(it_f, "timer", 0.0)), 0.54)
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
         elif kind == "kick":
             actor.proto_strike_dir = _strike_direction(actor, stick_x, stick_y)

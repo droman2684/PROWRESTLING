@@ -2878,7 +2878,7 @@ def rig_pair_sprites(it, cam: Camera):
                         _live_rig(it.winner.roster_id), _live_rig(it.loser.roster_id),
                         _throw_origin_xf(it), floor_a, t_clock=_LIVE_T,
                     )
-                    # Batch 1 bespoke finisher mid-sequence beat feedback (Hogan Big Boot & flashbulb surge)
+                    # Batch 1 & 2 bespoke finisher mid-sequence beat feedback
                     if gid == "atomic_leg_drop" and last_p < 0.18 <= prog:
                         camera_kick(1.35)
                         try:
@@ -2887,13 +2887,41 @@ def rig_pair_sprites(it, cam: Camera):
                             _VFX.global_vfx().spawn_strike_impact((vf_b[0], vf_b[1], floor_v + 56.0), heavy=True)
                         except Exception:
                             pass
+                    elif gid == "macho_elbow_drop" and last_p < 0.30 <= prog:
+                        camera_kick(1.20)
+                        try:
+                            from render3d import impact_vfx as _VFX
+                            vf_b = res["vic_foot"]
+                            _VFX.global_vfx().spawn_slam_dust((vf_b[0], vf_b[1], floor_v), heavy=False)
+                        except Exception:
+                            pass
+                    elif gid == "gorilla_press" and last_p < 0.62 <= prog:
+                        camera_kick(2.15)
+                        try:
+                            from render3d import impact_vfx as _VFX
+                            vf_b = res["vic_foot"]
+                            _VFX.global_vfx().spawn_slam_dust((vf_b[0], vf_b[1], floor_v), heavy=True)
+                        except Exception:
+                            pass
+                    elif gid == "sweet_chin_music" and (last_p < 0.20 <= prog or last_p < 0.54 <= prog):
+                        camera_kick(0.55)
                     if last_p < 1.0 <= prog:
-                        if gid in ("atomic_leg_drop", "tombstone_piledriver"):
+                        if gid in ("atomic_leg_drop", "tombstone_piledriver", "macho_elbow_drop", "gorilla_press", "sweet_chin_music"):
                             camera_kick(2.65)
                         try:
                             from render3d import impact_vfx as _VFX
                             vf = res["vic_foot"]
-                            _VFX.global_vfx().spawn_slam_dust((vf[0], vf[1], floor_v), heavy=gdef.heavy)
+                            if gid == "sweet_chin_music":
+                                _VFX.global_vfx().spawn_strike_impact((vf[0], vf[1], floor_v + 60.0), heavy=True)
+                            else:
+                                _VFX.global_vfx().spawn_slam_dust((vf[0], vf[1], floor_v), heavy=gdef.heavy)
+                        except Exception:
+                            pass
+                    elif gid == "sweet_chin_music" and last_p < 1.32 <= prog:
+                        try:
+                            from render3d import impact_vfx as _VFX
+                            vf_b = res["vic_foot"]
+                            _VFX.global_vfx().spawn_slam_dust((vf_b[0], vf_b[1], floor_v), heavy=True)
                         except Exception:
                             pass
                     u = min(1.0, prog / max(1e-4, gdef.end_p))

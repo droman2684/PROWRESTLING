@@ -157,10 +157,25 @@ _POSES_FN = {
     "atk_fistpump":        lambda: _mk_pose(lean=-4, legs=((16, 24), (-4, 16)), arms=((42, 26, 44), (162, 18, 18)), stance_w=10, twist=-10),
     "atk_throat_slash":    lambda: _mk_pose(lean=-4, legs=((10, 14), (-2, 10)), arms=((30, 18, 36), (86, 36, 98)), stance_w=9, head_pitch=-6),
     "atk_tombstone_kneel": lambda: _mk_pose(lean=4, legs=((88, 96), (88, 96)), arms=((66, 22, 56, 0.35), (66, 22, 56, 0.35)), stance_w=9),
+    # Batch 2 bespoke finisher poses (Macho Elbow Drop, Warrior Gorilla Press + Splash, HBK Sweet Chin Music)
+    "atk_sky_point":       lambda: _mk_pose(lean=-8, legs=((14, 22), (4, 16)), arms=((168, 16, 12), (168, 16, 12)), stance_w=10, head_pitch=-22, ground=False),
+    "atk_elbow_fly":       lambda: _mk_pose(lean=6, legs=((46, 84), (36, 76)), arms=((62, 58, 22), (82, 16, 118)), stance_w=7, ground=False),
+    "atk_elbow_land":      lambda: _mk_pose(lean=10, legs=((64, 88), (48, 72)), arms=((52, 42, 46), (86, 14, 116)), stance_w=8, ground=False),
+    "atk_crouch_ready":    lambda: _mk_pose(lean=34, legs=((72, 92), (48, 86)), arms=((64, 24, 62), (56, 36, 84)), stance_w=10),
+    "atk_warrior_snarl":   lambda: _mk_pose(lean=16, legs=((34, 52), (34, 52)), arms=((78, 62, 74), (78, 62, 74)), stance_w=13, head_pitch=-16),
+    "atk_press_pump_lo":   lambda: _mk_pose(lean=-6, legs=((26, 42), (12, 32)), arms=((122, 32, 72), (122, 32, 72)), stance_w=12),
+    "atk_press_overhead":  lambda: _mk_pose(lean=-10, legs=((12, 18), (-2, 14)), arms=((172, 20, 10), (172, 20, 10)), stance_w=11),
+    "atk_splash_air":      lambda: _mk_pose(lean=4, legs=((-16, 28), (-16, 28)), arms=((84, 76, 18), (84, 76, 18)), stance_w=9, ground=False),
+    "atk_splash_land":     lambda: _mk_pose(lean=4, legs=((-10, 18), (-10, 18)), arms=((76, 62, 22), (76, 62, 22)), stance_w=9, ground=False),
+    "atk_band_crouch":     lambda: _mk_pose(lean=32, legs=((44, 68), (28, 56)), arms=((56, 34, 48), (56, 34, 48)), stance_w=11),
+    "atk_band_stomp":      lambda: _mk_pose(lean=26, legs=((36, 56), (68, 96)), arms=((64, 42, 44), (64, 42, 44)), stance_w=10),
+    "atk_superkick":       lambda: _mk_pose(lean=-28, legs=((10, 14), (108, 6)), arms=((42, 56, 26), (52, 22, 44)), stance_w=8, twist=-38),
 
     # Victim poses (NOTE: vic_bent keeps BOTH feet planted cleanly on the mat — NO mid-air legs!)
-    "vic_stand":        lambda: _mk_pose(lean=8, legs=((10, 16), (-2, 12)), arms=((26, 20, 34), (26, 20, 34)), stance_w=7),
-    "vic_boot_stagger": lambda: _mk_pose(lean=-22, legs=((14, 24), (-10, 18)), arms=((78, 52, 34), (74, 48, 30)), stance_w=8, head_pitch=-28),
+    "vic_stand":         lambda: _mk_pose(lean=8, legs=((10, 16), (-2, 12)), arms=((26, 20, 34), (26, 20, 34)), stance_w=7),
+    "vic_boot_stagger":  lambda: _mk_pose(lean=-22, legs=((14, 24), (-10, 18)), arms=((78, 52, 34), (74, 48, 30)), stance_w=8, head_pitch=-28),
+    "vic_dazed_turn":    lambda: _mk_pose(lean=12, legs=((18, 28), (6, 22)), arms=((44, 34, 46), (38, 30, 52)), stance_w=8, head_pitch=18, twist=-18),
+    "vic_chin_whiplash": lambda: _mk_pose(lean=-34, legs=((12, 20), (-14, 24)), arms=((96, 64, 24), (92, 60, 22)), stance_w=8, head_pitch=-38, twist=22),
     "vic_bent":     lambda: _mk_pose(lean=68, legs=((18, 28), (8, 22)), arms=((34, 20, 36), (34, 20, 36)), stance_w=8, head_pitch=16),
     "vic_bent_deep":lambda: _mk_pose(lean=82, legs=((24, 36), (14, 28)), arms=((28, 18, 32), (28, 18, 32)), stance_w=8, head_pitch=14),
     "vic_tuck":     lambda: _mk_pose(lean=20, legs=((68, 92), (56, 86)), arms=((62, 32, 58), (62, 32, 58)), stance_w=5),
@@ -298,6 +313,13 @@ def _victim_surface_sockets(
         rh = thigh + fwd * (ns * 4.5 * sc)
         return lh, rh
 
+    if grip == "overhead_press":
+        # Gorilla Press military hoist: L braces under chest/ribs, R braces under hips/thigh from below!
+        thigh = 0.5 * (vb("LeftUpLeg") + vb("RightUpLeg"))
+        lh = sp2 + np.array((0.0, 0.0, -4.5 * sc))
+        rh = thigh + np.array((0.0, 0.0, -4.5 * sc))
+        return lh, rh
+
     if grip == "powerbomb_lift":
         ns = near_sign(hips)
         thL = 0.5 * (vb("LeftUpLeg") + vb("LeftLeg"))
@@ -427,7 +449,7 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
         display_name="Body Slam",
         category="slam",
         tier="weak",
-        patterns=(r"BODY ?SLAM|SCOOP|POWERSLAM|GORILLA PRESS|SLAM",),
+        patterns=(r"BODY ?SLAM|SCOOP|POWERSLAM|SLAM",),
         duration_s=1.45,
         damage=7.5,
         stamina_cost=6.0,
@@ -909,6 +931,147 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
                             grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=0.85),
         ),
     ),
+
+    # -----------------------------------------------------------------------
+    # BESPOKE SIGNATURE FINISHERS (Batch 2: Macho Man, Ultimate Warrior, HBK)
+    # -----------------------------------------------------------------------
+
+    # MACHO MAN RANDY SAVAGE — MACHO ELBOW DROP
+    # Beat 1: Scoop Slam plants victim flat -> Beat 2: Top-Rope Ascent & Iconic Double-Finger Sky-Point ->
+    # Beat 3: Soaring Horizontal Diving Macho Elbow Drop -> Beat 4: Ready-to-Pin Crouch!
+    "macho_elbow_drop": GrappleDef(
+        move_id="macho_elbow_drop",
+        display_name="Macho Elbow Drop",
+        category="finisher",
+        tier="finisher",
+        patterns=(r"MACHO ELBOW",),
+        duration_s=2.05,
+        damage=10.4,
+        stamina_cost=9.0,
+        sfx_impact="slam_finisher",
+        camera_shake_in=2.85,
+        hit_stop_frames=7,
+        heavy=True,
+        phases=(
+            # Beat 1 — Quick Scoop Slam setup (skipped when opponent is already downed!)
+            GrappleKeyframe(0.00, "atk_stance", "vic_stand", (0, 0, None), (0, 0), (0, 24, None), (0, 0, 180),
+                            grip="collar", grip_w=1.0, aground=True, vic_standing=True),
+            GrappleKeyframe(0.14, "atk_carry", "vic_tuck", (0, 2, None), (0, 0), (0, 15, 52), (-86, -8, 90),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True),
+            GrappleKeyframe(0.30, "atk_slam", "vic_flat", (0, 0, None), (0, 0), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            # Sprint back to the corner & launch up to top-turnbuckle altitude!
+            GrappleKeyframe(0.44, "atk_sprint", "vic_flat", (0, -34, None), (0, 0), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
+            # Beat 2 — Iconic Double-Finger Sky-Point Pose ("OOOOH YEAH!!")
+            GrappleKeyframe(0.56, "atk_sky_point", "vic_flat", (0, -36, 70), (0, 0), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
+            GrappleKeyframe(0.68, "atk_sky_point", "vic_flat", (0, -34, 72), (0, 0), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, aground=False, vground=True),
+            # Beat 3 — Soaring Horizontal Diving Macho Elbow Drop!
+            GrappleKeyframe(0.84, "atk_elbow_fly", "vic_flat", (-4, 4, 62), (72, 22), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
+            # MACHO ELBOW IMPACT (p=1.0): elbow tucked driving straight into sternum!
+            GrappleKeyframe(1.00, "atk_elbow_land", "vic_flat", (-4, 24, 14), (82, 18), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            GrappleKeyframe(1.16, "atk_elbow_land", "vic_flat", (-12, 22, 14), (72, 10), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=1.45),
+            # Beat 4 — Pop into ready-to-pin crouch beside the flattened victim
+            GrappleKeyframe(1.34, "atk_crouch_ready", "vic_flat", (-18, 22, None), (0, 0), (0, 34, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="inout", aground=True, vground=True),
+        ),
+    ),
+
+    # ULTIMATE WARRIOR — GORILLA PRESS + BIG RUNNING SPLASH
+    # Beat 1: Warrior Snarl & Deep Scoop -> Beat 2: Towering 2-Pump Overhead Military Press ->
+    # Beat 3: Forward Gorilla Press Drop -> Beat 4: Rope Rebound & Big Running Splash!
+    "gorilla_press": GrappleDef(
+        move_id="gorilla_press",
+        display_name="Gorilla Press",
+        category="finisher",
+        tier="finisher",
+        patterns=(r"GORILLA PRESS",),
+        duration_s=2.15,
+        damage=10.6,
+        stamina_cost=9.5,
+        sfx_impact="slam_finisher",
+        camera_shake_in=2.90,
+        hit_stop_frames=7,
+        heavy=True,
+        phases=(
+            # Beat 1 — Ferocious Warrior Snarl & Deep Scoop
+            GrappleKeyframe(0.00, "atk_warrior_snarl", "vic_stand", (0, 0, None), (0, 0), (0, 24, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, aground=True, vic_standing=True),
+            GrappleKeyframe(0.14, "atk_squat", "vic_bent", (0, 2, None), (0, 0), (0, 19, None), (0, 0, 180),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True, vic_standing=True),
+            # Beat 2 — Towering Overhead Military Press (Pump 1!)
+            GrappleKeyframe(0.28, "atk_press_overhead", "vic_flail", (0, 0, None), (-6, 0), (0, 6, 78), (-90, -8, 90),
+                            grip="overhead_press", grip_w=1.0, ease="out", aground=True),
+            # Overhead Pump Dip (load knees & elbows)
+            GrappleKeyframe(0.38, "atk_press_pump_lo", "vic_flail", (0, 0, None), (-2, 0), (0, 8, 66), (-90, 0, 90),
+                            grip="overhead_press", grip_w=1.0, ease="inout", aground=True),
+            # Overhead Military Press Pump 2 — Towering Peak Hoist!
+            GrappleKeyframe(0.48, "atk_press_overhead", "vic_flail", (0, 0, None), (-8, 0), (0, 6, 82), (-90, -10, 90),
+                            grip="overhead_press", grip_w=1.0, ease="out", aground=True),
+            # Beat 3 — Forward Gorilla Press Drop flattening opponent dead-center!
+            GrappleKeyframe(0.62, "atk_slam", "vic_flat", (0, 2, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            # Beat 4 — Ultimate Rope Rebound Charge & Big Running Splash!
+            GrappleKeyframe(0.76, "atk_sprint", "vic_flat", (0, -32, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
+            GrappleKeyframe(0.88, "atk_splash_air", "vic_flat", (0, 14, 44), (82, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
+            # ULTIMATE SPLASH IMPACT (p=1.0)!
+            GrappleKeyframe(1.00, "atk_splash_land", "vic_flat", (0, 26, 18), (86, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            GrappleKeyframe(1.16, "atk_splash_land", "vic_flat", (-6, 26, 16), (78, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=1.45),
+            GrappleKeyframe(1.34, "atk_crouch_ready", "vic_flat", (-14, 24, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+                            grip=None, grip_w=0.0, ease="inout", aground=True, vground=True),
+        ),
+    ),
+
+    # SHAWN MICHAELS — SWEET CHIN MUSIC
+    # Beat 1: Tuning Up The Band (3 rhythmic mat stomps!) -> Beat 2: Lightning Chin-Height Superkick ->
+    # Beat 3: Timber Collapse flat onto back!
+    "sweet_chin_music": GrappleDef(
+        move_id="sweet_chin_music",
+        display_name="Sweet Chin Music",
+        category="finisher",
+        tier="finisher",
+        patterns=(r"SWEET CHIN MUSIC|SUPERKICK",),
+        duration_s=1.85,
+        damage=10.0,
+        stamina_cost=8.5,
+        sfx_impact="slam_finisher",
+        camera_shake_in=2.75,
+        hit_stop_frames=6,
+        heavy=True,
+        phases=(
+            # Beat 1 — Tuning Up The Band (3 rhythmic stomps as groggy victim turns!)
+            GrappleKeyframe(0.00, "atk_band_stomp", "vic_dazed_turn", (0, -24, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, aground=True, vic_standing=True),
+            GrappleKeyframe(0.20, "atk_band_crouch", "vic_dazed_turn", (0, -24, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
+            GrappleKeyframe(0.38, "atk_band_stomp", "vic_dazed_turn", (0, -22, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
+            GrappleKeyframe(0.54, "atk_band_crouch", "vic_dazed_turn", (0, -22, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
+            GrappleKeyframe(0.70, "atk_band_stomp", "vic_stand", (0, -16, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
+            # Explosive step-in charge!
+            GrappleKeyframe(0.86, "atk_sprint", "vic_stand", (0, -2, None), (0, 0), (0, 26, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vic_standing=True),
+            # Beat 2 — SWEET CHIN MUSIC IMPACT (p=1.0): full-extension high superkick straight to the jaw!
+            GrappleKeyframe(1.00, "atk_superkick", "vic_chin_whiplash", (0, 6, None), (0, 0), (0, 28, None), (0, 0, 180),
+                            grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
+            # Beat 3 — Timber Collapse straight backward flat like a felled tree!
+            GrappleKeyframe(1.18, "atk_kneel", "vic_flat", (0, 6, None), (0, 0), (0, 42, 16), (-68, 0, 180),
+                            grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
+            GrappleKeyframe(1.36, "atk_crouch_ready", "vic_flat", (0, 8, None), (0, 0), (0, 46, 8), (-90, 0, 180),
+                            grip=None, grip_w=0.0, ease="out", aground=True, vground=True, bounce=1.15),
+        ),
+    ),
 }
 
 GRAPPLE_ORDER: Tuple[str, ...] = (
@@ -917,12 +1080,14 @@ GRAPPLE_ORDER: Tuple[str, ...] = (
 )
 FINISHER_ORDER: Tuple[str, ...] = (
     "atomic_leg_drop", "tombstone_piledriver",
+    "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
 )
 SUBMISSION_ORDER: Tuple[str, ...] = ("sharpshooter", "sleeper_hold", "boston_crab", "figure_four")
 
 # Match more specific names first (bespoke finishers before generic archetypes!)
 _MATCH_PRIORITY: Tuple[str, ...] = (
     "tombstone_piledriver", "atomic_leg_drop",
+    "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
     "german_suplex", "piledriver", "powerbomb", "ddt", "backbreaker",
     "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
     "vertical_suplex", "body_slam",
@@ -1126,7 +1291,15 @@ def evaluate_grapple_pair(
     # 2. Compute ATTACKER grounded feet & continuous dual-character Surface-Socket Hand IK!
     atk_feet = None
     atk_ground_flag = bool(atk_standing)
-    if atk_standing and abs(arot[0]) < 22.0 and a.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying", "atk_legdrop_air", "atk_legdrop_land") and b.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying", "atk_legdrop_air", "atk_legdrop_land"):
+    if (atk_standing and abs(arot[0]) < 22.0
+            and a.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
+                              "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
+                              "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
+                              "atk_crouch_ready", "atk_superkick", "atk_band_stomp")
+            and b.atk not in ("atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
+                              "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
+                              "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
+                              "atk_crouch_ready", "atk_superkick", "atk_band_stomp")):
         _, abf = FW._base_feet(atk_rig)
         # Slightly wider athletic base during heavy lifts/slams
         wid_scale = 1.15 if (a.atk in ("atk_squat", "atk_slam") or b.atk in ("atk_squat", "atk_slam")) else 1.0

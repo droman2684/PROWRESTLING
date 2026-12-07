@@ -25,37 +25,56 @@ Persistent tracker across conversations for designing, reviewing, and implementi
 
 ---
 
-## Batch 2 (In Review — 2026-12-06)
+## Batch 2 (Implemented — 2026-12-06)
 
 ### 4. MACHO MAN RANDY SAVAGE — **MACHO ELBOW DROP** (`macho`, `impact`)
-- **Current In-Game State:** `match_grapple_id("MACHO ELBOW DROP")` returns `None` (no bespoke live 3D finisher sequence yet; uses generic fallback).
-- **Proposed AAA Finisher Sequence:**
-  1. **Setup / Trigger:** Standing or downed opponent at 100% Momentum (`F`/`RB`, dizzy `X`, or Lock-Up `X`).
-  2. **Beat 1 — Scoop Slam Setup (when standing):** Crisp slam planting the opponent flat on their back dead-center (skipped if opponent is already downed).
-  3. **Beat 2 — Top-Rope Ascent & Iconic Sky-Point Pose:** Macho Man climbs/leaps up to high turnbuckle altitude and hits his unmistakable **double-finger point to the sky** (*"OOOOH YEAH!!"*) as camera sweeps low-to-high and flashbulbs erupt.
-  4. **Beat 3 — Soaring Diving Macho Elbow Drop:** High horizontal flying arc, body coiled horizontally with right elbow tucked tight, crashing dead-center across the victim's sternum with heavy canvas spring bounce, chalk shockwave, and Gorilla Monsoon's call.
-  5. **Finish / Follow-Up:** Macho rolls off briefly clutching his elbow, pops to a crouch beside the flattened victim ready to hook the leg.
-- **Status:** `IN REVIEW`
-- **Dan's Notes / Decisions:** *(awaiting feedback)*
+- **Current In-Game State (Implemented):** Bespoke live 3D `macho_elbow_drop` in `grapple_library.py` (Scoop Slam Setup -> Top-Rope Ascent & Iconic Double-Finger Sky-Point Pose -> Soaring Horizontal Diving Macho Elbow Drop -> Ready-to-Pin Crouch), downed-opponent `FIN` trigger (skips Beat 1 straight to ascent), flashbulb surge, and Gorilla Monsoon call. Verified in `tests/test_finisher_batch2_gate.py`.
+- **Status:** `IMPLEMENTED`
+- **Dan's Notes / Decisions:** Approved as recommended (2026-12-06).
 
 ### 5. ULTIMATE WARRIOR — **GORILLA PRESS** (`warrior`, `impact`)
-- **Current In-Game State:** `match_grapple_id("GORILLA PRESS")` falls back to generic `body_slam` (hip-level scoop slam rather than an overhead military press drop + splash!).
+- **Current In-Game State (Implemented):** Bespoke live 3D `gorilla_press` in `grapple_library.py` (Warrior Snarl -> Deep Scoop -> 2-Pump Towering Overhead Military Press with `overhead_press` surface-socket IK -> Forward Press Drop -> Rope Rebound & Big Running Splash Climax), secondary drop VFX + flashbulb surge, and Warrior Gorilla/Brain commentary. Verified in `tests/test_finisher_batch2_gate.py`.
+- **Status:** `IMPLEMENTED`
+- **Dan's Notes / Decisions:** Approved as recommended (2026-12-06).
+
+### 6. SHAWN MICHAELS — **SWEET CHIN MUSIC** (`hbk`, `impact`)
+- **Current In-Game State (Implemented):** Bespoke live 3D `sweet_chin_music` in `grapple_library.py` (3-Stomp Tuning Up The Band with rhythmic mat pulse -> Explosive High Superkick to the jaw with strike spark VFX -> Timber Collapse flat onto back -> Ready-to-Pin Crouch) and flashbulb surge. Verified in `tests/test_finisher_batch2_gate.py`.
+- **Status:** `IMPLEMENTED`
+- **Dan's Notes / Decisions:** Approved as recommended (2026-12-06).
+
+---
+
+## Batch 3 (In Review — 2026-12-06)
+
+### 7. RIC FLAIR — **FIGURE-FOUR** (`flair`, `submission`)
+- **Current In-Game State:** Has a static seated `figure_four` hold pose in `grapple_library.py`, but snaps straight into the locked hold without the shin-wrap and spinning Figure-Four lock-in transition.
 - **Proposed AAA Finisher Sequence:**
-  1. **Setup / Trigger:** Standing opponent at 100% Momentum (`F`/`RB`, dizzy `X`, or Lock-Up `X`).
-  2. **Beat 1 — Intensity Charge & Deep Scoop:** Warrior snaps a quick ferocious snarl/shake and scoops the opponent straight off their feet.
-  3. **Beat 2 — Towering Overhead Military Press (2-Pump Hoist!):** Warrior hoists the opponent **straight overhead at full arm extension** (8+ feet off the canvas!) with two authoritative overhead press pumps while the victim flails helplessly overhead.
-  4. **Beat 3 — Forward Gorilla Press Drop:** Warrior hurls them straight down flat onto their back in front of him with massive mat shake and chalk dust burst.
-  5. **Beat 4 — Ultimate Running Splash Climax:** Warrior hits the ropes and crashes straight down across their chest with the **Big Running Splash**, landing draped across them ready to hook the leg!
+  1. **Setup / Trigger:** Downed opponent (near feet) OR standing foe (quick chop/shin-kick knockdown into setup) at 100% Momentum (`F`/`RB` or `Stick Up + X`).
+  2. **Beat 1 (`0.00–0.45s`) — Shin-Wrap Setup:** Flair grabs the opponent's left ankle, steps over, and wraps their left leg tightly behind his knee while the victim kicks supine on the mat.
+  3. **Beat 2 (`0.45–1.05s`) — Iconic 360° Spinning Figure-Four Lock-In:** Flair spins smoothly around the trapped leg, crossing the opponent's right shin over the left thigh into the classic Figure-Four shape and dropping straight down to the mat.
+  4. **Beat 3 (`1.05s+`) — Deep Lean-Back Bridge & Heel Rope Leverage:** Flair bridges back with pulsating pressure waves while the victim slaps the canvas; if near the ropes, Flair reaches back to grab the bottom rope for dirty Nature Boy leverage!
 - **Status:** `IN REVIEW`
 - **Dan's Notes / Decisions:** *(awaiting feedback)*
 
-### 6. SHAWN MICHAELS — **SWEET CHIN MUSIC** (`hbk`, `impact`)
-- **Current In-Game State:** `match_grapple_id("SWEET CHIN MUSIC")` returns `None` (no bespoke live 3D tuned-up-the-band superkick sequence yet).
+### 8. STING — **SCORPION DEATH DROP** (`sting`, `impact`)
+- **Current In-Game State:** Maps to generic front-facelock `ddt` in `grapple_library.py` instead of a true behind-the-back Inverted Facelock DDT!
 - **Proposed AAA Finisher Sequence:**
-  1. **Setup / Trigger:** Standing or groggy opponent at 100% Momentum (`F`/`RB`, dizzy `X`, or Lock-Up `X`).
-  2. **Beat 1 — Tuning Up The Band:** HBK backs off into a crouch and stomps the mat **3 rhythmic beats** (`STOMP! STOMP! STOMP!`) with crowd clap-along as the dazed opponent staggers upright turning straight toward him.
-  3. **Beat 2 — Exploding Superkick:** Lightning-fast high extension right-boot superkick straight to the jaw with loud slap-crack SFX, dramatic 6-frame hit-stop freeze, sweat/spark impact burst, and violent whiplash head-snap!
-  4. **Beat 3 — Timber Collapse:** Opponent topples straight backward flat like a felled tree with heavy mat thud; HBK drops to a knee / pops upright over them ready for the 1-2-3!
+  1. **Setup / Trigger:** Standing opponent at 100% Momentum (`F`/`RB`, dizzy `X`, or Lock-Up `X`).
+  2. **Beat 1 — Stinger Howl & Spin Behind:** Sting lets out a fierce chest-beat/howl, spins smoothly behind the dazed opponent, and clamps an **Inverted Facelock** under their chin (both facing the same direction, victim arched far backward over Sting's hip!).
+  3. **Beat 2 — Dramatic Inverted Arch Hang:** Brief hang with victim staring at the rafters and Sting raising his free arm high before the drop.
+  4. **Beat 3 — Explosive Inverted DDT Impact:** Sting shoots his legs forward and crashes flat onto his back, driving the back of the opponent's head straight into the canvas with heavy shockwave, chalk burst, and Sting Gorilla/Brain commentary!
+  5. **Finish / Follow-Up:** Sting pops smoothly onto one knee glaring over the flattened foe ready to cover.
+- **Status:** `IN REVIEW`
+- **Dan's Notes / Decisions:** *(awaiting feedback)*
+
+### 9. VADER — **VADER BOMB** (`vader`, `impact`)
+- **Current In-Game State:** Maps to generic `powerbomb` in `grapple_library.py` instead of the iconic corner slingshot splash (*"IT'S VADER TIME!!"*).
+- **Proposed AAA Finisher Sequence:**
+  1. **Setup / Trigger:** Standing or downed opponent at 100% Momentum (`F`/`RB`, dizzy `X`, or Lock-Up `X`).
+  2. **Beat 1 — Powerhouse Knockdown Setup (when standing):** Heavy short-arm slam planting the opponent flat near the corner (skipped if already downed).
+  3. **Beat 2 — "IT'S VADER TIME!" Salute & Middle-Rope Slingshot Bounce:** Vader flashes his iconic V-fingers salute, climbs onto the middle rope gripping the top turnbuckles, and bounces with 450 lbs of force!
+  4. **Beat 3 — 450-lb Slingshot Vader Bomb Splash:** Massive horizontal splayed splash launching off the ropes and crushing straight down across the victim's ribs with earthquake-grade canvas depression, max camera shake (`3.10`), huge chalk plume, and Vader commentary!
+  5. **Finish / Follow-Up:** Vader stays heavy across the victim briefly before roaring up to a kneel ready for the 1-2-3.
 - **Status:** `IN REVIEW`
 - **Dan's Notes / Decisions:** *(awaiting feedback)*
 
@@ -68,12 +87,12 @@ Persistent tracker across conversations for designing, reviewing, and implementi
 | 1 | `hogan` | HULK HOGAN | ATOMIC LEG DROP | impact | `IMPLEMENTED` |
 | 2 | `undertaker` | THE UNDERTAKER | TOMBSTONE PILEDRIVER | impact | `IMPLEMENTED` |
 | 3 | `bret` | BRET HART | SHARPSHOOTER | submission | `IMPLEMENTED` |
-| 4 | `macho` | MACHO MAN | MACHO ELBOW DROP | impact | `IN REVIEW` |
-| 5 | `warrior` | ULTIMATE WARRIOR | GORILLA PRESS | impact | `IN REVIEW` |
-| 6 | `hbk` | SHAWN MICHAELS | SWEET CHIN MUSIC | impact | `IN REVIEW` |
-| 7 | `flair` | RIC FLAIR | FIGURE-FOUR | submission | `PENDING` |
-| 8 | `sting` | STING | SCORPION DEATH DROP | impact | `PENDING` |
-| 9 | `vader` | VADER | VADER BOMB | impact | `PENDING` |
+| 4 | `macho` | MACHO MAN | MACHO ELBOW DROP | impact | `IMPLEMENTED` |
+| 5 | `warrior` | ULTIMATE WARRIOR | GORILLA PRESS | impact | `IMPLEMENTED` |
+| 6 | `hbk` | SHAWN MICHAELS | SWEET CHIN MUSIC | impact | `IMPLEMENTED` |
+| 7 | `flair` | RIC FLAIR | FIGURE-FOUR | submission | `IN REVIEW` |
+| 8 | `sting` | STING | SCORPION DEATH DROP | impact | `IN REVIEW` |
+| 9 | `vader` | VADER | VADER BOMB | impact | `IN REVIEW` |
 | 10 | `razor` | RAZOR RAMON | RAZOR'S EDGE | impact | `PENDING` |
 | 11 | `diesel` | DIESEL | JACKKNIFE POWERBOMB | impact | `PENDING` |
 | 12 | `perfect` | MR. PERFECT | PERFECT-PLEX | impact | `PENDING` |
