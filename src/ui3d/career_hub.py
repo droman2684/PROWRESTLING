@@ -228,7 +228,12 @@ def draw_career_hub(menu, surf, t: float, st: C3.CareerState, tab_idx: int, sub_
 
     # Top Header Strip
     m_nm = FED.MONTH_NAMES[(st.month - 1) % 12]
-    UI.header(surf, f"{st.player_name}  •  OVR {st.ovr}", f"YEAR {st.year}  •  {m_nm} WEEK {st.week}  •  {sinfo['name']}")
+    # The band only: the name sat under the < SLOTS button and the calendar line under the resource
+    # badges (WRC3). Name and calendar now stack to the right of the button.
+    UI.header(surf, "", "")
+    UI.text(surf, 128, 20, f"{st.player_name}  •  OVR {st.ovr}".upper(), 22, UI.WHITE, "ExtraBold", anchor="midleft")
+    UI.text(surf, 128, 43, f"YEAR {st.year}  •  {m_nm} WEEK {st.week}  •  {sinfo['name']}".upper(), 12, UI.GOLD,
+            "SemiBold", anchor="midleft", shadow=False)
 
     back_r = pg.Rect(20, 16, 94, 28)
     draw_pill_button(surf, pg, UI, back_r, "< SLOTS", hovered=back_r.collidepoint(mouse_pos), accent=(62, 68, 86), text_size=11)

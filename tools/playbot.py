@@ -672,7 +672,19 @@ def career_promo():
     return scenario
 
 
+def career_hub_shot():
+    def scenario(bot: Bot):
+        need_scratch()
+        yield from bot.wait(30)
+        yield from _enter(bot, "career_hub")
+        for tab in range(5):
+            yield from bot.click_action("career_tab", tab, after=20)
+            yield from bot.snap(f"hub_tab{tab}")
+    return scenario
+
+
 SCENARIOS: dict = {"discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+                   "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),
                    "federation_year": lambda: federation_year(),
