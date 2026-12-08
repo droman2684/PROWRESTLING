@@ -202,9 +202,10 @@ def test_exhibition_5_mode_menu_and_hud_smoke() -> None:
     pygame.init()
     PR.install()
     legends = EX._setup()
-    assert len(EX.MATCH_TYPES) == 8
+    # WRC2.2: Ladder and No DQ joined the menu (10 types); every 3D mode must still be there
+    assert len(EX.MATCH_TYPES) == 10
     mode_keys = [m[3] for m in EX.MATCH_TYPES]
-    assert mode_keys == ["singles", "tag", "rumble", "cage", "lms", "fca", "tables", "hiac"]
+    assert mode_keys == ["singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "tables", "hiac"]
 
     surf = pygame.Surface(EX.SIZE, pygame.SRCALPHA)
     menu = EX.Menu(legends, {}, {})

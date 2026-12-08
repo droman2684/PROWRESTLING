@@ -39,6 +39,14 @@ class W:
         self.__dict__.update(kw)
 
 
+def _live_finisher(name: str) -> bool:
+    """True if the live 3D path draws this finisher: a grapple-library move (finisher batches 1-12), or a
+    submission sim_bridge._live_submission maps to a 3-beat hold (DREAM / SLEEPER / CLUTCH -> sleeper_hold)."""
+    from render3d import grapple_library as GL
+    up = name.upper()
+    return GL.match_grapple_id(up) is not None or any(k in up for k in ("DREAM", "SLEEPER", "CLUTCH"))
+
+
 def main_gate() -> int:
     print("[RC5] strike suite")
     cases = {("flair", "punch", 2): "chop", ("bret", "punch", 2): "forearm", ("austin", "punch", 2): "haymaker",
@@ -67,10 +75,13 @@ def main_gate() -> int:
         fin = r["finisher"]
         if r["finisher_type"] == "submission":
             vk = MP.HOLD_GRIPS.get(fin.upper(), (None,))[0]
-            check(vk in ("fig4", "sharp"), f"{r['id']}: {fin} has its own hold")
+            # WRC2.2: 3-beat holds (Million Dollar Dream, ...) now live in grapple_library.evaluate_submission_pair
+            check(vk in ("fig4", "sharp") or _live_finisher(fin), f"{r['id']}: {fin} has its own hold")
             continue
         keys = choreo.keys_for(fin)
-        check(bool(keys), f"{r['id']}: {fin} choreographed")
+        # WRC2.2: the finisher batches moved signature finishers to the live grapple library, which the
+        # game resolves first; a finisher is choreographed if either path has it
+        check(bool(keys) or _live_finisher(fin), f"{r['id']}: {fin} choreographed")
         if not keys:
             continue
         land = choreo.actors(fin, keys[-1].p, (0, 0, 0, math.pi / 2), (0, 30, 0, -math.pi / 2), A, A)[1]

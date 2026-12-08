@@ -466,8 +466,14 @@ class TablesMatchController:
 # ---------------------------------------------------------------------------
 # 4. HELL IN A CELL (Locked Ringside Steel Cell + Roof, No DQ, No Escape)
 # ---------------------------------------------------------------------------
-HIAC_HALF_X_PX: float = 250.0        # outer Cell wall half-width around CENTER_X (~91 in outside ring)
-HIAC_HALF_Y_PX: float = 232.0        # outer Cell wall half-depth around CENTER_Y
+# The Cell wall, from the same measurement the renderer draws it at (arena.build_hell_in_a_cell:
+# RING_HALF + 86 in), less 10 in of body. It used to be 250 x 232 px, which is inside the 330 px rope
+# line, so rope runs were stopped short of the ropes and never rebounded (WRC2.4: two CPU men ran in
+# place for the rest of a 30-minute match).
+from render3d import ring_spec as _RS
+from sim_style import PX_PER_IN as _PX_PER_IN
+HIAC_HALF_X_PX: float = (_RS.RING_HALF + 86.0 - 10.0) * _PX_PER_IN   # 539 px
+HIAC_HALF_Y_PX: float = HIAC_HALF_X_PX
 HIAC_IMPACT_SPEED_PX: float = 115.0  # minimum speed to trigger brutal Cell-wall impact damage
 HIAC_WALL_COOLDOWN_S: float = 0.75
 

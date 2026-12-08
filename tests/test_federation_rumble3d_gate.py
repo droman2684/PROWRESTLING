@@ -216,7 +216,9 @@ def test_booker_editor_persistence_and_ui_smoke() -> None:
         legends = EX._setup()
         surf = pygame.Surface(EX.SIZE, pygame.SRCALPHA)
         menu = EX.Menu(legends, {}, {})
-        assert len(EX.TITLE_TILES) == 4 and any(t[2] == "federation" for t in EX.TITLE_TILES)
+        # WRC2.2: four mode tiles plus QUIT
+        modes = [t[2] for t in EX.TITLE_TILES if t[2] != "quit"]
+        assert len(modes) == 4 and "federation" in modes
         assert (ROOT / "assets" / "ui3d" / "tile_federation.png").exists()
         assert (ROOT / "assets" / "ui3d" / "tile_royal_rumble.png").exists()
 

@@ -2625,13 +2625,16 @@ class Wrestler:
         rvx, rvy = self.rope_vec
         side = ""
         inward = (0.0, 0.0)
-        if self.x < lo_x and rvx < -0.3:
+        # At the rope line counts as contact (WRC2.4): in Hell in a Cell something else clamps the runner
+        # to exactly the line, so a strict "past the line" test never fired and both men ran in place forever
+        eps = 0.5
+        if self.x <= lo_x + eps and rvx < -0.3:
             side, rvx, inward = "left", -rvx, (1.0, 0.0)
-        elif self.x > hi_x and rvx > 0.3:
+        elif self.x >= hi_x - eps and rvx > 0.3:
             side, rvx, inward = "right", -rvx, (-1.0, 0.0)
-        elif self.y < ring.min_y and rvy < -0.3:
+        elif self.y <= ring.min_y + eps and rvy < -0.3:
             side, rvy, inward = "top", -rvy, (0.0, 1.0)
-        elif self.y > ring.max_y and rvy > 0.3:
+        elif self.y >= ring.max_y - eps and rvy > 0.3:
             side, rvy, inward = "bottom", -rvy, (0.0, -1.0)
         if not side:
             return False

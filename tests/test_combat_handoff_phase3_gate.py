@@ -58,35 +58,53 @@ def test_legend_kits_and_toward_distinctness() -> None:
 
 
 def test_mash_rate_cap_and_leverage_window() -> None:
-    p1 = SimpleNamespace(x=0.0, y=0.0, power_mult=1.0, damage=0.0, stamina=100.0)
-    p2 = SimpleNamespace(x=50.0, y=0.0, power_mult=1.0, damage=0.0, stamina=100.0)
-    it = SimpleNamespace(p1=p1, p2=p2, sim_tie_t=0.30, proto_mash=0.0, proto_last={})
+    # WRC2.2: the limiter is a token bucket (prototype.mash_press): presses faster than
+    # MASH_HUMAN_MAX_HZ earn partial credit, so sustained spam saturates at the cap instead of the old
+    # hard 0.20 s gap. These checks test that contract.
+    def fresh():
+        p1 = SimpleNamespace(x=0.0, y=0.0, power_mult=1.0, damage=0.0, stamina=100.0)
+        p2 = SimpleNamespace(x=50.0, y=0.0, power_mult=1.0, damage=0.0, stamina=100.0)
+        return p1, SimpleNamespace(p1=p1, p2=p2, sim_tie_t=0.30, proto_mash=0.0, proto_last={})
 
-    # First press at 0.30s counts and latches "A"
+    p1, it = fresh()
+    base = PR.MASH_PER_PRESS * PR.mash_strength(p1)
     PR.mash_press(it, p1, "A", 0.0, 0.0)
+    assert it.proto_mash > 0.0 and it.proto_last[id(p1)] == "A", "first press counts and latches A"
+    # a press 0.05 s later earns only partial credit but still latches the new choice ("TB")
     m1 = it.proto_mash
-    assert m1 > 0.0 and it.proto_last[id(p1)] == "A"
-
-    # Spam press 0.05s later is rate-capped (no extra meter) but STILL updates latched move choice ("TB")!
     it.sim_tie_t = 0.35
     PR.mash_press(it, p1, "B", 1.0, 0.0)
-    assert math.isclose(it.proto_mash, m1, abs_tol=1e-9), "Rate cap failed to throttle 20Hz spam!"
+    assert it.proto_mash - m1 < base * 0.5, "a 20 Hz press earns no more than partial credit"
     assert it.proto_last[id(p1)] == "TB", "Move choice must still latch during rate-cap cooldown!"
 
-    # Timed leverage surge inside (0.60, 0.80) awards 1.75x push ONCE per lock-up
-    it.sim_tie_t = 0.65
-    PR.mash_press(it, p1, "X", 0.0, 0.0)
-    delta_lev = it.proto_mash - m1
-    assert math.isclose(delta_lev, m1 * PR.MASH_LEVERAGE_MULT, rel_tol=1e-5), f"Expected 1.75x surge, got {delta_lev/m1:.2f}x"
+    # sustained 20 Hz spam for 0.6 s earns no more than the 5 Hz cap allows (one full bucket + 0.6 s of refill)
+    saved = PR.MASH_LEVERAGE_WINDOW
+    PR.MASH_LEVERAGE_WINDOW = (99.0, 99.0)              # leave the surge out of this count
+    try:
+        p1, it = fresh()
+        t = 0.30
+        while t <= 0.90 + 1e-9:
+            it.sim_tie_t = t
+            PR.mash_press(it, p1, "A", 0.0, 0.0)
+            t += 0.05
+    finally:
+        PR.MASH_LEVERAGE_WINDOW = saved
+    presses = it.proto_mash / base
+    cap = 1.0 + 0.60 * PR.MASH_HUMAN_MAX_HZ
+    assert presses <= cap + 1e-6, f"Rate cap failed to throttle 20Hz spam! ({presses:.2f} > {cap:.2f} presses)"
+    assert presses >= cap * 0.8, f"spam should saturate near the cap ({presses:.2f} of {cap:.2f})"
 
-    # Second press inside leverage window (if waited >= 0.20s -> 0.85s or reset) won't re-trigger surge
-    it.sim_tie_t = 0.79
-    it.proto_last_press_t[id(p1)] = 0.50  # force past rate cap to verify one-time leverage guard
+    # the timed leverage surge (1.75x) fires once per lock-up
+    p1, it = fresh()
+    it.sim_tie_t = 0.65
+    PR.mash_press(it, p1, "X", 0.0, 0.0)                # full bucket inside the window: 1 + 0.75 surge
+    assert math.isclose(it.proto_mash, base * PR.MASH_LEVERAGE_MULT, rel_tol=1e-5),         f"Expected 1.75x surge, got {it.proto_mash / base:.2f}x"
     m_before = it.proto_mash
+    it.sim_tie_t = 0.79                                 # still inside the window, 0.14 s of refill
     PR.mash_press(it, p1, "A", 0.0, 0.0)
-    delta_after = it.proto_mash - m_before
-    assert math.isclose(delta_after, m1, rel_tol=1e-5), "Timed leverage surge fired twice!"
-    print("[PASS] 2. Lock-up mash rate cap (5Hz), immediate move latch & one-time 1.75x leverage surge")
+    refill = min(1.0, 0.14 * PR.MASH_HUMAN_MAX_HZ)
+    assert math.isclose(it.proto_mash - m_before, base * refill, rel_tol=1e-5), "Timed leverage surge fired twice!"
+    print("[PASS] 2. Lock-up mash token bucket (5Hz cap), immediate move latch & one-time 1.75x leverage surge")
 
 
 def test_lift_reversal_unit_and_live() -> None:

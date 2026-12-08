@@ -1539,6 +1539,12 @@ def filter_action(sim, actor, btn: str):
                 and not getattr(downed, "sim_seated", False) \
                 and sim.match.rng.random() < CPU_PULLUP_CHANCE:
             return "pullup", btn
+        ring_ = getattr(sim, "ring", None)
+        if btn == "X" and actor.control == "CPU" and ring_ is not None and not getattr(downed, "outside_ring", False) \
+                and ring_.is_near_ropes(downed.x, downed.y):
+            # A CPU pinning a man by the ropes only earns a rope break; it pulls him up instead. A tag match
+            # went 30 minutes on 56 rope-broken covers (tools/match_harness.py, WRC2.4).
+            return "pullup", "A"
         return {"A": "stomp", "B": "elbow", "X": "pin"}[btn], btn
     # Groggy (STUNNED!) opponent payoff: X at 100% Momentum triggers instant Finisher; A/B lands a heavy power strike!
     if str(actor.state) in ("idle", "walk", "run") and btn in ("A", "B", "X"):
