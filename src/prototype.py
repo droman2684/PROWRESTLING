@@ -2577,6 +2577,16 @@ def install() -> None:
                     elif it_g is not None and it_g.kind == "grapple" and getattr(it_g, "phase", "") == "throw":
                         if try_lift_reversal(it_g, w, sfx_arg):
                             self.match.flash_banner("REVERSED!", 0.80)
+                # AAA-2 evade: hold guard and flick the stick out of neutral to sidestep. try_evade_dodge
+                # was written but never called, so nobody could dodge (WRC3)
+                held = args[1] if w.control == "P1" else args[2]
+                mx, my = float(held[0]), float(held[1])
+                mag = (mx * mx + my * my) ** 0.5
+                was_neutral = bool(getattr(w, "_proto_stick_neutral", True))
+                w._proto_stick_neutral = mag < 0.35
+                if blk and was_neutral and mag >= 0.6 and not self.match.is_busy(w)                         and try_evade_dodge(w, mx, my, self.ring, sfx_arg):
+                    from main import FloatingCallout
+                    self.callouts.append(FloatingCallout("DODGE!", w.x, w.y - 118.0, (160, 220, 255)))
             w.proto_clock = float(getattr(self, "match_elapsed", 0.0))
             full = float(getattr(w, "momentum", 0.0)) >= 100.0
             if full and not getattr(w, "proto_fin_full", False):

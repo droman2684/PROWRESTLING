@@ -427,8 +427,12 @@ def federation_year():
                 raise BotFail(f"unexpected screen '{bot.state}' in the federation loop")
             yield from bot.click_action("fed_tab", 0)
             ym = (st.year, st.month, st.week)
+            was_ppv = st.is_ppv            # week 4 holds the TV show, then the Sunday PPV: same week, new show
             if not st.card:
                 yield from bot.click_action("fed_autobook")
+            st = fs.state
+            bot.note(f"Y{ym[0]} M{ym[1]} W{ym[2]}: ppv={st.is_ppv} card={len(st.card)} "
+                     f"played={sum(1 for m in st.card if m.played)} complete={st.card_complete()}")
             if st.is_ppv and not st.card_complete():
                 slot = next(i for i, m in enumerate(st.card) if not m.played)
                 yield from bot.click_action("fed_watch", slot)
@@ -444,9 +448,11 @@ def federation_year():
                 yield from bot.snap("ppv_card")
             yield from bot.click_action("fed_advance")
             yield from bot.wait(20)
-            shows.append((ym, "ppv" if st.is_ppv else "tv", round(fs.state.show_avg_stars() if False else 0, 2)))
-            bot.note(f"Y{ym[0]} M{ym[1]} W{ym[2]} {'PPV' if st.is_ppv else 'TV'} -> now Y{fs.state.year} M{fs.state.month} W{fs.state.week}")
-            if (fs.state.year, fs.state.month, fs.state.week) == ym:
+            shows.append((ym, "ppv" if was_ppv else "tv"))
+            now = (fs.state.year, fs.state.month, fs.state.week)
+            bot.note(f"Y{ym[0]} M{ym[1]} W{ym[2]} {'PPV' if was_ppv else 'TV'} -> now Y{now[0]} M{now[1]} W{now[2]}"
+                     f"{' PPV' if fs.state.is_ppv else ''}")
+            if now == ym and fs.state.is_ppv == was_ppv:
                 raise BotFail(f"Advance did not move on from Y{ym[0]} M{ym[1]} W{ym[2]}")
         else:
             raise BotFail("no new year after 120 shows")
