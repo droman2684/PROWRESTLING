@@ -109,7 +109,7 @@ def test_aaa3_hdr_visuals_camera() -> None:
     assert float(arr.mean()) > 15.0 and float(arr.std()) > 15.0, "Rendered HDR frame must not be blank or flat"
 
     # Save visual audit screenshot for direct inspection
-    out_dir = ROOT / "docs" / "ui_audit"
+    out_dir = ROOT / "screenshots" / "ui_audit"   # WRC2: gate output stays out of tracked docs
     out_dir.mkdir(parents=True, exist_ok=True)
     surf = pygame.transform.flip(pygame.image.frombytes(raw, (1280, 720), "RGB"), False, True)
     pygame.image.save(surf, str(out_dir / "aaa3_hdr_perspective.png"))

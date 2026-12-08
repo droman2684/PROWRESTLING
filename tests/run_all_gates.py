@@ -13,7 +13,8 @@ something a later RC owns; they move back into GATES when that RC lands. Gates f
 game were retired to tests/retired_2d/ (WRC2.1, see the README there).
 
 The user's save and settings files sit in the repo root and some gates write there. The runner backs
-them up first, restores any that a gate changed, and counts that as a failure.
+them up first, restores any that a gate changed, and counts that as a failure; a gate that changes a
+tracked file fails the run too.
 """
 from __future__ import annotations
 
@@ -123,6 +124,13 @@ def _digest(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else ""
 
 
+def tracked_changes() -> set[str]:
+    """Tracked files that differ from HEAD (a gate must not leave any behind)."""
+    r = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=str(ROOT),
+                       capture_output=True, text=True)
+    return set(r.stdout.splitlines()) if r.returncode == 0 else set()
+
+
 def _kill_tree(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
@@ -173,6 +181,7 @@ def main() -> int:
         shutil.copy2(p, backup / p.name)
         before[p.name] = _digest(p)
 
+    git_before = tracked_changes()
     t0 = time.perf_counter()
     try:
         with ThreadPoolExecutor(max(1, a.jobs)) as ex:
@@ -193,6 +202,7 @@ def main() -> int:
         new = sorted(set(p.name for p in user_files()) - set(before))
         shutil.rmtree(backup, ignore_errors=True)
 
+    dirtied = sorted(tracked_changes() - git_before)
     failed = [r for r in results if r["code"] != 0 and r["gate"] not in DEFERRED]
     for r in failed:
         tail = "\n".join(r["out"].strip().splitlines()[-25:])
@@ -204,7 +214,7 @@ def main() -> int:
     req = [r for r in results if r["gate"] not in DEFERRED]
     print(f"\n{len(req) - len(failed)}/{len(req)} required gates passed in {time.perf_counter() - t0:.0f}s"
           + (f"; {len(results) - len(req)} deferred gates run, not counted" if a.deferred else ""))
-    return 1 if (failed or changed) else 0
+    return 1 if (failed or changed or dirtied) else 0
 
 
 if __name__ == "__main__":

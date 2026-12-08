@@ -66,7 +66,7 @@ def test_federation_calendar_and_match_builder():
     assert "fed_tab" in cal_acts
 
     # Save visual preview of the new Federation Calendar View for direct inspection
-    out_dir = ROOT / "docs" / "ui_audit"
+    out_dir = ROOT / "screenshots" / "ui_audit"   # WRC2: gate output stays out of tracked docs
     out_dir.mkdir(parents=True, exist_ok=True)
     pygame.image.save(surf, str(out_dir / "fed_calendar_view.png"))
 

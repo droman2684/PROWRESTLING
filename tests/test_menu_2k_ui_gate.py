@@ -44,7 +44,7 @@ def main() -> None:
     legends = EX._setup()
     cards, heroes = _load_real_art(legends)
     menu = EX.Menu(legends, cards, heroes)
-    out_dir = ROOT / "docs" / "ui_audit"
+    out_dir = ROOT / "screenshots" / "ui_audit"   # WRC2: gate output stays out of tracked docs
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Title screen (2K broadcast stage + dual featured heroes + crimson highlight)
