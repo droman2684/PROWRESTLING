@@ -90,6 +90,9 @@ GATES = (
     "test_web_pc_desk_gate.py",
 )
 
+# Gates that time real rendering: run alone after the parallel batch, so other gates' load can't fail them.
+SERIAL = ("test_3d_depth_phases12_gate.py",)
+
 # Gates that measure what a later RC fixes: run with --deferred, reported but not counted.
 DEFERRED = {
     "test_active_roster_gate.py": "WRC13: written for an older 10-legend active roster (austin, rock, andre)",
@@ -184,14 +187,21 @@ def main() -> int:
     git_before = tracked_changes()
     t0 = time.perf_counter()
     try:
+        results = []
+
+        def report(res: dict) -> None:
+            ok = res["code"] == 0
+            tag = "pass" if ok else ("TIME" if res["code"] == "timeout" else "FAIL")
+            note = f"  (deferred: {DEFERRED[res['gate']]})" if res["gate"] in DEFERRED else ""
+            alone = "  (run alone)" if res["gate"] in SERIAL else ""
+            print(f"{tag}  {res['secs']:6.1f}s  {res['gate']}{note}{alone}", flush=True)
+            results.append(res)
+
         with ThreadPoolExecutor(max(1, a.jobs)) as ex:
-            results = []
-            for res in ex.map(run_gate, gates):
-                ok = res["code"] == 0
-                tag = "pass" if ok else ("TIME" if res["code"] == "timeout" else "FAIL")
-                note = f"  (deferred: {DEFERRED[res['gate']]})" if res["gate"] in DEFERRED else ""
-                print(f"{tag}  {res['secs']:6.1f}s  {res['gate']}{note}", flush=True)
-                results.append(res)
+            for res in ex.map(run_gate, [g for g in gates if g not in SERIAL]):
+                report(res)
+        for g in (g for g in gates if g in SERIAL):
+            report(run_gate(g))
     finally:
         changed = []
         for name, digest in before.items():
