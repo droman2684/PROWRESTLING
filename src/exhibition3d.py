@@ -5755,7 +5755,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if smoke_check and state == "match" and smoke_ticks:
             smoke_rendered = True
             if smoke_frame:
-                pygame.image.save(screen, smoke_frame)
+                if screen is not None:
+                    shot = screen
+                else:  # GL path: read the default framebuffer back (rows come bottom-up)
+                    vw, vh = ctx.screen.viewport[2], ctx.screen.viewport[3]
+                    shot = pygame.transform.flip(
+                        pygame.image.frombuffer(ctx.screen.read(components=3), (vw, vh), "RGB"), False, True)
+                pygame.image.save(shot, smoke_frame)
                 smoke_frame = None
         pygame.display.flip()
         frame += 1
@@ -5786,4 +5792,6 @@ if __name__ == "__main__":
             (45, _pg.K_ESCAPE),   # Skip All Entrances -> Live 3D Match!
         ]
         mf = max(mf, 120)
-    run(mf, script=smoke_script, start_in_ladder="--ladder" in sys.argv)
+    smoke_frame = sys.argv[sys.argv.index("--smoke-frame") + 1] if "--smoke-frame" in sys.argv else None
+    run(mf, script=smoke_script, start_in_ladder="--ladder" in sys.argv,
+        smoke_check=smoke_script is not None, smoke_frame=smoke_frame)
