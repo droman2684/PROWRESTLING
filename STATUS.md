@@ -12,7 +12,16 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done: stale 2D, HD-2D and WrestleFest builds removed from `dist/`; branch and LFS files pushed to the GitHub remote as the off-machine backup.
 - Gate: a fresh clone passed `src/exhibition3d.py --smoke-match` and rendered a live match.
 
-## Next: WRC2 — Green gates
+## Done: WRC2 — Green gates
+
+- Done: all 91 gate files run and sorted. 36 that test the archived 2D game are in `tests/retired_2d/` (README there); five stale 3D gates were fixed; the 14 visual references were re-recorded after checking the screenshots.
+- Done: `tests/run_all_gates.py` runs the 50 required gates 4 at a time (`-j`), reports every failure, exits non-zero, kills hung gates, runs the render timing gate on its own, and fails if a gate changes your saves (restoring them from a backup) or a tracked file. `--deferred` also runs the 4 gates owned by later RCs.
+- Done: `tools/match_harness.py` plays seeded CPU-vs-CPU matches of all 15 match types (`--modes`, `--seeds`, `--json`) and exits non-zero if one goes undecided.
+- Done: crash reports carry the version, screen, match state and GPU; `tools/shot3d.py` takes headless screenshots and a render bench.
+- Fixed from the harness: Ladder (the CPU's Y became a rope run), Last Man Standing (knockdowns too short to count out), Hell in a Cell (the sim wall sat inside the ropes, so rope runs never rebounded), CPU pins by the ropes (56 rope breaks in one tag match), Triple Threat pin break-up loops, Triple Threat (the CPU always broke up pins, and stopped to hit the pinner instead of covering), and Tables (the CPU had no plan; pressing RING without a table crashed).
+- Gate (commit 5e45430): `run_all_gates.py` 50/50 with exit 0, and `match_harness.py --seeds 10` decided 150/150 matches, 15 match types × 10 seeds.
+
+## Next: WRC3
 
 ## The game today (survey of 2026-12-08)
 
@@ -29,8 +38,9 @@ The AAA-1 to AAA-7 and CM-1 to CM-6 commits describe more than has been checked 
 
 ## Known gaps
 
-- Test gates: `tests/run_all_gates.py` lists 49 of 89 gates and stops at the first failure; many older gates fail (WRC2).
+- Deferred gates: `active_roster` (WRC13), `render3d_phase9` (2.9-minute matches, WRC5), `render3d_rc1_rc2` (6.2 in body overlap, WRC6), `difficulty_tools` (CPU win rates per difficulty, WRC7).
 - Two pin and kick-out systems run at once (WRC5).
-- No frame-rate measurements exist (WRC2, WRC14).
+- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames always ends by cage escape (0.8 min average), and most match types average about 2 game minutes.
+- Frame rate (WRC14), 720p render only, measured under load: singles 79–86 fps, cage 78, Rumble 75 (one 508 ms frame), HIAC 73, tag 55, Fatal 4-Way 44.
 - The browser front office (`src/web_app.py`) and `src/claude_booker.py` (which needs a local `claude` CLI) are a second UI shell (WRC12).
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).
