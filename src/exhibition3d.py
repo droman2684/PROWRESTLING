@@ -3283,7 +3283,10 @@ def _load_pure2d_cards_and_heroes(legends, r2d, on_progress=None):
 
 
 def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
-        smoke_check: bool = False, smoke_frame: str | None = None) -> None:
+        smoke_check: bool = False, smoke_frame: str | None = None, bot=None) -> None:
+    """bot (WRC3, tools/playbot.py): called once a frame as bot(frame, state, sim, run_locals); returns
+    a list of pygame key codes to press, ("click", x, y) in window pixels, ("shot", path) to save
+    this frame, or "quit"."""
     """The Exhibition, Title Ladder & Federation app (supports both 3D/Hybrid and Pure 2D HD Arcade)."""
     import pygame
     import play3d
@@ -4895,6 +4898,18 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         while script and script[0][0] <= frame:
             _, key = script.pop(0)
             events.append(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
+        bot_shot = None
+        if bot is not None:
+            for act in (bot(frame, state, sim, locals()) or ()):
+                if act == "quit":
+                    running = False
+                elif isinstance(act, tuple) and act and act[0] == "shot":
+                    bot_shot = act[1]
+                elif isinstance(act, tuple) and act and act[0] == "click":
+                    events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(act[1], act[2]), rel=(0, 0), buttons=(0, 0, 0)))
+                    events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(act[1], act[2]), button=1))
+                else:
+                    events.append(pygame.event.Event(pygame.KEYDOWN, key=act, mod=0, unicode="", scancode=0))
         presses = []
         mouse_clicks = []
         in_live_scene = state in ("match", "entrance", "career_angle")
@@ -5425,7 +5440,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     import difficulty3d as _D3
                     _lvl = _D3.apply(sim, _D3.save(_D3.cycle(_D3.label(sim))))
                     toast_txt, toast_until = f"DIFFICULTY: {_lvl}", now + 2.2
-                elif ev.type == pygame.KEYDOWN and over_t is None and ev.key in (pygame.K_ESCAPE, pygame.K_p) \
+                elif ev.type == pygame.KEYDOWN and over_t is None and (
+                        ev.key == pygame.K_ESCAPE
+                        # P is P2's grapple key on the keyboard, so it only pauses when nobody plays P2 (WRC3)
+                        or (ev.key == pygame.K_p and not any(getattr(w, "control", "") == "P2" for w in sim.wrestlers))) \
                         and not (sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu):
                     paused, pause_cursor = True, 0
                 elif ev.type == pygame.JOYBUTTONDOWN and ev.button == 7 and over_t is None:
@@ -5785,6 +5803,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         pygame.image.frombuffer(ctx.screen.read(components=3), (vw, vh), "RGB"), False, True)
                 pygame.image.save(shot, smoke_frame)
                 smoke_frame = None
+        if bot_shot:
+            if screen is not None:
+                pygame.image.save(screen, bot_shot)
+            else:
+                vw, vh = ctx.screen.viewport[2], ctx.screen.viewport[3]
+                pygame.image.save(pygame.transform.flip(
+                    pygame.image.frombuffer(ctx.screen.read(components=3), (vw, vh), "RGB"), False, True), bot_shot)
         pygame.display.flip()
         frame += 1
         if max_frames and frame >= max_frames:

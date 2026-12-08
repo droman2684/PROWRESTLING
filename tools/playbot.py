@@ -1,0 +1,616 @@
+"""Play the real 3D game from the title screen with scripted keys (WRC3 feature truth pass).
+
+Each scenario runs the real game loop (exhibition3d.run) in its own process, drives the menus like a
+player would, waits for screens to appear, saves screenshots for a human to look at, and fails with a
+reason if a screen never comes (a dead end) or the game raises. Matches are played CPU vs CPU (F8).
+
+    python tools/playbot.py --list
+    python tools/playbot.py exhibition:singles exhibition:tag --out shots/
+    python tools/playbot.py --all --out shots/ --json results.json
+
+Playthroughs are muted (SDL dummy audio driver) unless PLAYBOT_SOUND=1.
+
+The game saves into its user data folder (the checkout when run from source), so run career and
+federation scenarios in a scratch clone, not in a checkout with saves you care about.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FPS = 60                     # frames per second the waits assume (the loop runs up to 144)
+
+
+class BotFail(Exception):
+    pass
+
+
+class Bot:
+    """Wraps a scenario generator: called once a frame by exhibition3d.run(bot=...)."""
+
+    def __init__(self, scenario, out_dir: Path, name: str):
+        self.out_dir = out_dir
+        self.name = name
+        self.frame = 0
+        self.state = ""
+        self.sim = None
+        self.L: dict = {}
+        self.log: list[str] = []
+        self.shots: list[str] = []
+        self.result: dict = {"scenario": name, "ok": False}
+        self.error: str | None = None
+        self._gen = scenario(self)
+
+    def __call__(self, frame, state, sim, run_locals):
+        self.frame, self.state, self.sim, self.L = frame, state, sim, run_locals
+        if self.error is not None:
+            return ["quit"]
+        try:
+            acts = next(self._gen)
+        except StopIteration:
+            self.result["ok"] = True
+            return ["quit"]
+        except BotFail as e:
+            self.error = str(e)
+            self.note(f"FAIL: {e}")
+            self.shot("fail")
+            return [("shot", self.shots[-1]), "quit"]
+        return acts or []
+
+    # --- helpers a scenario uses with `yield from` -------------------------------------------------
+    def note(self, msg: str) -> None:
+        self.log.append(f"[{self.frame:6d} {self.state}] {msg}")
+
+    def shot(self, label: str) -> str:
+        p = str(self.out_dir / f"{self.name.replace(':', '_')}_{len(self.shots):02d}_{label}.png")
+        self.shots.append(p)
+        return p
+
+    def snap(self, label: str):
+        yield [("shot", self.shot(label))]
+
+    def wait(self, frames: int):
+        for _ in range(int(frames)):
+            yield []
+
+    def press(self, key, after: int = 8):
+        yield [key]
+        yield from self.wait(after)
+
+    def until(self, cond, seconds: float, what: str):
+        for _ in range(int(seconds * FPS)):
+            if cond():
+                return
+            yield []
+        raise BotFail(f"timed out after {seconds:.0f}s waiting for {what} (screen '{self.state}')")
+
+    def at(self, *states: str, seconds: float = 10.0):
+        yield from self.until(lambda: self.state in states, seconds, " or ".join(states))
+        self.note(f"reached {self.state}")
+
+    def zones(self):
+        menu = self.L.get("menu")
+        hits = getattr(menu, "hits", None)
+        return hits.zones() if hits is not None else []
+
+    def actions(self) -> list[str]:
+        """The clickable actions on this screen, with payloads, as 'action' or 'action=payload'."""
+        out = []
+        for z in self.zones():
+            a = z.action if z.payload is None else f"{z.action}={z.payload}"
+            if a not in out:
+                out.append(a)
+        return out
+
+    def click_action(self, action: str, payload=None, after: int = 10, required: bool = True):
+        """Click the centre of the zone with this action (and payload, if given), like a player would."""
+        for _ in range(30):                       # zones are rebuilt each frame: allow a few frames
+            z = next((z for z in reversed(self.zones()) if z.action == action
+                      and (payload is None or z.payload == payload)), None)
+            if z is not None:
+                ww, wh = self.L.get("win_sz", (1280, 720))
+                x, y = z.rect.center
+                yield [("click", int(x * ww / 1280), int(y * wh / 720))]
+                yield from self.wait(after)
+                return True
+            yield []
+        if required:
+            raise BotFail(f"no '{action}'{'' if payload is None else '=' + str(payload)} button on screen "
+                          f"'{self.state}' (has: {', '.join(self.actions()[:30])})")
+        return False
+
+    def cursor_to(self, var: str, target: int, key_next, seconds: float = 6.0):
+        """Press key_next until run's local `var` equals target."""
+        for _ in range(int(seconds * FPS / 4)):
+            if int(self.L.get(var, -1)) == int(target):
+                return
+            yield from self.press(key_next, after=3)
+        raise BotFail(f"{var} never reached {target} (at {self.L.get(var)})")
+
+
+# ------------------------------------------------------------------------------------------------
+def _pg():
+    import pygame
+    return pygame
+
+
+def set_cpu_vs_cpu(bot: Bot):
+    pg = _pg()
+    yield from bot.at("main")
+    for _ in range(4):
+        if bot.L.get("ex_control_mode") == "CPU_CPU":
+            break
+        yield from bot.press(pg.K_F8, after=6)
+    if bot.L.get("ex_control_mode") != "CPU_CPU":
+        raise BotFail(f"F8 never reached CPU vs CPU (at {bot.L.get('ex_control_mode')})")
+    bot.note("control mode CPU vs CPU")
+
+
+def autopilot(bot: Bot) -> None:
+    """Hand the human-controlled wrestlers to the CPU (Title Ladder, Career and Federation always give
+    P1 to the player; the bot tests the flow around the match, not its own fighting)."""
+    for w in getattr(bot.sim, "wrestlers", ()) or ():
+        if getattr(w, "control", "") in ("P1", "P2"):
+            w.control = "CPU"
+
+
+def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: bool = True):
+    """From entrance or match: skip the entrance, watch to the result, screenshot along the way."""
+    pg = _pg()
+    yield from bot.at("entrance", "match", "career_angle", seconds=20)
+    if bot.state == "career_angle":
+        yield from bot.until(lambda: bot.state != "career_angle", 60, "the pre-match angle to end")
+        yield from bot.at("entrance", "match", seconds=20)
+    if bot.state == "entrance":
+        yield from bot.wait(90)
+        if shots:
+            yield from bot.snap("entrance")
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.at("match", seconds=15)
+    if auto:
+        autopilot(bot)
+    yield from bot.wait(4 * FPS)
+    if shots:
+        yield from bot.snap("match")
+    t0 = bot.frame
+    mid = False
+    for _ in range(int(cap_s * FPS)):
+        sim = bot.sim
+        if bot.state != "match":
+            raise BotFail(f"left the match screen to '{bot.state}' before a result")
+        m = getattr(sim, "match", None)
+        if m is not None and getattr(m, "is_victory", False):
+            break
+        if getattr(getattr(sim, "rumble", None), "p1_eliminated_menu", False):
+            yield from bot.press(pg.K_RETURN, after=10)     # Rumble: P1 out -> keep watching
+            continue
+        if auto:
+            autopilot(bot)
+        if shots and not mid and bot.frame - t0 > 45 * FPS:
+            mid = True
+            yield from bot.snap("midmatch")
+            continue
+        yield []
+    else:
+        raise BotFail(f"no result after {cap_s:.0f}s of {label}")
+    m = bot.sim.match
+    w = getattr(m, "winner", None)
+    bot.result.update(winner=getattr(w, "name", None), game_minutes=round(float(getattr(bot.sim, "match_elapsed", 0.0)) / 60.0, 2),
+                      real_seconds=round((bot.frame - t0) / FPS, 1), rating=getattr(getattr(m, "sim_rating", None), "stars", None))
+    bot.result["reason"] = getattr(m, "_bot_reason", None)
+    bot.note(f"result: {bot.result['winner']} after {bot.result['game_minutes']} game min ({bot.result['reason']})")
+    yield from bot.wait(3 * FPS)
+    if shots:
+        yield from bot.snap("result")
+
+
+def exhibition(mode: str, cap_s: float = 480.0, rule: str | None = None):
+    def scenario(bot: Bot):
+        pg = _pg()
+        import exhibition3d as EX
+        idx = [m[3] for m in EX.MATCH_TYPES].index(mode)
+        yield from bot.wait(30)
+        yield from set_cpu_vs_cpu(bot)
+        yield from bot.snap("title")
+        yield from bot.cursor_to("main_cursor", 0, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("select")
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("type")
+        yield from bot.cursor_to("type_cursor", idx, pg.K_RIGHT)
+        if rule is not None:
+            yield from bot.click_action("ex_rule_toggle", rule)
+            cr = bot.L.get("ex_custom_rules")
+            bot.result["rules"] = {k: getattr(cr, k, None) for k in (
+                "dq_enabled", "win_pin", "win_sub", "win_ko", "falls_to_win", "iron_man_mins", "starting_momentum")}
+            bot.note(f"rule {rule}: {bot.result['rules']}")
+        yield from bot.snap("type")
+        yield from bot.press(pg.K_RETURN)
+        if mode == "tag":
+            yield from bot.at("tag_partners")
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.press(pg.K_RETURN)
+        yield from bot.at("ring")
+        yield from bot.press(pg.K_RETURN)
+        yield from watch_match(bot, cap_s, mode)
+        m = bot.sim.match
+        bot.result["victory_reason"] = getattr(m, "_bot_reason", None)
+        bot.result["banner"] = getattr(m, "_bot_banner", None)
+        bot.result["falls"] = dict(getattr(m, "falls_score", {}) or {})
+        # leave: Esc from the result screen must land on a menu, not a dead end
+        yield from bot.press(pg.K_ESCAPE, after=30)
+        yield from bot.until(lambda: bot.state not in ("match", "entrance"), 10, "a menu after leaving the result")
+        bot.note(f"left to {bot.state}")
+        bot.result["left_to"] = bot.state
+        yield from bot.snap("after")
+    return scenario
+
+
+def discover(bot: Bot):
+    """List the clickable actions on the Career and Federation screens (for writing scenarios)."""
+    pg = _pg()
+    yield from bot.wait(30)
+    for title_idx, label in ((1, "career"), (3, "federation")):
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", title_idx, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=20)
+        bot.note(f"{label} screen {bot.state}: {bot.actions()}")
+        yield from bot.snap(label)
+        if label == "career":
+            yield from bot.click_action("career_new_legend", required=False)
+            yield from bot.wait(20)
+            bot.note(f"career next {bot.state}: {bot.actions()}")
+            yield from bot.snap("career_new")
+        else:
+            for tab in range(7):
+                ok = yield from bot.click_action("fed_tab", tab, required=False)
+                if not ok:
+                    break
+                yield from bot.wait(15)
+                bot.note(f"fed tab {tab} {bot.state}: {bot.actions()}")
+                yield from bot.snap(f"fed_tab{tab}")
+        for _ in range(3):
+            if bot.state == "main":
+                break
+            yield from bot.press(pg.K_ESCAPE, after=20)
+
+
+def need_scratch():
+    if not os.environ.get("PLAYBOT_SCRATCH"):
+        raise BotFail("this scenario writes saves: run it in a scratch clone with PLAYBOT_SCRATCH=1")
+
+
+def title_ladder(max_bouts: int = 14):
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", 2, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=20)
+        if bot.state != "ladder_select":                      # an earlier run: start over
+            yield from bot.at("ladder_hub", "ladder_champ")
+            yield from bot.cursor_to("hub_cursor", 1, pg.K_RIGHT)
+            yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("ladder_select")
+        yield from bot.snap("select")
+        yield from bot.press(pg.K_RETURN, after=20)
+        bouts, log = 0, []
+        while bouts < max_bouts:
+            yield from bot.at("ladder_hub", "ladder_champ", seconds=20)
+            run_obj = bot.L["store"].active_run
+            if bouts == 0 or bot.state == "ladder_champ":
+                yield from bot.snap(bot.state)
+            if run_obj is None or getattr(run_obj, "reign_ended", False):
+                bot.note("reign ended")
+                break
+            yield from bot.cursor_to("hub_cursor", 0, pg.K_RIGHT)
+            yield from bot.press(pg.K_RETURN, after=15)
+            yield from bot.at("ring")
+            yield from bot.press(pg.K_RETURN, after=15)
+            yield from watch_match(bot, 480, "ladder bout", auto=True, shots=(bouts == 0))
+            bouts += 1
+            out = dict(bot.L.get("ladder_outcome") or {})
+            log.append(out.get("outcome"))
+            bot.note(f"bout {bouts}: {out.get('outcome')} rung {getattr(run_obj, 'rung', None)}")
+            yield from bot.press(pg.K_ESCAPE, after=40)
+            if bot.state in ("match", "entrance"):
+                yield from bot.press(pg.K_RETURN, after=40)
+            if out.get("outcome") == "LOSS_RETRY" and bot.state == "match":
+                continue
+        bot.result["bouts"] = log
+        bot.result["champion"] = bool(getattr(bot.L["store"].active_run, "is_champion", False))
+    return scenario
+
+
+def career_year():
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", 1, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("career_slots")
+        yield from bot.click_action("career_new_legend", 1)
+        yield from bot.at("career_new_legend")
+        yield from bot.click_action("career_legend_pick", 0)
+        yield from bot.click_action("career_legend_confirm")
+        yield from bot.at("career_hub", "career_dilemma")
+        cs = bot.L["career_store"]
+        y0 = cs.state.year
+        yield from bot.snap("hub")
+        weeks, ppvs, shots_taken = [], 0, set()
+        for _ in range(140):
+            st = cs.state
+            if st.year > y0:
+                break
+            if bot.state == "career_dilemma":
+                if "dilemma" not in shots_taken:
+                    shots_taken.add("dilemma")
+                    yield from bot.snap("dilemma")
+                yield from bot.click_action("career_dilemma_choice", 0)
+                continue
+            if bot.state == "career_angle":
+                yield from bot.until(lambda: bot.state != "career_angle", 60, "the angle to end")
+                continue
+            if bot.state == "career_recap":
+                if "recap" not in shots_taken:
+                    shots_taken.add("recap")
+                    yield from bot.snap("recap")
+                yield from bot.click_action("career_recap_continue")
+                continue
+            if bot.state != "career_hub":
+                raise BotFail(f"unexpected screen '{bot.state}' in the career loop")
+            ym = (st.year, st.month, st.week)
+            if st.is_ppv:
+                yield from bot.click_action("career_tab", 0)
+                yield from bot.click_action("career_play_match")
+                yield from watch_match(bot, 600, "career PPV", auto=True, shots=(ppvs == 0))
+                ppvs += 1
+                yield from bot.press(pg.K_RETURN, after=40)
+                yield from bot.until(lambda: bot.state not in ("match", "entrance"), 20, "the post-match screen")
+                weeks.append((ym, "ppv", bot.result.get("winner")))
+            else:
+                yield from bot.click_action("career_tab", 0)
+                yield from bot.click_action("career_quick_sim")
+                weeks.append((ym, "sim", None))
+            bot.note(f"Y{ym[0]} M{ym[1]} W{ym[2]} {weeks[-1][1]} -> now Y{cs.state.year} M{cs.state.month} W{cs.state.week}")
+            if len(weeks) >= 2 and weeks[-1][0] == weeks[-2][0]:
+                raise BotFail(f"the week did not advance from Y{ym[0]} M{ym[1]} W{ym[2]}")
+        else:
+            raise BotFail("no new year after 140 steps")
+        yield from bot.snap("year_end")
+        st = cs.state
+        bot.result.update(weeks=len(weeks), ppvs_played=ppvs, year=st.year,
+                          titles=[t for t in ("world", "ic", "tag") if st.holds_title(t)],
+                          overness=getattr(st, "overness", None))
+    return scenario
+
+
+def federation_year():
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", 3, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("fed_hub")
+        fs = bot.L["fed_store"]
+        y0 = fs.state.year
+        yield from bot.snap("hub")
+        shows, ppvs = [], 0
+        for _ in range(120):
+            st = fs.state
+            if st.year > y0:
+                break
+            if bot.state != "fed_hub":
+                raise BotFail(f"unexpected screen '{bot.state}' in the federation loop")
+            yield from bot.click_action("fed_tab", 0)
+            ym = (st.year, st.month, st.week)
+            if not st.card:
+                yield from bot.click_action("fed_autobook")
+            if st.is_ppv and not st.card_complete():
+                slot = next(i for i, m in enumerate(st.card) if not m.played)
+                yield from bot.click_action("fed_watch", slot)
+                yield from watch_match(bot, 600, "federation PPV match", auto=True, shots=(ppvs == 0))
+                ppvs += 1
+                yield from bot.press(pg.K_RETURN, after=40)
+                yield from bot.until(lambda: bot.state not in ("match", "entrance"), 20, "the hub after the match")
+            if not fs.state.card_complete():
+                yield from bot.click_action("fed_sim_all")
+            if not fs.state.card_complete():
+                raise BotFail(f"card not complete after Sim All in Y{ym[0]} M{ym[1]} W{ym[2]}")
+            if ppvs == 1 and st.is_ppv:
+                yield from bot.snap("ppv_card")
+            yield from bot.click_action("fed_advance")
+            yield from bot.wait(20)
+            shows.append((ym, "ppv" if st.is_ppv else "tv", round(fs.state.show_avg_stars() if False else 0, 2)))
+            bot.note(f"Y{ym[0]} M{ym[1]} W{ym[2]} {'PPV' if st.is_ppv else 'TV'} -> now Y{fs.state.year} M{fs.state.month} W{fs.state.week}")
+            if (fs.state.year, fs.state.month, fs.state.week) == ym:
+                raise BotFail(f"Advance did not move on from Y{ym[0]} M{ym[1]} W{ym[2]}")
+        else:
+            raise BotFail("no new year after 120 shows")
+        yield from bot.snap("year_end")
+        bot.result.update(shows=len(shows), ppvs_watched=ppvs)
+    return scenario
+
+
+def two_player(mode_label: str):
+    """1P vs 2P or 2P co-op tag: the P2 wrestler is human-controlled and P2's keys act on him."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        target = "1P_2P" if mode_label == "versus" else "2P_COOP_TAG"
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        for _ in range(4):
+            if bot.L.get("ex_control_mode") == target:
+                break
+            yield from bot.press(pg.K_F8, after=6)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("select")
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("type")
+        if mode_label == "coop":
+            yield from bot.cursor_to("type_cursor", 1, pg.K_RIGHT)
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.at("tag_partners")
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.press(pg.K_RETURN)
+        else:
+            yield from bot.press(pg.K_RETURN)
+        yield from bot.at("ring")
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("entrance", "match", seconds=20)
+        if bot.state == "entrance":
+            yield from bot.press(pg.K_ESCAPE, after=20)
+            yield from bot.at("match")
+        yield from bot.wait(3 * FPS)
+        ctl = [getattr(w, "control", "") for w in bot.sim.wrestlers]
+        bot.result["controls"] = ctl
+        bot.note(f"controls {ctl}")
+        if "P2" not in ctl:
+            raise BotFail(f"no P2-controlled wrestler ({ctl})")
+        p2 = next(w for w in bot.sim.wrestlers if w.control == "P2")
+        p1 = next(w for w in bot.sim.wrestlers if w.control == "P1")
+        checks = {}
+        keys = ((pg.K_u, "punch U"), (pg.K_o, "kick O"), (pg.K_p, "grapple P"))
+        if mode_label == "coop":
+            # co-op tag: P2 is P1's partner, starting on the apron, so his strikes rightly do nothing yet
+            if getattr(p2, "team_id", None) != getattr(p1, "team_id", None):
+                raise BotFail("co-op: P2 is not on P1's team")
+            checks["P2 on P1's team"] = "yes"
+            keys = ((pg.K_p, "grapple P"),)
+        for key, name in keys:
+            if key == pg.K_p and mode_label == "versus":
+                # a lock-up needs the opponent in reach; the bot can't walk, so it stands P2 next to P1
+                import math as _m
+                p2.x, p2.y = p1.x + 100.0, p1.y
+                if hasattr(p2, "set_facing_angle"):
+                    p2.set_facing_angle(_m.pi)
+                yield from bot.wait(2)
+            before = (str(p2.state), int(getattr(p2, "attacks_thrown", 0) or 0))
+            yield [key]
+            got = None
+            for _ in range(40):
+                if bot.L.get("paused"):
+                    got = "PAUSED THE GAME"
+                    break
+                if str(p2.state) != before[0] and str(p2.state) not in ("walk", "idle"):
+                    got = str(p2.state)
+                    break
+                yield []
+            if got is None and mode_label == "coop" and not bot.L.get("paused"):
+                got = "no pause (P2 on the apron)"
+            checks[name] = got
+            bot.note(f"P2 {name}: {got}")
+            if bot.L.get("paused"):
+                yield from bot.snap("paused_by_p2")
+                yield from bot.press(pg.K_ESCAPE, after=20)
+            yield from bot.wait(60)
+        bot.result["p2_keys"] = checks
+        yield from bot.snap("match")
+        bad = [k for k, v in checks.items() if v is None or v == "PAUSED THE GAME"]
+        if bad:
+            raise BotFail(f"P2 keys did nothing or misfired: {', '.join(f'{k} -> {checks[k]}' for k in bad)}")
+    return scenario
+
+
+SCENARIOS: dict = {"discover": lambda: discover,
+                   "ladder": lambda: title_ladder(),
+                   "career_year": lambda: career_year(),
+                   "federation_year": lambda: federation_year(),
+                   "2p:versus": lambda: two_player("versus"),
+                   "2p:coop": lambda: two_player("coop")}
+for _r in ("nodq", "ko_only", "sub_only", "two_of_three", "iron_man", "finisher_start"):
+    SCENARIOS[f"rules:{_r}"] = (lambda r=_r: exhibition("singles", cap_s=600.0, rule=r))
+for _m in ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "tables", "hiac"):
+    SCENARIOS[f"exhibition:{_m}"] = (lambda m=_m: exhibition(m, cap_s=900.0 if m == "rumble" else 480.0))
+
+
+# ------------------------------------------------------------------------------------------------
+def run_one(name: str, out_dir: Path) -> dict:
+    """Run one scenario in this process (the game loop needs a fresh pygame each time)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    os.chdir(str(ROOT))
+    os.environ.setdefault("SDL_VIDEO_WINDOW_POS", "-4000,40")     # off screen, still rendered
+    if not os.environ.get("PLAYBOT_SOUND"):
+        os.environ["SDL_AUDIODRIVER"] = "dummy"                    # muted (set PLAYBOT_SOUND=1 to hear it);
+                                                                   # the player's volume settings are untouched
+    import exhibition3d as EX
+    import match_manager as MM
+    _fin = MM.MatchManager.finalize_victory
+
+    def finalize_victory(self, winner, loser, banner, *a, **k):     # keep how the match ended
+        self._bot_reason = k.get("reason", a[3] if len(a) > 3 else "")
+        self._bot_banner = banner
+        return _fin(self, winner, loser, banner, *a, **k)
+    MM.MatchManager.finalize_victory = finalize_victory
+    bot = Bot(SCENARIOS[name](), out_dir, name)
+    t0 = time.perf_counter()
+    try:
+        EX.run(0, bot=bot)
+    except SystemExit:
+        pass
+    except Exception:
+        bot.error = "game raised: " + traceback.format_exc(limit=8)
+    if bot.error is None and not bot.result.get("ok"):
+        bot.error = f"game loop ended early on screen '{bot.state}'"
+    bot.result.update(ok=bot.error is None, error=bot.error, log=bot.log, shots=bot.shots,
+                      wall_s=round(time.perf_counter() - t0, 1))
+    return bot.result
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("scenarios", nargs="*")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--out", default=str(ROOT / "screenshots" / "playbot"))
+    ap.add_argument("--json", default=None)
+    ap.add_argument("--one", default=None, help=argparse.SUPPRESS)      # child process: run this one
+    a = ap.parse_args()
+    if a.list:
+        print("\n".join(SCENARIOS))
+        return 0
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if a.one:
+        res = run_one(a.one, out)
+        print("PLAYBOT_RESULT " + json.dumps(res))
+        return 0 if res["ok"] else 1
+    names = list(SCENARIOS) if a.all else a.scenarios
+    results = []
+    for n in names:
+        if n not in SCENARIOS:
+            print(f"unknown scenario {n}; --list shows them")
+            return 2
+        p = subprocess.run([sys.executable, __file__, "--one", n, "--out", str(out)],
+                           capture_output=True, text=True, cwd=str(ROOT))
+        line = next((l for l in p.stdout.splitlines() if l.startswith("PLAYBOT_RESULT ")), None)
+        res = json.loads(line[len("PLAYBOT_RESULT "):]) if line else {
+            "scenario": n, "ok": False, "error": f"process exit {p.returncode}: {(p.stderr or p.stdout)[-1500:]}"}
+        results.append(res)
+        tag = "ok  " if res["ok"] else "FAIL"
+        extra = f"{res.get('winner')} in {res.get('game_minutes')} game min, left to {res.get('left_to')}" if res["ok"] \
+            else (res.get("error") or "")[-400:]
+        print(f"{tag} {n:24s} {extra}", flush=True)
+    if a.json:
+        Path(a.json).write_text(json.dumps(results, indent=1), encoding="utf-8")
+    bad = [r for r in results if not r["ok"]]
+    print(f"\n{len(results) - len(bad)}/{len(results)} scenarios passed")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
