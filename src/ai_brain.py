@@ -164,6 +164,20 @@ def _steer_toward(dx: float, dy: float, dead_x: float = 18.0, dead_y: float = 12
     return mx, my
 
 
+def _goes_for_breakup(ai, it) -> bool:
+    """One roll per CPU per pin for whether it gets there to break the pin up, less likely the more hurt
+    it is (85 % fresh, 35 % at 100 damage). It used to be every time, so a Triple Threat with all three
+    men at 100 damage ran 30 minutes on broken pins (match_harness seed 1003, WRC2.4). Submissions are
+    always broken up: they last long enough to get there."""
+    if getattr(it, "kind", "") != "pin":
+        return True
+    rolls = it.__dict__.setdefault("cpu_breakup_rolls", {})
+    if id(ai) not in rolls:
+        p = 0.85 - 0.5 * min(100.0, float(getattr(ai, "damage", 0.0))) / 100.0
+        rolls[id(ai)] = it.rng.random() < p
+    return rolls[id(ai)]
+
+
 def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | None:
     """Pick an on-screen valid enemy with commit hysteresis & crowding dispersion."""
     visible = [e for e in enemies if e.role == "active" and _in_visible_arena(e)]
@@ -171,6 +185,20 @@ def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | N
         return None
     same_zone = [e for e in visible if e.outside_ring == ai.outside_ring]
     pool = same_zone if same_zone else visible
+
+    # a pin this CPU won't get to in time (see _goes_for_breakup): leave both men alone
+    if rumble is None or not getattr(rumble, "active", False):
+        skip: set = set()
+        for e in pool:
+            it = match.interaction_for(e) if hasattr(match, "interaction_for") else None
+            if it is None or it.kind != "pin" or it.involves(ai) or it.done:
+                continue
+            if not _goes_for_breakup(ai, it):
+                skip.update((it.actor, it.victim))
+        if skip:
+            pool = [e for e in pool if e not in skip]
+            if not pool:
+                return None
 
     # Prefer free enemies over ones locked in throws unless all are busy
     free_pool = [
@@ -538,7 +566,7 @@ def decide_ai(
 
     # ---- 4. MULTI-MAN PIN/SUB BREAKUP SAVE ----
     pin_it = match.active_pin_or_sub()
-    if pin_it is not None and pin_it.actor is not None and pin_it.actor.team_id != ai.team_id and not pin_it.involves(ai):
+    if pin_it is not None and pin_it.actor is not None and pin_it.actor.team_id != ai.team_id and not pin_it.involves(ai)             and _goes_for_breakup(ai, pin_it):
         target = pin_it.actor
         ai.target = target
         if ai.outside_ring != target.outside_ring and ai.can_act() and ai.ai_attack_cooldown <= 0.0:
