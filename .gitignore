@@ -4,9 +4,16 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-build/
+# Build output is ignored, except the 3D runtime assets the game loads (WRC1.1, tracked with Git LFS)
+/build/*
+!/build/live/
+/build/live/cache/
+!/build/sprites/
+/build/sprites/*
+!/build/sprites/*_poses.json
 dist/
 *.spec
+!/EmpireProWrestling.spec
 
 # Auto-generated Sprite & Audio Disk Caches (rebuild automatically on launch)
 assets/cache_32bit/

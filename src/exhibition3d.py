@@ -43,6 +43,7 @@ except Exception:
     ROOT = Path(__file__).resolve().parents[1]
     is_frozen_bundle = lambda: False
     install_crash_handler = lambda: None
+from version import GAME_TITLE, __version__
 
 SIZE = (1280, 720)
 DT = 1.0 / 60.0
@@ -3324,7 +3325,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
         pygame.display.set_mode(SIZE, pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
-        pygame.display.set_caption("Empire Sports Pro Wrestling")
+        pygame.display.set_caption(f"{GAME_TITLE} {__version__}")
         ctx = moderngl.create_context()
         # Immediate dark studio clear so the window is live right away (never white/frozen during cold load)
         ctx.screen.use()

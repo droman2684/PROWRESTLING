@@ -1,0 +1,4 @@
+# 3D runtime assets (WRC1.1): stored with Git LFS
+build/live/*.npz filter=lfs diff=lfs merge=lfs -text
+build/live/*.png filter=lfs diff=lfs merge=lfs -text
+build/sprites/*_poses.json filter=lfs diff=lfs merge=lfs -text
