@@ -257,6 +257,20 @@ def grapple_move(btn: str, defender, attacker=None) -> tuple[str, str]:
     return GRAPPLE_TABLE.get(btn, GRAPPLE_TABLE["A"])[ph], PHASE_TIER[ph]
 
 
+def cpu_foul_would_dq(manager, w, move) -> bool:
+    """True when this foul (Eye Rake, Low Blow) would be a second warning in front of the referee:
+    a CPU heel then picks a clean move. Heels whose lock-up opener is an Eye Rake (Mountie, Honky Tonk,
+    DiBiase, Rick Rude) got themselves disqualified inside a minute (WRC3, tools/match_harness.py)."""
+    from moves import MOVE_DEFS
+    if not MOVE_DEFS.get(str(move), {}).get("is_foul", False):
+        return False
+    ref, rules = getattr(manager, "_proto_ref", None), getattr(manager, "rules", None)
+    if ref is None or not getattr(rules, "dq_enabled", True) or getattr(manager, "match_mode", "") not in ("SINGLES", "TAG TEAM"):
+        return False
+    warns = max(ref.dq_warnings.get(id(w), 0), ref.dq_warnings.get(getattr(w, "team", id(w)), 0))
+    return warns >= 1 and ref.is_watching(w.x, w.y)
+
+
 def lockup_hint(defender, attacker=None) -> list[tuple[str, str]]:
     """What each lock-up input does right now (for the HUD)."""
     out = []
@@ -1521,6 +1535,7 @@ def filter_action(sim, actor, btn: str):
     'pass' (original handler), 'punch', 'kick', 'pin', or None (ignored)."""
     if btn in PASS_BUTTONS:
         return "pass", btn
+    sim.match._proto_ref = getattr(sim, "ref", None)      # for pick_move's foul check (the manager has no ref)
     if actor.control == "CPU" and btn == "FIN":
         if cpu_wants_fin_button(sim, actor):
             return "fin_finisher", btn                # difficulty: the CPU has the finisher button too
@@ -1879,7 +1894,10 @@ def install() -> None:
             if btn in ("B", "X", "TB", "TX") or damage_phase(loser) >= 1:
                 return "GERMAN SUPLEX", ("weak" if damage_phase(loser) >= 1 else "medium")
             return "BACK DROP", "weak"
-        return grapple_move(btn, loser, winner)
+        mv, tier = grapple_move(btn, loser, winner)
+        if getattr(winner, "control", "") == "CPU" and cpu_foul_would_dq(manager, winner, mv):
+            mv = GRAPPLE_TABLE["A"][damage_phase(loser)]
+        return mv, tier
 
     orig_update_tie = sim_grapple.update_tie
 
@@ -2482,7 +2500,10 @@ def install() -> None:
             t_ai = getattr(w, "target", None)
             allow_ring = (
                 dec.btn == "RING"
-                and (bool(getattr(w, "outside_ring", False)) or (t_ai is not None and bool(getattr(t_ai, "outside_ring", False))))
+                and (bool(getattr(w, "outside_ring", False)) or (t_ai is not None and bool(getattr(t_ai, "outside_ring", False)))
+                     # a tag at his own corner (WRC3: dropping it left both legal men waiting in their
+                     # corners for a tag that never came, and a tag match ran 30 minutes; match_harness)
+                     or (getattr(ring_, "tag_team", False) and main.near_own_tag_corner(w)))
             )
             if not allow_ring:
                 # a taunt / ring exit the prototype drops during normal in-ring brawling: give

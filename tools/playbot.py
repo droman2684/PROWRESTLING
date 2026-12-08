@@ -736,6 +736,19 @@ def _count_presentation() -> dict:
             return r
         setattr(cls, meth, w)
 
+    seen["music"] = {}
+    try:
+        import audio3d as _A
+        _orig_music, _last = _A.music, [None]
+
+        def music(scene, *a, **k):              # counts each change of scene (title, menu, entrance, victory)
+            if scene and scene != _last[0]:
+                bump("music", str(scene))
+            _last[0] = scene
+            return _orig_music(scene, *a, **k)
+        _A.music = music
+    except Exception:
+        pass
     try:
         import sfx as _S
         wrap(_S.SoundBank, "play", "sounds", lambda a, k: str(a[0] if a else k.get("name")))
