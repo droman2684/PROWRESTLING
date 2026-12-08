@@ -4,12 +4,15 @@ Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-08
 
 The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
 
-## Now: WRC1 — Repo safety and one source of truth
+## Done: WRC1 — Repo safety and one source of truth
 
 - Done: the 3D rigs (`build/live`, without its rebuildable `cache/`), the 49 pose files and `EmpireProWrestling.spec` are tracked, with the rigs and poses in Git LFS.
 - Done: one version string in `src/version.py`, used by the window title, crash reports and the exe's file properties.
 - Done: a new README, this STATUS and CLAUDE.md; 44 older root docs are now in `docs/archive/root_2026-12/`.
-- Open: an off-machine backup (push to the GitHub remote, including LFS objects); removal of stale builds from `dist/`.
+- Done: stale 2D, HD-2D and WrestleFest builds removed from `dist/`; branch and LFS files pushed to the GitHub remote as the off-machine backup.
+- Gate: a fresh clone passed `src/exhibition3d.py --smoke-match` and rendered a live match.
+
+## Next: WRC2 — Green gates
 
 ## The game today (survey of 2026-12-08)
 
