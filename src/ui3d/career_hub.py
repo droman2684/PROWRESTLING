@@ -326,7 +326,10 @@ def _draw_tab_next_show(menu, surf, t: float, st: C3.CareerState, sub_cursor: in
     UI.tag(surf, cr.left + 18, cr.top + 22, "PAY-PER-VIEW MAIN EVENT" if card.is_ppv else "WEEKLY TELEVISION BOUT",
            (184, 132, 20) if card.is_ppv else UI.CRIMSON, 11, anchor="midleft")
     UI.tag(surf, cr.right - 18, cr.top + 22, FED.MODE_LABELS.get(card.mode, card.mode.upper()), (52, 94, 174), 11, anchor="midright")
-    UI.text(surf, cr.centerx, cr.top + 54, card.label[:42], 16, UI.GOLD, "ExtraBold", anchor="center")
+    lbl_px = 16                                  # whole label, smaller if it must (WRC3: was cut at 42)
+    while lbl_px > 12 and UI.text_w(card.label, lbl_px, "ExtraBold") > cr.w - 36:
+        lbl_px -= 1
+    UI.text(surf, cr.centerx, cr.top + 54, UI.fit(card.label, lbl_px, "ExtraBold", cr.w - 36), lbl_px, UI.GOLD, "ExtraBold", anchor="center")
 
     # Opponent Hero Preview
     opp_hero = menu._hero(card.opponent_id, 185)
@@ -598,7 +601,7 @@ def _draw_tab_hof(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_pos) 
     UI.text(surf, rr.left + 16, rr.top + 14, "CAREER LEGACY STATS", 14, UI.GOLD, "ExtraBold")
     stats = (
         f"RECORD: {st.wins}W - {st.losses}L   •   BEST STREAK: {st.best_streak}",
-        f"AVG RATING: {avg_s:.2f}★   •   BEST MATCH: {st.best_stars:.2f}★",
+        f"AVG RATING: {avg_s:.2f} / 5   •   BEST MATCH: {st.best_stars:.2f} / 5",
         f"TITLE DEFENSES: {st.title_defenses_total}   •   FINISHERS HIT: {st.finishers_hit_total}",
         f"CAREER LENGTH: YEAR {st.year}, MONTH {st.month} ({st.matches_played} BOUTS)",
     )
@@ -616,7 +619,7 @@ def _draw_tab_hof(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_pos) 
         pr = pg.Rect(rr.left + 14, py, rr.w - 28, 60)
         UI.panel(surf, pr, alpha=190, radius=7, edge=UI.GOLD)
         UI.text(surf, pr.left + 12, pr.top + 8, f"{pl.get('player_name', 'LEGEND')}  (OVR {pl.get('ovr', 90)})", 13, UI.GOLD, "ExtraBold", shadow=False)
-        UI.text(surf, pr.left + 12, pr.top + 32, f"REC {pl.get('record', '0-0')}  •  BEST {pl.get('best_stars', 0)}★  •  {pl.get('title_defenses', 0)} DEFENSES", 10, UI.WHITE, "SemiBold", shadow=False)
+        UI.text(surf, pr.left + 12, pr.top + 32, f"REC {pl.get('record', '0-0')}  •  BEST {pl.get('best_stars', 0)} STARS  •  {pl.get('title_defenses', 0)} DEFENSES", 10, UI.WHITE, "SemiBold", shadow=False)
         py += 68
 
 
@@ -668,7 +671,7 @@ def draw_career_recap(menu, surf, t: float, st: C3.CareerState, recap: C3.Career
     banner_txt = f"VICTORY AT {recap.show_name}!" if recap.won else f"DEFEAT AT {recap.show_name}"
     UI.text(surf, box.centerx, box.top + 32, banner_txt[:46], 24, UI.GOLD if recap.won else (255, 110, 110), "ExtraBold", anchor="center")
     UI.text(surf, box.centerx, box.top + 66,
-            f"VS {recap.opponent_name}  •  {recap.method}  •  MATCH RATING: {recap.stars:.2f} ★{'  (SIMMED)' if recap.simmed else ''}",
+            f"VS {recap.opponent_name}  •  {recap.method}  •  MATCH RATING: {recap.stars:.2f} / 5{'  (SIMMED)' if recap.simmed else ''}",
             14, UI.WHITE, "Bold", anchor="center", shadow=False)
 
     if recap.title_event:
@@ -683,7 +686,7 @@ def draw_career_recap(menu, surf, t: float, st: C3.CareerState, recap: C3.Career
         ("SKILL POINTS", f"+{recap.sp_earned} SP", (38, 148, 86)),
         ("PURSE EARNED", f"+${recap.cash_earned:,}", (184, 132, 20)),
         ("OVERNESS", f"{recap.overness_delta:+d} (NOW {st.overness})", (156, 46, 72)),
-        ("ALIGNMENT", f"{recap.align_delta:+d} ({st.alignment_label[:10]})", (52, 108, 186)),
+        ("ALIGNMENT", f"{recap.align_delta:+d} ({st.alignment_label})", (52, 108, 186)),
     )):
         rr = UI.panel(surf, pg.Rect(rx0 + i * (rw + 12), box.top + 132, rw, 74), alpha=205, radius=8, edge=col)
         UI.text(surf, rr.centerx, rr.top + 18, lbl, 10, UI.MUTED, "ExtraBold", anchor="center", shadow=False)

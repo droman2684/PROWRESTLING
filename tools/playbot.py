@@ -731,7 +731,26 @@ def header_shots():
     return scenario
 
 
-SCENARIOS: dict = {"header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+def career_match():
+    """One Career TV match from the hub to the recap and back."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from _enter(bot, "career_hub")
+        yield from bot.click_action("career_tab", 0)
+        yield from bot.click_action("career_play_match", after=20)
+        yield from watch_match(bot, 600, "career match", auto=True, shots=True)
+        yield from bot.press(pg.K_RETURN, after=30)
+        yield from bot.until(lambda: bot.state in ("career_recap", "career_angle"), 20, "the recap")
+        if bot.state == "career_angle":
+            yield from bot.until(lambda: bot.state != "career_angle", 40, "the angle to end")
+        yield from bot.snap(bot.state)
+        bot.note(f"after the match: {bot.state}")
+    return scenario
+
+
+SCENARIOS: dict = {"career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),

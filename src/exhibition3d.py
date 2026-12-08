@@ -3029,7 +3029,10 @@ class Menu:
                 "SemiBold", anchor="center")
         UI.hint_bar(surf, [("UP/DOWN", "Choose"), ("LEFT/RIGHT", "Change"), ("ENTER", "Select"), ("ESC", "Resume")])
 
-    def draw_after(self, surf, ladder_outcome=None, in_fed: bool = False):
+    def draw_after(self, surf, ladder_outcome=None, in_fed: bool = False, in_career: bool = False):
+        if in_career:                            # WRC3: it offered "Rematch / New match", which Career has not
+            self.UI.hint_bar(surf, [("ENTER / ESC", "Career Recap")])
+            return
         if in_fed:
             self.UI.hint_bar(surf, [("ENTER / ESC", "Return to Federation Hub")])
             return
@@ -5261,7 +5264,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 _CHUB.draw_career_recap(menu, overlay, now, career_store.state, career_recap, mouse_pos=mouse_pos)
             if toast_txt and now < toast_until and str(state).startswith("career"):
                 from render3d import studio_ui as _UIc
-                tr_c = pygame.Rect(SIZE[0] // 2 - 210, 68, 420, 32)
+                tr_c = pygame.Rect(SIZE[0] // 2 - 210, 12, 420, 32)   # in the header band, clear of the tabs (WRC3)
                 _UIc.panel(overlay, tr_c, alpha=232, radius=8, edge=_UIc.GOLD, top_rule=_UIc.GOLD)
                 _UIc.text(overlay, tr_c.centerx, tr_c.centery, toast_txt[:52], 14, _UIc.GOLD, "ExtraBold", anchor="center")
         elif state == "career_angle" and career_angle is not None:
@@ -5729,13 +5732,24 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if sim.match.is_victory:
                     if over_t is None:
                         over_t = now
+                        if getattr(sim.match, "sim_rating", None) is None:
+                            # the win can land after the tick's rating step: rate it now, so Career and the
+                            # Federation record the rating the result screen shows (WRC3: Career saved its
+                            # 3.2 default while the screen said 2.50)
+                            import sim_rating as _SR
+                            sim.match.sim_rating = _SR.rate(sim.match.sim_log, getattr(sim, "match_elapsed", 0.0))
                         if in_career_match and career_recap is None and career_store.state is not None:
                             winner = getattr(sim.match, "winner", None)
                             p1_w = sim.wrestlers[0] if sim.wrestlers else None
                             p1_won = bool(winner is p1_w or getattr(winner, "control", "") == "P1")
                             rating = getattr(sim.match, "sim_rating", None)
                             stars = float(getattr(rating, "stars", 3.2)) if rating is not None else 3.2
-                            method = str(getattr(sim.match, "banner_text", "") or "PINFALL")[:24]
+                            _bt = str(getattr(sim.match, "victory_banner", "") or getattr(sim.match, "banner_text", "") or "").upper()
+                            method = next((m for k, m in (("1 - 2 - 3", "PINFALL"), ("SUBMI", "SUBMISSION"), ("TAP", "SUBMISSION"),
+                                                          ("DISQUAL", "DISQUALIFICATION"), ("COUNT", "COUNT-OUT"),
+                                                          ("RUMBLE", "ROYAL RUMBLE"), ("LADDER", "LADDER"), ("CAGE", "CAGE ESCAPE"),
+                                                          ("TABLE", "TABLES"), ("KNOCKOUT", "KNOCKOUT"), ("10!", "KNOCKOUT"))
+                                           if k in _bt), "PINFALL")   # WRC3: was the banner cut at 24 characters
                             fin_hits = int(getattr(getattr(sim.match, "telemetry", None), "finishers_hit", 0))
                             p1_dmg = float(getattr(p1_w, "damage", 40.0)) if p1_w is not None else 40.0
                             p1_fills = int(getattr(p1_w, "proto_fin_fills", 1)) if p1_w is not None else 1
@@ -5786,7 +5800,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     post_out = fed_outcome if in_fed_match else (ladder_outcome if in_ladder_match else None)
                     hud3d.draw_result(overlay, sim, now, ladder_outcome=post_out)
                     if now - over_t > 1.5:
-                        menu.draw_after(overlay, ladder_outcome=post_out, in_fed=in_fed_match)
+                        menu.draw_after(overlay, ladder_outcome=post_out, in_fed=in_fed_match, in_career=in_career_match)
                 if paused:
                     import difficulty3d as _D3m
                     p1_cur = sim.wrestlers[0] if sim.wrestlers else None

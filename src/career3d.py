@@ -1438,7 +1438,7 @@ def record_career_match_result(
         _unlock("ovr_90_legend")
 
     # 7. Advance Calendar (Week 1->2->3->4 -> Next Month/Year) + Background World Sim + Next Dilemma!
-    headline = f"{st.player_name} {'DEFEATS' if won else 'FALLS TO'} {opp_nm} ({eff_stars:.1f}★) AT {card.show_name}!"
+    headline = f"{st.player_name} {'DEFEATS' if won else 'FALLS TO'} {opp_nm} ({eff_stars:.1f} STARS) AT {card.show_name}!"
     st.add_news(headline)
     _sim_background_world(st, rng)
 
