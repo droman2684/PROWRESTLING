@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import threading
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -27,6 +28,10 @@ def _http_post(url: str, payload: dict):
 
 
 def test_pc_browser_front_office():
+    # WRC2.3: the web desk's federation store lives in a temp folder, never the user's real save
+    import federation3d as FED
+    tmp = tempfile.TemporaryDirectory()
+    WA._FED_STORE = FED.FederationStore(path=Path(tmp.name) / "federation_3d_save.json")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), WA._Handler)
     port = srv.server_address[1]
     th = threading.Thread(target=srv.serve_forever, daemon=True)
