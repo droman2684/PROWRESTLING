@@ -386,7 +386,7 @@ def _draw_tab_next_show(menu, surf, t: float, st: C3.CareerState, sub_cursor: in
             menu.hits.add(ar, "career_weekly_action", act["id"], priority=5)
         cost_s = f"  (${act['cost']:,})" if act["cost"] > 0 else ""
         UI.text(surf, ar.left + 12, ar.top + 8, f"{act['label']}{cost_s}", 12, UI.GOLD if used_this else (UI.WHITE if not st.weekly_action_used else UI.MUTED), "ExtraBold", shadow=False)
-        UI.text(surf, ar.left + 12, ar.top + 30, act["desc"][:44], 10, UI.MUTED, "SemiBold", shadow=False)
+        UI.text(surf, ar.left + 12, ar.top + 30, UI.fit(act["desc"], 10, "SemiBold", ar.w - 24), 10, UI.MUTED, "SemiBold", shadow=False)
         ay += 61
 
 
@@ -432,7 +432,7 @@ def _draw_tab_gym(menu, surf, t: float, st: C3.CareerState, sub_cursor: int, y0:
         st_lbl = "EQUIPPED" if eq else ("EQUIP" if un else f"${p['cost']:,} • OV{p['ov_req']}")
         UI.text(surf, pr.left + 10, pr.top + 7, p["name"], 12, UI.GOLD if eq else UI.WHITE, "ExtraBold", shadow=False)
         UI.tag(surf, pr.right - 8, pr.top + 14, st_lbl, (36, 146, 76) if eq else ((52, 86, 146) if un else (74, 62, 52)), 9, anchor="midright")
-        UI.text(surf, pr.left + 10, pr.top + 30, p["desc"][:48], 10, UI.MUTED, "SemiBold", shadow=False)
+        UI.text(surf, pr.left + 10, pr.top + 30, UI.fit(p["desc"], 10, "SemiBold", pr.w - 20), 10, UI.MUTED, "SemiBold", shadow=False)
         py += 61
 
     # RIGHT: Ringside Managers + 36-Finisher Selector
@@ -450,7 +450,7 @@ def _draw_tab_gym(menu, surf, t: float, st: C3.CareerState, sub_cursor: int, y0:
         mlbl = "ACTIVE" if active else ("SELECT" if un else f"${m['cost']:,} • OV{m['ov_req']}")
         UI.text(surf, mr.left + 10, mr.top + 7, m["name"], 11, UI.GOLD if active else UI.WHITE, "ExtraBold", shadow=False)
         UI.tag(surf, mr.right - 8, mr.top + 14, mlbl, (36, 146, 76) if active else (62, 72, 98), 9, anchor="midright")
-        UI.text(surf, mr.left + 10, mr.top + 29, m["perk"][:44], 10, UI.MUTED, "SemiBold", shadow=False)
+        UI.text(surf, mr.left + 10, mr.top + 29, UI.fit(m["perk"], 10, "SemiBold", mr.w - 20), 10, UI.MUTED, "SemiBold", shadow=False)
         my += 60
 
     # Finisher Mastery Box at bottom-right
@@ -528,7 +528,7 @@ def _draw_tab_calendar(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_
         UI.text(surf, mr.left + 10, mr.top + 8, FED.MONTH_NAMES[i], 11, UI.GOLD if cur else UI.MUTED, "ExtraBold", shadow=False)
         if cur:
             UI.tag(surf, mr.right - 8, mr.top + 14, f"WK {st.week}/4", UI.CRIMSON, 9, anchor="midright")
-        UI.text(surf, mr.left + 10, mr.top + 36, ppv["name"][:18], 13, UI.WHITE, "ExtraBold")
+        UI.text(surf, mr.left + 10, mr.top + 36, UI.fit(ppv["name"], 13, "ExtraBold", mr.w - 20), 13, UI.WHITE, "ExtraBold")
         UI.text(surf, mr.left + 10, mr.top + 60, f"ARENA: {ppv['ring'].upper()}", 10, (158, 206, 255), "Bold", shadow=False)
         # 4 mini week dots (W1 W2 W3 PPV)
         for wk in range(1, 5):
@@ -559,7 +559,7 @@ def _draw_tab_calendar(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_
     UI.text(surf, rr.left + 16, rr.top + 176, "CAREER NEWS WIRE", 14, UI.GOLD, "ExtraBold")
     ny = rr.top + 206
     for item in st.news_wire[:12]:
-        UI.text(surf, rr.left + 16, ny, item[:52], 10, UI.WHITE, "SemiBold", shadow=False)
+        UI.text(surf, rr.left + 16, ny, UI.fit(item, 10, "SemiBold", rr.w - 32), 10, UI.WHITE, "SemiBold", shadow=False)
         ny += 27
 
 
@@ -578,7 +578,7 @@ def _draw_tab_hof(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_pos) 
         UI.panel(surf, mr, alpha=220 if done else 145, radius=7, edge=UI.GOLD if done else (52, 58, 76))
         UI.tag(surf, mr.right - 10, mr.top + 16, "DONE" if done else "LOCKED", (36, 146, 76) if done else (66, 70, 84), 9, anchor="midright")
         UI.text(surf, mr.left + 12, mr.top + 10, m["label"], 12, UI.GOLD if done else UI.WHITE, "ExtraBold", shadow=False)
-        UI.text(surf, mr.left + 12, mr.top + 36, m["desc"][:44], 10, UI.MUTED, "SemiBold", shadow=False)
+        UI.text(surf, mr.left + 12, mr.top + 36, UI.fit(m["desc"], 10, "SemiBold", mr.w - 24), 10, UI.MUTED, "SemiBold", shadow=False)
 
     ind_r = pg.Rect(lr.left + 16, lr.bottom - 56, lr.w - 32, 42)
     can_ind = st.can_induct_hof()

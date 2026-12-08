@@ -164,6 +164,22 @@ def text_w(s, px, weight="Bold") -> int:
     return font(px, weight).size(str(s))[0]
 
 
+def fit(s, px, weight, max_w) -> str:
+    """s as drawn at px/weight, cut to max_w pixels on a whole word with an ellipsis if it overflows."""
+    s = str(s)
+    if max_w <= 0 or text_w(s, px, weight) <= max_w:
+        return s
+    words = s.split(" ")
+    while len(words) > 1:
+        words.pop()
+        cut = " ".join(words).rstrip(" ,.;:-—•&(+") + "…"
+        if text_w(cut, px, weight) <= max_w:
+            return cut
+    while len(s) > 1 and text_w(s + "…", px, weight) > max_w:
+        s = s[:-1]
+    return s + "…"
+
+
 def panel(surf, rect, alpha=214, radius=10, edge=CARD_EDGE, fill=CARD_BG, top_rule=None, shadow=True):
     """A rounded translucent studio panel (drop shadow, sheen, edge, optional coloured top rule)."""
     r = pygame.Rect(rect)
