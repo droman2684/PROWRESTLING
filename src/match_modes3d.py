@@ -178,6 +178,7 @@ TABLE_HALF_Y_PX: float = 28.0        # ~20 in half-width in sim px
 TABLE_PICKUP_DIST_PX: float = 82.0
 TABLE_PLACE_OFFSET_PX: float = 68.0
 TABLE_RESPAWN_DELAY_S: float = 1.6
+TABLE_THROW_PAD_PX: float = 26.0     # a thrown man breaks the table if he lands this close to its edge
 
 
 @dataclass(frozen=True)
@@ -229,6 +230,17 @@ class TablesMatchController:
         self.last_break = None
         self._respawn_timer = 0.0
         self._seen_throw_ids.clear()
+        sim.match.tables_ctrl = self          # the CPU's Tables plan reads the props through the match
+
+    def nearest_to(self, actor, max_d: float = TABLE_PICKUP_DIST_PX) -> Optional[TableProp]:
+        """The nearest standing table within reach of actor, or None. The RING button routing calls this:
+        it was missing, so pressing RING in a Tables match without a table in hand raised AttributeError."""
+        best, best_d = None, float(max_d)
+        for tb in self.standing_tables():
+            d = math.hypot(tb.x - actor.x, tb.y - actor.y)
+            if d <= best_d:
+                best, best_d = tb, d
+        return best
 
     def standing_tables(self) -> List[TableProp]:
         return [t for t in self.tables if t.state == "standing"]
@@ -405,7 +417,8 @@ class TablesMatchController:
             if vic is None or atk is None or getattr(vic, "outside_ring", False):
                 continue
             for tb in list(self.standing_tables()):
-                if self._point_on_table(tb, vic.x, vic.y, pad=16.0):
+                # pad: vic.x/y is one point; the body landing across the table is ~18 in deep (WRC2.4)
+                if self._point_on_table(tb, vic.x, vic.y, pad=TABLE_THROW_PAD_PX):
                     self._seen_throw_ids.add(id(it))
                     self._trigger_break(sim, tb, vic, atk, "throw", sfx)
                     return

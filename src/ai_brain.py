@@ -190,7 +190,16 @@ def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | N
         # In Royal Rumble, slightly prioritize vulnerable fighters near the ropes!
         rope_bonus = -55.0 if (rumble is not None and rumble.active and e.damage >= 45.0) else 0.0
         sticky = -32.0 if e is ai.target else 0.0
-        return d + rope_bonus + sticky
+        # Multi-man pinfall matches: a beaten man lying free on the mat is the win, so go cover him.
+        # Without this a CPU broke up a pin and then kicked the pinner forever while the beaten man lay
+        # there, and the pinner re-covered at once: 430 broken pins in 6 minutes (match_harness, WRC2.4).
+        steal = 0.0
+        if (len(cands) >= 2 and (rumble is None or not rumble.active)
+                and getattr(getattr(match, "rules", None), "win_pin", True)
+                and str(getattr(e, "state", "")) == "down" and float(getattr(e, "damage", 0.0)) >= 60.0
+                and e.outside_ring == ai.outside_ring):
+            steal = -260.0
+        return d + rope_bonus + sticky + steal
 
     best = min(cands, key=_score)
     if best is not ai.target:

@@ -1079,6 +1079,93 @@ def _cage_wall_point(ring, x: float, y: float):
     return min(cs, key=lambda c: (c[0] - x) ** 2 + (c[1] - y) ** 2)
 
 
+CPU_TABLE_SET_DIST = 42.0        # px: the CPU sets the table this far from the downed man, beside him
+CPU_TABLE_AGAINST = 72.0         # px: a man this close to a table's centre is up against it
+CPU_TABLE_THROW_REACH = 102.0    # px: a grapple stands the victim this far in front of the thrower
+CPU_TABLE_FETCH_DMG = 55.0       # the CPU only plays for the table once the opponent is this hurt
+
+
+def _face_to(w, dx, dy):
+    import math as _m
+    if abs(dx) + abs(dy) > 1e-6 and hasattr(w, "set_facing_angle"):
+        w.set_facing_angle(_m.atan2(dy, dx))
+
+
+def cpu_tables(w, dec, match, ring, rng=None):
+    """The CPU in a Tables match (WRC2.4: it had no plan, so a match ended only when a throw happened to
+    land on the table, and one ran 30 minutes). With the opponent down and hurt it fetches the table
+    and sets it beside him; with him up against a table it comes at him from the far side and locks up,
+    so the throw puts him through it. Returns a decision, or None to carry on with the normal CPU."""
+    import math as _m
+    T = getattr(match, "tables_ctrl", None)
+    if T is None or match.is_victory or match.is_busy(w) or getattr(w, "outside_ring", False):
+        return None
+    if str(w.state) not in ("idle", "walk", "run", "block"):
+        return None
+    t = getattr(w, "target", None)
+    if t is None or getattr(t, "outside_ring", False) or getattr(t, "role", "active") != "active":
+        return None
+    now = float(getattr(w, "proto_clock", 0.0))
+    ready = now >= float(getattr(w, "proto_table_cd", 0.0))
+    t_down = str(t.state) in ("down", "getup", "floor_flat")
+    if float(getattr(t, "damage", 0.0)) < CPU_TABLE_FETCH_DMG and T.carried_by(w) is None:
+        return None
+
+    def inside(x, y, m=34.0):
+        lo, hi = ring.bounds_at_y(y)
+        return lo + m <= x <= hi - m and ring.min_y + m <= y <= ring.max_y - m
+
+    def act(btn, fx=None, fy=None):
+        if fx is not None:
+            _face_to(w, fx, fy)
+        dec.move_x, dec.move_y, dec.btn = 0.0, 0.0, (btn if ready else "")
+        if hasattr(dec, "blocking"):
+            dec.blocking = False
+        if btn and ready:
+            w.proto_table_cd = now + 0.6
+        return dec
+
+    def go(x, y):
+        dx, dy = x - w.x, y - w.y
+        d = _m.hypot(dx, dy) or 1.0
+        dec.btn, dec.move_x, dec.move_y = "", dx / d, dy / d
+        if hasattr(dec, "blocking"):
+            dec.blocking = False
+        return dec
+
+    from match_modes3d import TABLE_PLACE_OFFSET_PX, TABLE_PICKUP_DIST_PX
+    if T.carried_by(w) is not None:
+        # set it beside him on the ring-centre side (there's always room there), long side to him
+        from sim_style import CENTER_X, CENTER_Y
+        ux, uy = CENTER_X - t.x, CENTER_Y - t.y
+        u = ((1.0 if ux >= 0 else -1.0), 0.0) if abs(ux) >= abs(uy) else (0.0, (1.0 if uy >= 0 else -1.0))
+        cx = t.x + u[0] * (CPU_TABLE_SET_DIST + TABLE_PLACE_OFFSET_PX)
+        cy = t.y + u[1] * (CPU_TABLE_SET_DIST + TABLE_PLACE_OFFSET_PX)
+        if _m.hypot(cx - w.x, cy - w.y) <= 16.0:
+            return act("RING", -u[0], -u[1])
+        return go(cx, cy)
+
+    tables = T.standing_tables()
+    if not tables:
+        return None
+    tb = min(tables, key=lambda b: _m.hypot(b.x - t.x, b.y - t.y))
+    d_t = _m.hypot(t.x - tb.x, t.y - tb.y)
+    if 1.0 < d_t <= CPU_TABLE_AGAINST:
+        # he's up against it: come at him from the far side, so the table is behind him, and lock up
+        ux, uy = (t.x - tb.x) / d_t, (t.y - tb.y) / d_t
+        ax, ay = t.x + ux * CPU_TABLE_THROW_REACH, t.y + uy * CPU_TABLE_THROW_REACH
+        if not inside(ax, ay):
+            return None
+        if _m.hypot(ax - w.x, ay - w.y) <= 20.0:
+            return act("" if t_down else "X", t.x - w.x, t.y - w.y)
+        return go(ax, ay)
+    if t_down:
+        if _m.hypot(tb.x - w.x, tb.y - w.y) <= TABLE_PICKUP_DIST_PX - 8.0:
+            return act("RING")
+        return go(tb.x, tb.y)
+    return None
+
+
 def cpu_cage(w, dec, ring, rng=None):
     """The CPU in a cage match: climbs out when it has the opponent down and hurt, mashes its way
     over the top, now and then dives on him instead; pulls a climbing opponent back down (the
@@ -2370,6 +2457,12 @@ def install() -> None:
     def decide_ai(w, *args, **kwargs):
         cd0 = float(getattr(w, "ai_attack_cooldown", 0.0))
         dec = orig_decide(w, *args, **kwargs)
+        match_ = args[1] if len(args) > 1 else kwargs.get("match")
+        ring_ = args[2] if len(args) > 2 else kwargs.get("ring")
+        if match_ is not None and ring_ is not None and getattr(match_, "tables_ctrl", None) is not None:
+            td = cpu_tables(w, dec, match_, ring_, kwargs.get("rng"))
+            if td is not None:
+                return td
         if dec.btn == "TAUNT" and cpu_taunt_ok(w, kwargs.get("rng")):
             return dec                                # difficulty: the CPU plays to the crowd for meter
         if dec.btn in CPU_DROPPED_BUTTONS:
