@@ -1478,7 +1478,7 @@ class Menu:
                     foot_b = FED.TITLE_DEFS[m_item.title_id]["short"]
                     foot_c = UI.GOLD
                 if riv is not None:
-                    foot_b = "RIVALRY ACTION" if not foot_b else f"RIVALRY  •  {foot_b[:14]}"
+                    foot_b = "RIVALRY ACTION" if not foot_b else f"RIVALRY  •  {foot_b}"
                     foot_c = (248, 128, 136) if not m_item.title_id else UI.GOLD
                     if not top_t and riv.heat >= 70:
                         top_t = f"BLOOD FEUD {riv.heat}"
@@ -1761,7 +1761,7 @@ class Menu:
             tm_s = fed_state.find_team_for_member(sel_lid)
             team_line = f"{tm_s.name} ({tm_s.wins}-{tm_s.losses})" if tm_s else "NONE  (CLICK + CREATE TAG TEAM)"
             riv_s = next((r for r in fed_state.active_rivalries() if sel_lid in r.side_a or sel_lid in r.side_b), None)
-            riv_line = f"{riv_s.intensity_label()} ({riv_s.heat}) — {riv_s.label()[:26]}" if riv_s else "NO ACTIVE RIVALRY"
+            riv_line = f"{riv_s.intensity_label()} ({riv_s.heat}) — {riv_s.label()}" if riv_s else "NO ACTIVE RIVALRY"
             info_rows = [
                 ("CHAMPIONSHIPS", belt_line, UI.GOLD if belts_held else UI.MUTED),
                 ("TAG TEAM", team_line, UI.WHITE if tm_s else UI.MUTED),
@@ -1770,7 +1770,7 @@ class Menu:
             for ri, (kl, vl, vc) in enumerate(info_rows):
                 ry = stat_r.top + 10 + ri * 38
                 UI.text(surf, stat_r.left + 10, ry, kl, 9, UI.MUTED, "ExtraBold", shadow=False)
-                UI.text(surf, stat_r.left + 10, ry + 13, vl[:40], 12, vc, "Bold", shadow=False)
+                UI.text(surf, stat_r.left + 10, ry + 13, UI.fit(vl, 12, "Bold", stat_r.w - 20), 12, vc, "Bold", shadow=False)
 
             # Booker Direct Actions
             UI.text(surf, insp.left + 16, stat_r.bottom + 12, "BOOKER CONTROLS", 11, UI.GOLD, "ExtraBold", shadow=False)
@@ -2207,9 +2207,7 @@ class Menu:
         UI.text(surf, rn_x, dock_y + 34, "UNREAD NEWS", 20, UI.INK, "SemiBold", shadow=False)
         UI.text(surf, gx0 + grid_w - 8, dock_y + 24, str(news_n), 36, UI.WHITE, "ExtraBold", anchor="topright")
         if fed_state.news_feed:
-            hl = str(fed_state.news_feed[0])
-            while len(hl) > 10 and UI.text_w(hl, 11, "SemiBold") > rn_w:
-                hl = hl[:-2]
+            hl = UI.fit(str(fed_state.news_feed[0]), 11, "SemiBold", rn_w)   # whole words, with … (WRC3)
             UI.text(surf, rn_x, dock_y + 70, hl, 11, UI.MUTED, "SemiBold", shadow=False)
         else:
             UI.text(surf, rn_x, dock_y + 70, f"NEXT PPV: {ppv_info['name']}  •  {ppv_ring_id.upper()} RING",
@@ -2236,13 +2234,13 @@ class Menu:
 
             ppv_y2 = dock_y + 130
             if pre_list:
-                UI.text(surf, rn_x, ppv_y2 + 6, f"PRE-BOOKED ({len(pre_list)}/4): {self._name(pre_list[0].p1)[0]} VS {self._name(pre_list[0].p2)[0]}"[:44],
+                UI.text(surf, rn_x, ppv_y2 + 6, UI.fit(f"PRE-BOOKED ({len(pre_list)}/4): {self._name(pre_list[0].p1)[0]} VS {self._name(pre_list[0].p2)[0]}", 10, "ExtraBold", rn_w),
                         10, UI.GOLD, "ExtraBold", shadow=False)
                 b4 = pg.Rect(gx0 + grid_w - 72, ppv_y2, 72, 22)
                 draw_pill_button(surf, pg, UI, b4, "CLEAR", hovered=b4.collidepoint(mouse_pos), accent=(116, 42, 48), text_size=9, radius=4)
                 self.hits.add(b4, "fed_prebook_clear", sel_m, priority=3, tooltip="Clear pre-booked matches for this month")
             else:
-                UI.text(surf, rn_x, ppv_y2 + 6, f"{ppv_info['name']}: {ppv_info['tagline'][:44]}", 10, UI.MUTED, "SemiBold", shadow=False)
+                UI.text(surf, rn_x, ppv_y2 + 6, UI.fit(f"{ppv_info['name']}: {ppv_info['tagline']}", 10, "SemiBold", rn_w), 10, UI.MUTED, "SemiBold", shadow=False)
         else:
             latest = next((s for s in reversed(shows_sel_m) if s.get("show_kind") == "ppv"), shows_sel_m[-1] if shows_sel_m else None)
             if latest:

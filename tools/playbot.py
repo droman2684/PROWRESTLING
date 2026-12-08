@@ -750,7 +750,20 @@ def career_match():
     return scenario
 
 
-SCENARIOS: dict = {"career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+def fed_shots():
+    def scenario(bot: Bot):
+        need_scratch()
+        yield from bot.wait(30)
+        for tab in range(6):
+            yield from _enter(bot, f"fed_tab{tab}")
+            bot.L["menu"].mouse_pos = (-1, -1)
+            yield from bot.wait(10)
+            yield from bot.snap(f"fed_tab{tab}")
+            yield from _home(bot)
+    return scenario
+
+
+SCENARIOS: dict = {"fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),
