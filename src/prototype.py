@@ -1618,7 +1618,11 @@ def filter_action(sim, actor, btn: str):
         if not opp_running:
             return "spear", btn
     if downed is not None:
-        if btn == "X" and (not getattr(getattr(sim, "rules", None), "win_pin", True) or getattr(sim, "match_mode", "") == "ROYAL RUMBLE"):
+        rules_ = getattr(sim, "rules", None)
+        if btn == "X" and not getattr(rules_, "win_pin", True) and getattr(rules_, "win_sub", False) \
+                and getattr(sim, "match_mode", "") != "ROYAL RUMBLE" and str(downed.state) == "down":
+            return "pin", btn                         # Submission Only: the cover is a hold (handle_action)
+        if btn == "X" and (not getattr(rules_, "win_pin", True) or getattr(sim, "match_mode", "") == "ROYAL RUMBLE"):
             return "stomp", "A"                       # LMS / Tables / Royal Rumble: X over downed foe stomps instead of pin
         if GROUND_2D and actor.control != "CPU":
             return {"A": "pullup", "B": "drop_b", "X": "pin"}[btn], btn
@@ -2118,6 +2122,14 @@ def install() -> None:
                         float(tgt.damage) < 55.0
                         and self.match.rng.random() < CPU_GROUND_HOLD_CHANCE)
                     if want and ground_hold(self, actor, tgt, sfx):
+                        return
+                # Submission Only (pins can't win, submissions can): the cover becomes a hold, so any
+                # wrestler can win it. It used to need a submission finisher, so Hogan v Undertaker in
+                # Submission Only never ended (WRC3 playbot). Holds only make a man tap from 75 damage.
+                if not getattr(self.match.rules, "win_pin", True) and getattr(self.match.rules, "win_sub", True) \
+                        and not actor.outside_ring and str(tgt.state) == "down" \
+                        and self.match.match_mode not in ("LADDER", "ROYAL RUMBLE"):
+                    if ground_hold(self, actor, tgt, sfx):
                         return
                 self.match.try_pin(actor, tgt, sfx)
     main.MatchSimulation.handle_action = handle_action

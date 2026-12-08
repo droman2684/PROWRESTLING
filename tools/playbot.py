@@ -176,6 +176,10 @@ def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: b
         yield from bot.at("match", seconds=15)
     if auto:
         autopilot(bot)
+    r = bot.L.get("r")
+    if r is not None and "renderer" not in bot.result:
+        bot.result["renderer"] = {"hdr_active": getattr(r, "hdr_active", None), "hdr_bloom": getattr(r, "hdr_bloom", None),
+                                  "gl": str((getattr(bot.L.get("ctx"), "info", None) or {}).get("GL_RENDERER", ""))}
     yield from bot.wait(4 * FPS)
     if shots:
         yield from bot.snap("match")
@@ -205,6 +209,12 @@ def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: b
     bot.result.update(winner=getattr(w, "name", None), game_minutes=round(float(getattr(bot.sim, "match_elapsed", 0.0)) / 60.0, 2),
                       real_seconds=round((bot.frame - t0) / FPS, 1), rating=getattr(getattr(m, "sim_rating", None), "stars", None))
     bot.result["reason"] = getattr(m, "_bot_reason", None)
+    tm = getattr(bot.sim, "telemetry", None)
+    if tm is not None:
+        t = {k: v for k, v in vars(tm).items() if isinstance(v, int) and not isinstance(v, bool) and v}
+        t["distinct_moves"] = len(getattr(tm, "distinct_moves", ()) or ())
+        t["best_moment"] = getattr(tm, "best_moment", "")
+        bot.result.setdefault("matches", []).append(t)
     bot.note(f"result: {bot.result['winner']} after {bot.result['game_minutes']} game min ({bot.result['reason']})")
     yield from bot.wait(3 * FPS)
     if shots:
@@ -526,7 +536,143 @@ def two_player(mode_label: str):
     return scenario
 
 
-SCENARIOS: dict = {"discover": lambda: discover,
+# Buttons the crawler leaves alone: they start matches (covered by the other scenarios), quit, delete
+# or replace saves, or call the Claude CLI.
+CRAWL_SKIP = ("quick_start", "pick_ring", "play", "watch", "start", "resume", "quit", "delete", "fed_new", "claude",
+              "fed_back", "career_back_title", "ex_back_main", "challenge_title", "mitb_cashin",
+              "ladder_hub_btn", "ladder_champ_btn", "induct_hof", "fed_switch_slot", "wiz_preset",
+              "focus_input", "career_to_slots", "career_new_caw", "career_new_legend", "career_slot_focus",
+              "ladder_pick", "fed_sim", "fed_advance", "fed_autobook")
+
+
+def _enter(bot: Bot, screen: str):
+    """From the title screen, go to one of the crawled screens."""
+    pg = _pg()
+    yield from bot.at("main", seconds=20)
+    if screen in ("select", "type", "ring"):
+        yield from bot.cursor_to("main_cursor", 0, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("select")
+        if screen in ("type", "ring"):
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.at("type")
+        if screen == "ring":
+            yield from bot.press(pg.K_RETURN)
+            yield from bot.at("ring")
+    elif screen == "ladder_select":
+        yield from bot.cursor_to("main_cursor", 2, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=15)
+        if bot.state != "ladder_select":
+            yield from bot.cursor_to("hub_cursor", 1, pg.K_RIGHT)
+            yield from bot.press(pg.K_RETURN, after=15)
+        yield from bot.at("ladder_select")
+    elif screen.startswith("career"):
+        yield from bot.cursor_to("main_cursor", 1, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=15)
+        yield from bot.at("career_slots")
+        if screen == "career_hub":
+            if "career_slot_resume=1" in bot.actions() or any(a.startswith("career_slot_resume") for a in bot.actions()):
+                yield from bot.click_action("career_slot_resume", None)
+            else:
+                yield from bot.click_action("career_new_legend", 1)
+                yield from bot.click_action("career_legend_pick", 0)
+                yield from bot.click_action("career_legend_confirm")
+            yield from bot.at("career_hub", "career_dilemma")
+            if bot.state == "career_dilemma":
+                yield from bot.click_action("career_dilemma_choice", 0)
+            yield from bot.at("career_hub")
+    elif screen.startswith("fed_tab"):
+        yield from bot.cursor_to("main_cursor", 3, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=15)
+        yield from bot.at("fed_hub")
+        yield from bot.click_action("fed_tab", int(screen[-1]))
+
+
+def _home(bot: Bot):
+    """Back to the title screen with Esc (counts as a dead end if Esc can't get there)."""
+    pg = _pg()
+    for _ in range(6):
+        if bot.state == "main":
+            return
+        if bot.state in ("entrance", "match"):
+            raise BotFail(f"a menu button started a match ({bot.state})")
+        yield from bot.press(pg.K_ESCAPE, after=15)
+    if bot.state != "main":
+        raise BotFail(f"Esc never got back to the title screen from '{bot.state}' (dead end)")
+
+
+def menu_crawl():
+    def scenario(bot: Bot):
+        need_scratch()
+        yield from bot.wait(30)
+        screens = ["select", "type", "ring", "ladder_select", "career_slots", "career_hub"] + [f"fed_tab{i}" for i in range(6)]
+        clicked, moved = 0, {}
+        for scr in screens:
+            yield from _enter(bot, scr)
+            here = bot.state
+            yield from bot.snap(scr)
+            acts = [a for a in bot.actions() if not any(k in a.split("=")[0] for k in CRAWL_SKIP)]
+            # one of each action (the first payload), so 36 wrestler cards don't take 36 clicks
+            firsts, seen_names = [], set()
+            for a in acts:
+                nm = a.split("=")[0]
+                if nm not in seen_names:
+                    seen_names.add(nm)
+                    firsts.append(a)
+            bot.note(f"{scr}: clicking {len(firsts)} of {len(acts)} buttons: {firsts}")
+            for a in firsts:
+                nm, _, pay = a.partition("=")
+                z = next((z for z in bot.zones() if z.action == nm and (not pay or str(z.payload) == pay)), None)
+                if z is None:
+                    continue
+                yield from bot.click_action(nm, z.payload, after=12, required=False)
+                clicked += 1
+                if bot.state != here:
+                    moved[f"{scr}:{a}"] = bot.state
+                    yield from _home(bot)
+                    yield from _enter(bot, scr)
+            yield from _home(bot)
+        bot.result.update(clicked=clicked, moved=moved)
+        bot.note(f"clicked {clicked} buttons; {len(moved)} changed screen: {moved}")
+    return scenario
+
+
+def career_promo():
+    """Career weekly promo: the angle scene plays and returns to the hub."""
+    def scenario(bot: Bot):
+        need_scratch()
+        pg = _pg()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", 1, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=15)
+        yield from bot.at("career_slots")
+        free = [a for a in bot.actions() if a.startswith("career_new_legend=")]
+        if not free:
+            raise BotFail("no empty career slot for a fresh career")
+        yield from bot.click_action("career_new_legend", int(free[0].split("=")[1]))
+        yield from bot.click_action("career_legend_pick", 0)
+        yield from bot.click_action("career_legend_confirm")
+        yield from bot.at("career_hub", "career_dilemma")
+        yield from bot.click_action("career_tab", 0)
+        acts = [a for a in bot.actions() if a.startswith("career_weekly_action")]
+        bot.note(f"weekly actions: {acts}")
+        if not acts:
+            raise BotFail("no weekly actions on the career hub")
+        for a in acts[:1]:                     # one action a week: the first promo
+            nm, _, pay = a.partition("=")
+            yield from bot.click_action(nm, pay, after=20)
+            bot.note(f"{a} -> {bot.state}")
+            if bot.state == "career_angle":
+                yield from bot.wait(70)
+                yield from bot.snap(f"angle_{pay}")
+                yield from bot.until(lambda: bot.state != "career_angle", 40, "the angle to end")
+                bot.note(f"angle ended -> {bot.state}")
+    return scenario
+
+
+SCENARIOS: dict = {"discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),
                    "federation_year": lambda: federation_year(),
@@ -539,6 +685,48 @@ for _m in ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "
 
 
 # ------------------------------------------------------------------------------------------------
+def _count_presentation() -> dict:
+    """Count what the presentation layer did during the run: sounds asked for (muted, but still
+    called), instant replays, commentary lines and impact effects. Evidence for the truth table."""
+    seen: dict = {"sounds": {}, "replays": {}, "commentary": {}, "vfx": {}}
+
+    def bump(kind, key):
+        seen[kind][key] = seen[kind].get(key, 0) + 1
+
+    def wrap(cls, meth, kind, keyf, only_true=False):
+        orig = getattr(cls, meth)
+
+        def w(self, *a, **k):
+            r = orig(self, *a, **k)
+            if not only_true or r:
+                bump(kind, keyf(a, k))
+            return r
+        setattr(cls, meth, w)
+
+    try:
+        import sfx as _S
+        wrap(_S.SoundBank, "play", "sounds", lambda a, k: str(a[0] if a else k.get("name")))
+    except Exception:
+        pass
+    try:
+        from render3d import replay3d as _R
+        wrap(_R.InstantReplay3D, "trigger", "replays", lambda a, k: str(a[0] if a else k.get("label", "INSTANT REPLAY")), True)
+    except Exception:
+        pass
+    try:
+        import commentary as _C
+        wrap(_C.CommentaryEngine, "trigger", "commentary", lambda a, k: str(a[0] if a else k.get("event_key")))
+    except Exception:
+        pass
+    try:
+        from render3d import impact_vfx as _V
+        for m in [m for m in dir(_V.ImpactVFXManager) if m.startswith("spawn_")]:
+            wrap(_V.ImpactVFXManager, m, "vfx", (lambda mm: (lambda a, k: mm))(m))
+    except Exception:
+        pass
+    return seen
+
+
 def run_one(name: str, out_dir: Path) -> dict:
     """Run one scenario in this process (the game loop needs a fresh pygame each time)."""
     sys.path.insert(0, str(ROOT / "src"))
@@ -556,6 +744,7 @@ def run_one(name: str, out_dir: Path) -> dict:
         self._bot_banner = banner
         return _fin(self, winner, loser, banner, *a, **k)
     MM.MatchManager.finalize_victory = finalize_victory
+    seen = _count_presentation()
     bot = Bot(SCENARIOS[name](), out_dir, name)
     t0 = time.perf_counter()
     try:
@@ -566,6 +755,7 @@ def run_one(name: str, out_dir: Path) -> dict:
         bot.error = "game raised: " + traceback.format_exc(limit=8)
     if bot.error is None and not bot.result.get("ok"):
         bot.error = f"game loop ended early on screen '{bot.state}'"
+    bot.result["seen"] = {k: dict(sorted(v.items(), key=lambda kv: -kv[1])) for k, v in seen.items()}
     bot.result.update(ok=bot.error is None, error=bot.error, log=bot.log, shots=bot.shots,
                       wall_s=round(time.perf_counter() - t0, 1))
     return bot.result

@@ -87,9 +87,12 @@ class InstantReplay3D:
         if bt_t <= 0.0 or not bt or bt == self._last_banner:
             return False
         triggers = ("FINISHER", "SUPERPLEX", "THROUGH THE TABLE", "TABLE BREAK", "SHARPSHOOTER", "STUNNER", "LEG DROP", "CHOKESLAM", "TOMBSTONE", "PEDIGREE")
-        if any(tok in bt for tok in triggers):
+        # "SIGNATURE MOVE!! X — FINISHER READY!" announces a finisher to come: no replay for it (WRC3:
+        # the word FINISHER set one off, labelled with the banner cut mid-word at 34 characters)
+        if any(tok in bt for tok in triggers) and "READY" not in bt:
             self._last_banner = bt
-            return self.trigger(bt[:34])
+            label = bt if len(bt) <= 34 else (bt[:34].rsplit(" ", 1)[0].rstrip(" —-!") + "!")
+            return self.trigger(label)
         return False
 
     def trigger(self, label: str = "INSTANT REPLAY") -> bool:

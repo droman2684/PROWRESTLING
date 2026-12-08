@@ -126,6 +126,34 @@ class AngleDirector3D:
         if self.beat_t >= b.duration_s:
             self.advance_beat()
 
+    def build_live_items(self) -> list[dict]:
+        """The two wrestlers face to face in mid-ring, breathing in their stance, with the referee off
+        to the side. exhibition3d renders these every frame of an angle; the method was missing, so
+        every Career angle (weekly promos, pre/post-match angles, MITB cash-ins) crashed (WRC3)."""
+        from render3d import alive, poses as P
+        from render3d.live_rig import get_live_rig
+        F = float(RS.MAT_H)
+        b = self.current_beat
+        speaker = b.speaker_id if b is not None else self.actor_a_id
+        items: list[dict] = []
+        cast = ((self.actor_a_id, (-36.0, 0.0, F), 0.0), (self.actor_b_id, (36.0, 0.0, F), math.pi))
+        for i, (lid, foot, facing) in enumerate(cast):
+            try:
+                rig = get_live_rig(lid)
+            except Exception:
+                continue                     # no 3D model for this id (e.g. an unregistered created wrestler)
+            j = alive.apply(P.stance(0.0), "stance", self.total_t + i * 0.7, f"angle-{lid}-{i}", wear=0.0)
+            items.append({"legend": lid, "skin": rig.skin_mats(j, ground=True), "foot": foot, "facing": facing,
+                          "fist": (0.7, 0.7) if lid == speaker else (0.4, 0.4), "joints": j})
+        try:
+            ref = get_live_rig("referee")
+            rj = alive.apply(P.stance(0.0), "stance", self.total_t, "angle-referee", wear=0.0)
+            items.append({"legend": "referee", "skin": ref.skin_mats(rj, ground=True), "foot": (10.0, 70.0, F),
+                          "facing": -math.pi / 2, "fist": (0.0, 0.0), "joints": rj})
+        except Exception:
+            pass
+        return items
+
     def draw_overlay(self, surface: pygame.Surface) -> None:
         """Render cinematic letterbox + lower-third promo dialogue chyron."""
         b = self.current_beat
