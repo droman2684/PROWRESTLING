@@ -3536,6 +3536,28 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     pause_cursor = 0
     pause_movelist = False
     sim = sfx = director = entrance = None
+
+    def _crash_match_text() -> str:
+        """WRC2.5: what a crash report says about the match in progress."""
+        if sim is None:
+            return "none"
+        m = getattr(sim, "match", None)
+        who = ", ".join(f"{getattr(w, 'roster_id', '?')}[{getattr(w, 'control', '?')}] {getattr(w, 'state', '?')} "
+                        f"dmg {float(getattr(w, 'damage', 0.0)):.0f}" for w in getattr(sim, "wrestlers", [])[:8])
+        return (f"{getattr(sim, 'match_mode', '?')} tick {getattr(getattr(sim, 'clock', None), 'tick', '?')} "
+                f"elapsed {float(getattr(sim, 'match_elapsed', 0.0)):.1f}s mode {getattr(m, 'mode', '?')} | {who}")
+
+    try:
+        from app_paths import set_crash_context
+        set_crash_context("Screen", lambda: state)
+        set_crash_context("Match", _crash_match_text)
+        if ctx is not None:
+            _gpu = f"{ctx.info.get('GL_RENDERER', '?')} | {ctx.info.get('GL_VENDOR', '?')} | GL {ctx.info.get('GL_VERSION', '?')}"
+            set_crash_context("GPU", lambda: _gpu)
+        else:
+            set_crash_context("GPU", lambda: "none (2D path)")
+    except Exception:
+        pass
     t0 = time.perf_counter()
     acc = 0.0
     frame = 0

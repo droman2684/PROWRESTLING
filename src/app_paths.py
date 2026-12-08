@@ -65,6 +65,30 @@ def resolve_save_path(filename: str, base_dir: str | None = None) -> str:
     return os.path.join(get_user_data_dir(base_dir), filename)
 
 
+# WRC2.5: things a crash report should say (GPU, screen, match state), registered by the game.
+# Each provider returns a short string; a provider that fails is reported as such, never raised.
+_CRASH_CONTEXT: dict = {}
+
+
+def set_crash_context(key: str, provider) -> None:
+    """Register (or with None, remove) a callable whose text goes into crash reports under `key`."""
+    if provider is None:
+        _CRASH_CONTEXT.pop(key, None)
+    else:
+        _CRASH_CONTEXT[key] = provider
+
+
+def crash_context_text() -> str:
+    lines = []
+    for key, provider in list(_CRASH_CONTEXT.items()):
+        try:
+            val = provider() if callable(provider) else provider
+        except Exception as exc:              # a broken provider must not hide the real crash
+            val = f"<unavailable: {type(exc).__name__}: {exc}>"
+        lines.append(f"{key}: {val}")
+    return "".join(line + "\n" for line in lines)
+
+
 def write_crash_report(exc_type, exc_value, exc_tb, log_dir: str | None = None) -> str:
     """Persist a timestamped crash trace so standalone desktop users get an actionable log."""
     target_dir = get_user_data_dir(log_dir)
@@ -78,6 +102,7 @@ def write_crash_report(exc_type, exc_value, exc_tb, log_dir: str | None = None) 
         f"=== Empire Sports Pro Wrestling {__version__} Crash Report ({stamp}) ===\n"
         f"Python: {sys.version}\n"
         f"Frozen: {is_frozen_bundle()}\n"
+        + crash_context_text()
         + "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
         + "\n"
     )

@@ -1463,6 +1463,16 @@ def filter_action(sim, actor, btn: str):
                 and (getattr(actor, "proto_climb_now", False) or _downed_near(sim, actor) is None):
             actor.proto_climb_now = False
             return "ropes", btn                       # Y at the wall: climb the cage
+    lad = getattr(sim, "ladder", None)
+    if getattr(sim, "match_mode", "") == "LADDER" and lad is not None:
+        # The ladder's own buttons go to the engine (Y here used to run the ropes, so a carried ladder
+        # was never set up and nobody could climb; found by tools/match_harness.py, WRC2.4)
+        if str(actor.state) in ("ladder_climb", "ladder_top"):
+            return "pass", btn                        # on the ladder: climb, punch the rival, grab the belt
+        if lad.state == "carried" and lad.carrier is actor and btn in ("Y", "RING", "B"):
+            return "pass", btn                        # Y / RING: stand it up; B: drop it
+        if lad.state == "standing" and btn in ("Y", "X") and lad.near_base(actor.x, actor.y, radius=110.0):
+            return "pass", btn                        # at the base: Y climbs, X tips it over
     if getattr(sim, "match_mode", "") == "ROYAL RUMBLE":
         rm = getattr(sim, "rumble", None)
         if rm is not None and rm.active and rm.is_in_elim(actor):

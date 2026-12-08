@@ -20,6 +20,19 @@ LMS_COUNT_LIMIT: int = 10
 LMS_COUNT_RATE: float = 1.0          # 1 referee count per second while downed
 LMS_STANDING_STATES = frozenset({"idle", "walk", "run", "block", "punch", "kick", "taunt", "rope_run", "rope_rebound"})
 LMS_PAUSED_REF_STATES = frozenset({"down", "fall", "hit", "dizzy"})
+# A 3D knockdown lasts about 4 s even at full damage, so a 10-count could never be reached (found by
+# tools/match_harness.py, WRC2.4). In Last Man Standing a beaten man stays down longer: up to
+# LMS_DOWN_EXTRA_MAX more seconds, scaled by damage above LMS_DOWN_EXTRA_FROM, plus a finisher bonus.
+# Mashing (up to 35% of the knockdown) still saves anyone short of full damage.
+LMS_DOWN_EXTRA_FROM: float = 50.0
+LMS_DOWN_EXTRA_MAX: float = 12.0
+LMS_DOWN_FINISHER_BONUS: float = 3.0
+
+
+def lms_down_extra(damage: float, finisher_stunned: bool) -> float:
+    """Extra knockdown seconds a wrestler gets in Last Man Standing."""
+    frac = max(0.0, min(1.0, (float(damage) - LMS_DOWN_EXTRA_FROM) / (100.0 - LMS_DOWN_EXTRA_FROM)))
+    return LMS_DOWN_EXTRA_MAX * frac + (LMS_DOWN_FINISHER_BONUS if finisher_stunned else 0.0)
 
 
 class LastManStandingController:
@@ -30,6 +43,7 @@ class LastManStandingController:
         self.last_int: Dict[int, int] = {}      # id(wrestler) -> last integer count announced
         self.paused_by_ref: bool = False
         self.is_draw: bool = False
+        self.down_target: Dict[int, float] = {}  # id(wrestler) -> knockdown length for the current fall
 
     def configure_rules(self, sim) -> None:
         sim.rules.win_pin = False
@@ -41,6 +55,7 @@ class LastManStandingController:
         self.last_int.clear()
         self.paused_by_ref = False
         self.is_draw = False
+        self.down_target.clear()
 
     def count_for(self, w) -> int:
         return min(LMS_COUNT_LIMIT, int(math.floor(self.counts.get(id(w), 0.0))))
@@ -66,6 +81,13 @@ class LastManStandingController:
             wid = id(w)
             st = str(getattr(w, "state", "idle"))
             busy = sim.match.is_busy(w)
+            if st == "down":
+                if wid not in self.down_target:      # a new knockdown: a beaten man stays down longer
+                    self.down_target[wid] = float(getattr(w, "down_duration", 0.0)) + lms_down_extra(
+                        getattr(w, "damage", 0.0), float(getattr(w, "finisher_stun_timer", 0.0)) > 0.0)
+                w.down_duration = max(float(getattr(w, "down_duration", 0.0)), self.down_target[wid])
+            elif st != "getup":
+                self.down_target.pop(wid, None)
             if st == "down" and not busy:
                 # Keep downed wrestler on mat long enough for late-match drama to reach 10 when heavily beaten
                 prev = self.counts.get(wid, 0.0)
