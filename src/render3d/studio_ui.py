@@ -502,8 +502,9 @@ def controller_footer(surf, items):
     return bh
 
 
-def header(surf, title, subtitle="", accent=(RED, GOLD)):
-    """Full-width dark broadcast header band: crisp title, crimson/gold trim line, subtitle on right."""
+def header(surf, title, subtitle="", accent=(RED, GOLD), title_x=None):
+    """Full-width dark broadcast header band: crisp title, crimson/gold trim line, subtitle on right.
+    title_x: where the title starts, for screens with a back button in the band (in 1280-wide px)."""
     W = surf.get_width()
     u = scale(surf)
     hh = int(56 * u)
@@ -512,7 +513,8 @@ def header(surf, title, subtitle="", accent=(RED, GOLD)):
     pygame.draw.rect(surf, (46, 50, 62), (0, hh, W, 1))
     # Subtle left brand accent tab
     pygame.draw.rect(surf, accent[0], (0, 0, int(6 * u), hh))
-    text(surf, int(26 * u), hh // 2, str(title).upper(), int(28 * u), WHITE, "ExtraBold", anchor="midleft")
+    tx = int((26 if title_x is None else title_x) * u)
+    text(surf, tx, hh // 2, str(title).upper(), int(28 * u), WHITE, "ExtraBold", anchor="midleft")
     if subtitle:
         text(surf, W - int(26 * u), hh // 2, str(subtitle).upper(), int(15 * u), GOLD, "SemiBold", anchor="midright")
     return hh

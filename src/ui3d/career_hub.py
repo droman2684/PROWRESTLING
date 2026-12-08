@@ -34,7 +34,7 @@ def draw_career_slots(menu, surf, t: float, store: C3.CareerStore, cursor: int, 
     menu.hits.clear()
     menu.mouse_pos = mouse_pos
     UI.stage_backdrop(surf, "", brand_logo=None, accent=UI.CRIMSON, is_ppv=False)
-    UI.header(surf, "SUPERSTAR CAREER MODE", "ROAD TO THE HALL OF FAME  •  CHOOSE A SAVE SLOT")
+    UI.header(surf, "SUPERSTAR CAREER MODE", "ROAD TO THE HALL OF FAME  •  CHOOSE A SAVE SLOT", title_x=146)
 
     back_r = pg.Rect(24, 18, 108, 28)
     draw_pill_button(surf, pg, UI, back_r, "< MAIN MENU", hovered=back_r.collidepoint(mouse_pos), accent=(62, 68, 86), text_size=11)
@@ -106,7 +106,7 @@ def draw_career_new_caw(menu, surf, t: float, draft: dict, row_cursor: int, mous
     menu.hits.clear()
     menu.mouse_pos = mouse_pos
     UI.stage_backdrop(surf, "", brand_logo=None, accent=UI.BLUE, is_ppv=False)
-    UI.header(surf, f"CREATE ROOKIE SUPERSTAR  •  SLOT {draft['slot']}", "START AT 68 OVR  •  CLIMB TO 99 & THE HALL OF FAME")
+    UI.header(surf, f"CREATE ROOKIE SUPERSTAR  •  SLOT {draft['slot']}", "START AT 68 OVR  •  CLIMB TO 99 & THE HALL OF FAME", title_x=134)
 
     back_r = pg.Rect(24, 18, 96, 28)
     draw_pill_button(surf, pg, UI, back_r, "< SLOTS", hovered=back_r.collidepoint(mouse_pos), accent=(62, 68, 86), text_size=11)
@@ -172,7 +172,7 @@ def draw_career_new_legend(menu, surf, t: float, slot: int, legend_cursor: int, 
     menu.hits.clear()
     menu.mouse_pos = mouse_pos
     UI.stage_backdrop(surf, "", brand_logo=None, accent=UI.CRIMSON, is_ppv=False)
-    UI.header(surf, f"CHOOSE YOUR LEGEND  •  SLOT {slot}", "REWRITE HISTORY WITH ANY OF THE 36 LIVE 3D LEGENDS")
+    UI.header(surf, f"CHOOSE YOUR LEGEND  •  SLOT {slot}", "REWRITE HISTORY WITH ANY OF THE 36 LIVE 3D LEGENDS", title_x=134)
 
     back_r = pg.Rect(24, 18, 96, 28)
     draw_pill_button(surf, pg, UI, back_r, "< SLOTS", hovered=back_r.collidepoint(mouse_pos), accent=(62, 68, 86), text_size=11)
@@ -197,7 +197,11 @@ def draw_career_new_legend(menu, surf, t: float, slot: int, legend_cursor: int, 
         thumb = menu._card_scaled(ent["id"], (cw - 8, ch - 24))
         if thumb is not None:
             surf.blit(thumb, thumb.get_rect(midtop=(rr.centerx, rr.top + 3)))
-        UI.text(surf, rr.centerx, rr.bottom - 11, str(ent["name"]).upper()[:14], 10, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+        nm_up, npx = str(ent["name"]).upper(), 10           # whole name, smaller if it must (WRC3)
+        while npx > 7 and UI.text_w(nm_up, npx, "ExtraBold") > rr.w - 10:
+            npx -= 1
+        UI.text(surf, rr.centerx, rr.bottom - 11, UI.fit(nm_up, npx, "ExtraBold", rr.w - 8), npx,
+                UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center", shadow=False)
 
     # Right: Selected Legend Showcase & Start Button
     side_r = UI.panel(surf, pg.Rect(846, 86, 406, 560), alpha=215, radius=10, edge=UI.GOLD)

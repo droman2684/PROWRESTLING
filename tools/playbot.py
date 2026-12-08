@@ -704,7 +704,34 @@ def setup_toolbar():
     return scenario
 
 
-SCENARIOS: dict = {"setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+def header_shots():
+    """Screens with a back button in the header band (WRC3: the button covered the title)."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from _enter(bot, "ladder_select")
+        yield from bot.snap("ladder_select")
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("ladder_hub", "ladder_champ")
+        yield from bot.snap(bot.state)
+        yield from _home(bot)
+        yield from _enter(bot, "career_slots")
+        yield from bot.snap("career_slots")
+        for act in ("career_new_legend", "career_new_caw"):
+            z = next((z for z in bot.zones() if z.action == act), None)
+            if z is not None:
+                yield from bot.click_action(act, z.payload, after=20)
+                yield from bot.snap(f"{act}_{bot.state}")
+                yield from bot.press(pg.K_ESCAPE, after=20)
+                if bot.state != "career_slots":
+                    yield from _home(bot)
+                    yield from _enter(bot, "career_slots")
+        yield from _home(bot)
+    return scenario
+
+
+SCENARIOS: dict = {"header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),

@@ -685,7 +685,7 @@ class Menu:
         self.hits.clear()
         self.mouse_pos = mouse_pos
         UI.veil(surf, 162)
-        UI.header(surf, TL.CHAMPIONSHIP_NAME, TL.CHAMPIONSHIP_SUBTITLE)
+        UI.header(surf, TL.CHAMPIONSHIP_NAME, TL.CHAMPIONSHIP_SUBTITLE, title_x=134)
         bk_r = pg.Rect(28, 22, 92, 28)
         draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
         self.hits.add(bk_r, "ex_back_main", None, tooltip="Return to Main Menu")
@@ -820,10 +820,10 @@ class Menu:
         self.mouse_pos = mouse_pos
         UI.veil(surf, 152)
         if run.reign_ended:
-            UI.header(surf, "CHAMPIONSHIP REIGN COMPLETE", f"{self._name(run.player_id)[0]}  •  {run.defenses} TITLE DEFENSES")
+            UI.header(surf, "CHAMPIONSHIP REIGN COMPLETE", f"{self._name(run.player_id)[0]}  •  {run.defenses} TITLE DEFENSES", title_x=134)
         else:
             sub_tag = f"AND STILL CHAMPION ({run.defenses} DEF)" if run.defenses > 0 else "NEW WWF CHAMPION"
-            UI.header(surf, "WWF WORLD HEAVYWEIGHT CHAMPION", f"{sub_tag}  •  {self._name(run.player_id)[0]}")
+            UI.header(surf, "WWF WORLD HEAVYWEIGHT CHAMPION", f"{sub_tag}  •  {self._name(run.player_id)[0]}", title_x=134)
         bk_r = pg.Rect(28, 22, 92, 28)
         draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
         self.hits.add(bk_r, "ex_back_main", None, tooltip="Return to Main Menu")
