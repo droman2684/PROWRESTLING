@@ -683,7 +683,28 @@ def career_hub_shot():
     return scenario
 
 
-SCENARIOS: dict = {"discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+def setup_toolbar():
+    """WRC3: the setup toolbar's control-mode and Rumble-size buttons change what the match uses."""
+    def scenario(bot: Bot):
+        yield from bot.wait(30)
+        yield from _enter(bot, "type")
+        seen = []
+        for _ in range(4):
+            yield from bot.click_action("ex_cycle_ctrl", after=8)
+            seen.append(bot.L["ex_control_mode"])
+        yield from bot.click_action("ex_cycle_ctrl", after=8)     # back round to 1P_2P for the shot
+        yield from bot.click_action("ex_cycle_rumble", after=8)
+        size = bot.L["ex_rumble_size_idx"]
+        yield from bot.snap("toolbar")
+        bot.note(f"control modes cycled: {seen}; rumble size index now {size}")
+        if seen != ["1P_2P", "2P_COOP_TAG", "CPU_CPU", "1P_CPU"]:
+            raise BotFail(f"control mode button cycled {seen}")
+        if size != 2:
+            raise BotFail(f"Rumble size index {size}, expected 2 (30-man)")
+    return scenario
+
+
+SCENARIOS: dict = {"setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),

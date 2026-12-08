@@ -468,6 +468,17 @@ class Menu:
         draw_pill_button(surf, pg, UI, dif_r, f"AI: {D3.saved()}  v", hovered=dif_r.collidepoint(mouse_pos),
                          accent=(62, 68, 84), text_size=10, radius=4)
         self.hits.add(dif_r, "ex_cycle_diff", None, priority=5, tooltip="Click or press F5 to cycle AI Difficulty")
+        # WRC3: who controls whom (2P versus / co-op) and the Rumble size were only on F8 / F10
+        ctl_r = pg.Rect(dif_r.left - 186, y_bar, 178, h_bar)
+        draw_pill_button(surf, pg, UI, ctl_r, f"{getattr(self, 'control_label', '1P vs CPU')}  v",
+                         hovered=ctl_r.collidepoint(mouse_pos), accent=(62, 68, 84), text_size=10, radius=4)
+        self.hits.add(ctl_r, "ex_cycle_ctrl", None, priority=5,
+                      tooltip="Click or press F8: 1P vs CPU, 1P vs 2P, 2P co-op tag, CPU vs CPU")
+        if active_step == 2:
+            rs_r = pg.Rect(ctl_r.left - 134, y_bar, 126, h_bar)
+            draw_pill_button(surf, pg, UI, rs_r, f"RUMBLE: {getattr(self, 'rumble_size', 20)}-MAN  v",
+                             hovered=rs_r.collidepoint(mouse_pos), accent=(62, 68, 84), text_size=10, radius=4)
+            self.hits.add(rs_r, "ex_cycle_rumble", None, priority=5, tooltip="Click or press F10: Royal Rumble size")
 
     # ---- fighter select (exhibition) --------------------------------------------------------
     def draw_select(self, surf, t, cursor, p1_pick, step, mouse_pos=(-1, -1)):
@@ -921,6 +932,8 @@ class Menu:
         top_n = 5
         bot_n = max(1, len(MATCH_TYPES) - top_n)
         for i, (title, sub, ic, _mode) in enumerate(MATCH_TYPES):
+            if _mode == "rumble":                  # the size set on the toolbar / F10 (WRC3)
+                sub = sub.replace("20-Man", f"{getattr(self, 'rumble_size', 20)}-Man")
             sel = i == cursor
             row = 0 if i < top_n else 1
             col = i if row == 0 else (i - top_n)
@@ -4234,6 +4247,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         return None
 
     def handle_mouse_click(lx: int, ly: int, button: int):
+        nonlocal ex_control_mode, ex_rumble_size_idx
         nonlocal state, main_cursor, cursor, p1_pick, step, type_cursor, ring_cursor, match_mode, tag_cursor, tag_step, p1_partner_pick, cpu_partner_pick, fed_slot_cursor, fed_edit_cursor, fed_tab, fed_roster_sub, fed_sel_lid, fed_almanac_month, fed_settings_focus, fed_pick_field, fed_claude_prompt, fed_toast, fed_toast_until
         nonlocal career_slot_cursor, career_target_slot, career_tab, career_sub_cursor, career_legend_cursor, career_legend_diff_idx, career_caw_row, career_recap, career_angle, career_angle_next, toast_txt, toast_until
         hz = menu.hits.hit(lx, ly)
@@ -4263,6 +4277,14 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             return menu_press("ok")
         if act == "ex_back_main":
             state = "main"
+            return None
+        if act == "ex_cycle_ctrl":
+            ex_control_mode = _cycle_ctrl(ex_control_mode, 1)
+            menu.control_label = _CTRL_LABELS[ex_control_mode]
+            return None
+        if act == "ex_cycle_rumble":
+            ex_rumble_size_idx = (ex_rumble_size_idx + 1) % len(_RUMBLE_SIZES)
+            menu.rumble_size = _RUMBLE_SIZES[ex_rumble_size_idx]
             return None
         if act == "ex_cycle_diff":
             import difficulty3d as _D3
@@ -4968,10 +4990,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F8 and not in_live_scene \
                     and not str(state).startswith(("fed", "ladder")):
                 ex_control_mode = _cycle_ctrl(ex_control_mode, 1)
+                menu.control_label = _CTRL_LABELS[ex_control_mode]
                 toast_txt, toast_until = f"CONTROL MODE: {_CTRL_LABELS[ex_control_mode]}", now + 2.4
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F10 and not in_live_scene \
                     and state == "type":
                 ex_rumble_size_idx = (ex_rumble_size_idx + 1) % len(_RUMBLE_SIZES)
+                menu.rumble_size = _RUMBLE_SIZES[ex_rumble_size_idx]
                 toast_txt, toast_until = f"ROYAL RUMBLE SIZE: {_RUMBLE_SIZES[ex_rumble_size_idx]}-MAN", now + 2.4
             elif ev.type == pygame.MOUSEMOTION and (not in_live_scene or paused):
                 mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
