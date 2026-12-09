@@ -451,47 +451,9 @@ def _finisher(it, win_w, lose_w, sx, sfx, manager, callouts) -> None:
                        whip_dir=sx, callouts=callouts, allow_reverse=False)
 
 
-# =============================================================================================
-# HUD-free escapes (Phase 6): the cue is the referee's hand, not a needle bar.
-# =============================================================================================
-NEEDLE_ESCAPE = False          # True (CLASSIC feel): the 2D game's kick-out needle; the 3D HUD draws it
-KICKOUT_WINDOW_SCALE = 1.4     # escape-zone width (0.11 .. 0.5) -> seconds before each count slap
-SUB_ESCAPE_SCALE = 1.6         # escape-zone width -> chance a struggle press breaks the hold
-MISS_LOCKOUT = 0.48
-
-
-def kickout_window(it) -> float:
-    return max(0.12, (it.pin_zone_hi - it.pin_zone_lo) * KICKOUT_WINDOW_SCALE)
-
-
-def escape_attempt(it, sfx, manager, was_sub: bool, callouts) -> None:
-    """SIM pins: kick out by pressing just before the referee's hand comes down on the next count.
-    SIM submissions: each struggle press can break the hold, with odds from the escape width.
-    Misses cost a short lockout either way."""
-    from animator import FloatingCallout
-    from combat_rules import PIN_COUNT_1_TIME, PIN_COUNT_2_TIME, PIN_COUNT_3_TIME
-    if it.pin_lockout > 0.0 or it.victim is None or it.done:
-        return
-    if not was_sub:
-        t = it.timer
-        nxt = next((c for c in (PIN_COUNT_1_TIME, PIN_COUNT_2_TIME, PIN_COUNT_3_TIME) if c > t), None)
-        w = kickout_window(it)
-        if nxt is not None and nxt - w <= t:
-            perfect = (nxt - t) <= w * 0.30
-            it._kickout(sfx, manager, was_sub=False, callouts=callouts, perfect=perfect)
-            return
-    else:
-        chance = min(0.9, (it.pin_zone_hi - it.pin_zone_lo) * SUB_ESCAPE_SCALE)
-        if it.rng.random() < chance:
-            it.sub_hits += 1
-            sfx.play("parry", x=it.anchor_x)
-            if it.sub_hits >= it.sub_hits_needed:
-                it._kickout(sfx, manager, was_sub=True, callouts=callouts, perfect=False)
-            return
-        it.sub_misses += 1
-    it.pin_lockout = MISS_LOCKOUT
-    sfx.play("miss", x=it.anchor_x)
-
+# WRC5.1: one kick-out system in every feel, the needle (match_manager.attempt_timed_escape, drawn by
+# the 3D HUD). Phase 6's HUD-free escapes (press before the count) were retired with it.
+NEEDLE_ESCAPE = True
 
 
 FINISHER_SLOWMO = 0.45       # RC11: finishers slow down around the impact (presentation)

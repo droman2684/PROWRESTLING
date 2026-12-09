@@ -61,11 +61,13 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "TAUNT_BUTTON": True,
         "GROUND_2D": True,                         # pull-up, knee / fist drops, wear-down holds
     },
+    "match_manager": {
+        "CPU_KICKOUT_DMG_WEIGHT": 0.82,            # the 2D game's CPU kick-out odds
+    },
     "sim_grapple": {
         "THROW_TIME_SCALE": 0.80,                  # throws at the 2D game's speed (measured 0.9-1.1 s each)
         # win the lock-up and the move happens: the dice roll only rarely blocks or reverses it
         "FLOOR": {"weak": 0.97, "medium": 0.90, "strong": 0.86, "finisher": 0.92},
-        "NEEDLE_ESCAPE": True,                     # the 2D kick-out needle
     },
     "sim_ai": {
         "ACT1_SECONDS": 12.0,

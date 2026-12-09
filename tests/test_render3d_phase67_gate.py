@@ -105,31 +105,23 @@ def main_gate() -> int:
     check(abs(ratio - SIM3D_DOWN_MULT) < 1e-6 and ratio > 1.0,
           f"SIM3D knockdowns last longer ({ratio:.2f}x, room for the ground game)")
 
-    print("[2/8] HUD-free kick-outs")
+    print("[2/8] One kick-out system: the needle (WRC5.1)")
     sim, sfx, it = pin_setup(damage=10.0)
-    check(it is not None and it.grapple_mode == "SIM", "SIM3D pin uses the SIM escape rules")
-    w = SG.kickout_window(it)
-    for _ in range(400):
-        if it.done or it.timer >= PIN_COUNT_2_TIME - w * 0.5:
-            break
-        step(sim, sfx)
+    check(it is not None and SG.NEEDLE_ESCAPE, "SIM3D pins use the needle like every feel")
+    it.pin_lockout = 0.0
+    it.pin_cursor = 0.5 * (it.pin_zone_lo + it.pin_zone_hi)
     sim.push_edge("P2", "A", 0.0, 0.0, tick=sim.clock.tick + 1)
-    step(sim, sfx, 2)
-    check(it.done and it.pin_count < 3, f"press just before the 2 count kicks out (count {it.pin_count})")
+    step(sim, sfx, 1)
+    check(it.done and it.pin_count < 3, f"press in the green zone kicks out (count {it.pin_count})")
     sim, sfx, it = pin_setup(damage=10.0)
-    w = SG.kickout_window(it)
-    for _ in range(400):
-        if it.timer >= PIN_COUNT_1_TIME + 0.05:
-            break
-        step(sim, sfx)
-    gap = PIN_COUNT_2_TIME - it.timer
-    sim.push_edge("P2", "A", 0.0, 0.0, tick=sim.clock.tick + 1)
-    step(sim, sfx, 2)
-    check(gap > w and not it.done and it.pin_lockout > 0.0, "press in the dead time between counts misses")
+    it.pin_lockout = 0.0
+    it.pin_cursor = 0.0 if it.pin_zone_lo > 0.05 else 1.0
+    it.attempt_timed_escape(sfx, sim.match, was_sub=False)
+    check(not it.done and it.pin_lockout > 0.0, "press outside the zone misses and locks out")
     _s1, _f1, it_fresh = pin_setup(damage=5.0)
     _s2, _f2, it_beat = pin_setup(damage=92.0)
-    check(SG.kickout_window(it_fresh) > SG.kickout_window(it_beat) * 1.8,
-          f"window narrows with damage ({SG.kickout_window(it_fresh):.2f}s -> {SG.kickout_window(it_beat):.2f}s)")
+    wf, wb = it_fresh.pin_zone_hi - it_fresh.pin_zone_lo, it_beat.pin_zone_hi - it_beat.pin_zone_lo
+    check(wf > wb * 1.5, f"zone narrows with damage ({wf:.2f} -> {wb:.2f})")
 
     print("[3/8] Count numbers and optional HUD")
     import pygame

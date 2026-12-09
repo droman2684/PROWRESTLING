@@ -40,6 +40,11 @@ GATES = (
     "test_weapon_parity_gate.py",
     "test_classic_feel_gate.py",
     "test_competitive_action_gate.py",
+    "test_render3d_phase9_gate.py",          # WRC5.1: back from deferred
+    "test_wrc5_counters_gate.py",            # WRC5.2
+    "test_wrc5_archetype_moves_gate.py",     # WRC5.3
+    "test_wrc5_rules_gate.py",               # WRC5.5
+    "test_wrc5_balance_gate.py",             # WRC5.6
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",
@@ -96,7 +101,6 @@ SERIAL = ("test_3d_depth_phases12_gate.py",)
 # Gates that measure what a later RC fixes: run with --deferred, reported but not counted.
 DEFERRED = {
     "test_active_roster_gate.py": "WRC13: written for an older 10-legend active roster (austin, rock, andre)",
-    "test_render3d_phase9_gate.py": "WRC5: CPU matches average 2.9 game-min against a 5-15 target",
     "test_render3d_rc1_rc2_gate.py": "WRC6: worst residual body penetration 6.2 in",
     "test_difficulty_tools_gate.py": "WRC7: bot win rates per difficulty off target (EASY 62 %, LEGEND 43 %)",
 }

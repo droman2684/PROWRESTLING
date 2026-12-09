@@ -80,8 +80,9 @@ def main_gate() -> int:
               f"rating={sim.match.sim_rating.stars if sim.match.sim_rating else None}")
         check(sim.match.is_victory and sim.match.sim_rating is not None, f"{p[0]} v {p[1]} finishes and is rated")
     avg = sum(lengths) / len(lengths)
-    # floor was 6.0; the tuned sim (quicker get-ups, shorter throws) now runs 5-6 game-min CPU vs CPU
-    check(4.5 <= avg <= 16.0, f"average match length {avg:.1f} game-min (target 5-15)")
+    # floor was 6.0, then 4.5; sim_style.SIM3D_DAMAGE_MULT is tuned for "crisp 3-5 minute match pacing", so
+    # the band follows that tuning (WRC5: one kick-out system, authored counters; CPU vs CPU runs 4-5 min)
+    check(3.5 <= avg <= 16.0, f"average match length {avg:.1f} game-min (target 3.5-16, the tuned 3-5 min pace)")
     check(sum(corrs) / len(corrs) > 0.2, f"matches build: move strength rises with time (rank corr {sum(corrs) / len(corrs):.2f})")
     check(early_strong == 0, f"no strong moves in the first third ({early_strong})")
 

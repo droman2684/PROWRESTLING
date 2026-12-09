@@ -22,8 +22,6 @@ from typing import Dict, List, Optional, Tuple
 from ratings import (
     fighting_spirit_dur,
     momentum_charisma_mult,
-    pin_needle_speed_mult,
-    pin_sweet_spot_bonus,
     reversal_window_s,
     stamina_regen_mult,
     submission_crawl_mult,
@@ -94,13 +92,20 @@ class ReversalController:
         st.lockout_t = 0.25
         st.consecutive += 1
         self.total_reversals += 1
-        # Stun attacker & award momentum + stamina to defender
+        # WRC5.2: catch the strike and throw him with an authored counter (a stagger if that can't start)
+        countered = ""
         try:
-            attacker.start_state("dizzy")
-            attacker.vx = -math.cos(attacker.facing_angle) * 140.0
-            attacker.vy = -math.sin(attacker.facing_angle) * 140.0
+            import prototype as _P
+            countered = _P.start_strike_counter(sim, defender, attacker, sfx)
         except Exception:
-            pass
+            countered = ""
+        if not countered:
+            try:
+                attacker.start_state("dizzy")
+                attacker.vx = -math.cos(attacker.facing_angle) * 140.0
+                attacker.vy = -math.sin(attacker.facing_angle) * 140.0
+            except Exception:
+                pass
         if hasattr(defender, "add_momentum"):
             defender.add_momentum(REVERSAL_MOMENTUM_GAIN)
         defender.stamina = min(100.0, float(getattr(defender, "stamina", 100.0)) + REVERSAL_STAMINA_GAIN)
@@ -109,7 +114,8 @@ class ReversalController:
             sfx.play_crowd_pop(0.65)
         except Exception:
             pass
-        sim.match.flash_banner(f"COUNTER REVERSAL!! {defender.name}!", 0.95)
+        if not countered:
+            sim.match.flash_banner(f"COUNTER REVERSAL!! {defender.name}!", 0.95)
         return True
 
     def check_whip_rebound_clash(self, sim, dt: float, sfx) -> bool:
@@ -167,77 +173,32 @@ class ReversalController:
 # ---------------------------------------------------------------------------
 # Phase 2: Active Pin Kick-Out Tension Bar & Submission Rope-Crawl
 # ---------------------------------------------------------------------------
-PIN_NEEDLE_HZ: float = 1.35            # crisp readable oscillation speed
 SUB_ROPE_BREAK_PX: float = 20.0        # distance to ring rope that triggers authentic Rope Break
 
 
 class PinKickoutMeter:
-    """Oscillating tension needle + damage-scaled gold sweet spot during active pinfall covers."""
+    """WRC5.1: watches covers and counts 2.9 near-falls. The kick-out itself is the one needle in
+    match_manager (`attempt_timed_escape`, drawn by the 3D HUD); this no longer takes presses."""
 
     def __init__(self) -> None:
         self.active: bool = False
-        self.phase: float = 0.0
-        self.needle: float = 0.5
-        self.zone_lo: float = 0.34
-        self.zone_hi: float = 0.66
         self.victim_id: int = 0
         self.near_falls: int = 0
-        self._miss_penalty_t: float = 0.0
+        self._victim = None
 
-    def step(self, sim, dt: float) -> None:
+    def step(self, sim, dt: float):
+        """Returns the wrestler who just kicked out at 2.9, if one did this tick."""
         act = sim.match.active_pin_or_sub() if hasattr(sim.match, "active_pin_or_sub") else None
-        if act is None or getattr(act, "kind", "") != "pin" or getattr(act, "victim", None) is None:
+        if act is not None and getattr(act, "kind", "") == "pin" and getattr(act, "victim", None) is not None:
+            self.active, self._victim, self.victim_id = True, act.victim, id(act.victim)
+        else:
             self.active = False
-            self._miss_penalty_t = 0.0
-            return
-        vic = act.victim
-        if not self.active or self.victim_id != id(vic):
-            self.active = True
-            self.victim_id = id(vic)
-            self.phase = 0.0
-            self._miss_penalty_t = 0.0
-        if self._miss_penalty_t > 0.0:
-            self._miss_penalty_t = max(0.0, self._miss_penalty_t - dt)
-        dmg = max(0.0, min(100.0, float(getattr(vic, "damage", 0.0))))
-        # Sweet spot shrinks smoothly with damage and scales with TOU rating
-        half_w = max(0.06, min(0.24, 0.18 - 0.11 * (dmg / 100.0) + pin_sweet_spot_bonus(vic)))
-        self.zone_lo = 0.50 - half_w
-        self.zone_hi = 0.50 + half_w
-        # Speed accelerates slightly at high damage and steadies for high-TOU legends
-        hz = PIN_NEEDLE_HZ * (1.0 + 0.35 * (dmg / 100.0)) * pin_needle_speed_mult(vic)
-        self.phase += dt * hz * 2.0 * math.pi
-        self.needle = 0.5 - 0.5 * math.cos(self.phase)
-
-    def in_sweet_spot(self) -> bool:
-        return self.active and self._miss_penalty_t <= 0.0 and (self.zone_lo <= self.needle <= self.zone_hi)
-
-    def try_timed_kickout(self, sim, victim, sfx) -> bool:
-        """Called when victim presses A/X during a pin. Returns True if timed kick-out succeeded!"""
-        if not self.active or id(victim) != self.victim_id:
-            return False
-        if not self.in_sweet_spot():
-            self._miss_penalty_t = 0.22
-            return False
-        act = sim.match.active_pin_or_sub() if hasattr(sim.match, "active_pin_or_sub") else None
-        if act is None or getattr(act, "kind", "") != "pin":
-            return False
-        is_near_fall = int(getattr(act, "pin_count", 0)) >= 2
-        if is_near_fall:
-            self.near_falls += 1
-        try:
-            act._kickout(sfx, sim.match, was_sub=False, perfect=True)
-        except Exception:
-            return False
-        if is_near_fall:
-            if hasattr(victim, "add_momentum"):
-                victim.add_momentum(22.0)
-            sim.match.flash_banner(f"2.9!! {victim.name} KICKS OUT AT THE LAST SECOND!!", 1.35)
-            try:
-                sfx.play_crowd_pop(1.0)
-            except Exception:
-                pass
-        self.active = False
-        return True
+        tel = getattr(sim.match, "telemetry", None)
+        n = int(getattr(tel, "near_falls_29", 0) or 0)
+        if n > self.near_falls:
+            self.near_falls = n
+            return self._victim
+        return None
 
 
 class SubmissionCrawlController:
@@ -470,18 +431,14 @@ class MatchActionDirector:
             return
         self.reversals.step(dt)
         self.reversals.check_whip_rebound_clash(sim, dt, sfx)
-        self.pin_meter.step(sim, dt)
+        kicked = self.pin_meter.step(sim, dt)
+        if kicked is not None:
+            self.pacing.trigger_fighting_spirit(sim, kicked)
         self.sub_crawl.step(sim, dt, stick_p1, stick_p2, sfx)
         self.pacing.step(sim, dt, near_falls=self.pin_meter.near_falls)
 
     def on_defensive_press(self, sim, actor, btn: str, sfx) -> bool:
         """Handle active pin kick-out, cage wall pull-down, or timed reversal window on button press."""
-        # 1. Active Pin Kick-Out Tension Bar
-        if self.pin_meter.active and id(actor) == self.pin_meter.victim_id and btn in ("A", "X"):
-            if self.pin_meter.try_timed_kickout(sim, actor, sfx):
-                if self.pin_meter.near_falls >= 1:
-                    self.pacing.trigger_fighting_spirit(sim, actor)
-                return True
         # 2. Steel Cage Wall Pull-Down Slam
         if btn == "X" and try_cage_wall_pulldown(sim, actor, sfx):
             self.cage_pulldowns += 1

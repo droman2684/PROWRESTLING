@@ -2155,6 +2155,9 @@ def _ring_pose(who, rig, u, facing, foot, st):
                 ground=False,
             )
             j = P.tilt(body, 74.0 * min(1.0, 0.40 + k), lift=-3.5)
+        elif dv in _DIVE_POSES:
+            # WRC5.3: archetype top-rope moves, each with its own shape in the air
+            j = _DIVE_POSES[dv](P, vz)
         else:
             k = max(0.0, min(1.0, (265.0 - vz) / 330.0))
             body = P.pose(
@@ -2286,7 +2289,117 @@ def _ring_pose(who, rig, u, facing, foot, st):
     return None
 
 
+def _dk(vz: float, top: float = 280.0, span: float = 360.0) -> float:
+    """0 at take-off .. 1 at landing, from the dive's vertical speed."""
+    return max(0.0, min(1.0, (top - vz) / span))
+
+
+def _dive_big_splash(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=0, legs=((6, 8), (6, 8)), arms=((90, 95, 10), (90, 95, 10)), stance_w=9.0,
+                  head_pitch=-20.0, ground=False)
+    return P.tilt(body, 70.0 + 20.0 * k, lift=-3.5)
+
+
+def _dive_headbutt(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=0, legs=((-10, 40), (-10, 40)), arms=((-30, 20, 10), (-30, 20, 10)), stance_w=3.0,
+                  head_pitch=-40.0, ground=False)
+    return P.tilt(body, 60.0 + 35.0 * k, lift=-3.5)
+
+
+def _dive_shoulder(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=30, twist=35.0, legs=((20, 50), (-10, 30)), arms=((40, 20, 100), (70, 60, 90)), stance_w=2.0,
+                  head_pitch=10.0, ground=False)
+    return P.tilt(body, 55.0 + 20.0 * k, lift=-3.5)
+
+
+def _dive_missile(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=-10, legs=((95, 10 + 60 * (1.0 - k)), (95, 10 + 60 * (1.0 - k))), arms=((40, 70, 30), (40, 70, 30)),
+                  stance_w=1.0, head_pitch=20.0, ground=False)
+    return P.tilt(body, -70.0, lift=-3.5)
+
+
+def _dive_moonsault(P, vz):
+    k = _dk(vz, 300.0, 420.0)
+    body = P.pose(lean=-20, legs=((30, 70), (30, 70)), arms=((150, 40, 20), (150, 40, 20)), stance_w=3.0,
+                  head_pitch=-30.0, ground=False)
+    return P.tilt(body, -60.0 - 290.0 * k, lift=-3.5)   # a full back flip, landing chest first
+
+
+def _dive_knee(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=10, legs=((80, 120), (10, 20)), arms=((100, 60, 30), (120, 50, 40)), stance_w=2.0,
+                  head_pitch=10.0, ground=False)
+    return P.tilt(body, 15.0 * k, lift=-3.5)
+
+
+def _dive_axe(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=10 + 30 * k, legs=((40, 70), (30, 60)), arms=((170 - 80 * k, 15, 30), (170 - 80 * k, 15, 30)),
+                  stance_w=4.0, head_pitch=0.0, ground=False)
+    return P.tilt(body, 10.0 * k, lift=-3.5)
+
+
+def _dive_senton(P, vz):
+    k = _dk(vz)
+    body = P.pose(lean=60, legs=((90, 110), (90, 110)), arms=((60, 30, 90), (60, 30, 90)), stance_w=2.0,
+                  head_pitch=40.0, ground=False)
+    return P.tilt(body, -20.0 - 160.0 * k, lift=-3.5)   # curls forward and lands on his back
+
+
+_DIVE_POSES = {"big_splash": _dive_big_splash, "headbutt": _dive_headbutt, "shoulder": _dive_shoulder,
+               "missile": _dive_missile, "moonsault": _dive_moonsault, "knee": _dive_knee, "axe": _dive_axe,
+               "senton": _dive_senton}
+
+
 CORNER_TIMES = {"STINGER SPLASH": (48 / 60.0, 22 / 60.0), "CORNER 10-PUNCH": (86 / 60.0, None)}
+
+
+def _corner_style(move: str) -> tuple[str, str]:
+    """WRC5.3: (style, variant) of a corner move: charge / stand / mount (prototype.CORNER_STYLES)."""
+    try:
+        import prototype as _P
+        return _P.CORNER_STYLES.get(str(move), ("charge", "splash"))
+    except Exception:
+        return ("mount", "") if str(move) == "CORNER 10-PUNCH" else ("charge", "splash")
+
+
+def _corner_moves() -> set:
+    try:
+        import prototype as _P
+        return set(_P.CORNER_STYLES)
+    except Exception:
+        return {"STINGER SPLASH", "CORNER 10-PUNCH"}
+
+
+def _corner_times(move: str):
+    st = _corner_style(move)[0]
+    return CORNER_TIMES["STINGER SPLASH"] if st == "charge" else CORNER_TIMES["CORNER 10-PUNCH"]
+
+
+def _stand_corner_pose(P, variant: str, beat: float, side_r: bool):
+    """A standing corner attack at beat 0..1 of one strike (WRC5.3)."""
+    h = math.sin(math.pi * max(0.0, min(1.0, beat)))
+    R = side_r
+    def arms(strike, idle=(30, 20, 90)):
+        return (strike, idle) if not R else (idle, strike)
+    if variant == "shoulder":            # ram the shoulder into his gut, alternating sides
+        return P.pose(lean=30 + 22 * h, twist=(24 if R else -24) * h, legs=((30, 40), (-10, 20)),
+                      arms=((40, 30, 100), (40, 30, 100)), stance_w=6.0, head_pitch=20.0)
+    if variant == "uppercut":            # European uppercut: forearm swung up under the chin
+        return P.pose(lean=8 - 10 * h, twist=(18 if R else -18) * h, legs=((14, 22), (-6, 14)),
+                      arms=arms((30 + 120 * h, 10, 110 - 60 * h)), stance_w=3.0)
+    if variant == "chop":                # open-hand chop across the chest
+        return P.pose(lean=6, twist=(-30 if R else 30) * (1.0 - 2.0 * h), legs=((14, 22), (-6, 14)),
+                      arms=arms((80, 90 - 70 * h, 20)), stance_w=3.0)
+    if variant == "stomp":               # boots to the midsection
+        return P.pose(lean=-6, legs=((10, 20), (20 + 60 * h, 90 - 70 * h)) if R else ((20 + 60 * h, 90 - 70 * h), (10, 20)),
+                      arms=((30, 30, 40), (30, 30, 40)), stance_w=2.0)
+    # choke: a boot on his throat, holding the top rope
+    return P.pose(lean=-14 - 4 * h, legs=((-4, 10), (100, 20 + 10 * h)), arms=((120, 40, 30), (120, 40, 30)), stance_w=1.0)
 
 
 def _live_corner(it):
@@ -2298,7 +2411,8 @@ def _live_corner(it):
     from render3d import footwork as FW, poses as P
     from render3d.alive import UPPER, _pitch_about
     att, vic = it.winner, it.loser
-    dur, hit_t = CORNER_TIMES[str(it.move_name)]
+    dur, hit_t = _corner_times(str(it.move_name))
+    style, variant = _corner_style(str(it.move_name))
     tt = float(getattr(it, "timer", 0.0))
     u = max(0.0, min(1.0, tt / dur))
     vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
@@ -2312,7 +2426,28 @@ def _live_corner(it):
     vhead = FW.to_world(vj, (vf[0], vf[1], floor), out_dir)["head"]
     a_face = out_dir + math.pi
     base = arig.clip_joints("stance", 0.0, True)
-    if str(it.move_name) == "STINGER SPLASH":
+    if style == "stand":
+        # WRC5.3: standing in front of him, five strikes (the 10-punch beats), then step back
+        gap = 15.0 if variant != "choke" else 12.0
+        afoot = (vf[0] + ux * gap, vf[1] + uy * gap, floor)
+        n5 = 5.0 * max(0.0, min(1.0, (u - 0.15) / 0.6))
+        aj = _stand_corner_pose(P, variant, n5 % 1.0 if 0.15 <= u <= 0.75 else 0.0, int(n5) % 2 == 0)
+        a_over = {"joints": {k: list(v) for k, v in aj.items()}, "look": (0.0, -0.1)}
+    elif style == "charge" and variant != "splash":
+        hit_u = hit_t / dur
+        k = min(1.0, u / hit_u)
+        gap = (46.0 * (1.0 - k) ** 1.5 + 9.0) if u < hit_u else 9.0 + 14.0 * max(0.0, (u - hit_u - 0.25) / 0.5)
+        lift = 0.0
+        if variant == "avalanche":       # a big man's full-body squash, arms spread on the ropes
+            aj = P.pose(lean=12 + 14 * k, legs=((10, 20), (-4, 12)), arms=((90, 95, 10), (90, 95, 10)), stance_w=8.0)
+        elif variant == "clothesline":   # running, the arm out at head height
+            aj = P.pose(lean=14, twist=-20 * k, legs=((40, 50), (-20, 20)), arms=((40, 20, 60), (90, 80, 0)), stance_w=2.0)
+        else:                            # knee: a running knee into the chest
+            aj = P.pose(lean=-8, legs=((-10, 20), (85, 110)), arms=((60, 40, 60), (40, 40, 80)), stance_w=2.0)
+            lift = 10.0 * math.sin(math.pi * k)
+        afoot = (vf[0] + ux * gap, vf[1] + uy * gap, floor + lift)
+        a_over = {"joints": {kk: list(v) for kk, v in aj.items()}, "look": (0.0, -0.1)}
+    elif str(it.move_name) == "STINGER SPLASH" or style == "charge":
         hit_u = hit_t / dur
         if u < hit_u:
             gap = 46.0 * (1.0 - u / hit_u) ** 1.5 + 9.0
@@ -2855,7 +2990,7 @@ def rig_pair_sprites(it, cam: Camera):
     if not parts or not all(has_rig(p) for p in parts):
         return None
     out = []
-    if (it.kind == "grapple" and it.phase == "throw" and str(it.move_name) in ("STINGER SPLASH", "CORNER 10-PUNCH")
+    if (it.kind == "grapple" and it.phase == "throw" and str(it.move_name) in _corner_moves()
             and it.winner is not None and it.loser is not None
             and all(str(getattr(q, "roster_id", "")) in LIVE_LEGENDS for q in (it.winner, it.loser))):
         return _live_corner(it)

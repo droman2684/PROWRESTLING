@@ -3,7 +3,7 @@
 Augments the core wrestling simulation cleanly with:
   1. Sweet-Spot Lock-Up Timing Pulse (skill timing beats mindless mashing)
   2. Readable Counter / Reversal Windows (timed Guard reverses heavy strikes & throws)
-  3. Heartbeat "2.99" Pin Kickout Timing Bar (Green clean kickout / Gold 2.99 dramatic near-fall)
+  3. (retired in WRC5.1: pin kick-outs use the one needle in match_manager)
   4. Targeted Limb Damage (Head / Torso / Legs) with real gameplay & submission payoffs
   5. Once-Per-Match Archetype "Fighting Spirit" Comebacks (Hulk-Up / Juggernaut / Chain Mastery / Dirty Turnaround)
   6. Submission Rope-Break Crawl (crawl toward the nearest rope to force a Referee Rope Break!)
@@ -65,10 +65,6 @@ class TacticalCombatState:
 
         # Timing mini-games
         self.tie_phase: float = 0.0
-        self.pin_needle: float = 0.0
-        self.pin_dir: float = 1.0
-        self.pin_lockout: float = 0.0
-        self.pin_zone_half: float = 0.14
 
         # Readable counter window
         self.counter_timer: float = 0.0
@@ -151,42 +147,6 @@ class TacticalCombatState:
         if p1 is None:
             return False
 
-        # 1. Heartbeat 2.99 Pin Kickout Timing (authoritative fallback only when sim_grapple.NEEDLE_ESCAPE is off)
-        import sim_grapple as _sg
-        pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
-        pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
-        if not getattr(_sg, "NEEDLE_ESCAPE", True) and pin is not None and pin.kind == "pin" and pin_vic is p1:
-            if action in ("A", "B", "X", "Y", "FIN", "PUNCH", "KICK", "GRAPPLE", "RUN", "FINISHER") and self.pin_lockout <= 0.0:
-                dist = abs(self.pin_needle - 0.50)
-                if dist <= 0.038:
-                    # RAZOR-THIN GOLD 2.99 NEAR-FALL KICKOUT!!
-                    pin.done = True
-                    p1.state = "getup"
-                    p1.state_time = 0.0
-                    p1.add_momentum(24.0)
-                    sim.match.flash_banner("2.99!! WHAT A KICKOUT!!", 2.0)
-                    self._flash("2.99!! DRAMATIC KICKOUT!!", (255, 224, 68), 1.8)
-                    self._trigger_comeback(p1, sim, sfx)
-                    if sfx is not None and hasattr(sfx, "play"):
-                        try:
-                            sfx.play("crowd_pop_big")
-                        except Exception:
-                            pass
-                    return True
-                elif dist <= self.pin_zone_half:
-                    # Clean green-zone kickout!
-                    pin.done = True
-                    p1.state = "getup"
-                    p1.state_time = 0.0
-                    p1.add_momentum(10.0)
-                    sim.match.flash_banner("KICKOUT!", 1.2)
-                    self._flash("CLEAN KICKOUT!", (82, 232, 138), 1.2)
-                    return True
-                else:
-                    self.pin_lockout = 0.24
-                    self._flash("MISSED TIMING!", (236, 72, 82), 0.5)
-                    return False
-
         # 2. (Lock-up timing removed — pure mash contest!)
         # 3. Taunt in Danger triggers Archetype Fighting Spirit Comeback!
         if action == "TAUNT":
@@ -198,7 +158,6 @@ class TacticalCombatState:
         self._init_wrestlers(sim)
         self.callout_timer = max(0.0, self.callout_timer - dt)
         self.counter_cooldown = max(0.0, self.counter_cooldown - dt)
-        self.pin_lockout = max(0.0, self.pin_lockout - dt)
 
         p1 = next((w for w in getattr(sim, "wrestlers", ()) if getattr(w, "control", "") == "P1"), None)
 
@@ -241,23 +200,7 @@ class TacticalCombatState:
         if in_tie:
             self.tie_phase = (self.tie_phase + dt * 1.65) % 1.0
 
-        # 3. Heartbeat 2.99 Pin Kickout Needle (only active when sim_grapple.NEEDLE_ESCAPE is off)
-        import sim_grapple as _sg
         pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
-        pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
-        if not getattr(_sg, "NEEDLE_ESCAPE", True) and pin is not None and pin.kind == "pin" and p1 is not None and pin_vic is p1:
-            dmg = float(getattr(p1, "damage", 0.0))
-            body_w = self.get_limbs(p1)["body"]
-            self.pin_zone_half = max(0.065, 0.20 - (dmg / 100.0) * 0.095 - (body_w / 100.0) * 0.035)
-            speed = 1.45 + (dmg / 100.0) * 0.85
-            self.pin_needle += self.pin_dir * speed * dt
-            if self.pin_needle >= 1.0:
-                self.pin_needle, self.pin_dir = 1.0, -1.0
-            elif self.pin_needle <= 0.0:
-                self.pin_needle, self.pin_dir = 0.0, 1.0
-        else:
-            self.pin_needle, self.pin_dir = 0.0, 1.0
-
         # 4. Submission Leg-Wear Pressure Bonus + Rope-Break Crawl!
         if pin is not None and pin.kind == "submission":
             vic = getattr(pin, "victim", None)
@@ -321,9 +264,10 @@ class TacticalCombatState:
                 opp = self.counter_attacker
                 self.counter_timer = 0.0
                 self.counter_cooldown = 1.15
-                opp.state = "hit"
-                opp.state_time = 0.0
-                opp.damage = min(100.0, float(opp.damage) + 6.5)
+                if not _strike_counter(sim, p1, opp, sfx):
+                    opp.state = "hit"
+                    opp.state_time = 0.0
+                    opp.damage = min(100.0, float(opp.damage) + 6.5)
                 opp.__dict__.setdefault("proto_countered_at", []).append(float(getattr(sim, "match_elapsed", 0.0)))
                 p1.state = "idle"
                 p1.add_momentum(16.0)
@@ -376,10 +320,11 @@ class TacticalCombatState:
             if str(getattr(w, "state", "")) not in self.CPU_COUNTER_FROM or sim.match.is_busy(w) or sim.match.is_busy(p1):
                 continue                       # knocked down or tied up in the meantime: no counter
             self.cpu_counter_cd[wid] = self.CPU_COUNTER_COOLDOWN
-            p1.state = "hit"
-            p1.state_time = 0.0
-            p1.damage = min(100.0, float(p1.damage) + 6.5)
             w.state = "idle"
+            if not _strike_counter(sim, w, p1, sfx):
+                p1.state = "hit"
+                p1.state_time = 0.0
+                p1.damage = min(100.0, float(p1.damage) + 6.5)
             w.add_momentum(16.0)
             self._flash("COUNTERED!", (236, 92, 82), 1.1)
             if hasattr(sim.match, "flash_banner"):
@@ -391,6 +336,15 @@ class TacticalCombatState:
                     sfx.play("punch_3")
                 except Exception:
                     pass
+
+
+def _strike_counter(sim, defender, attacker, sfx) -> str:
+    """WRC5.2: an authored caught-strike throw (prototype.start_strike_counter), "" if it can't start."""
+    try:
+        import prototype as _P
+        return _P.start_strike_counter(sim, defender, attacker, sfx)
+    except Exception:
+        return ""
 
 
 def ensure_tactics(sim) -> TacticalCombatState:
@@ -443,34 +397,10 @@ def draw_tactical_hud(overlay: pygame.Surface, sim, now: float) -> None:
 
     # 3. Lock-Up Timing Bar removed (keep pure MASH tug-of-war in hud3d._lockup!)
 
-    # 4. Heartbeat "2.99" Pin Kickout Timing Bar (when P1 is pinned & needle escape isn't already showing!)
-    import sim_grapple as _SG_TAC
+    # 4. Pin kick-outs use the one needle the 3D HUD draws (WRC5.1); only the rope-crawl hint is drawn here
     pin = sim.match.active_pin_or_sub() if hasattr(sim, "match") else None
     p1 = next((w for w in getattr(sim, "wrestlers", ()) if getattr(w, "control", "") == "P1"), None)
-    pin_vic = getattr(pin, "victim", getattr(pin, "defender", None)) if pin is not None else None
-    if (
-        pin is not None
-        and pin.kind == "pin"
-        and p1 is not None
-        and pin_vic is p1
-        and not getattr(_SG_TAC, "NEEDLE_ESCAPE", False)
-    ):
-        bw, bh = int(380 * u), int(30 * u)
-        bx, by = W // 2 - bw // 2, H - int(118 * u)
-        UI.panel(overlay, (bx - 10, by - 26, bw + 20, bh + 38), alpha=232, radius=10, edge=UI.GOLD, top_rule=UI.RED)
-        UI.text(overlay, W // 2, by - 13, "PINFALL KICKOUT!  PRESS ATTACK ON GREEN / GOLD 2.99!",
-                int(11 * u), UI.WHITE, "ExtraBold", anchor="center", shadow=False)
-        pygame.draw.rect(overlay, (24, 28, 46), (bx, by, bw, bh), border_radius=6)
-        # Green kickout zone
-        gw = max(18, int(bw * st.pin_zone_half * 2.0))
-        pygame.draw.rect(overlay, (54, 196, 114), (bx + (bw - gw) // 2, by + 2, gw, bh - 4), border_radius=4)
-        # Razor-thin Gold 2.99 near-fall zone
-        zw = max(10, int(bw * 0.076))
-        pygame.draw.rect(overlay, (252, 212, 48), (bx + (bw - zw) // 2, by + 2, zw, bh - 4), border_radius=3)
-        # Moving heartbeat needle
-        nx = bx + int(st.pin_needle * bw)
-        pygame.draw.rect(overlay, (255, 255, 255), (nx - 4, by - 3, 8, bh + 6), border_radius=2)
-    elif pin is not None and pin.kind == "submission" and p1 is not None and getattr(pin, "victim", None) is p1:
+    if pin is not None and pin.kind == "submission" and p1 is not None and getattr(pin, "victim", None) is p1:
         UI.tag(overlay, W // 2, H - int(72 * u), "HOLD STICK TOWARD NEAREST ROPE TO CRAWL FOR ROPE BREAK!",
                (48, 126, 212), int(12 * u), anchor="center")
 

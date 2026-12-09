@@ -370,6 +370,13 @@ def draw_sweat_32(sw: SweatDrop, surf: pygame.Surface) -> None:
     surf.blit(tmp, (int(sw.x * 0.5) - r, int(sw.y * 0.5) - r))
 
 
+# WRC5.3: archetype top-rope moves (dive_variant -> launch vz, stamina cost); the 3D layer poses them
+DIVE_ARCS: dict[str, tuple[float, float]] = {
+    "big_splash": (240.0, 7.0), "headbutt": (250.0, 6.0), "shoulder": (250.0, 5.0), "missile": (270.0, 6.5),
+    "moonsault": (320.0, 8.0), "knee": (230.0, 5.0), "axe": (240.0, 4.5), "senton": (260.0, 6.0),
+}
+
+
 class Wrestler:
     """Traditional 32-Bit Sprite-Animated Wrestler supporting 2-to-6-Man Multi-Wrestler Matches."""
 
@@ -988,6 +995,11 @@ class Wrestler:
             self.z = max(96.0, self.z)
             self.vz = 255.0
             self.stamina = max(0.0, self.stamina - 5.8)
+        elif self.dive_variant in DIVE_ARCS:
+            # WRC5.3 archetype top-rope moves: launch speed and the stamina they cost
+            self.z = max(96.0, self.z)
+            self.vz, cost = DIVE_ARCS[self.dive_variant]
+            self.stamina = max(0.0, self.stamina - cost)
         else:
             self.z = max(96.0, self.z)
             self.vz = 265.0
@@ -4678,7 +4690,7 @@ class MatchSimulation:
 
         if btn in ("A", "B") and actor.state in ("rope_run", "rope_rebound"):
             for c in same_zone:
-                if c.state == "corner_stun" and self.match.try_corner_interaction(actor, c, sfx, kind="splash", callouts=self.callouts):
+                if c.state == "corner_stun" and self.match.try_corner_interaction(actor, c, sfx, kind="splash" if btn == "A" else "splash_b", callouts=self.callouts):
                     return
 
         if btn == "A":

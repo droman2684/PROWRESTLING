@@ -1130,23 +1130,6 @@ def _draw_action_hud(surface: pygame.Surface, sim, ws, t: float) -> None:
             elif str(getattr(p1_w, "state", "")) in ("idle", "walk", "run") and sim.ring.nearest_cage_wall(p1_w.x, p1_w.y) is not None:
                 UI.tag(surface, W // 2, H - int(94 * u), "[Y] CLIMB CAGE WALL", UI.BLUE, int(13 * u), anchor="center")
 
-    # 3. Active Pin Kick-Out Tension Bar (only when CLASSIC _escape_needle is not active, avoiding duplicate bars)
-    import sim_grapple as _SG_HUD
-    pm = ad.pin_meter
-    if pm.active and not getattr(_SG_HUD, "NEEDLE_ESCAPE", False):
-        bw, bh = int(340 * u), int(22 * u)
-        bx, by = (W - bw) // 2, H - int(124 * u)
-        panel = pygame.Rect(bx - int(12 * u), by - int(26 * u), bw + int(24 * u), bh + int(36 * u))
-        pygame.draw.rect(surface, (14, 18, 32), panel, border_radius=max(4, int(6 * u)))
-        pygame.draw.rect(surface, UI.GOLD, panel, 2, border_radius=max(4, int(6 * u)))
-        UI.text(surface, W // 2, by - int(22 * u), "TAP [A] IN GOLD ZONE TO KICK OUT!", int(13 * u), UI.GOLD, "SemiBold", anchor="midtop", shadow=False)
-        pygame.draw.rect(surface, (36, 44, 70), (bx, by, bw, bh), border_radius=max(2, int(4 * u)))
-        zx = bx + int(bw * pm.zone_lo)
-        zw = max(4, int(bw * (pm.zone_hi - pm.zone_lo)))
-        pygame.draw.rect(surface, UI.GOLD, (zx, by, zw, bh), border_radius=max(2, int(3 * u)))
-        nx = bx + int(bw * max(0.0, min(1.0, pm.needle)))
-        pygame.draw.rect(surface, (255, 255, 255), (nx - max(2, int(3 * u)), by - int(3 * u), max(4, int(6 * u)), bh + int(6 * u)))
-
     # 4. Active Submission Rope-Crawl prompt
     sc = ad.sub_crawl
     if sc.active:

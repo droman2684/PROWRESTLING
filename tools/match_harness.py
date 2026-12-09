@@ -96,7 +96,21 @@ def play(mode: str, seed: int, p1: str, p2: str, difficulty: str = "NORMAL") -> 
         "winner": getattr(winner, "roster_id", None) if winner is not None else None,
         "how": str(getattr(m, "_harness_reason", "") or ""),
         "wall_s": round(time.perf_counter() - t0, 2),
+        "stats": _stats(m),
     }
+
+
+STAT_KEYS = ("near_falls_29", "pin_kickouts", "pins_started", "grapple_reversals", "finishers_hit",
+             "rope_breaks", "strikes_landed", "distinct_moves")
+
+
+def _stats(m) -> dict:
+    """WRC5.6: the match's telemetry (near-falls, reversals, finishers ...) for the balance gate."""
+    tel = getattr(m, "telemetry", None)
+    if tel is None or not hasattr(tel, "summary"):
+        return {}
+    sm = tel.summary()
+    return {k: (len(v) if isinstance(v, (set, list)) else v) for k, v in sm.items() if k in STAT_KEYS}
 
 
 def run(modes, seeds: int) -> list[dict]:
@@ -137,7 +151,10 @@ def main() -> int:
         ok = sum(1 for r in rs if r.get("decided"))
         mins = [r["game_min"] for r in rs if r.get("decided")]
         avg = f"{sum(mins) / len(mins):.1f}" if mins else "-"
-        print(f"  {mode:9s} {ok}/{len(rs)}  avg {avg} game min")
+        st = [r.get("stats") or {} for r in rs if r.get("decided")]
+        per = "  ".join(f"{k.split('_')[0][:6]} {sum(x.get(k, 0) for x in st) / max(1, len(st)):.1f}"
+                        for k in ("near_falls_29", "grapple_reversals", "finishers_hit", "pin_kickouts"))
+        print(f"  {mode:9s} {ok}/{len(rs)}  avg {avg} game min   {per}")
     return 1 if bad else 0
 
 

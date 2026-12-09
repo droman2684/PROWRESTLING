@@ -66,7 +66,14 @@ MATCH_TYPES = (
     ("FALLS COUNT ANYWHERE", "Pin or submit anywhere  •  No DQ", "fca", "fca"),
     ("TABLES MATCH", "Put foe through a table  •  No DQ", "tables", "tables"),
     ("HELL IN A CELL", "Locked steel cell + roof  •  No DQ", "hiac", "hiac"),
+    # WRC5.4: the multi-man modes, on the type screen's second page
+    ("TRIPLE THREAT", "3 at once  •  first fall wins  •  No DQ", "triple", "triple"),
+    ("FATAL 4-WAY", "4 at once  •  first fall wins  •  No DQ", "fatal4", "fatal4"),
+    ("ELIMINATION CHAMBER", "6 men, pods open on a timer", "chamber", "chamber"),
+    ("SURVIVOR SERIES", "4-on-4 elimination tag", "survivor", "survivor"),
+    ("WARGAMES", "3-on-3 inside two rings of steel", "wargames", "wargames"),
 )
+TYPE_PAGE = 10          # cards per page: the 10 classic types, then the multi-man page
 MATCH_TYPE_LABELS = {m[3]: m[0] for m in MATCH_TYPES}
 DIFF_COLOR = {
     "EASY": (60, 214, 120),
@@ -915,10 +922,10 @@ class Menu:
             if hero is not None:
                 surf.blit(hero, hero.get_rect(**{anchor: (x, 684)}))
         a, b = self._name(p1_id)[0], self._name(cpu_id)[0]
-        UI.text(surf, 640, 94, f"{a}   VS   {b}", 30, UI.WHITE, "ExtraBold", anchor="center")
+        UI.text(surf, 640, 92, f"{a}   VS   {b}", 24, UI.WHITE, "ExtraBold", anchor="center")
 
         # Balanced 5-top + 5-bottom Studio UI grid for all 10 3D Exhibition match types
-        tw, th, gap_x, gap_y = 186, 196, 12, 14
+        tw, th, gap_x, gap_y = 186, 196, 12, 8
         badge_map = {
             "tag": ("2v2 TAG", (64, 140, 255), "2v2"),
             "rumble": ("20-MAN", (224, 168, 32), "RR"),
@@ -929,16 +936,30 @@ class Menu:
             "tables": ("3D PROP", (184, 118, 36), "TBL"),
             "hiac": ("CELL+ROOF", (176, 26, 36), "HIAC"),
         }
+        page = 0 if cursor < TYPE_PAGE else 1
+        types = MATCH_TYPES[:TYPE_PAGE] if page == 0 else MATCH_TYPES[TYPE_PAGE:]
+        base_i = 0 if page == 0 else TYPE_PAGE
+        badge_map.update({"triple": ("3-WAY", (156, 82, 232), "3"), "fatal4": ("4-WAY", (156, 82, 232), "4"),
+                          "chamber": ("6-MAN CAGE", (176, 26, 36), "EC"), "survivor": ("4 v 4", (64, 140, 255), "SS"),
+                          "wargames": ("3 v 3 CAGE", (212, 54, 48), "WG")})
+        # page tabs (WRC5.4): the multi-man modes live on a second page of the grid
+        for ti, (tlbl, tpage) in enumerate((("SINGLES, TAG & SPECIALTY", 0), ("MULTI-MAN", 1))):
+            trr = pg.Rect(0, 0, 210, 24)
+            trr.center = (640 - 112 + ti * 224, 122)
+            draw_pill_button(surf, pg, UI, trr, tlbl, hovered=trr.collidepoint(mouse_pos), active=page == tpage,
+                             accent=UI.CRIMSON if page == tpage else (54, 60, 76), text_size=10, radius=5)
+            self.hits.add(trr, "ex_type_page", tpage, priority=3, tooltip=f"Show {tlbl.lower()} matches")
         top_n = 5
-        bot_n = max(1, len(MATCH_TYPES) - top_n)
-        for i, (title, sub, ic, _mode) in enumerate(MATCH_TYPES):
+        bot_n = max(1, len(types) - top_n)
+        for i_local, (title, sub, ic, _mode) in enumerate(types):
+            i = base_i + i_local
             if _mode == "rumble":                  # the size set on the toolbar / F10 (WRC3)
                 sub = sub.replace("20-Man", f"{getattr(self, 'rumble_size', 20)}-Man")
             sel = i == cursor
-            row = 0 if i < top_n else 1
-            col = i if row == 0 else (i - top_n)
-            row_n = top_n if row == 0 else bot_n
-            y = 132 + row * (th + gap_y)
+            row = 0 if i_local < top_n else 1
+            col = i_local if row == 0 else (i_local - top_n)
+            row_n = min(top_n, len(types)) if row == 0 else bot_n
+            y = (140 if page == 0 else 236) + row * (th + gap_y)
             x0 = 640 - (row_n * tw + (row_n - 1) * gap_x) // 2
             raw_r = pg.Rect(x0 + col * (tw + gap_x), y, tw, th)
             rect = UI.card(surf, raw_r, selected=sel or raw_r.collidepoint(mouse_pos), t=t)
@@ -3872,11 +3893,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if kind in ("left", "right"):
                     type_cursor = (type_cursor + (-1 if kind == "left" else 1)) % len(MATCH_TYPES)
                 else:
+                    # rows: 0-4, 5-9 (page 1), 10-14 (page 2, the multi-man modes; WRC5.4)
                     cols_t = 5
-                    if type_cursor < cols_t:
-                        type_cursor = min(len(MATCH_TYPES) - 1, type_cursor + cols_t)
-                    else:
-                        type_cursor = type_cursor - cols_t
+                    d = cols_t if kind == "down" else -cols_t
+                    type_cursor = (type_cursor + d) % len(MATCH_TYPES)
             elif kind == "ok":
                 match_mode = MATCH_TYPES[type_cursor][3]
                 if match_mode == "tag" and n >= 4:
@@ -4350,6 +4370,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 side_c, d_c = pay if isinstance(pay, tuple) else (step, int(pay))
                 step = int(side_c)
                 return menu_press("left" if int(d_c) < 0 else "right")
+        if state == "type" and act == "ex_type_page":
+            type_cursor = 0 if int(pay) == 0 else TYPE_PAGE
+            return None
         if state == "type" and act == "ex_pick_type":
             type_cursor = int(pay)
             return menu_press("ok")

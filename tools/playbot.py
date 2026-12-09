@@ -689,6 +689,28 @@ def career_hub_shot():
     return scenario
 
 
+def multi_menu(mode: str = "triple"):
+    """WRC5.4: the multi-man modes are reached from the Exhibition type screen's second page, by mouse."""
+    def scenario(bot: Bot):
+        yield from bot.wait(30)
+        yield from _enter(bot, "type")
+        yield from bot.snap("type_page1")
+        yield from bot.click_action("ex_type_page", 1, after=10)
+        yield from bot.snap("type_page2")
+        import exhibition3d as EX
+        idx = next(i for i, m in enumerate(EX.MATCH_TYPES) if m[3] == mode)
+        yield from bot.click_action("ex_pick_type", idx, after=15)
+        yield from bot.at("ring")
+        z = next(z for z in bot.zones() if z.action == "ex_pick_ring")
+        yield from bot.click_action("ex_pick_ring", z.payload, after=20)
+        yield from bot.until(lambda: bot.state in ("entrance", "match"), 20, "the match to start")
+        bot.note(f"{mode}: {len(bot.sim.wrestlers)} wrestlers, {bot.sim.match_mode}")
+        for w in bot.sim.wrestlers:
+            w.control = "CPU"
+        yield from watch_match(bot, 900, mode, auto=True, shots=True)
+    return scenario
+
+
 def setup_toolbar():
     """WRC3: the setup toolbar's control-mode and Rumble-size buttons change what the match uses."""
     def scenario(bot: Bot):
@@ -814,6 +836,7 @@ def multiman(mode: str):
 
 
 SCENARIOS: dict = {"career_gym": lambda: career_gym(),
+                   **{f"multi_menu:{m}": (lambda m=m: multi_menu(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")},
                    **{f"multi:{m}": (lambda m=m: multiman(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")}, "fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),

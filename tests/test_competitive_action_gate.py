@@ -61,7 +61,9 @@ def test_phase1_reversal_window_and_lockout():
     assert ad.reversals.consume_strike_reversal(sim, p1, p2, sfx)
     assert ad.reversals.total_reversals == 1
     assert p1.momentum > mom_before
-    assert p2.state == "dizzy"
+    # WRC5.2: the strike is caught and thrown with an authored counter (a stagger only if that can't start)
+    it_c = sim.match.interaction_for(p1)
+    assert (it_c is not None and it_c.winner is p1 and it_c.loser is p2) or p2.state == "dizzy"
     print("  [PASS] Phase 1: timed reversal window + anti-spam lockout")
 
 
@@ -93,14 +95,16 @@ def test_phase2_pin_kickout_tension_bar_and_fighting_spirit():
 
     ad.step(sim, 1 / 60.0, (0.0, 0.0), (0.0, 0.0), sfx)
     assert ad.pin_meter.active
-    # Place needle inside sweet spot and press A
-    ad.pin_meter.needle = 0.5 * (ad.pin_meter.zone_lo + ad.pin_meter.zone_hi)
-    assert ad.pin_meter.in_sweet_spot()
-    consumed = ad.on_defensive_press(sim, p1, "A", sfx)
-    assert consumed
+    # WRC5.1: one kick-out system, the needle. A press in its green zone at 2 kicks out at 2.9
+    assert not ad.on_defensive_press(sim, p1, "A", sfx)          # the watcher takes no presses
+    it.pin_lockout = 0.0
+    it.pin_cursor = 0.5 * (it.pin_zone_lo + it.pin_zone_hi)
+    it.attempt_timed_escape(sfx, sim.match, was_sub=False)
+    assert it.done
+    ad.step(sim, 1 / 60.0, (0.0, 0.0), (0.0, 0.0), sfx)
     assert ad.pin_meter.near_falls >= 1
     assert ad.pacing.has_fighting_spirit(p1)
-    print("  [PASS] Phase 2: pin kick-out tension bar + 2.9 near-fall Fighting Spirit")
+    print("  [PASS] Phase 2: needle kick-out at 2.9 counts a near-fall and gives Fighting Spirit")
 
 
 def test_phase2_submission_rope_crawl_and_rope_break():

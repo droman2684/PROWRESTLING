@@ -26,12 +26,22 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done: `docs/WRC3_feature_truth_table.md` marks every AAA-1 to AAA-7, CM-1 to CM-6 and finisher claim as works, fixed, hidden, cut or needs hands, with how it was checked (playbot in the real window, the harness, headless probes, gates or a code read).
 - Done: played by `tools/playbot.py` (muted): all 10 exhibition types, the custom rules, 2P versus and co-op on keyboard, the Title Ladder to a new champion, a Career year (48 weeks, 12 live PPVs), a Federation year, the five multi-man modes, and a crawl of every menu button (no crash, no dead end).
 - Fixed: Career angles crashed every PPV week; Submission Only could never end; replays fired on READY banners; Career saved no match rating; CPU heels disqualified themselves by fouling after a warning; CPU tag-outs were dropped; the evade dodge and the under-apron weapon pull were never wired to a button; mouse buttons for control mode and Rumble size; header and label overlaps on the Career, Ladder and Federation screens (`studio_ui.fit` now cuts text by width on a whole word).
-- Hidden until a later RC (no menu reaches them; the code stays): Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames, King of the Ring, the IC and Tag title ladders (WRC5.4); the Federation GM Ratings War, weekly ratings, fatigue/morale and MITB cash-in (WRC12.4); custom belts and arenas, and undo of a booked plan (WRC12).
+- Hidden until a later RC (no menu reaches them; the code stays): the five multi-man modes (reachable since WRC5.4), King of the Ring, the IC and Tag title ladders; the Federation GM Ratings War, weekly ratings, fatigue/morale and MITB cash-in (WRC12.4); custom belts and arenas, and undo of a booked plan (WRC12).
 - Cut: the GASSED state has no gameplay effect (`prototype.is_gassed` has no caller); the HUD label stays. Stamina tuning is WRC5.
 - Open: WRC3.3, 2P on two pads, needs a person with two pads (keyboard 2P works).
 - Gate: the truth table has no unchecked rows; the menu crawl and the long playthroughs found nothing reachable that crashes or dead-ends. 50/50 gates; harness 150/150 decided.
 
-## Next: WRC5 — Combat core
+## Done: WRC5 — Combat core
+
+- Done (5.1): one kick-out system, the needle. The HUD-free escape, the pin tension bar and the heartbeat needle are gone; Fighting Spirit fires off a 2.9 near-fall. CPU kick-outs weaken with damage (`match_manager.CPU_KICKOUT_DMG_WEIGHT`, a feel setting).
+- Done (5.2): authored counters. Every throw, signature and finisher has a reversal (`prototype.PAIRED_REVERSAL_MAP`); a read strike is caught and thrown (`STRIKE_COUNTERS`: arm drag, leg sweep, spinebuster ...); a leg drop or splash on a man who reads it rolls away and the attacker eats the mat.
+- Done (5.3): five archetypes (powerhouse, technician, showstopper, brawler, dirty heel) each have 3 top-rope, 3 corner and 3 ground moves (`prototype.ARCHETYPE_MOVES`), with new dive and corner poses in `render3d/sim_bridge.py`.
+- Done (5.4): the five multi-man modes are on a second page of the Exhibition type screen (the MULTI-MAN tab, or down from the bottom row). Iron Man and Submission Only are custom-rule pills. King of the Ring and the IC / Tag ladders stay hidden.
+- Done (5.5): `tests/test_wrc5_rules_gate.py` plays DQ, count-out, rope breaks, tags, eliminations and falls count anywhere. Fixed from it: a Survivor Series or Elimination Chamber fall ended the whole match (it now eliminates one man), and a Chamber could be won by climbing out.
+- Done (5.6): `tests/test_wrc5_balance_gate.py`, 30 seeded singles matches against bands fitted to the CLASSIC pace (length, near-falls, pins, finishers, reversals, move variety, win split). The phase9 gate (METHODICAL) is required again, its length floor now matching the sim's tuned 3-5 minute pace.
+- Gate: rules scenarios pass and the balance gate holds on 30 seeds (1.9 game min, 1.0 near-falls, 1.6 finishers, 2.6 reversals, 12.7 distinct moves a match).
+
+## Next: WRC6 — Animation quality
 
 ## The game today (survey of 2026-12-08)
 
@@ -39,13 +49,12 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 | --- | --- | --- |
 | Wrestlers with 3D models | 36, plus a referee and 2 test harness rigs | `build/live` |
 | Roster entries | 63 in `roster.FULL_ROSTER`; 5 in `assets/roster_active.json` | `src/roster.py` |
-| Exhibition match types | 10 | `MATCH_TYPES` in `src/exhibition3d.py` |
+| Exhibition match types | 15 (10 + the multi-man page) | `MATCH_TYPES` in `src/exhibition3d.py` |
 | Title-screen modes | Exhibition, Career Mode, Title Ladder, Federation | `TITLE_TILES` in `src/exhibition3d.py` |
 
 ## Known gaps
 
-- Deferred gates: `active_roster` (WRC13), `render3d_phase9` (2.9-minute matches, WRC5), `render3d_rc1_rc2` (6.2 in body overlap, WRC6), `difficulty_tools` (CPU win rates per difficulty, WRC7).
-- Two pin and kick-out systems run at once (WRC5).
+- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (6.2 in body overlap, WRC6), `difficulty_tools` (CPU win rates per difficulty, WRC7).
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
 - Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.

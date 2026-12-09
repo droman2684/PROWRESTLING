@@ -158,6 +158,10 @@ THROW_BOUNCE_LAUNCH: dict[str, tuple[float, float]] = {
 DEFAULT_THROW_BOUNCE: tuple[float, float] = (225.0, 240.0)
 
 
+# WRC5.1: how much damage lowers a CPU's chance to kick out (CLASSIC 0.82; the slower METHODICAL feel
+# kicks out more, so its matches build longer)
+CPU_KICKOUT_DMG_WEIGHT: float = 0.45
+
 class Interaction:
     """Single paired interaction between two wrestlers (grapple/throw, pullup, pin, or submission)."""
 
@@ -597,9 +601,6 @@ class Interaction:
         self.done = True
 
     def attempt_timed_escape(self, sfx, manager: "MatchManager", was_sub: bool, callouts: list[FloatingCallout] | None = None) -> None:
-        if self.grapple_mode == sim_grapple.SIM_MODE and not sim_grapple.NEEDLE_ESCAPE:
-            sim_grapple.escape_attempt(self, sfx, manager, was_sub, callouts)
-            return
         if self.pin_lockout > 0.0 or self.victim is None or self.done:
             return
         in_gold = self.pin_gold_lo <= self.pin_cursor <= self.pin_gold_hi
@@ -1368,7 +1369,7 @@ class Interaction:
                 if not self.cpu_kick_attempted_pass and (self.pin_zone_lo - 0.07 <= self.pin_cursor <= self.pin_zone_hi + 0.07):
                     self.cpu_kick_attempted_pass = True
                     dmg_f = self.victim.damage / 100.0
-                    acc = max(0.12, 0.98 - (dmg_f ** 1.8) * 0.82)
+                    acc = max(0.12, 0.98 - (dmg_f ** 1.8) * CPU_KICKOUT_DMG_WEIGHT)
                     if self.victim.finisher_stun_timer > 0.0:
                         acc *= 0.35
                     if self.rng.random() < acc:
@@ -3504,6 +3505,9 @@ class MatchManager:
 
     def finalize_victory(self, winner, loser, banner: str, wrestlers: list, sfx, elapsed: float = 0.0, reason: str = "") -> None:
         """Authoritative match completion: guarantees ZERO actors remain locked in any interaction!"""
+        hook = getattr(self, "fall_hook", None)
+        if hook is not None and reason in ("pinfall", "submission") and hook(winner, loser, reason, sfx):
+            return                     # WRC5.5: an elimination match takes the fall and goes on
         self.mode = "victory"
         self.winner = winner
         self.loser = loser

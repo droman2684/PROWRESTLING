@@ -44,6 +44,9 @@ class MultiManController:
         sim.match.rules = sim.rules
         ws = list(getattr(sim, "wrestlers", ()))
         self.total_entrants = len(ws)
+        if self.mode in ("SURVIVOR SERIES", "ELIMINATION CHAMBER"):
+            # WRC5.5: a pin or submission eliminates the loser; the match ends when one man / team is left
+            sim.match.fall_hook = lambda winner, loser, reason, sfx: self.on_fall(sim, winner, loser, sfx)
         self.eliminated_ids.clear()
         if self.mode in ("TRIPLE THREAT", "FATAL 4-WAY"):
             for i, w in enumerate(ws):
@@ -53,6 +56,7 @@ class MultiManController:
             self.pods_queue = []
             self.match_beyond = True
         elif self.mode == "ELIMINATION CHAMBER":
+            sim.rules.win_cage_escape = False      # WRC5.5: only eliminations win a Chamber
             sim.ring.steel_cage = True
             sim.cage_enabled = True
             for i, w in enumerate(ws):
@@ -118,6 +122,26 @@ class MultiManController:
                 nxt.y = 360.0
                 sim.match.flash_banner(f"{nxt.name} ENTERS FOR TEAM {nxt.team_id + 1}!", 1.5)
         self._check_survivor_victory(sim, sfx)
+        return True
+
+    def on_fall(self, sim, winner, loser, sfx=None) -> bool:
+        """A fall in an elimination match: eliminate the loser. True if the match goes on."""
+        if loser is None or getattr(loser, "role", "") == "eliminated":
+            return False
+        m = sim.match
+        for it in list(m.interactions):
+            if loser in it.participants():
+                it.done = True
+                m.interactions.remove(it)
+        for w in (winner, loser):
+            if w is not None:
+                w.z = w.vz = 0.0
+                w.start_state("idle")
+        self.eliminate(sim, loser, sfx)
+        if getattr(m, "is_victory", False):
+            return True                  # the elimination decided it (finalize_victory already ran)
+        loser.outside_ring = True        # he walks to the back
+        loser.x, loser.y = -400.0, -400.0
         return True
 
     def _check_survivor_victory(self, sim, sfx=None) -> bool:

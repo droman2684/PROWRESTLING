@@ -82,6 +82,56 @@ RUNNING_SUBSTITUTE = {"LOU THESZ PRESS": "SCOOP POWERSLAM"}
 DAMAGE_PHASES = (25.0, 50.0)
 PHASE_TIER = ("weak", "medium", "strong")
 CORNER_MOVES = {"splash": "STINGER SPLASH", "grapple": "CORNER 10-PUNCH"}
+# WRC5.3: top-rope, corner and ground moves by archetype (at least three of each, and they differ).
+#   top     A / X onto a downed man, B at a standing one: (name, dive_variant)
+#   corner  running A at a man slumped in the corner; X; the third is running B if it's a charge, else X + stick
+#   ground  B over a downed man, B + stick, the wear-down hold (X + stick up; the CPU's hold)
+ARCHETYPE_MOVES: dict[str, dict[str, tuple]] = {
+    "powerhouse": {
+        "top": {"A": ("BIG SPLASH", "big_splash"), "X": ("DIVING HEADBUTT", "headbutt"),
+                "B": ("FLYING SHOULDER BLOCK", "shoulder")},
+        "corner": ("CORNER AVALANCHE", "SHOULDER THRUSTS", "CORNER CLOTHESLINE"),
+        "ground": ("LEG DROP", "ELBOW DROP", "CAMEL CLUTCH"),
+    },
+    "technician": {
+        "top": {"A": ("DIVING ELBOW", ""), "X": ("DIVING HEADBUTT", "headbutt"), "B": ("MISSILE DROPKICK", "missile")},
+        "corner": ("RUNNING CORNER KNEE", "EUROPEAN UPPERCUTS", "CORNER 10-PUNCH"),
+        "ground": ("KNEE DROP", "ELBOW DROP", "BOSTON CRAB"),
+    },
+    "showstopper": {
+        "top": {"A": ("FROG SPLASH", "frog_splash"), "X": ("MOONSAULT", "moonsault"), "B": ("FLYING CROSSBODY", "crossbody")},
+        "corner": ("STINGER SPLASH", "CORNER 10-PUNCH", "CORNER CHOPS"),
+        "ground": ("ELBOW DROP", "FIST DROP", "BOSTON CRAB"),
+    },
+    "brawler": {
+        "top": {"A": ("DIVING ELBOW", ""), "X": ("DIVING KNEE DROP", "knee"), "B": ("DOUBLE AXE HANDLE", "axe")},
+        "corner": ("CORNER CLOTHESLINE", "CORNER STOMPS", "CORNER 10-PUNCH"),
+        "ground": ("STOMP", "FIST DROP", "CAMEL CLUTCH"),
+    },
+    "dirty_heel": {
+        "top": {"A": ("DIVING KNEE DROP", "knee"), "X": ("DIVING SENTON", "senton"), "B": ("DOUBLE AXE HANDLE", "axe")},
+        "corner": ("RUNNING CORNER KNEE", "CORNER CHOPS", "BOOT CHOKE"),
+        "ground": ("KNEE DROP", "STOMP", "CAMEL CLUTCH"),
+    },
+}
+# corner move -> (style, variant) for the 3D corner animation and the sim's timing
+CORNER_STYLES: dict[str, tuple[str, str]] = {
+    "STINGER SPLASH": ("charge", "splash"), "CORNER AVALANCHE": ("charge", "avalanche"),
+    "CORNER CLOTHESLINE": ("charge", "clothesline"), "RUNNING CORNER KNEE": ("charge", "knee"),
+    "CORNER 10-PUNCH": ("mount", ""),
+    "SHOULDER THRUSTS": ("stand", "shoulder"), "EUROPEAN UPPERCUTS": ("stand", "uppercut"),
+    "CORNER STOMPS": ("stand", "stomp"), "CORNER CHOPS": ("stand", "chop"), "BOOT CHOKE": ("stand", "choke"),
+}
+
+
+def archetype_of(w) -> str:
+    from movesets import wrestler_archetype
+    lid = str(getattr(w, "roster_id", "") or "")
+    return wrestler_archetype(lid, str(getattr(w, "ai_style", "")))
+
+
+def archetype_moves(w) -> dict:
+    return ARCHETYPE_MOVES.get(archetype_of(w), ARCHETYPE_MOVES["brawler"])
 # RC1.5 Archetype Grapple Tables: every archetype plays a genuinely different lock-up game
 # across fresh (<25%), worn (25-50%), and beaten (50%+) phases from the opening bell!
 ARCHETYPE_GRAPPLE_TABLE: dict[str, dict[str, tuple[str, str, str]]] = {
@@ -135,7 +185,7 @@ ALLOWED = (
     | set(TOWARD_TABLE)
     | {WHIP}
     | RUNNING_MOVES
-    | set(CORNER_MOVES.values())
+    | set(CORNER_MOVES.values()) | set(CORNER_STYLES)
     | {"HEADLOCK TAKEDOWN"}                 # chain wrestling: the side headlock's takedown (3D choreography)
 )
 FINISHER_TIER = "medium"              # finisher on a fresh opponent: needs him a little worn
@@ -333,19 +383,106 @@ def signature_move_for(w) -> str:
 
 
 # AAA-2: Paired Mid-Move Counter Map (authentic wrestling reversals by incoming throw)
+# WRC5.2: an authored counter for every grapple, signature and finisher the 3D game throws. The value
+# is the paired move the defender turns it into (every one is in grapple_moves_v2.PAIRED_MOVE_SPECS).
 PAIRED_REVERSAL_MAP: dict[str, str] = {
-    "VERTICAL SUPLEX": "HIP TOSS",
-    "GERMAN SUPLEX": "HIP TOSS",
-    "POWERBOMB": "BACK DROP",
-    "PILEDRIVER": "BACK DROP",
-    "BODY SLAM": "ARM DRAG",
-    "SPINEBUSTER": "DDT",
-    "DDT": "VERTICAL SUPLEX",
-    "CHOKESLAM": "ARM DRAG",
-    "BACKBREAKER": "SNAPMARE",
-    "CHOKEHOLD": "SNAPMARE",
-    "SWINGING NECKBREAKER": "BACK DROP",
+    # suplexes: block the lift and take him over yourself
+    "VERTICAL SUPLEX": "HIP TOSS", "GERMAN SUPLEX": "HIP TOSS", "BELLY-TO-BELLY SUPLEX": "HIP TOSS",
+    "PERFECT-PLEX": "SNAP SUPLEX", "SNAP SUPLEX": "VERTICAL SUPLEX",
+    # powerbombs and piledrivers: back-drop out of the lift (the Undertaker way: tombstone him back)
+    "POWERBOMB": "BACK DROP", "JACKKNIFE POWERBOMB": "BACK DROP", "ROMAN POWERBOMB": "BACK DROP",
+    "SYCHO POWERBOMB": "BACK DROP", "DEMOLITION DECAPITATION": "BACK DROP", "PILEDRIVER": "BACK DROP",
+    "TOMBSTONE PILEDRIVER": "TOMBSTONE PILEDRIVER", "GREETINGS FROM ASBURY PARK": "BACK DROP",
+    "RAZOR'S EDGE": "BACK DROP", "DOOMSDAY DEVICE": "BACK DROP",
+    # slams and powerslams: slip down the back and drop him
+    "BODY SLAM": "ARM DRAG", "GORILLA PRESS": "ATOMIC DROP", "BOSS MAN SLAM": "DDT", "LOD POWERSLAM": "DDT",
+    "SMASH POWERSLAM": "DDT", "RUNNING POWERSLAM": "DDT", "SHOCK STICK SLAM": "DDT", "ANVIL FLATTENER": "ATOMIC DROP",
+    "SAMOAN DROP": "SNAPMARE", "CHOKESLAM": "ARM DRAG", "BACKBREAKER": "SNAPMARE", "SPINEBUSTER": "DDT",
+    "SCOOP POWERSLAM": "DDT", "SIDEWALK SLAM": "DDT", "FULL NELSON SLAM": "BACK DROP",
+    # neck attacks: lift him out of it
+    "DDT": "VERTICAL SUPLEX", "SNAKE DDT": "VERTICAL SUPLEX", "SCORPION DEATH DROP": "VERTICAL SUPLEX",
+    "RUDE AWAKENING": "BACK DROP", "SWINGING NECKBREAKER": "BACK DROP", "SHAKE RATTLE & ROLL": "BACK DROP",
+    "ROCKER DROPPER": "BACK DROP", "STONE COLD STUNNER": "BACK DROP", "DIAMOND CUTTER": "BACK DROP",
+    # charges and strikes: catch the man coming in
+    "THREE-POINT STANCE": "SPINEBUSTER", "THE WRITE-OFF": "SPINEBUSTER", "SPEAR": "SPINEBUSTER",
+    "SWEET CHIN MUSIC": "RUSSIAN LEG SWEEP",
+    # holds: break the grip and throw him off
+    "CHOKEHOLD": "SNAPMARE", "SLEEPER HOLD": "BACK DROP", "MILLION DOLLAR DREAM": "BACK DROP",
+    "FIGURE-FOUR": "RUSSIAN LEG SWEEP", "FIGURE-FOUR LEGLOCK": "RUSSIAN LEG SWEEP", "SHARPSHOOTER": "RUSSIAN LEG SWEEP",
+    "EYE RAKE": "ARM DRAG", "ARM DRAG": "HIP TOSS", "HIP TOSS": "ARM DRAG", "SNAPMARE": "ARM DRAG",
+    "BACK DROP": "HIP TOSS",
 }
+# Finishers that land on a man already down: the counter is to roll out of the way so the attacker crashes.
+ROLL_AWAY_FINISHERS = frozenset({"ATOMIC LEG DROP", "MACHO ELBOW DROP", "EARTHQUAKE SPLASH", "AVALANCHE SPLASH",
+                                 "VADER BOMB", "LEG DROP", "FROG SPLASH", "STINGER SPLASH", "FIST DROP"})
+# WRC5.2: strike counters catch the strike and turn it into a throw (by the attacker's strike).
+STRIKE_COUNTERS: dict[str, tuple[str, ...]] = {
+    "punch": ("ARM DRAG", "HIP TOSS", "SNAPMARE"),
+    "kick": ("RUSSIAN LEG SWEEP", "ATOMIC DROP"),
+    "clothesline": ("BACK DROP", "ARM DRAG"),
+    "dropkick": ("SIDEWALK SLAM",),
+    "rope_rebound": ("SPINEBUSTER", "SIDEWALK SLAM", "SCOOP POWERSLAM"),
+}
+
+
+def start_strike_counter(sim, defender, attacker, sfx) -> str:
+    """WRC5.2: the defender catches the attacker's strike and throws him with an authored counter.
+    Returns the counter's name, or "" when it can't start (then the caller falls back to a plain stagger)."""
+    m = getattr(sim, "match", None)
+    if m is None or defender is attacker or m.is_busy(defender) or m.is_busy(attacker):
+        return ""
+    if defender.outside_ring != attacker.outside_ring:
+        return ""
+    choices = STRIKE_COUNTERS.get(str(getattr(attacker, "state", "")), STRIKE_COUNTERS["punch"])
+    nth = int(getattr(defender, "proto_counter_n", 0))
+    defender.proto_counter_n = nth + 1
+    move = choices[nth % len(choices)]
+    import math as _m
+    from match_manager import Interaction
+    it = Interaction("grapple", m.paired_anims, m.grapple_mode, rng=m.rng)
+    it.p1, it.p2 = defender, attacker
+    it.winner, it.loser = defender, attacker
+    it.anchor_x = (defender.x + attacker.x) * 0.5
+    it.anchor_y = (defender.y + attacker.y) * 0.5
+    defender.set_facing_angle(_m.atan2(attacker.y - defender.y, attacker.x - defender.x))
+    m.interactions.append(it)
+    it.start_throw(move, sfx, m, whip_dir=0.0, callouts=None, allow_reverse=False, input_btn="X")
+    it.proto_is_reversal = True
+    tel = getattr(m, "telemetry", None)
+    if tel is not None:
+        tel.grapple_reversals += 1
+    m.flash_banner(f"COUNTER!! {defender.name} — {move}!", 1.05)
+    try:
+        sfx.play("parry", x=defender.x)
+        sfx.play_crowd_pop(0.7)
+    except Exception:
+        pass
+    return move
+
+
+def roll_away(it, defender, sfx, manager=None) -> bool:
+    """WRC5.2: a finisher aimed at a downed man is countered by rolling clear: the attacker crashes."""
+    atk = it.winner
+    it.done = True
+    defender.start_state("getup")
+    import math as _m
+    ang = _m.atan2(defender.y - atk.y, defender.x - atk.x)
+    defender.x += _m.cos(ang) * 46.0
+    defender.y += _m.sin(ang) * 46.0
+    atk.start_state("down")
+    atk.damage = min(100.0, float(atk.damage) + 8.0)
+    atk.momentum = max(0.0, float(getattr(atk, "momentum", 0.0)) - 50.0)
+    if manager is not None:
+        manager.flash_banner(f"{defender.name} ROLLS AWAY!! {atk.name} CRASHES!", 1.2)
+        tel = getattr(manager, "telemetry", None)
+        if tel is not None:
+            tel.grapple_reversals += 1
+    try:
+        sfx.play("mat", x=atk.x)
+        sfx.play_crowd_pop(0.9)
+    except Exception:
+        pass
+    return True
 
 
 def try_evade_dodge(actor, stick_x: float, stick_y: float, ring, sfx=None) -> bool:
@@ -753,7 +890,7 @@ def mash_press(it, who, btn, sx, sy) -> None:
     it.proto_mash = max(-1.0, min(1.0, it.proto_mash + sign * MASH_PER_PRESS * (credit + lev_bonus) * mash_strength(who)))
 
 
-def try_lift_reversal(it, defender, sfx) -> bool:
+def try_lift_reversal(it, defender, sfx, manager=None) -> bool:
     """Single-attempt Guard reversal window during the first `LIFT_REVERSAL_WINDOW_S` of a throw setup.
 
     One attempt per throw (`proto_rev_tried`). C3: a reversal can itself be reversed, up to
@@ -778,6 +915,9 @@ def try_lift_reversal(it, defender, sfx) -> bool:
     # Clean lift reversal: authentic paired counter escape (or Shock Roll-Up on a Finisher reversal!)
     orig_atk = it.winner
     orig_move = str(getattr(it, "move_name", "") or "").upper()
+    if orig_move in ROLL_AWAY_FINISHERS:
+        it.proto_rolled = True
+        return roll_away(it, defender, sfx, manager)
     is_fin_rev = (orig_move == str(getattr(orig_atk, "finisher_name", "")).upper())
     it.winner = defender
     it.loser = orig_atk
@@ -973,17 +1113,24 @@ CPU_SPLASH_PER_S = 1.5                # chance per second of charging a man slum
 CPU_PERCH_WAIT = 2.0                  # seconds on top before he gives up and climbs down
 
 
-def corner_move(manager, attacker, victim, sfx, kind="grapple", callouts=None) -> bool:
-    """On a man slumped in the corner: a running corner splash, or up on the ropes for 10 punches."""
+def corner_move(manager, attacker, victim, sfx, kind="grapple", callouts=None, stick_y=0.0) -> bool:
+    """On a man slumped in the corner: the archetype's running corner move, or its X / X + stick move
+    (WRC5.3: three per archetype)."""
     from match_manager import Interaction
     from sim_style import PX_PER_IN
     if manager.is_busy(attacker) or manager.is_busy(victim) or str(getattr(victim, "state", "")) != "corner_stun":
         return False
     d = ((attacker.x - victim.x) ** 2 + (attacker.y - victim.y) ** 2) ** 0.5 / PX_PER_IN
-    if d > (64.0 if kind == "splash" else 46.0):
-        return False
-    mv = CORNER_MOVES.get(kind)
-    if not mv:
+    corner = archetype_moves(attacker)["corner"]
+    third_charges = CORNER_STYLES.get(corner[2], ("", ""))[0] == "charge"
+    if kind == "splash":                       # running A
+        mv = corner[0]
+    elif kind == "splash_b":                   # running B: the second charge, if the archetype has one
+        mv = corner[2] if third_charges else corner[0]
+    else:                                      # X, X + stick
+        mv = corner[2] if (abs(float(stick_y)) > 0.35 and not third_charges) else corner[1]
+    style = CORNER_STYLES.get(mv, ("charge", ""))[0]
+    if d > (64.0 if style == "charge" else 46.0):
         return False
     it = Interaction("grapple", manager.paired_anims, manager.grapple_mode, rng=manager.rng)
     it.winner = it.p1 = attacker
@@ -992,6 +1139,33 @@ def corner_move(manager, attacker, victim, sfx, kind="grapple", callouts=None) -
     it.start_throw(mv, sfx, manager, callouts=callouts, allow_reverse=False)
     manager.interactions.append(it)
     return True
+
+
+GROUND_FNS = {"STOMP": "trigger_stomp", "ELBOW DROP": "trigger_elbow_drop", "KNEE DROP": "trigger_knee_drop",
+              "FIST DROP": "trigger_fist_drop", "LEG DROP": "trigger_leg_drop"}
+
+
+def _ground_fn(w, name: str):
+    """The Wrestler method for a ground attack by name (knee and fist drops in every feel, WRC5.3)."""
+    meth = GROUND_FNS.get(str(name).upper(), "trigger_stomp")
+    if meth in ("trigger_knee_drop", "trigger_fist_drop"):
+        raw = getattr(type(w), "_proto_raw_" + meth, None)
+        if raw is not None:
+            return lambda *a, **k: raw(w, *a, **k)
+    return getattr(w, meth)
+
+
+def top_rope_move(w, btn: str) -> tuple[str, str]:
+    """WRC5.3: (name, dive_variant) of this wrestler's top-rope move for A / X / B. Super-heavyweights
+    keep to a second-rope splash (combat_rules' rule)."""
+    try:
+        from combat_rules import _is_super_heavy_actor
+        if _is_super_heavy_actor(w):
+            return "2ND ROPE SPLASH", ""
+    except Exception:
+        pass
+    top = archetype_moves(w)["top"]
+    return top.get(btn if btn in top else "A")
 
 
 def dive_landing(w, hit: bool) -> None:
@@ -1026,7 +1200,7 @@ def cpu_top_rope(w, dec, ring, rng=None):
         w.proto_perch_t = getattr(w, "proto_perch_t", None) or now
         dist = _m.hypot(t.x - w.x, t.y - w.y) / PX_PER_IN
         if tst in ("down", "floor_flat") and dist < CPU_DIVE_REACH_IN:
-            dec.btn = "A"
+            dec.btn = "A" if r.random() < 0.55 else "X"
         elif tst in ("idle", "walk", "hit", "block", "getup") and 40.0 < dist < CPU_DIVE_REACH_IN and r.random() < 0.08:
             dec.btn = "B"
         elif now - w.proto_perch_t > CPU_PERCH_WAIT:
@@ -1418,7 +1592,8 @@ def start_pullup(sim, actor, victim, sfx) -> bool:
 def ground_hold(sim, actor, victim, sfx) -> bool:
     """A wear-down hold on a downed man (the 2D game's mid-match submissions)."""
     from combat_rules import get_available_midmatch_submission
-    mv = get_available_midmatch_submission(actor, victim, sim.ring) or "BOSTON CRAB"
+    mv = archetype_moves(actor)["ground"][2] if getattr(actor, "roster_id", "") else ""
+    mv = mv or get_available_midmatch_submission(actor, victim, sim.ring) or "BOSTON CRAB"
     if mv == "ABDOMINAL STRETCH":
         mv = "BOSTON CRAB"
     fn = _ENGINE_MOVES.get("try_midmatch_submission")
@@ -1498,8 +1673,9 @@ def cpu_throw_reversals(sim, sfx) -> None:
         go, at = plan
         at = min(at, float(getattr(vic, "diff_fin_window", 1.0)) - 0.02) if is_fin_throw(it, atk) else at
         if go and not getattr(it, "proto_rev_tried", False) and float(getattr(it, "timer", 0.0)) >= at:
-            if try_lift_reversal(it, vic, sfx):
-                sim.match.flash_banner("REVERSED!", 0.80)
+            if try_lift_reversal(it, vic, sfx, sim.match):
+                if not getattr(it, "proto_rolled", False):
+                    sim.match.flash_banner("REVERSED!", 0.80)
                 cpu_comeback(sim, vic, sfx)
 
 
@@ -1581,7 +1757,7 @@ def filter_action(sim, actor, btn: str):
             return "pass", btn                        # over-the-top-rope struggle: every mash passes straight through!
     downed = _downed_near(sim, actor)
     if str(actor.state) == "top_rope":
-        return {"A": "dive", "B": "crossbody", "Y": "ropes"}.get(btn, None), btn
+        return {"A": "dive", "X": "dive", "B": "crossbody", "Y": "ropes"}.get(btn, None), btn
     if btn == "Y":
         if getattr(actor, "proto_climb_now", False):
             actor.proto_climb_now = False
@@ -1819,7 +1995,22 @@ def register_signature_finishers() -> list[str]:
     return added
 
 
+def register_archetype_moves() -> None:
+    """WRC5.3: the new corner moves reuse the corner splash's (charge) or the 10-punch's (stand / mount)
+    timing; the 3D layer gives each its own animation (render3d.sim_bridge._live_corner)."""
+    import dataclasses
+    import grapple_moves_v2 as G
+    from moves import MOVE_DEFS
+    for mv, (style, _v) in CORNER_STYLES.items():
+        base = "STINGER SPLASH" if style == "charge" else "CORNER 10-PUNCH"
+        if mv not in G.PAIRED_MOVE_SPECS:
+            G.PAIRED_MOVE_SPECS[mv] = dataclasses.replace(G.PAIRED_MOVE_SPECS[base], move_id=mv)
+        if mv not in MOVE_DEFS:
+            MOVE_DEFS[mv] = dict(MOVE_DEFS[base])
+
+
 def install() -> None:
+    register_archetype_moves()
     """Restrict the match to punch / kick / lock-up / body slam / cover (idempotent)."""
     global _installed
     if _installed:
@@ -1952,8 +2143,9 @@ def install() -> None:
                 hold_press(it, actor, "GUARD", 0.0, 0.0)
                 return
             if it is not None and it.kind == "grapple" and getattr(it, "phase", "") == "throw":
-                if try_lift_reversal(it, actor, sfx):
-                    self.match.flash_banner("REVERSED!", 0.80)
+                if try_lift_reversal(it, actor, sfx, self.match):
+                    if not getattr(it, "proto_rolled", False):
+                        self.match.flash_banner("REVERSED!", 0.80)
                 return
         kind, b = filter_action(self, actor, btn)
         if kind == "pass":
@@ -1971,7 +2163,13 @@ def install() -> None:
             from main import active_enemies
             tgt = min(active_enemies(actor, self.wrestlers),
                       key=lambda e: (e.x - actor.x) ** 2 + (e.y - actor.y) ** 2, default=None)
-            actor.trigger_dive(sfx, target=tgt, dive_variant="crossbody" if kind == "crossbody" else "")
+            name, dv = top_rope_move(actor, b if kind == "dive" else "B")
+            actor.trigger_dive(sfx, target=tgt, dive_variant=dv)
+            self.match.flash_banner(f"{actor.name} — {name}!!", 0.9)
+            tel = getattr(self.match, "telemetry", None) or getattr(self, "telemetry", None)
+            if tel is not None:
+                tel.top_rope_dives += 1
+                tel.record_move(name)
         elif kind == "pullup":
             tgt = _downed_near(self, actor)
             if tgt is not None and not start_pullup(self, actor, tgt, sfx):
@@ -1988,12 +2186,17 @@ def install() -> None:
                     actor.trigger_stomp(tgt, sfx)
         elif kind in ("stomp", "elbow", "legdrop"):
             tgt = _downed_near(self, actor)
-            if tgt is not None and GROUND_2D and kind in ("stomp", "elbow"):
-                # the CPU mixes in the 2D game's other drops (deterministic rng, no modulo hack)
-                if self.match.rng.random() < 0.30:
-                    alt = actor.trigger_knee_drop if kind == "stomp" else actor.trigger_fist_drop
-                    if alt(tgt, sfx) is not False:
-                        return
+            if tgt is not None and kind in ("stomp", "elbow"):
+                # WRC5.3: archetype ground attacks. The CPU's stomp / elbow are its archetype's first / second;
+                # a player's A stays the stomp (CLASSIC keeps the 2D game's B / Y drops in drop_b / drop_y)
+                g = archetype_moves(actor)["ground"]
+                pick = None
+                if actor.control == "CPU":
+                    pick = g[0] if kind == "stomp" else g[1]
+                elif kind == "elbow":
+                    pick = g[0] if g[0] != "STOMP" else g[1]
+                if pick is not None and _ground_fn(actor, pick)(tgt, sfx) is not False:
+                    return
             if tgt is not None:
                 {"stomp": actor.trigger_stomp, "elbow": actor.trigger_elbow_drop,
                  "legdrop": actor.trigger_leg_drop}[kind](tgt, sfx)
@@ -2590,8 +2793,9 @@ def install() -> None:
                     if it_g is not None and getattr(it_g, "proto_hold", None) is not None and getattr(it_g, "phase", "") == "tie":
                         hold_press(it_g, w, "GUARD", 0.0, 0.0)
                     elif it_g is not None and it_g.kind == "grapple" and getattr(it_g, "phase", "") == "throw":
-                        if try_lift_reversal(it_g, w, sfx_arg):
-                            self.match.flash_banner("REVERSED!", 0.80)
+                        if try_lift_reversal(it_g, w, sfx_arg, self.match):
+                            if not getattr(it_g, "proto_rolled", False):
+                                self.match.flash_banner("REVERSED!", 0.80)
                 # AAA-2 evade: hold guard and flick the stick out of neutral to sidestep. try_evade_dodge
                 # was written but never called, so nobody could dodge (WRC3)
                 held = args[1] if w.control == "P1" else args[2]
@@ -2699,12 +2903,14 @@ def install() -> None:
         run_ropes(self, stick_x, stick_y, sfx, ring)
     W.trigger_rope_or_corner = trigger_rope_or_corner
     for name in ("trigger_knee_drop", "trigger_fist_drop"):
-        def _drop(self, *a, _f=getattr(W, name), **k):
-            return _f(self, *a, **k) if GROUND_2D else False      # the 2D game's drops: CLASSIC feel only
+        if not hasattr(W, "_proto_raw_" + name):
+            setattr(W, "_proto_raw_" + name, getattr(W, name))   # archetype ground moves use them in any feel
+        def _drop(self, *a, _f=getattr(W, "_proto_raw_" + name), **k):
+            return _f(self, *a, **k) if GROUND_2D else False      # the 2D game's Y drops: CLASSIC feel only
         setattr(W, name, _drop)
     from match_manager import MatchManager
     def try_corner_interaction(self, attacker, victim, sfx, kind="grapple", stick_y=0.0, callouts=None, **_k):
-        return corner_move(self, attacker, victim, sfx, kind, callouts)
+        return corner_move(self, attacker, victim, sfx, kind, callouts, stick_y=stick_y)
     MatchManager.try_corner_interaction = try_corner_interaction
     _ENGINE_MOVES["try_midmatch_submission"] = MatchManager.try_midmatch_submission
     from match_manager import Interaction as _It
