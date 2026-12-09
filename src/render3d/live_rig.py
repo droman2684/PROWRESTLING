@@ -967,9 +967,13 @@ class LiveRig:
         return out
 
     def skin_mats(self, joints: dict, ground: bool = True, look=None, feet=None, hands=None,
-                  state: dict | None = None, now: float = 0.0, limit: bool = True) -> np.ndarray:
+                  state: dict | None = None, now: float = 0.0, limit: bool = True,
+                  ground_on: tuple | None = None) -> np.ndarray:
         """World(figure)-space skinning matrices (n, 4, 4): rest world vertex -> posed figure space.
-        state / now: per-wrestler memory for the joint speed limit (None: no limit)."""
+        state / now: per-wrestler memory for the joint speed limit (None: no limit).
+        ground_on (WRC6.1, the run): the planted boots ("L", "R") to ground on; () = both feet are in
+        the air, so the body keeps the last grounded height (a run's flight). Grounding on the lowest
+        boot instead pulled the swinging foot onto the mat mid-stride, where it skated 5-9 in a frame."""
         posed = self.bone_mats(joints, look, feet, hands)
         if state is not None and MAX_JOINT_DEG_PER_S:
             posed = self.limit_speed(posed, state, now, limit)
@@ -999,7 +1003,22 @@ class LiveRig:
                 extra = [v for v in (self._foot_sub.get("L"), self._foot_sub.get("R")) if v is not None]
                 if extra:
                     sub = np.concatenate([self._sub] + extra)
-            if hips_z > 22.0 and upright and self._foot_sub:
+            run_dz = state.get("run_dz") if state is not None else None
+            if ground_on == () and run_dz is not None and hips_z > 22.0 and upright and self._foot_sub:
+                # flight: hold the last stance's height, unless a boot would then dip under the mat
+                fsub = np.concatenate([v for v in (self._foot_sub.get("L"), self._foot_sub.get("R")) if v is not None])
+                pf = np.append(self.pos[fsub], np.ones((len(fsub), 1), np.float32), axis=1).astype(np.float64)
+                zf = np.zeros(len(fsub))
+                for k in range(4):
+                    zf += self.bw[fsub, k] * np.einsum("nj,nj->n", S[self.bi[fsub, k]][:, 2, :], pf)
+                dz = max(run_dz, -float(zf.min()))
+                S[:, 2, 3] += dz
+                self.last_ground_dz = dz
+                return S
+            if ground_on and hips_z > 22.0 and upright and self._foot_sub:
+                sub = np.concatenate([self._foot_sub[s_] for s_ in ground_on if self._foot_sub.get(s_) is not None]
+                                     or [self._sub])
+            elif hips_z > 22.0 and upright and self._foot_sub:
                 ank_l_z = float(self.last_feet["L"][0][2])
                 ank_r_z = float(self.last_feet["R"][0][2])
                 if abs(ank_l_z - ank_r_z) > 3.5:
@@ -1019,6 +1038,8 @@ class LiveRig:
             zmin = float(out[:, 2].min())
             S[:, 2, 3] -= zmin
             self.last_ground_dz = -zmin
+            if ground_on is not None and state is not None:
+                state["run_dz"] = -zmin               # a run's first frame too, so its next flight holds
         else:
             self.last_ground_dz = 0.0
         return S

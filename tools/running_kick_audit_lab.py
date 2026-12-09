@@ -94,6 +94,7 @@ def audit_running(tag: str, render: bool = False) -> dict:
         dt = 1.0 / 60.0
         prev_foot_pos = {"L": None, "R": None}
         prev_contact = {"L": False, "R": False}
+        sole_low = {"L": 99.0, "R": 99.0}
         drifts = []
         min_sole_z = 999.0
         max_swing_z = 0.0
@@ -122,7 +123,11 @@ def audit_running(tag: str, render: bool = False) -> dict:
                 sz = _skinned_sole_z(rig, skin, s_, foot, facing)
                 min_sole_z = min(min_sole_z, sz)
                 max_swing_z = max(max_swing_z, sz - foot[2])
-                in_c = (sz - foot[2]) <= 4.5
+                # WRC6.1: on the mat = within 1 in of where this boot's sole sits when planted (its lowest
+                # height this run, about 1.5-2 in for the mesh's sole); the old 4.5 in counted a boot
+                # still dropping onto its spot as planted
+                low = sole_low[s_] = min(sole_low[s_], sz - foot[2])
+                in_c = (sz - foot[2]) <= low + 1.0
                 if in_c and prev_contact[s_] and prev_foot_pos[s_] is not None:
                     d_xy = float(np.linalg.norm(an_w[:2] - prev_foot_pos[s_][:2]))
                     drifts.append(d_xy)

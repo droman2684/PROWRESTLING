@@ -352,7 +352,10 @@ def _gait_table(rig):
 
 
 CONTACT_IN = 0.85                # a walk-cycle foot within this of the lower foot is on the ground
+CONTACT_IN_RUN = 2.6             # WRC6.1: the run's foot is pinned from touchdown (it then drops onto the
+                                 # mat vertically); 0.85 pinned only mid-stance, so it skidded in
 AIRBORNE_IN = 1.4                # the lower foot this far above the gait's floor: both feet are off the mat
+AIRBORNE_IN_RUN = 3.4            # WRC6.1: the run's landing foot is pinned from 3.4 in up and drops onto its spot
 RELEASE_DUR = 0.08
 LOCK_TURN_RELEASE_RAD = math.radians(40.0)
 
@@ -384,7 +387,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
     # a run has moments with both feet in the air: then nothing is planted
     zmin = min(mf["L"][0][2], mf["R"][0][2])
     floor_z = getattr(rig, "gait_floor", {}).get(gait, zmin)
-    airborne = zmin > floor_z + AIRBORNE_IN and given is None
+    airborne = zmin > floor_z + (AIRBORNE_IN_RUN if gait == "run" else AIRBORNE_IN) and given is None
     locks = st.__dict__.setdefault("locks", {})
     lock_meta = st.__dict__.setdefault("lock_meta", {})
     rel = st.__dict__.setdefault("release", {})
@@ -404,12 +407,16 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
     feet = {}
     for s_ in ("L", "R"):
         wa, wt = R @ mf[s_][0] + f, R @ mf[s_][1] + f
-        in_contact = ((mf[s_][0][2] <= zmin + CONTACT_IN) and not airborne) if given is None else bool(given[s_])
+        c_in = CONTACT_IN_RUN if gait == "run" else CONTACT_IN
+        in_contact = ((mf[s_][0][2] <= zmin + c_in) and not airborne) if given is None else bool(given[s_])
         if in_contact and s_ in locks:
             la, _lt = locks[s_]
             hip_dist = float(np.linalg.norm(la[:2] - pelvis_w[:2]))
             cyc_err = float(np.linalg.norm(la[:2] - wa[:2]))
             turn_err = abs(_wrap(facing - lock_meta.get(s_, facing)))
+            if s_ in st.__dict__.get("fade_pinned", ()):
+                cyc_err = 0.0                 # WRC6.1: planted mid-fade where it was, off the cycle's spot,
+                                              # it stays until it lifts (releasing it popped it onto the cycle)
             if hip_dist > max_hip_xy or cyc_err > max_cycle_err or turn_err > LOCK_TURN_RELEASE_RAD:
                 in_contact = False
         if in_contact:
@@ -429,6 +436,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
             if s_ in locks:
                 rel[s_] = (locks.pop(s_), t)
                 lock_meta.pop(s_, None)
+            st.__dict__.get("fade_pinned", set()).discard(s_)
             an, to = wa, wt
             if s_ in rel:
                 (la, lt), t0 = rel[s_]
@@ -539,7 +547,7 @@ def _foot_dir(an, to):
 
 
 def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step_dur: float = STEP_DUR,
-               trigger_in: float = STEP_TRIGGER_IN, width: float | None = None) -> dict:
+               trigger_in: float = STEP_TRIGGER_IN, width: float | None = None, lift: float = STEP_LIFT) -> dict:
     """Model foot targets that keep the stance feet planted in the world; a foot that falls too far
     behind where the pose wants it takes a quick lifted step to catch up (one foot at a time)."""
     R, f = _rot(facing), np.asarray(foot, float)
@@ -577,8 +585,8 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step
             k = max(0.0, min(1.0, (t - s0) / step_dur))
             sm = k * k * (3.0 - 2.0 * k)
             wa, wt = want[s_]
-            lift = np.array((0.0, 0.0, STEP_LIFT * math.sin(math.pi * k)))
-            an, to = a0 + (wa - a0) * sm + lift, t0_ + (wt - t0_) * sm + lift
+            up = np.array((0.0, 0.0, lift * math.sin(math.pi * k)))
+            an, to = a0 + (wa - a0) * sm + up, t0_ + (wt - t0_) * sm + up
         else:
             an, to = st.planted[s_]
         feet[s_] = (Rt @ (an - f), Rt @ (to - f))
@@ -625,6 +633,7 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
     if st.__dict__.get("feet_fade_t0") != st.fade_t0 and st.fade_from is not None:
         st.feet_fade_t0 = st.fade_t0
         st.feet_from = st.__dict__.get("last_feet_world")
+        st.fade_pinned = set()
     out = feet
     if st.fade_from is not None and st.__dict__.get("feet_from") is not None:
         k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
@@ -633,10 +642,29 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
             new = feet if feet is not None else rig.model_feet(joints)
             Rt = R.T
             out = {}
+            gait = st.mode in ("walk", "run", "backpedal", "sidestep")
+            locks = st.__dict__.get("locks", {}) if gait else {}
+            pinned = st.__dict__.setdefault("fade_pinned", set())
             for s_ in ("L", "R"):
                 fa, ft = st.feet_from[s_]
                 na, nt = R @ np.asarray(new[s_][0], float) + f, R @ np.asarray(new[s_][1], float) + f
-                out[s_] = (Rt @ (fa + (na - fa) * sm - f), Rt @ (ft + (nt - ft) * sm - f))
+                ba, bt = fa + (na - fa) * sm, ft + (nt - ft) * sm
+                if s_ in locks:
+                    # WRC6.1: a boot that plants during a fade plants where it is, then stays there
+                    # (the blend dragged it from the old pose's spot onto the gait's lock spot)
+                    la, lt = locks[s_]
+                    if s_ not in pinned:
+                        pinned.add(s_)
+                        locks[s_] = (np.array((ba[0], ba[1], la[2])), np.array((bt[0], bt[1], lt[2])))
+                    la, lt = locks[s_]
+                    ba, bt = np.array((la[0], la[1], na[2])), np.array((lt[0], lt[1], nt[2]))
+                elif gait:
+                    pinned.discard(s_)                # it lifted: its next plant re-anchors where it lands
+                    # a boot leaving the old pose's spot for the gait's lifts clear of the mat on the way
+                    travel = float(np.linalg.norm((na - fa)[:2]))
+                    up = min(4.0, 0.5 * travel) * math.sin(math.pi * sm)
+                    ba, bt = ba + np.array((0.0, 0.0, up)), bt + np.array((0.0, 0.0, up))
+                out[s_] = (Rt @ (ba - f), Rt @ (bt - f))
     return out
 
 

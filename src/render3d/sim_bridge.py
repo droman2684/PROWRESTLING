@@ -1864,7 +1864,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         if clip == "down" and wst in ("down", "floor_flat", "bumped"):
             joints = recovery.down_pose(who, wear_of(who))
         elif clip == "getup":
-            joints = recovery.getup_pose(u, float(getattr(who, "getup_dur", 0.7)))
+            joints = recovery.getup_pose(u, float(getattr(who, "getup_dur", 0.7)), prone=bool(getattr(who, "getup_prone", False)))
         if st is not None:
             prev = st.__dict__.get("last_clip")
             if prev == "getup" and clip != "getup":
@@ -1912,6 +1912,11 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             if clip == "punch":                 # quick shuffle steps under a punch
                 feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.1, trigger_in=2.5,
                                      width=wid)
+            elif str(getattr(who, "state", "")) == "rope_brace":
+                # WRC6.1: the 180-degree turn off the ropes: quick pivot steps, lifted clear of the mat
+                # (a slow 2.2 in catch-up step dragged each boot round the turn)
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.07, trigger_in=2.5,
+                                     width=wid, lift=5.5)
             else:
                 feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, width=wid)
         else:
@@ -1964,9 +1969,17 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     ground = bool(override["ground"]) if "ground" in override else (
         not is_airborne_strike and clip not in rig.noground and not clip.startswith("mv-")
     )
+    ground_on = None
+    if st is not None:
+        if mode == "run":
+            # WRC6.1: ground the run only while a boot is pinned (both boots, so neither dips under the
+            # mat); with both feet up the body holds that height, a real flight phase
+            ground_on = ("L", "R") if st.__dict__.get("locks") else ()
+        else:
+            st.__dict__.pop("run_dz", None)
     skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                          state=st.__dict__ if st is not None else None, now=_LIVE_T,
-                         limit=clip not in UNLIMITED_CLIPS)
+                         limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
     # closed fists for fighting (stance, footwork, strikes, the guard); open hands for chops, slaps,
     # knee-clinch, grabs, holds, pins, selling and working the ropes. Eased smoothly per hand.

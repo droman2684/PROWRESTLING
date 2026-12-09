@@ -27,6 +27,7 @@ def _pose(name: str):
     if j is None:
         j = _CACHE[name] = {
             "seated": lambda: P.getup(P.GETUP_SEATED),
+            "prone": lambda: P.down_face_down(),
             "all_fours": lambda: P.pose(lean=82, legs=((4, 100), (4, 100)), arms=((6, 12, 6), (6, 12, 6)),
                                         stance_w=3.0, head_pitch=-25.0, ground=True),
             "one_knee": lambda: P.pose(lean=26, legs=((90, 90), (0, 90)), arms=((52, 10, 58), (28, 16, 22)),
@@ -63,9 +64,20 @@ def down_pose(w, wear: float) -> dict:
 STAGES = (("seated", 0.0), ("all_fours", 0.24), ("one_knee", 0.5), ("hands_knees", 0.76), ("standing", 1.0))
 
 
-def getup_pose(u: float, dur: float, seated_start: bool = True) -> dict:
-    """u: 0..1 through the get-up (the sim's getup state); dur: its length in seconds."""
+PRONE_STAGES = (("prone", 0.0), ("all_fours", 0.3), ("one_knee", 0.62), ("hands_knees", 0.84), ("standing", 1.0))
+
+
+def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = False) -> dict:
+    """u: 0..1 through the get-up (the sim's getup state); dur: its length in seconds.
+    prone (WRC6.2): he went down face-first, so he pushes up off his front instead of sitting up."""
     u = max(0.0, min(1.0, u))
+    if prone:
+        if dur < STAGED_FROM:
+            return P.getup_prone(u)
+        for (a, ua), (b, ub) in zip(PRONE_STAGES, PRONE_STAGES[1:]):
+            if u <= ub:
+                return P.lerp_pose(_pose(a), _pose(b), _ease((u - ua) / (ub - ua)))
+        return _pose("standing")
     if dur < STAGED_FROM:
         start = P.GETUP_SEATED if seated_start else 0.0
         return P.getup(start + (1.0 - start) * u)

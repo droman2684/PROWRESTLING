@@ -717,7 +717,12 @@ class Wrestler:
             self.hit_stun_dur = HIT_STUN_LIGHT
             self.down_prone = False
         else:
+            # WRC6.2: the 3D get-up pushes up off his front if he went down face-first (render only:
+            # the sim's readers of down_prone mean "lying face down now")
+            self.getup_prone = bool(new_state == "getup" and self.down_prone)
             self.down_prone = False
+        if new_state not in ("down", "getup"):
+            self.dropkick_bump = False         # WRC6.2: the self-bump ends when he is up
         if new_state not in ("punch", "kick", "dive"):
             self.attack_momentum = False
         if new_state not in ("punch", "kick"):
@@ -815,6 +820,8 @@ class Wrestler:
         return True
 
     def near_downed(self, other: "Wrestler | None") -> bool:
+        if other is not None and getattr(other, "dropkick_bump", False):
+            return False               # WRC6.2: down off his own dropkick, not knocked down: no cover, no pick-up
         if self.free_facing and other is not None and str(getattr(other, "state", "")) in ("down", "floor_flat", "kneel"):
             # SIM3D: standing wrestlers are kept off the lying body (sim_bodies), so reach is
             # measured to the nearest point of the body, not to its centre.
@@ -2352,7 +2359,16 @@ class Wrestler:
                 self.vx, self.vy = self._root_motion(manifest)
             if self.state_time >= kick_dur:
                 self.z = self.vz = 0.0
-                self.start_state("idle")
+                if self.attack_momentum and self.strike_variant == "dropkick_v2" and DROPKICK_BACK_BUMP_S > 0.0:
+                    # WRC6.2: a running dropkick lands him flat on his back; he gets up from there (the
+                    # 3D pose ended flat and then popped straight to standing)
+                    self.attack_momentum = False
+                    self.down_prone = False
+                    self.down_duration = DROPKICK_BACK_BUMP_S
+                    self.start_state("down")
+                    self.dropkick_bump = True
+                else:
+                    self.start_state("idle")
 
         elif self.state == "stomp":
             self.vx = self.vy = 0.0
@@ -3345,6 +3361,9 @@ def near_own_tag_corner(actor: Wrestler) -> bool:
         return False
     cx, cy = TAG_CORNER_IN.get(actor.team_id, (294.0, 278.0))
     return math.hypot(actor.x - cx, actor.y - cy) <= 138.0
+
+
+DROPKICK_BACK_BUMP_S = 0.35      # WRC6.2: seconds flat on his back after his own running dropkick
 
 
 def execute_tag(
