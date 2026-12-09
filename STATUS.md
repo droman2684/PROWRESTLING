@@ -21,7 +21,17 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Fixed from the harness: Ladder (the CPU's Y became a rope run), Last Man Standing (knockdowns too short to count out), Hell in a Cell (the sim wall sat inside the ropes, so rope runs never rebounded), CPU pins by the ropes (56 rope breaks in one tag match), Triple Threat pin break-up loops, Triple Threat (the CPU always broke up pins, and stopped to hit the pinner instead of covering), and Tables (the CPU had no plan; pressing RING without a table crashed).
 - Gate (commit 5e45430): `run_all_gates.py` 50/50 with exit 0, and `match_harness.py --seeds 10` decided 150/150 matches, 15 match types × 10 seeds.
 
-## Next: WRC3
+## Done: WRC3 — Feature truth pass
+
+- Done: `docs/WRC3_feature_truth_table.md` marks every AAA-1 to AAA-7, CM-1 to CM-6 and finisher claim as works, fixed, hidden, cut or needs hands, with how it was checked (playbot in the real window, the harness, headless probes, gates or a code read).
+- Done: played by `tools/playbot.py` (muted): all 10 exhibition types, the custom rules, 2P versus and co-op on keyboard, the Title Ladder to a new champion, a Career year (48 weeks, 12 live PPVs), a Federation year, the five multi-man modes, and a crawl of every menu button (no crash, no dead end).
+- Fixed: Career angles crashed every PPV week; Submission Only could never end; replays fired on READY banners; Career saved no match rating; CPU heels disqualified themselves by fouling after a warning; CPU tag-outs were dropped; the evade dodge and the under-apron weapon pull were never wired to a button; mouse buttons for control mode and Rumble size; header and label overlaps on the Career, Ladder and Federation screens (`studio_ui.fit` now cuts text by width on a whole word).
+- Hidden until a later RC (no menu reaches them; the code stays): Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames, King of the Ring, the IC and Tag title ladders (WRC5.4); the Federation GM Ratings War, weekly ratings, fatigue/morale and MITB cash-in (WRC12.4); custom belts and arenas, and undo of a booked plan (WRC12).
+- Cut: the GASSED state has no gameplay effect (`prototype.is_gassed` has no caller); the HUD label stays. Stamina tuning is WRC5.
+- Open: WRC3.3, 2P on two pads, needs a person with two pads (keyboard 2P works).
+- Gate: the truth table has no unchecked rows; the menu crawl and the long playthroughs found nothing reachable that crashes or dead-ends. 50/50 gates; harness 150/150 decided.
+
+## Next: WRC5 — Combat core
 
 ## The game today (survey of 2026-12-08)
 
@@ -32,15 +42,13 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 | Exhibition match types | 10 | `MATCH_TYPES` in `src/exhibition3d.py` |
 | Title-screen modes | Exhibition, Career Mode, Title Ladder, Federation | `TITLE_TILES` in `src/exhibition3d.py` |
 
-## Not verified yet (WRC3)
-
-The AAA-1 to AAA-7 and CM-1 to CM-6 commits describe more than has been checked by play: 2P co-op, multi-man modes (Triple Threat, Fatal 4-Way, Chamber, Survivor Series, WarGames, KOTR), the modular UI and the full Career and Federation loops. Treat them as unverified until WRC3's truth table marks them.
-
 ## Known gaps
 
 - Deferred gates: `active_roster` (WRC13), `render3d_phase9` (2.9-minute matches, WRC5), `render3d_rc1_rc2` (6.2 in body overlap, WRC6), `difficulty_tools` (CPU win rates per difficulty, WRC7).
 - Two pin and kick-out systems run at once (WRC5).
-- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames always ends by cage escape (0.8 min average), and most match types average about 2 game minutes.
+- Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
+- HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
+- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
 - Frame rate (WRC14), 720p render only, measured under load: singles 79–86 fps, cage 78, Rumble 75 (one 508 ms frame), HIAC 73, tag 55, Fatal 4-Way 44.
 - The browser front office (`src/web_app.py`) and `src/claude_booker.py` (which needs a local `claude` CLI) are a second UI shell (WRC12).
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).

@@ -4928,6 +4928,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     running = False
                 elif isinstance(act, tuple) and act and act[0] == "shot":
                     bot_shot = act[1]
+                elif isinstance(act, tuple) and act and act[0] == "state":
+                    state = act[1]        # tests only: e.g. after the bot calls new_match for a mode no menu offers
                 elif isinstance(act, tuple) and act and act[0] == "click":
                     events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(act[1], act[2]), rel=(0, 0), buttons=(0, 0, 0)))
                     events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(act[1], act[2]), button=1))

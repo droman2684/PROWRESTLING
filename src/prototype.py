@@ -1618,6 +1618,16 @@ def filter_action(sim, actor, btn: str):
         return "crawling_cover", btn
     if getattr(actor, "held_weapon", "") and btn == "A" and str(actor.state) in ("idle", "walk", "run"):
         return "weapon_swing", btn
+    if btn == "X" and getattr(actor, "outside_ring", False) and not getattr(actor, "held_weapon", "")             and str(actor.state) in ("idle", "walk") and getattr(sim, "rules", None) is not None:
+        # WRC3: X by the apron with no one in reach pulls a weapon from under the ring
+        from main import active_enemies
+        ring_ = getattr(sim, "ring", None)
+        near_apron = ring_ is not None and hasattr(ring_, "nearest_apron_side_outside")             and ring_.nearest_apron_side_outside(actor.x, actor.y, margin=96.0) is not None
+        foe_close = any(e.outside_ring and ((e.x - actor.x) ** 2 + (e.y - actor.y) ** 2) <= 130.0 ** 2
+                        for e in active_enemies(actor, sim.wrestlers))
+        cpu_dq_risk = actor.control == "CPU" and getattr(sim.rules, "dq_enabled", True)
+        if near_apron and not foe_close and not cpu_dq_risk:
+            return "weapon_pull", btn
     if str(actor.state) in ("rope_run", "rope_rebound") and btn == "B":
         from main import active_enemies
         if any(getattr(e, "outside_ring", False) for e in active_enemies(actor, sim.wrestlers)):
@@ -2088,6 +2098,11 @@ def install() -> None:
         elif kind == "crawling_cover":
             try_crawling_cover(self, actor, sfx)
             return
+        elif kind == "weapon_pull":
+            if try_ringside_weapon_pull(self, actor, sfx):
+                from main import FloatingCallout
+                self.callouts.append(FloatingCallout(f"{actor.held_weapon}!", actor.x, actor.y - 125.0, (214, 224, 240)))
+                return
         elif kind == "weapon_swing":
             from main import active_enemies
             tgt_w = next((e for e in active_enemies(actor, self.wrestlers) if e.outside_ring == actor.outside_ring), None)

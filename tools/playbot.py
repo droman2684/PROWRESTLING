@@ -769,7 +769,52 @@ def fed_shots():
     return scenario
 
 
-SCENARIOS: dict = {"fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
+def career_gym():
+    """CM-2: buy a stat, equip a perk, hire a manager, cycle the finisher; check what each costs and does."""
+    def scenario(bot: Bot):
+        need_scratch()
+        yield from bot.wait(30)
+        yield from _enter(bot, "career_hub")
+        yield from bot.click_action("career_tab", 1, after=15)
+        cs = bot.L["career_store"]
+        st = cs.state
+        def snap_state():
+            return dict(sp=st.sp, cash=st.cash, ovr=st.ovr, perks=list(st.equipped_perks),
+                        manager=getattr(st, "manager_id", getattr(st, "manager", None)), fin=st.finisher)
+        steps = {}
+        for act in ("career_upgrade_attr", "career_toggle_perk", "career_hire_manager", "career_cycle_finisher"):
+            z = next((z for z in bot.zones() if z.action == act and str(z.payload).lower() not in ("none", "solo")), None)                 or next((z for z in bot.zones() if z.action == act), None)
+            if z is None:
+                steps[act] = "no button"
+                continue
+            before = snap_state()
+            yield from bot.click_action(act, z.payload, after=15)
+            after = snap_state()
+            steps[f"{act}={z.payload}"] = {k: (before[k], after[k]) for k in before if before[k] != after[k]} or "no change"
+        yield from bot.snap("gym")
+        bot.result["gym"] = steps
+        for k, v in steps.items():
+            bot.note(f"{k}: {v}")
+    return scenario
+
+
+def multiman(mode: str):
+    """WRC3.2: a multi-man mode no menu offers yet (WRC5.4), started through the game's own new_match and
+    played CPU vs CPU in the real window to a finish."""
+    def scenario(bot: Bot):
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        bot.L["new_match"]("hogan", "undertaker", mode=mode, cpu_only=True)
+        en = bot.L.get("entrance")
+        yield [("state", "entrance" if (en is not None and not en.done) else "match")]
+        yield from bot.wait(5)
+        bot.note(f"{mode}: {len(bot.sim.wrestlers)} wrestlers, sim mode {bot.sim.match_mode}")
+        yield from watch_match(bot, 900, mode, auto=True, shots=True)
+    return scenario
+
+
+SCENARIOS: dict = {"career_gym": lambda: career_gym(),
+                   **{f"multi:{m}": (lambda m=m: multiman(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")}, "fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
                    "ladder": lambda: title_ladder(),
                    "career_year": lambda: career_year(),
