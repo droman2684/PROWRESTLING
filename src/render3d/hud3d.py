@@ -1,7 +1,7 @@
 """Match HUD for the 3D game, in the broadcast-studio style (render3d.studio_ui), drawn on the 2D
 overlay (1280x720 design size, scales with the overlay).
 
-    nameplates   top corners: name, P1 / CPU tag, DAMAGE (a pill that fills as he takes punishment,
+    nameplates   top corners: name, P1 / CPU tag, HEALTH (a bar that drains as he takes punishment,
                  coloured by how worn he is - the lock-up moves change at 25 % and 50 %) and the
                  SPECIAL meter (four segments, fills from his offence; full = the finisher is on X
                  in the lock-up)
@@ -197,10 +197,12 @@ def _nameplate(surf, w, left: bool, t: float):
             UI.text(surf, sb.centerx, sb.centery, "FINISHER READY!", int(9 * u), (14, 18, 32), "ExtraBold",
                     anchor="center", shadow=False)
         return
-    pw, ph = int(418 * u), int(128 * u)
+    # WRC9.5: read at a glance: a HEALTH bar that drains (green, amber, orange, red), the phase in
+    # words beside it, and stamina / momentum under it; labels at 13 px, bars 10-16 px.
+    pw, ph = int(418 * u), int(140 * u)
     x = int(18 * u) if left else W - int(18 * u) - pw
     r = UI.panel(
-        surf, (x, int(12 * u), pw, ph), alpha=216, radius=int(10 * u),
+        surf, (x, int(12 * u), pw, ph), alpha=222, radius=int(10 * u),
         edge=m_col if full else UI.CARD_EDGE,
         top_rule=m_col if full else UI.GOLD,
     )
@@ -208,7 +210,6 @@ def _nameplate(surf, w, left: bool, t: float):
     col = SIDE_COL[side]
     stripe = pygame.Rect(r.left if left else r.right - int(6 * u), r.top + int(8 * u), int(6 * u), r.h - int(16 * u))
     pygame.draw.rect(surf, col, stripe, border_radius=int(3 * u))
-    # AAA-4: Crisp broadcast mugshot inset on 3D nameplate
     ms = int(58 * u)
     mug = _get_mugshot(str(getattr(w, "roster_id", "")), ms)
     pad = int(16 * u)
@@ -228,10 +229,10 @@ def _nameplate(surf, w, left: bool, t: float):
         UI.tag(surf, min(inner_r - int(36 * u), nr.right + int(8 * u)), nr.centery + int(1 * u), side, col, int(12 * u), anchor="midleft")
     else:
         UI.tag(surf, max(inner_l + int(36 * u), nr.left - int(8 * u)), nr.centery + int(1 * u), side, col, int(12 * u), anchor="midright")
-    dmg = float(getattr(w, "damage", 0.0))
+    dmg = max(0.0, min(100.0, float(getattr(w, "damage", 0.0))))
     wid = id(w)
     g_prev = _DMG_GHOST.get(wid, dmg)
-    g_cur = dmg if dmg > g_prev else max(dmg, g_prev - 0.55)
+    g_cur = dmg if dmg > g_prev else max(dmg, g_prev - 0.55)   # (lags behind: the chunk just lost)
     _DMG_GHOST[wid] = g_cur
     if str(getattr(w, "state", "")) == "dizzy":
         pname = "STUNNED!"
@@ -239,36 +240,34 @@ def _nameplate(surf, w, left: bool, t: float):
     else:
         pname, pcol = _phase(dmg)
     bw = max(80, inner_r - inner_l)
-    y1 = r.top + int(39 * u)
     lab_a, lab_b = ("topleft", "topright") if left else ("topright", "topleft")
-    UI.text(surf, nx, y1 - int(4 * u), "DAMAGE", int(11 * u), UI.MUTED, "SemiBold", anchor=lab_a, shadow=False)
-    UI.text(surf, inner_r if left else inner_l, y1 - int(4 * u), pname, int(11 * u), pcol,
-            "ExtraBold", anchor=lab_b, shadow=False)
-    bar = pygame.Rect(inner_l, y1 + int(9 * u), bw, int(9 * u))
-    UI.pill_bar(surf, bar, dmg / 100.0, pcol, right_to_left=not left)
-    if g_cur > dmg + 0.5:
-        gw = max(2, int(bar.w * min(1.0, g_cur / 100.0)))
-        dw = int(bar.w * min(1.0, dmg / 100.0))
-        if gw > dw:
-            gx = (bar.left + dw) if left else (bar.right - gw)
-            pygame.draw.rect(surf, (248, 248, 255), (gx, bar.top + 1, gw - dw, max(2, bar.h - 2)), border_radius=2)
-    # Dedicated broadcast STAMINA meter (drains on strikes/sprints/grapples, recovers when catching breath)
+    lab_px = int(13 * u)
+    y1 = r.top + int(36 * u)
+    UI.text(surf, nx, y1, "HEALTH", lab_px, UI.INK, "Bold", anchor=lab_a, shadow=False)
+    UI.text(surf, inner_r if left else inner_l, y1, pname, lab_px, pcol, "ExtraBold", anchor=lab_b, shadow=False)
+    bar = pygame.Rect(inner_l, y1 + int(16 * u), bw, int(16 * u))
+    hp = 1.0 - dmg / 100.0
+    UI.pill_bar(surf, bar, hp, pcol, right_to_left=not left, segments=4, glow=(dmg >= 75.0))
+    if g_cur > dmg + 0.5:                                 # the health just lost, in white, shrinking
+        lost = int(bar.w * (g_cur - dmg) / 100.0)
+        keep = int(bar.w * hp)
+        if lost > 1:
+            gx = (bar.left + keep) if left else (bar.right - keep - lost)
+            pygame.draw.rect(surf, (248, 248, 255), (gx, bar.top + 2, lost, bar.h - 4), border_radius=3)
+    # stamina and momentum: two rows, label left, value right, bar under
     stam = max(0.0, min(100.0, float(getattr(w, "stamina", 100.0))))
     s_lbl, s_col, s_low = _stamina_tier(stam, t)
-    y_st = bar.bottom + int(5 * u)
-    UI.text(surf, nx, y_st - int(2 * u), "STAMINA", int(11 * u), s_col if s_low else UI.MUTED,
-            "ExtraBold" if s_low else "SemiBold", anchor=lab_a, shadow=False)
-    UI.text(surf, inner_r if left else inner_l, y_st - int(2 * u), s_lbl, int(11 * u),
-            s_col, "ExtraBold", anchor=lab_b, shadow=False)
-    st_bar = pygame.Rect(inner_l, y_st + int(10 * u), bw, int(9 * u))
+    y_st = bar.bottom + int(6 * u)
+    UI.text(surf, nx, y_st, "STAMINA", lab_px, s_col if s_low else UI.INK,
+            "ExtraBold" if s_low else "Bold", anchor=lab_a, shadow=False)
+    UI.text(surf, inner_r if left else inner_l, y_st, s_lbl, lab_px, s_col, "ExtraBold", anchor=lab_b, shadow=False)
+    st_bar = pygame.Rect(inner_l, y_st + int(16 * u), bw, int(10 * u))
     UI.pill_bar(surf, st_bar, stam / 100.0, s_col, right_to_left=not left, glow=s_low)
-    # Dedicated broadcast MOMENTUM meter (full width, high-contrast color tiers & pulsing FINISHER READY!)
     y2 = st_bar.bottom + int(5 * u)
-    UI.text(surf, nx, y2 - int(2 * u), "MOMENTUM", int(11 * u), UI.GOLD if full else UI.MUTED,
-            "ExtraBold" if full else "SemiBold", anchor=lab_a, shadow=False)
-    UI.text(surf, inner_r if left else inner_l, y2 - int(2 * u), m_lbl, int(11 * u),
-            m_col, "ExtraBold", anchor=lab_b, shadow=False)
-    sb = pygame.Rect(inner_l, y2 + int(10 * u), bw, int(10 * u))
+    UI.text(surf, nx, y2, "MOMENTUM", lab_px, UI.GOLD if full else UI.INK,
+            "ExtraBold" if full else "Bold", anchor=lab_a, shadow=False)
+    UI.text(surf, inner_r if left else inner_l, y2, m_lbl, lab_px, m_col, "ExtraBold", anchor=lab_b, shadow=False)
+    sb = pygame.Rect(inner_l, y2 + int(16 * u), bw, int(11 * u))
     UI.pill_bar(surf, sb, mom / 100.0, m_col, right_to_left=not left, segments=4, glow=(full or mom >= 70.0))
 
 
@@ -468,7 +467,7 @@ def _partner_bar(surf, partner, left: bool) -> None:
     W = surf.get_width()
     pw, ph = int(316 * u), int(34 * u)
     x = int(18 * u) if left else W - int(18 * u) - pw
-    y = int(162 * u)
+    y = int(174 * u)
     r = UI.panel(surf, (x, y, pw, ph), alpha=196, radius=int(7 * u))
     dmg = float(getattr(partner, "damage", 0.0))
     _pname, pcol = _phase(dmg)

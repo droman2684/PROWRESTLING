@@ -8,9 +8,9 @@ Features:
   - Graceful automatic fallback to 132 disk-cached procedural WAVs (`assets/cache_audio/v1/`) for
     all target-only events absent in WrestleFest (whiff, chair, cage, ladder, table, ambient crowd
     beds, Rumble buzzer, etc.) or if any pack asset is missing/corrupt.
-  - Dedicated hardware-inspired mixer buses (32 channels: 7 reserved + 25 dynamic priority voices):
+  - Dedicated hardware-inspired mixer buses (32 channels: 8 reserved + 24 dynamic priority voices):
       CH 0: Ambient Crowd Low | CH 1: Ambient Crowd Surge | CH 2: Seamless BGM | CH 3: Brass Bell
-      CH 4: Referee Voice (Prio 8) | CH 5: Announcer / Move Calls (Prio 11) | CH 6: Crowd React (Prio 6)
+      CH 4: Referee Voice (Prio 8) | CH 5: Announcer / Move Calls (Prio 11) | CH 6: Crowd React (Prio 6) | CH 7: Commentary booth + ring announcer (WRC9)
   - Semantic event interface `emit_audio(event_id, sim_tick, actor_id, context)` with stable
     `event_instance_id` deduplication, deterministic simulation-tick cooldowns, headroom anti-clip
     scaling, pause/resume safety, and structured debug telemetry.
@@ -40,7 +40,8 @@ CH_BELL = 3
 CH_VOICE_REF = 4
 CH_VOICE_ANN = 5
 CH_CROWD_REACT = 6
-RESERVED_CHANNELS = 7
+CH_VOICE_COMM = 7       # WRC9.1: the voiced commentary booth
+RESERVED_CHANNELS = 8
 TOTAL_CHANNELS = 32
 
 # Multi-variant fallback groups -> maps logical cue name to tuple of procedural cached wav stems
@@ -641,7 +642,7 @@ class SoundBank:
             idx = self._dyn_rr_cursor
             self._dyn_rr_cursor = RESERVED_CHANNELS + ((idx - RESERVED_CHANNELS + 1) % (TOTAL_CHANNELS - RESERVED_CHANNELS))
             return idx, free_ch
-        # All 25 dynamic voices busy: steal lowest-priority slot <= new priority
+        # All 24 dynamic voices busy: steal lowest-priority slot <= new priority
         best_idx = -1
         lowest_prio = 999
         for ch_idx in range(RESERVED_CHANNELS, TOTAL_CHANNELS):

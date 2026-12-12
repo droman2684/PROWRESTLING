@@ -35,6 +35,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "screenshots" / "3d" / "shot"))
     ap.add_argument("--size", default="1280x720")
     ap.add_argument("--ring", default="wwf")
+    ap.add_argument("--hud", action="store_true", help="draw the broadcast HUD on the shots")
     a = ap.parse_args()
     if not a.shots and not a.bench:
         ap.error("give --shots and/or --bench")
@@ -48,7 +49,7 @@ def main() -> int:
     w, h = (int(v) for v in a.size.split("x"))
     shots = [int(s) for s in a.shots.split(",") if s.strip()]
     play3d.run_headless(shots, a.out, (w, h), a.bench, a.p1, a.p2, a.seed, mode=a.mode,
-                        cpu_p1=True, ring=a.ring)
+                        cpu_p1=True, ring=a.ring, hud=a.hud)
     return 0
 
 

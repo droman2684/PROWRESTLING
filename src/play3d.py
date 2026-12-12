@@ -175,7 +175,8 @@ def scripted_p1(sim, t: int):
     return (mx, my, False)
 
 
-def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", rumble_size=20, cpu_p1=False, ring="wwf"):
+def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", rumble_size=20, cpu_p1=False, ring="wwf",
+                 hud=False):
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     import moderngl
@@ -212,6 +213,15 @@ def run_headless(shots, out_prefix, size, bench, p1, p2, seed, mode="singles", r
         ov = pygame.Surface(size, pygame.SRCALPHA)
         drew_ov = SB.draw_count_overlay(ov, sim, cam)
         drew_ov = SB.draw_result_overlay(ov, sim) or drew_ov
+        if hud and f in shots:                     # WRC9.5: the broadcast HUD as the game draws it
+            from render3d.broadcast3d import draw_broadcast_overlay
+            import present_voice as _PV
+            draw_broadcast_overlay(ov, sim, f * DT, commentary_enabled=True)
+            _PV.draw(ov, sim)
+            drew_ov = True
+        if hud:
+            import present_voice as _PV
+            _PV.tick(sim, None, DT)
         if drew_ov:
             r.draw_overlay(ov)
         if bench:

@@ -2,3 +2,5 @@
 build/live/*.npz filter=lfs diff=lfs merge=lfs -text
 build/live/*.png filter=lfs diff=lfs merge=lfs -text
 build/sprites/*_poses.json filter=lfs diff=lfs merge=lfs -text
+assets/voice/*.npz filter=lfs diff=lfs merge=lfs -text
+assets/music/theme_*.wav filter=lfs diff=lfs merge=lfs -text

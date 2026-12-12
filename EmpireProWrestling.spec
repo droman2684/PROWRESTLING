@@ -29,6 +29,7 @@ datas = [
     (str(ROOT / "assets" / "models3d"), "assets/models3d"),
     (str(ROOT / "assets" / "audio_wrestlefest"), "assets/audio_wrestlefest"),
     (str(ROOT / "assets" / "music"), "assets/music"),
+    (str(ROOT / "assets" / "voice"), "assets/voice"),
     (str(ROOT / "assets" / "roster_active.json"), "assets"),
     (str(ROOT / "build" / "hybrid_hd2d_atlas"), "build/hybrid_hd2d_atlas"),
 ]

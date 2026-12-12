@@ -8,7 +8,7 @@ deduplication and sleek broadcast lower-third rendering.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import random
 from typing import Any
 
@@ -23,6 +23,7 @@ class CommentaryLine:
     text: str
     priority: int
     duration: float
+    parts: list = field(default_factory=list)   # WRC9.1: [("t", text) | ("s", slot)] for the voice
 
 
 EVENT_LINES: dict[str, list[tuple[str, str, str]]] = {
@@ -280,7 +281,9 @@ class CommentaryEngine:
             follow_raw = "BRAIN: " + self.rng.choice(BRAIN_FACE_FOLLOWUPS[event_key])
 
         line_txt = tmpl.format(**fmt)
-        self.current = CommentaryLine(speaker=spk, text=line_txt, priority=int(priority), duration=2.85)
+        from voice_bank import pieces as _pieces
+        self.current = CommentaryLine(speaker=spk, text=line_txt, priority=int(priority), duration=2.85,
+                                      parts=_pieces(tmpl, fmt))
         self.timer = self.current.duration
         self.history.append((spk, line_txt))
         if len(self.history) > 32:
@@ -289,8 +292,10 @@ class CommentaryEngine:
         if follow_raw and (priority >= 55 or event_key == "match_start"):
             f_spk, _, f_txt = follow_raw.partition(":")
             f_spk = f_spk.strip() or "BRAIN"
-            f_txt = f_txt.strip().format(**fmt)
-            self.followup = CommentaryLine(speaker=f_spk, text=f_txt, priority=max(20, priority - 15), duration=2.45)
+            f_tmpl = f_txt.strip()
+            f_txt = f_tmpl.format(**fmt)
+            self.followup = CommentaryLine(speaker=f_spk, text=f_txt, priority=max(20, priority - 15), duration=2.45,
+                                           parts=_pieces(f_tmpl, fmt))
         else:
             self.followup = None
 

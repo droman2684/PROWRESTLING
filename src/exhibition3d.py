@@ -3020,7 +3020,7 @@ class Menu:
                     11, UI.BLUE, "SemiBold", anchor="center", shadow=False)
             UI.hint_bar(surf, [("ESC / ENTER / B", "Back to Pause Menu")])
             return
-        rows = [("RESUME", ""), ("MOVE LIST", "DIR + A / B / X"),
+        rows = [("RESUME", ""), ("MOVE LIST", "DIR + A / B / X"), ("REPLAY", "LAST 8 S  •  CAMERAS  •  SLOW-MO"),
                 ("DIFFICULTY", str(difficulty) + ("" if free_play else "  (SET BY THIS MODE)"))]
         if str(difficulty) == D3.CUSTOM:
             dials = D3.load_dials()
@@ -3246,6 +3246,17 @@ def render_heroes(ctx, legends, size=(380, 560), renderer=None, on_progress=None
     if use_cache:
         _save_menu_cache_meta(meta)
     return out
+
+
+def _entrance_theme_hook(sim):
+    """WRC9.3: the entrance director calls this as each man starts his walk: cue his theme."""
+    def hook(legend_id: str) -> None:
+        import audio3d as _A3
+        w = next((w for w in getattr(sim, "wrestlers", ()) if str(getattr(w, "roster_id", "")) == str(legend_id)), None)
+        _A3.set_entrance_theme(legend_id, str(getattr(w, "ai_style", "") if w is not None else ""))
+    import audio3d as _A3
+    _A3.set_entrance_theme(None)
+    return hook
 
 
 def _setup():
@@ -3670,6 +3681,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 custom_teams=custom_teams,
                 rivalry_banner=rivalry_banner,
                 title_ribbon=title_ribbon,
+                theme_hook=_entrance_theme_hook(sim),      # WRC9.3: his own music as he walks out
             )
             if with_entrance else None
         )
@@ -5361,6 +5373,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 acts = [] if (has_live_ref or is_rumble) else ([SB.ref_actor(sim)] if SB.ref_actor(sim) is not None else [])
                 r.render(entrance.cam, acts, target=ctx.screen, cage=cage, props=props, live=live_ent)
             hud3d.draw_entrance(overlay, entrance, now, ladder_banner=ladder_banner if (in_ladder_match or in_fed_match) else None)
+            import present_voice as _PV          # WRC9.2: the ring announcer introduces them
+            _PV.tick(sim, sfx, step_dt, commentary=commentary_enabled, title=bool(ladder_banner and ladder_banner[2]),
+                     in_match=False)
+            _PV.draw(overlay, sim)
             if toast_txt and now < toast_until:
                 tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
                 UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)
@@ -5398,7 +5414,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 import difficulty3d as _D3
                 import feel_profile as _FP
                 free_play = not (in_ladder_match or in_fed_match)
-                items = ["resume", "movelist", "difficulty"] + (
+                items = ["resume", "movelist", "replay", "difficulty"] + (
                     ["dial:" + d for d in _D3.DIALS] if _D3.label(sim) == _D3.CUSTOM else []) + [
                     "feel", "camera"] + (["restart"] if free_play else []) + ["quit"]
                 pause_cursor %= len(items)
@@ -5465,6 +5481,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         pause_movelist = False
                     elif go and it_p == "movelist":
                         pause_movelist = True
+                    elif go and it_p == "replay" and not pure_2d:
+                        if replay3d.open_menu():          # WRC9.4: back to the match when it closes
+                            paused = False
                     elif go and it_p == "restart":
                         paused = False
                         if match_mode == "tag" and len(sim.wrestlers) >= 4:
@@ -5644,10 +5663,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             if state == "match":
                 if not pure_2d and replay3d.active:
                     for ev_r in events:
-                        if (ev_r.type == pygame.KEYDOWN and ev_r.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE)) or (
-                            ev_r.type == pygame.JOYBUTTONDOWN and ev_r.button in (0, 1, 7)
-                        ):
-                            replay3d.skip()
+                        replay3d.handle_event(ev_r)               # WRC9.4: skip, or drive the replay menu
                     rep_step = replay3d.step(dt)
                     if rep_step is not None:
                         alt_cam, rep_fr = rep_step
@@ -5739,8 +5755,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     else:
                         acts, spr = SB.scene(sim, director.cam)
                         live_now = SB.take_live()
-                        replay3d.record(director.cam, acts, live_now, props, cage)
-                        replay3d.maybe_trigger_from_sim(sim, dt)
+                        if not paused:                   # WRC9.4: a frozen pause must not fill the 8 s buffer
+                            replay3d.record(director.cam, acts, live_now, props, cage)
+                            replay3d.maybe_trigger_from_sim(sim, dt)
                         r.render(SB.kicked_camera(director.cam), acts, target=ctx.screen, cage=cage, props=props,
                                  sprites=spr, live=live_now)
                     SB.draw_count_overlay(overlay, sim, director.cam)
@@ -5749,6 +5766,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 active_banner = ladder_banner if (in_ladder_match or in_fed_match or in_career_match) else None
                 _draw_bcast(overlay, sim, now, ladder_banner=active_banner,
                             commentary_enabled=commentary_enabled, replay=replay3d)
+                import present_voice as _PV              # WRC9.1/9.2: commentary voices, ring announcer
+                if not paused:
+                    _PV.tick(sim, sfx, dt, commentary=commentary_enabled,
+                             title=bool(active_banner and active_banner[2]))
+                _PV.draw(overlay, sim)
                 if toast_txt and now < toast_until:
                     tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
                     UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)

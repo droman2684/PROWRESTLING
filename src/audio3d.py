@@ -108,6 +108,33 @@ def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
     return "title" if state == "main" else "menu"
 
 
+# WRC9.3: each wrestler walks out to his archetype's own theme (tools/bake_music.py, assets/music)
+_entrance_theme: str | None = None
+_theme_gen = 0                 # bumps each walk-out, so the same theme restarts for the second man
+THEME_GAIN = 0.42
+
+
+def theme_for(roster_id: str, ai_style: str = "") -> str:
+    from movesets import wrestler_archetype
+    return f"theme_{wrestler_archetype(str(roster_id or ''), str(ai_style or ''))}"
+
+
+def set_entrance_theme(roster_id: str | None, ai_style: str = "") -> str | None:
+    """The theme under the entrance from now on (None = the pack's generic entrance loop)."""
+    global _entrance_theme, _theme_gen
+    _entrance_theme = theme_for(roster_id, ai_style) if roster_id else None
+    _theme_gen += 1
+    return _entrance_theme
+
+
+def _music_path(scene: str) -> str:
+    import os
+    from app_paths import get_resource_root
+    if scene.startswith("theme_"):
+        return os.path.join(get_resource_root(), "assets", "music", f"{scene}.wav")
+    return os.path.join(get_resource_root(), "assets", "audio_wrestlefest", MUSIC_FOR_SCENE[scene])
+
+
 def music(scene: str | None) -> None:
     """Play the music for `scene` (None = silence); cheap to call every frame."""
     global _music_scene
@@ -115,27 +142,31 @@ def music(scene: str | None) -> None:
     import pygame
     if not pygame.mixer.get_init():
         return
+    if scene == "entrance" and _entrance_theme and os.path.exists(_music_path(_entrance_theme)):
+        scene = _entrance_theme
     import time
     if time.perf_counter() - _vol_cache[0] > 0.5:
         _vol_cache[:] = [time.perf_counter(), *load()]
     vol, muted = _vol_cache[1], _vol_cache[2]
-    gain = 0.0 if muted else vol * MUSIC_GAIN.get(scene or "", 0.0)
-    if scene == _music_scene:
+    is_theme = str(scene).startswith("theme_")
+    gain = 0.0 if muted else vol * (THEME_GAIN if is_theme else MUSIC_GAIN.get(scene or "", 0.0))
+    key = f"{scene}#{_theme_gen}" if is_theme else scene
+    if key == _music_scene:
         if scene is not None:
             pygame.mixer.music.set_volume(gain)
         return
-    _music_scene = scene
+    _music_scene = key
     try:
         if scene is None:
             pygame.mixer.music.fadeout(600)
             return
-        from app_paths import get_resource_root
-        path = os.path.join(get_resource_root(), "assets", "audio_wrestlefest", MUSIC_FOR_SCENE[scene])
+        path = _music_path(scene)
         if not os.path.exists(path):
             return
         pygame.mixer.music.load(path)
         pygame.mixer.music.set_volume(gain)
-        pygame.mixer.music.play(loops=0 if scene in ("entrance", "victory") else -1, fade_ms=500)
+        pygame.mixer.music.play(loops=0 if (scene in ("entrance", "victory") or scene.startswith("theme_")) else -1,
+                                fade_ms=500)
     except Exception:
         pass
 

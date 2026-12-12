@@ -371,7 +371,7 @@ def draw_tactical_hud(overlay: pygame.Surface, sim, now: float) -> None:
         for idx, (w, left) in enumerate(((act[0], True), (act[1], False))):
             lb = st.get_limbs(w)
             px = int(20 * u) if left else W - int(20 * u) - int(226 * u)
-            py = int(146 * u)
+            py = int(158 * u)       # WRC9.5: under the 140 px nameplate
             for j, (tag, key) in enumerate((("H", "head"), ("B", "body"), ("L", "legs"))):
                 val = lb[key]
                 bx = px + j * int(76 * u)

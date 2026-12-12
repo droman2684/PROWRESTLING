@@ -67,6 +67,15 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (8.4): `tools/visual_regression.py` has 35 scenes, adding every match type and ring theme. Per-wrestler render caches (keyed by `id()`) reset per match (`sim_bridge.reset_match_caches`), so frames are reproducible.
 - Gate (commit a2d1ee7): 70/70 gates, with `test_wrc8_occlusion`, `_ref_count`, `_crowd`, `_visual_baselines`.
 
+## Done: WRC9 — Broadcast presentation
+
+- Done (9.1): voiced two-person commentary. `tools/bake_voices.py` speaks every fixed piece of the commentary scripts and every name, move and arena that fills a slot (Windows speech, Microsoft David; the colour man is shifted faster and higher), into `assets/voice/voices.npz` (904 clips, 19 min, Git LFS). `voice_bank` joins a line's clips as it reaches the ticker, on its own mixer channel (CH 7). The ticker stays as the fallback. A WAV in `voice_override/<voice>/<spoken text>.wav` replaces a clip.
+- Done (9.2): `ring_announcer.py`: the match-type call, the title line, introductions (nickname and name, tag teams, multi-man) during the entrances, then the winner and how the match was won. It has a slower, deeper voice with an arena echo and a lower-third card. The booth stays quiet while he talks. Skipping the entrances skips the introductions.
+- Done (9.3): each archetype has its own entrance theme (`tools/bake_music.py`, synthesized, `assets/music/theme_*.wav`). It starts as each man walks out (`audio3d.set_entrance_theme`). Pyro, camera cuts and skipping were already there.
+- Done (9.4): the replay buffer holds 8 s. 2.9 near-falls get an auto replay of the cover and the kick-out, alongside finishers and big spots. Pause > REPLAY opens the replay menu: scrub, pause, five cameras (reverse, hard cam, ringside, overhead, tight) and 0.25x / 0.5x / 1x.
+- Done (9.5): the nameplate shows HEALTH, a bar that drains green, amber, orange, red in four segments with the phase in words, plus STAMINA and MOMENTUM rows. Labels are 13 px and bars 10–16 px. The limb bars sit under the plate. `tools/shot3d.py --hud` takes screenshots with the HUD.
+- Gate: `test_wrc9_broadcast_gate`: the same seeded match with presentation on (HUD, voices, announcer, replays) and off plays out tick for tick the same, with presentation on at 1.2x the wall time (budget 1.75x + 4 s).
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
