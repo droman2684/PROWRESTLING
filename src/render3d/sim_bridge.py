@@ -1541,6 +1541,13 @@ def kicked_camera(cam):
     if dt < 0.0 or dt > 0.35 or _KICK["amp"] <= 0.0:
         return cam
     k = _KICK["amp"] * math.exp(-dt / 0.09) * math.cos(dt * 55.0)
+    try:
+        import accessibility as _ACC                  # WRC11.4: Settings > CAMERA SHAKE
+        k *= _ACC.shake_mult()
+    except Exception:
+        pass
+    if k == 0.0:
+        return cam
     tx, ty, tz = cam.target
     return dataclasses.replace(cam, target=(tx + 0.25 * k, ty, tz - k))
 

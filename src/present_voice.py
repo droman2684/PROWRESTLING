@@ -63,4 +63,5 @@ def tick(sim, sfx, dt: float, commentary: bool = True, title: bool = False, titl
 
 def draw(surf, sim) -> bool:
     st = getattr(sim, "_present_voice", None) if sim is not None else None
-    return bool(st is not None and st.announcer.draw(surf))
+    over = bool(getattr(getattr(sim, "match", None), "is_victory", False)) if sim is not None else False
+    return bool(st is not None and st.announcer.draw(surf, over=over))

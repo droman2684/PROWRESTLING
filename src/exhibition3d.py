@@ -3051,31 +3051,37 @@ class Menu:
                 "SemiBold", anchor="center")
         UI.hint_bar(surf, [("UP/DOWN", "Choose"), ("LEFT/RIGHT", "Change"), ("ENTER", "Select"), ("ESC", "Resume")])
 
-    def draw_after(self, surf, ladder_outcome=None, in_fed: bool = False, in_career: bool = False):
+    def draw_after(self, surf, ladder_outcome=None, in_fed: bool = False, in_career: bool = False,
+                   mouse_pos=(-1, -1)):
+        """The results screen's prompt: the keys, which (WRC11.2) are also buttons to click."""
+        items = self._after_items(ladder_outcome, in_fed, in_career)
+        self.hits.clear()
+        self.UI.hint_bar(surf, items)
+        pg, UI = self.pg, self.UI
+        for i, rect in enumerate(list(UI.HINT_RECTS)[:2]):
+            act = "after_ok" if (i == 0 or len(items) == 1) else "after_back"
+            if rect.collidepoint(mouse_pos):
+                pg.draw.rect(surf, UI.GOLD, rect, 2, border_radius=6)
+            self.hits.add(rect, act, None, priority=5, tooltip=items[i][1])
+
+    @staticmethod
+    def _after_items(ladder_outcome, in_fed, in_career):
         if in_career:                            # WRC3: it offered "Rematch / New match", which Career has not
-            self.UI.hint_bar(surf, [("ENTER / ESC", "Career Recap")])
-            return
+            return [("ENTER / ESC", "Career Recap")]
         if in_fed:
-            self.UI.hint_bar(surf, [("ENTER / ESC", "Return to Federation Hub")])
-            return
+            return [("ENTER / ESC", "Return to Federation Hub")]
         if isinstance(ladder_outcome, dict):
             code = str(ladder_outcome.get("outcome", ""))
-            if code == "NEW_CHAMPION":
-                self.UI.hint_bar(surf, [("ENTER", "Claim the Winged Eagle!")])
-                return
-            if code == "TITLE_RETAINED":
-                self.UI.hint_bar(surf, [("ENTER", "Champion Hub"), ("ESC", "Main Menu")])
-                return
-            if code == "ADVANCE":
-                self.UI.hint_bar(surf, [("ENTER", "Next Rung (Ladder Hub)"), ("ESC", "Ladder Hub")])
-                return
-            if code == "LOSS_RETRY":
-                self.UI.hint_bar(surf, [("ENTER", "Rematch"), ("ESC", "Ladder Hub")])
-                return
-            if code == "TITLE_LOST":
-                self.UI.hint_bar(surf, [("ENTER", "Champion Summary"), ("ESC", "Main Menu")])
-                return
-        self.UI.hint_bar(surf, [("ENTER", "Rematch"), ("ESC", "New match")])
+            table = {
+                "NEW_CHAMPION": [("ENTER", "Claim the Winged Eagle!")],
+                "TITLE_RETAINED": [("ENTER", "Champion Hub"), ("ESC", "Main Menu")],
+                "ADVANCE": [("ENTER", "Next Rung (Ladder Hub)"), ("ESC", "Ladder Hub")],
+                "LOSS_RETRY": [("ENTER", "Rematch"), ("ESC", "Ladder Hub")],
+                "TITLE_LOST": [("ENTER", "Champion Summary"), ("ESC", "Main Menu")],
+            }
+            if code in table:
+                return table[code]
+        return [("ENTER", "Rematch"), ("ESC", "New match")]
 
 
 _MENU_CACHE_VER = 1
@@ -3331,11 +3337,22 @@ def _load_pure2d_cards_and_heroes(legends, r2d, on_progress=None):
     return cards, heroes
 
 
+class _HeldKeys:
+    """pygame.key.get_pressed() plus the keys a test bot holds."""
+
+    def __init__(self, real, held):
+        self.real, self.held = real, held
+
+    def __getitem__(self, k):
+        return bool(self.real[k]) or k in self.held
+
+
 def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         smoke_check: bool = False, smoke_frame: str | None = None, bot=None) -> None:
     """bot (WRC3, tools/playbot.py): called once a frame as bot(frame, state, sim, run_locals); returns
     a list of pygame key codes to press, ("click", x, y) in window pixels, ("shot", path) to save
-    this frame, or "quit"."""
+    this frame, or "quit". WRC11: ("pad", obj) plugs in a virtual controller; ("joy", button) and
+    ("hat", x, y) press its buttons / D-pad."""
     """The Exhibition, Title Ladder & Federation app (supports both 3D/Hybrid and Pure 2D HD Arcade)."""
     import pygame
     import play3d
@@ -3448,6 +3465,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         )
     menu = Menu(legends, cards, heroes)
     pad = None
+    bot_held = frozenset()
     if pygame.joystick.get_count() > 0:
         pad = pygame.joystick.Joystick(0)
         pad.init()
@@ -3586,7 +3604,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     toast_until = 0.0
     paused = False                             # the in-match pause menu (Esc / P / Start)
     import settings3d as _SET3
+    import controls3d as _CTL3
+    import accessibility as _ACC3
     settings_screen = _SET3.SettingsScreen()   # WRC10.4: title > SETTINGS
+    controls_screen = _CTL3.ControlsScreen()   # WRC11.1: SETTINGS > CONTROLS
+    import rumble as _RMB
+    _rumbler = _RMB.Rumbler()                  # WRC11.3
+    _ACC3.apply()                              # WRC11.4: colour mode, text size, HUD scale
     pause_cursor = 0
     pause_movelist = False
     sim = sfx = director = entrance = None
@@ -4287,8 +4311,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 career_recap = None
                 state = "career_dilemma" if (career_store.state is not None and career_store.state.pending_dilemma) else "career_hub"
         elif state == "settings":
-            if settings_screen.handle(kind) == "back":
+            res = settings_screen.handle(kind)
+            if res == "back":
                 state = "main"
+            elif res == "controls":
+                controls_screen.__init__()        # read controls.json afresh
+                state = "controls"
         return None
 
     def handle_mouse_click(lx: int, ly: int, button: int):
@@ -4315,8 +4343,16 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 return None
             return None
         if button == 1 and state == "settings":       # the settings screen keeps its own hit map
-            if settings_screen.click((lx, ly)) == "back":
+            res = settings_screen.click((lx, ly))
+            if res == "back":
                 state = "main"
+            elif res == "controls":
+                controls_screen.__init__()
+                state = "controls"
+            return None
+        if button == 1 and state == "controls":
+            if controls_screen.click((lx, ly)) == "back":
+                state = "settings"
             return None
         if button != 1 or hz is None:
             return None
@@ -4981,6 +5017,15 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     bot_shot = act[1]
                 elif isinstance(act, tuple) and act and act[0] == "state":
                     state = act[1]        # tests only: e.g. after the bot calls new_match for a mode no menu offers
+                elif isinstance(act, tuple) and act and act[0] == "hold":
+                    bot_held = frozenset(act[1])   # WRC11 gate: keys the bot holds down (movement)
+                elif isinstance(act, tuple) and act and act[0] == "pad":
+                    pad = act[1]          # WRC11 gate: a virtual controller (polled like a real one)
+                elif isinstance(act, tuple) and act and act[0] == "joy":
+                    events.append(pygame.event.Event(pygame.JOYBUTTONDOWN, button=int(act[1]), joy=0, instance_id=0))
+                elif isinstance(act, tuple) and act and act[0] == "hat":
+                    events.append(pygame.event.Event(pygame.JOYHATMOTION, value=(int(act[1]), int(act[2])), hat=0,
+                                                     joy=0, instance_id=0))
                 elif isinstance(act, tuple) and act and act[0] == "click":
                     events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(act[1], act[2]), rel=(0, 0), buttons=(0, 0, 0)))
                     events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(act[1], act[2]), button=1))
@@ -4989,8 +5034,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         presses = []
         mouse_clicks = []
         in_live_scene = state in ("match", "entrance", "career_angle")
-        try:
-            pygame.mouse.set_visible(not in_live_scene)
+        try:                                     # WRC11.2: the pointer shows on the pause menu and the results
+            pygame.mouse.set_visible(not in_live_scene or paused
+                                     or (state == "match" and over_t is not None))
         except Exception:
             pass
         win_sz = pygame.display.get_surface().get_size() if pygame.display.get_surface() is not None else SIZE
@@ -5000,6 +5046,16 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             if not pad.get_init():
                 pad.init()
             toast_txt, toast_until = f"CONTROLLER CONNECTED: {pad.get_name()[:24]}", now + 2.5
+        if state == "controls":                   # WRC11.1: the remap screen needs the raw key / button
+            rest = []
+            for ev in events:
+                if ev.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION):
+                    if controls_screen.handle_event(ev) == "back":
+                        state = "settings"
+                        break
+                else:
+                    rest.append(ev)
+            events = rest
         for ev in events:
             if ev.type == pygame.QUIT:
                 running = False
@@ -5255,6 +5311,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 menu.draw_title(overlay, now, main_cursor, store=store, fed_store=fed_store, career_store=career_store, mouse_pos=mouse_pos)
             elif state == "settings":
                 settings_screen.draw(overlay, now, mouse_pos=mouse_pos)
+            elif state == "controls":
+                controls_screen.draw(overlay, now, mouse_pos=mouse_pos)
             elif state == "select":
                 menu.draw_select(overlay, now, cursor, p1_pick, step, mouse_pos=mouse_pos)
             elif state == "type":
@@ -5409,6 +5467,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             binds = sim.bindings
             keys = pygame.key.get_pressed()
+            if bot_held:
+                keys = _HeldKeys(keys, bot_held)
             kx = (1.0 if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) else 0.0) - (1.0 if (keys[pygame.K_a] or keys[pygame.K_LEFT]) else 0.0)
             ky = (1.0 if (keys[pygame.K_s] or keys[pygame.K_DOWN]) else 0.0) - (1.0 if (keys[pygame.K_w] or keys[pygame.K_UP]) else 0.0)
             pad_guard = False
@@ -5516,6 +5576,21 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         paused = False
                         leave_now = True
                         break
+            if over_t is not None and now - over_t > 1.5:
+                # WRC11.2: the results screen's buttons: a click is its key (OK = Enter, BACK = Esc)
+                conv = []
+                for ev in events:
+                    if ev.type == pygame.MOUSEBUTTONDOWN and getattr(ev, "button", 0) == 1:
+                        lp = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+                        hz_a = menu.hits.hit(lp[0], lp[1])
+                        if hz_a is not None and hz_a.action in ("after_ok", "after_back"):
+                            k_a = pygame.K_RETURN if hz_a.action == "after_ok" else pygame.K_ESCAPE
+                            conv.append(pygame.event.Event(pygame.KEYDOWN, key=k_a, mod=0, unicode="", scancode=0))
+                            continue
+                    elif ev.type == pygame.MOUSEMOTION:
+                        mouse_pos = screen_to_logical(ev.pos[0], ev.pos[1], win_sz, SIZE)
+                    conv.append(ev)
+                events = conv
             for ev in events:
                 if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
                     zoom_preset = _CAM.save_zoom(director.cycle_zoom())
@@ -5788,6 +5863,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if not paused:
                     _PV.tick(sim, sfx, dt, commentary=commentary_enabled,
                              title=bool(active_banner and active_banner[2]))
+                    _rumbler.pad = pad                 # WRC11.3: impacts, reversals, kick-outs, finishers
+                    _rumbler.update(sim)
                 _PV.draw(overlay, sim)
                 if toast_txt and now < toast_until:
                     tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
@@ -5864,7 +5941,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     post_out = fed_outcome if in_fed_match else (ladder_outcome if in_ladder_match else None)
                     hud3d.draw_result(overlay, sim, now, ladder_outcome=post_out)
                     if now - over_t > 1.5:
-                        menu.draw_after(overlay, ladder_outcome=post_out, in_fed=in_fed_match, in_career=in_career_match)
+                        menu.draw_after(overlay, ladder_outcome=post_out, in_fed=in_fed_match, in_career=in_career_match,
+                                        mouse_pos=mouse_pos)
                 if paused:
                     import difficulty3d as _D3m
                     p1_cur = sim.wrestlers[0] if sim.wrestlers else None

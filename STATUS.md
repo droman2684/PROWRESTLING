@@ -82,7 +82,15 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (10.2): landings are layered by the move's weight (slam: + body thud; heavy: + ring rattle; finisher: + bounce), and the body's weight class sets the thud (light / heavy / super) and level (`sfx.IMPACT_LAYERS`, `sfx.impact_weight` set by the rules before the landing).
 - Done (10.3): `crowd3d` builds over a match: each near-fall, comeback and finisher leaves it hotter (`drama`), the count swells it on one and two, and a finisher pops the building.
 - Done (10.4): Settings screen (title > SETTINGS): master, music, effects, crowd and commentary volumes and the menu-music style (`audio_mix`, `settings3d`), saved to game_settings.json and applied live.
-- Gate (72/72 gates): `test_wrc10_audio_gate` runs `docs/WRC10_audio_checklist.md`. At 100 % everything (loudest crowd, finisher with all layers, pop, bell, commentary, victory music, all at once) the mix peaks at 0.83 (CLASSIC) / 0.91 (ORIGINAL). It found the booth voice and the new layers too hot (1.20 first), fixed by a booth gain and lower layer levels.
+- Gate (commit b751404, 72/72 gates): `test_wrc10_audio_gate` runs `docs/WRC10_audio_checklist.md`. At 100 % everything (loudest crowd, finisher with all layers, pop, bell, commentary, victory music, all at once) the mix peaks at 0.83 (CLASSIC) / 0.91 (ORIGINAL). It found the booth voice and the new layers too hot (1.20 first), fixed by a booth gain and lower layer levels.
+
+## Done: WRC11 — Controls and accessibility
+
+- Done (11.1): SETTINGS > CONTROLS remaps every move on the keyboard and the pad (`controls3d`). A key already in use moves to the new action (the old action keeps its other key, or swaps); movement, menu, pause and F-keys are refused; a taken pad button swaps. It writes controls.json, which the match reads.
+- Done (11.2): every menu takes the mouse. The results screen was the one without targets: its ENTER / ESC hints are now buttons, and the pointer shows on it and on the pause menu. The ring announcer's result call now sits above the result card instead of over its rating.
+- Done (11.3): pad rumble on hard hits (scaled by the damage), reversals, kick-outs and finishers (`rumble.py`).
+- Done (11.4): Settings: colour mode (Deuteranopia / Protanopia / Tritanopia, Okabe-Ito colours for the status bars and sides), text size (100-120 %), HUD scale (90-125 %), camera shake, flashes (on / reduced / off: impact starbursts, crowd flashbulbs and follow-spots) and rumble strength (`accessibility.py`).
+- Gate (74/74 gates): `test_wrc11_controls_gate` (remap conflicts, settings, palettes, shake / flash / rumble settings, mouse targets on every menu) and `test_wrc11_bots_gate`: `tools/playbot.py` scenarios `pad_match` (a virtual controller only: D-pad and A through the menus, stick and buttons in the match, B off the result) and `kbm_match` (menus and the result button by mouse, the match on held keys) each play from the title screen to a decided match with P1 landing offence, and back to a menu.
 
 ## The game today (survey of 2026-12-08)
 

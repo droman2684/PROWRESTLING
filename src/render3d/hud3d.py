@@ -24,6 +24,17 @@ from render3d import studio_ui as UI
 PHASES = ((25.0, "FRESH", UI.GREEN), (50.0, "WORN", UI.AMBER), (75.0, "BEATEN", UI.ORANGE),
           (101.0, "IN DANGER", UI.DANGER))
 SIDE_COL = {"P1": UI.BLUE, "P2": (60, 200, 220), "CPU": UI.RED}
+
+
+RESULT_CARD = [None]                           # this frame's result card (pygame.Rect), if one is up
+
+
+def rebuild_palette() -> None:
+    """WRC11.4: take the status colours from studio_ui again (Settings > COLOUR MODE changed them)."""
+    global PHASES
+    PHASES = ((25.0, "FRESH", UI.GREEN), (50.0, "WORN", UI.AMBER), (75.0, "BEATEN", UI.ORANGE),
+              (101.0, "IN DANGER", UI.DANGER))
+    SIDE_COL.update({"P1": UI.BLUE, "CPU": UI.RED})
 MATCH_NAMES = {
     "SINGLES": "SINGLES MATCH",
     "TAG TEAM": "TAG TEAM MATCH",
@@ -1010,6 +1021,7 @@ def draw_result(surface, sim, t: float, show_keys: bool = True, ladder_outcome=N
     top_y = int(H * (0.45 if has_payoff else (0.50 if has_out else 0.56)))
     r = UI.panel(surface, (W // 2 - pw // 2, top_y, pw, ph), alpha=236, radius=int(12 * u),
                  edge=UI.GOLD if has_out and ladder_outcome.get("is_title") else UI.CARD_EDGE, top_rule=UI.GOLD)
+    RESULT_CARD[0] = pygame.Rect(r)            # the ring announcer's result call sits above it
     if has_out:
         out_code = str(ladder_outcome.get("outcome", ""))
         hl_col = UI.GOLD if out_code in ("NEW_CHAMPION", "TITLE_RETAINED", "ADVANCE") else UI.RED

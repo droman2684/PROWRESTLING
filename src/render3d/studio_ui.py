@@ -129,8 +129,13 @@ _FONTS: dict = {}
 _CACHE: dict = {}
 
 
+TEXT_SCALE = 1.0       # WRC11.4: Settings > TEXT SIZE (accessibility.apply)
+HUD_SCALE = 1.0        # WRC11.4: Settings > HUD SCALE: the in-match overlays that size by scale()
+
+
 def font(px: int, weight: str = "Bold") -> pygame.font.Font:
     """Barlow Condensed (ExtraBold / Bold / SemiBold / Medium) at a pixel size; system fallback."""
+    px = max(6, int(round(px * TEXT_SCALE)))
     key = (int(px), weight)
     f = _FONTS.get(key)
     if f is None:
@@ -144,7 +149,7 @@ def font(px: int, weight: str = "Bold") -> pygame.font.Font:
 
 
 def scale(surf) -> float:
-    return max(0.6, min(1.6, surf.get_height() / 720.0))
+    return max(0.6, min(2.0, surf.get_height() / 720.0 * HUD_SCALE))
 
 
 def text(surf, x, y, s, px, col=WHITE, weight="Bold", anchor="topleft", shadow=True):
@@ -532,6 +537,9 @@ def keycap(surf, x, cy, label, px):
     return w
 
 
+HINT_RECTS: list = []     # the last hint bar's item rects (WRC11.2: the results screen makes them buttons)
+
+
 def hint_bar(surf, items, band=True):
     """Bottom bar of (keycap, label) hints, centred."""
     W, H = surf.get_size()
@@ -548,7 +556,9 @@ def hint_bar(surf, items, band=True):
         widths.append(kw + text_w(str(label).upper(), t_px, "SemiBold"))
     x = (W - (sum(widths) + gap * max(0, len(items) - 1))) // 2
     cy = y0 + bh // 2
+    HINT_RECTS.clear()
     for (key, label), w in zip(items, widths):
+        HINT_RECTS.append(pygame.Rect(x - int(8 * u), y0 + int(4 * u), w + int(16 * u), bh - int(8 * u)))
         xx = x
         if key:
             xx += keycap(surf, x, cy, key, k_px) + int(7 * u)

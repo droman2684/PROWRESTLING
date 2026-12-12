@@ -864,13 +864,14 @@ in vec2 v_uv; in float v_flash; in vec2 v_local; in float v_lit; in vec3 v_sweep
 out vec4 frag;
 uniform sampler2D u_atlas;
 uniform float u_house;       // house-light level for the seats
+uniform float u_flashes;     // WRC11.4: Settings > FLASHES (1 on, 0.35 reduced, 0 off)
 void main() {
     vec4 c = texture(u_atlas, v_uv);
     if (c.a < 0.5) discard;
-    vec3 outc = c.rgb * (u_house * v_lit + v_sweep);
-    if (v_flash > 0.05) {
+    vec3 outc = c.rgb * (u_house * v_lit + v_sweep * u_flashes);
+    if (v_flash > 0.05 && u_flashes > 0.0) {
         float d = length((v_local - vec2(0.5, 0.68)) * vec2(1.0, 1.4));
-        float bulb = exp(-d * d * 26.0) * v_flash;
+        float bulb = exp(-d * d * 26.0) * v_flash * u_flashes;
         outc += vec3(1.65, 1.62, 1.55) * bulb;
     }
     frag = vec4(outc, 1.0);
@@ -1748,6 +1749,11 @@ class WrestlingRenderer:
         pc["u_view_face"].value = math.radians(cam.azimuth_deg)
         pc["u_time"].value = self.time
         pc["u_excite"].value = float(self.excite)
+        try:
+            import accessibility as _ACC
+            pc["u_flashes"].value = float(_ACC.flash_mult())
+        except Exception:
+            pc["u_flashes"].value = 1.0
         pc["u_pop"].value = tuple(float(v) for v in getattr(self, "pop", (0.0, 0.0, 0.0)))
         pc["u_cell_in"].value = tuple(m["cell_in"])
         pc["u_origin_v"].value = m["origin_v"]

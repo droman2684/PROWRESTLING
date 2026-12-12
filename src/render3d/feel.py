@@ -198,7 +198,14 @@ def shake_offset() -> tuple[float, float, float]:
     a = shake_amp(st, st.tick) * math.sin(2.0 * math.pi * SHAKE_HZ * t)
     b = shake_amp(st, st.tick) * 0.6 * math.cos(2.0 * math.pi * SHAKE_HZ * 0.73 * t)
     ux, uy = st.shake[1]
-    return (ux * a, uy * a, b)
+    try:
+        import accessibility as _ACC                  # WRC11.4: Settings > CAMERA SHAKE
+        k = _ACC.shake_mult()
+    except Exception:
+        k = 1.0
+    if k <= 0.0:
+        return (0.0, 0.0, 0.0)
+    return (ux * a * k, uy * a * k, b * k)
 
 
 def holding(sim, w) -> bool:

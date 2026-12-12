@@ -85,13 +85,19 @@ class ImpactVFXManager:
                 ))
             return
 
-        # Radial impact starburst flash
+        # Radial impact starburst flash (WRC11.4: Settings > FLASHES: REDUCED shortens it, OFF drops it)
         col = (255, 92, 64) if counter else ((255, 214, 92) if heavy else (255, 244, 198))
-        self.rings.append(_RingBurst(
-            x=x, y=y, z=z, age=0.0, life=0.18 if heavy else 0.13,
-            r0=5.0, r1=28.0 if (heavy or counter) else 19.0,
-            color=col, flat_mat=False, spokes=10 if (heavy or counter) else 6,
-        ))
+        try:
+            import accessibility as _ACC
+            fl = _ACC.flash_mult()
+        except Exception:
+            fl = 1.0
+        if fl > 0.0:
+            self.rings.append(_RingBurst(
+                x=x, y=y, z=z, age=0.0, life=(0.18 if heavy else 0.13) * (1.0 if fl >= 1.0 else 0.5),
+                r0=5.0, r1=28.0 if (heavy or counter) else 19.0,
+                color=col, flat_mat=False, spokes=10 if (heavy or counter) else 6,
+            ))
 
         # Directional sweat-spray droplets along impact vector
         count = 14 if (heavy or counter) else 8

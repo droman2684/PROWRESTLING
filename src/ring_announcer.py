@@ -163,8 +163,8 @@ class Announcer:
             if self.player is not None:
                 self.player.say("ANNOUNCER", self.current.parts, which="comm")   # the booth waits for him
 
-    def draw(self, surf) -> bool:
-        """Lower third: RING ANNOUNCER and the call."""
+    def draw(self, surf, over: bool = False) -> bool:
+        """Lower third: RING ANNOUNCER and the call (over: above the result card, clear of its rating)."""
         if self.current is None:
             return False
         try:
@@ -175,6 +175,15 @@ class Announcer:
         w, h = surf.get_size()
         u = UI.scale(surf)
         rect = pygame.Rect(int(w * 0.18), int(h - 150 * u), int(w * 0.64), int(58 * u))
+        if over:
+            try:
+                from render3d import hud3d
+                card = hud3d.RESULT_CARD[0]
+            except Exception:
+                card = None
+            if card is not None:
+                rect = pygame.Rect(0, 0, max(card.w, int(w * 0.46)), int(58 * u))
+                rect.midbottom = (card.centerx, card.top - int(10 * u))
         UI.panel(surf, rect, alpha=225, radius=int(8 * u), edge=UI.GOLD, top_rule=UI.GOLD)
         UI.text(surf, rect.x + int(16 * u), rect.y + int(14 * u), "RING ANNOUNCER", int(12 * u), UI.GOLD, "ExtraBold")
         UI.text(surf, rect.x + int(16 * u), rect.y + int(36 * u), UI.fit(self.current.text, int(17 * u), "Bold", rect.w - int(32 * u)),

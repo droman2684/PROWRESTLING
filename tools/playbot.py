@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -835,7 +836,179 @@ def multiman(mode: str):
     return scenario
 
 
-SCENARIOS: dict = {"career_gym": lambda: career_gym(),
+class VirtualPad:
+    """WRC11: a controller the game polls like a real one (axes, D-pad, rumble)."""
+
+    def __init__(self):
+        self.axes = [0.0] * 6
+        self.hat = (0, 0)
+        self.rumbles: list = []
+        self.polls = 0
+
+    def get_init(self): return True
+    def init(self): pass
+    def get_name(self): return "WRC11 virtual pad"
+    def get_instance_id(self): return 0
+    def get_numaxes(self): return 6
+    def get_numhats(self): return 1
+    def get_numbuttons(self): return 12
+    def get_button(self, i): return False
+    def get_hat(self, i): return self.hat
+    def stop_rumble(self): pass
+
+    def get_axis(self, i):
+        self.polls += 1
+        return self.axes[i]
+
+    def rumble(self, lo, hi, ms):
+        self.rumbles.append((round(lo, 2), round(hi, 2), int(ms)))
+        return True
+
+
+def _toward_opponent(bot: Bot):
+    """The stick direction (screen-relative, like a player's thumb) that walks P1 at the nearest foe."""
+    from render3d.sim_bridge import stick_to_sim
+    sim, director = bot.sim, bot.L.get("director")
+    ws = [w for w in getattr(sim, "wrestlers", ()) if getattr(w, "role", "active") == "active"]
+    me = next((w for w in ws if getattr(w, "control", "") == "P1"), None)
+    foes = [w for w in ws if w is not me]
+    if me is None or not foes or director is None:
+        return 0.0, 0.0, 999.0
+    foe = min(foes, key=lambda w: math.hypot(w.x - me.x, w.y - me.y))
+    dx, dy = foe.x - me.x, foe.y - me.y
+    dist = math.hypot(dx, dy)
+    best, bd = (0.0, 0.0), -9.0
+    for k in range(16):
+        a = k * math.pi / 8
+        sx, sy = math.cos(a), math.sin(a)
+        gx, gy = stick_to_sim(sx, sy, director.cam)
+        d = (gx * dx + gy * dy) / max(1e-6, dist * math.hypot(gx, gy))
+        if d > bd:
+            best, bd = (sx, sy), d
+    return best[0], best[1], dist
+
+
+def _play_to_result(bot: Bot, act, cap_s: float):
+    """P1 fights through the bot's own inputs (act(frame, near) -> actions) until the match is decided."""
+    yield from bot.at("entrance", "match", seconds=20)
+    if bot.state == "entrance":
+        yield from bot.wait(60)
+        yield from act("skip", False)
+        yield from bot.at("match", seconds=15)
+    foe0 = None
+    for i in range(int(cap_s * FPS)):
+        if bot.state != "match":
+            raise BotFail(f"left the match to '{bot.state}' before a result")
+        m = bot.sim.match
+        if getattr(m, "is_victory", False):
+            break
+        if foe0 is None:
+            foe0 = [w for w in bot.sim.wrestlers if getattr(w, "control", "") != "P1"]
+        yield from act(i, True)
+    else:
+        raise BotFail(f"no result after {cap_s:.0f}s")
+    w = getattr(bot.sim.match, "winner", None)
+    bot.result["winner"] = getattr(w, "name", None)
+    bot.result["p1_won"] = getattr(w, "control", "") == "P1"
+    bot.result["foe_damage"] = round(max(float(getattr(f, "damage", 0.0)) for f in foe0), 1)
+    bot.note(f"result: {bot.result['winner']} (P1 won: {bot.result['p1_won']}, foe damage {bot.result['foe_damage']})")
+    yield from bot.wait(int(2.5 * FPS))
+    yield from bot.snap("result")
+
+
+def pad_match():
+    """WRC11 gate: a controller-only player goes from the title screen to a match result and back."""
+    def scenario(bot: Bot):
+        import exhibition3d as EX
+        pad = VirtualPad()
+        yield [("pad", pad)]
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        for _ in range(12):                                   # D-pad to EXHIBITION
+            if int(bot.L.get("main_cursor", -1)) == 0:
+                break
+            yield [("hat", 0, 1)]
+            yield from bot.wait(4)
+        yield from bot.press(("joy", 0))
+        yield from bot.at("select")
+        yield from bot.press(("joy", 0))
+        yield from bot.press(("joy", 0))
+        yield from bot.at("type")
+        idx = [m[3] for m in EX.MATCH_TYPES].index("singles")
+        for _ in range(20):
+            if int(bot.L.get("type_cursor", -1)) == idx:
+                break
+            yield [("hat", 1, 0)]
+            yield from bot.wait(4)
+        yield from bot.press(("joy", 0))
+        yield from bot.at("ring")
+        yield from bot.press(("joy", 0))
+        moves = []
+
+        def act(i, live):
+            if i == "skip":
+                yield [("joy", 1)]                           # B: skip the entrances
+                return
+            if not moves:                                     # the player's own bindings (controls.json)
+                moves.extend(bot.sim.bindings.gamepad[a] for a in ("A", "X", "B", "Y"))
+            sx, sy, dist = _toward_opponent(bot)
+            pad.axes[0], pad.axes[1] = (sx, sy) if dist > 34 else (0.0, 0.0)
+            yield [("joy", moves[(i // 6) % len(moves)])] if dist < 150 and i % 6 == 0 else []
+        yield from _play_to_result(bot, act, cap_s=420)
+        bot.result["axis_polls"] = pad.polls
+        bot.result["rumbles"] = len(pad.rumbles)
+        pad.axes[0] = pad.axes[1] = 0.0
+        yield from bot.press(("joy", 1), after=30)            # B: back to the menus
+        yield from bot.until(lambda: bot.state not in ("match", "entrance"), 10, "a menu after the result")
+        bot.result["left_to"] = bot.state
+    return scenario
+
+
+def kbm_match():
+    """WRC11 gate: keyboard and mouse: menus by mouse, the match on the keyboard, results by mouse."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.click_action("main_tile", 0)
+        yield from bot.at("select")
+        yield from bot.click_action("ex_cycle_wrestler", (1, 1))
+        yield from bot.click_action("ex_nav", "type")
+        yield from bot.at("type")
+        yield from bot.click_action("ex_pick_type", 0)
+        yield from bot.at("ring")
+        yield from bot.click_action("ex_pick_ring", 1)
+        moves = []
+
+        def act(i, live):
+            if i == "skip":
+                yield [pg.K_ESCAPE]
+                return
+            if not moves:
+                moves.extend(bot.sim.bindings.p1_keys[a][0] for a in ("A", "X", "B", "Y"))
+            sx, sy, dist = _toward_opponent(bot)
+            held = set()
+            if dist > 34:
+                if sx > 0.38: held.add(pg.K_d)
+                if sx < -0.38: held.add(pg.K_a)
+                if sy > 0.38: held.add(pg.K_s)
+                if sy < -0.38: held.add(pg.K_w)
+            out = [("hold", held)]
+            if dist < 150 and i % 6 == 0:
+                out.append(moves[(i // 6) % len(moves)])
+            yield out
+        yield from _play_to_result(bot, act, cap_s=420)
+        yield [("hold", ())]
+        acts = bot.actions()
+        bot.result["result_buttons"] = [a for a in acts if a.startswith("after_")]
+        yield from bot.click_action("after_back", after=30)
+        yield from bot.until(lambda: bot.state not in ("match", "entrance"), 10, "a menu after clicking the result button")
+        bot.result["left_to"] = bot.state
+    return scenario
+
+
+SCENARIOS: dict = {"pad_match": lambda: pad_match(), "kbm_match": lambda: kbm_match(),
+                   "career_gym": lambda: career_gym(),
                    **{f"multi_menu:{m}": (lambda m=m: multi_menu(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")},
                    **{f"multi:{m}": (lambda m=m: multiman(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")}, "fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
