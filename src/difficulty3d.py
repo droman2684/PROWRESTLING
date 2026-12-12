@@ -91,7 +91,7 @@ _NEUTRAL: dict[str, float] = {
 }
 
 TUNING: dict[str, dict[str, float]] = {
-    "EASY":   {"act_gap": 1.55, "cpu_damage": 0.78, "human_damage": 1.18, "mash": 0.40, "cpu_leverage": 0.0,
+    "EASY":   {"act_gap": 1.55, "cpu_damage": 0.70, "human_damage": 1.26, "mash": 0.40, "cpu_leverage": 0.0,
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.0, "cpu_comeback": 0.0, "counter_window": 0.36, "guard_whiff": 0.0,
@@ -101,13 +101,13 @@ TUNING: dict[str, dict[str, float]] = {
                "cpu_fin_button": 0.50, "cpu_taunt": 0.45, "cpu_throw_rev": 0.04, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.05, "cpu_comeback": 0.35, "counter_window": 0.28, "guard_whiff": 0.24,
                "cpu_adapt": 0.30, "cpu_react_block": 0.85, "cpu_tier_lift": 0, "cpu_aggr": 0.10, "fin_window": 0.0, "cpu_hold_counter": 0.08},
-    "HARD":   {"act_gap": 0.44, "cpu_damage": 1.24, "human_damage": 0.84, "mash": 1.04, "cpu_leverage": 0.82,
+    "HARD":   {"act_gap": 0.42, "cpu_damage": 1.32, "human_damage": 0.80, "mash": 1.04, "cpu_leverage": 0.82,
                "move_shift": -0.24, "human_zone": 0.58, "cpu_zone": 1.52, "cpu_rev_prob": 0.58,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.42, "cpu_fin_rev": 0.50,
                "cpu_counter": 0.50, "cpu_comeback": 1.0, "counter_window": 0.12, "guard_whiff": 0.64,
                "cpu_adapt": 1.0, "cpu_react_block": 3.4, "cpu_tier_lift": 1, "cpu_aggr": 0.40, "fin_window": 0.20, "cpu_hold_counter": 0.52},
     "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.45, "human_damage": 0.74, "mash": 1.10, "cpu_leverage": 0.90,
-               "move_shift": -0.36, "human_zone": 0.45, "cpu_zone": 1.74, "cpu_rev_prob": 0.78,
+               "move_shift": -0.36, "human_zone": 0.50, "cpu_zone": 1.74, "cpu_rev_prob": 0.74,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.69,
                "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.10, "guard_whiff": 0.78,
                "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70},

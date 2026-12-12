@@ -51,6 +51,11 @@ GATES = (
     "test_wrc6_contact_gate.py",             # WRC6.5
     "test_wrc6_hand_shape_gate.py",          # WRC6.6
     "test_wrc6_review_sheet_gate.py",        # WRC6 RC gate
+    "test_difficulty_tools_gate.py",         # WRC7: back from deferred
+    "test_wrc7_ai_bench_gate.py",            # WRC7.1
+    "test_wrc7_tag_tactics_gate.py",         # WRC7.2
+    "test_wrc7_multiman_tactics_gate.py",    # WRC7.3
+    "test_wrc7_pacing_gate.py",              # WRC7.4
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",
@@ -108,7 +113,6 @@ SERIAL = ("test_3d_depth_phases12_gate.py",)
 DEFERRED = {
     "test_active_roster_gate.py": "WRC13: written for an older 10-legend active roster (austin, rock, andre)",
     "test_render3d_rc1_rc2_gate.py": "WRC13: the figure-actor fallback (wrestlers without a 3D model): idle turns slide planted feet 3.6 in/s, one 7 in overlap frame at a throw start",
-    "test_difficulty_tools_gate.py": "WRC7: bot win rates per difficulty off target (EASY 62 %, LEGEND 43 %)",
 }
 
 # The old runner set FPSPW_FULL_ROSTER for content gates; the 3D gates run as the game does.

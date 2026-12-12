@@ -33,29 +33,34 @@ def main_gate() -> int:
     check(kneel["pelvis"][2] < stand["pelvis"][2] - 10.0, "ref kneels to count")
     slap, up = P.ref_count(0.0), P.ref_count(0.5)
     check(slap["haR"][2] < up["haR"][2] - 12.0, f"ref's hand slaps the mat ({slap['haR'][2]:.0f} vs {up['haR'][2]:.0f} in)")
-    sim, sfx = play3d.make_match("hogan", "austin", 21, True)
-    for w in sim.wrestlers:
-        if w.control == "P1":
-            w.control = "CPU"
     pin_ref_low, pin_frames, walk_frames, energy = 0, 0, 0, 0.0
     from render3d.ropes import Ropes
     ropes = Ropes()
-    for _ in range(60 * 600):
-        sim.clock.tick += 1
-        sim.step_fixed_tick(sim.clock.tick, (0, 0, False), (0, 0, False), sfx)
-        SB.feed_ropes(ropes, sim)
-        ropes.update(1 / 60)
-        energy = max(energy, ropes.energy())
-        acts = SB.actors_for(sim)
-        ref = next((a for a in acts if a.look.build == "referee"), None)
-        act = sim.match.active_pin_or_sub()
-        if act is not None and act.kind == "pin" and ref is not None:
-            pin_frames += 1
-            pin_ref_low += ref.joints["pelvis"][2] < stand["pelvis"][2] - 10.0
-        if SB._REF["v"] > 8.0:
-            walk_frames += 1
-        if sim.match.is_victory:
+    # the check is the ref's posture on pins, not the finish: a match that ends on a submission
+    # (WRC7 AI pacing changed seed 21's) goes on to the next seed until a pin has been seen
+    for seed in (21, 22, 23, 24):
+        if pin_frames > 30:
             break
+        sim, sfx = play3d.make_match("hogan", "austin", seed, True)
+        for w in sim.wrestlers:
+            if w.control == "P1":
+                w.control = "CPU"
+        for _ in range(60 * 600):
+            sim.clock.tick += 1
+            sim.step_fixed_tick(sim.clock.tick, (0, 0, False), (0, 0, False), sfx)
+            SB.feed_ropes(ropes, sim)
+            ropes.update(1 / 60)
+            energy = max(energy, ropes.energy())
+            acts = SB.actors_for(sim)
+            ref = next((a for a in acts if a.look.build == "referee"), None)
+            act = sim.match.active_pin_or_sub()
+            if act is not None and act.kind == "pin" and ref is not None:
+                pin_frames += 1
+                pin_ref_low += ref.joints["pelvis"][2] < stand["pelvis"][2] - 10.0
+            if SB._REF["v"] > 8.0:
+                walk_frames += 1
+            if sim.match.is_victory:
+                break
     check(pin_frames > 30 and pin_ref_low / max(1, pin_frames) > 0.9,
           f"live pins: ref down counting ({pin_ref_low}/{pin_frames} frames)")
     check(walk_frames > 60, f"ref walks with the action ({walk_frames} frames)")

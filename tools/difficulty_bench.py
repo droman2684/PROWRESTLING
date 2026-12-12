@@ -53,6 +53,12 @@ class Skill:
     hold_finish_at: float = 0.15      # holding: finishes once it has this much control
 
 
+# WRC7.1: a second scripted player, a casual one: slower hands, fewer reads, looser timing
+CASUAL = Skill(mash_every=8, counter_rate=0.25, counter_delay=(12, 22), lift_rev_rate=0.15, kickout_sigma=0.09,
+               lockup_share=0.6, taunt_rate=0.2, hold_rev_rate=0.30, hold_rev_sigma=0.08, hold_finish_at=0.25)
+SKILLS = {"expert": None, "casual": CASUAL}
+
+
 @dataclass
 class Result:
     level: str
@@ -273,5 +279,6 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=12)
     ap.add_argument("--levels", nargs="+", default=["EASY", "NORMAL", "HARD", "LEGEND"])
     ap.add_argument("--seed", type=int, default=100)
+    ap.add_argument("--skill", default="expert", choices=sorted(SKILLS))
     a = ap.parse_args()
-    bench(tuple(x.upper() for x in a.levels), a.n, seed0=a.seed)
+    bench(tuple(x.upper() for x in a.levels), a.n, skill=SKILLS[a.skill], seed0=a.seed)

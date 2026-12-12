@@ -178,7 +178,8 @@ def _goes_for_breakup(ai, it) -> bool:
     return rolls[id(ai)]
 
 
-def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | None:
+def _choose_ai_target(ai, enemies: list, match, rumble, dt: float, everyone: list | None = None,
+                      ring=None) -> object | None:
     """Pick an on-screen valid enemy with commit hysteresis & crowding dispersion."""
     visible = [e for e in enemies if e.role == "active" and _in_visible_arena(e)]
     if not visible:
@@ -213,10 +214,28 @@ def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | N
         ai.ai_target_hold_timer = max(0.0, hold_t - dt)
         return ai.target
 
+    # WRC7.3 pairing off: with three or more men in, a man already taken by others costs more, so the
+    # brawl splits into pairs instead of three on one (unless he is the win: see `steal`)
+    others = [w for w in (everyone or ()) if w is not ai and w.role == "active"
+              and not getattr(w, "eliminated", False) and getattr(w, "target", None) is not None]
+    crowd = {}
+    if len(cands) >= 2 and len(others) >= 2:
+        for w in others:
+            crowd[id(w.target)] = crowd.get(id(w.target), 0) + 1
+
     def _score(e) -> float:
         d = math.hypot(e.x - ai.x, (e.y - ai.y) * 1.8)
-        # In Royal Rumble, slightly prioritize vulnerable fighters near the ropes!
-        rope_bonus = -55.0 if (rumble is not None and rumble.active and e.damage >= 45.0) else 0.0
+        # In Royal Rumble, prioritize hurt fighters who are near the ropes (WRC7.3: near them, not anywhere)
+        rope_bonus = 0.0
+        if rumble is not None and rumble.active and e.damage >= 45.0:
+            near = True
+            if ring is not None and hasattr(rumble, "rope_side_for"):
+                try:
+                    near = rumble.rope_side_for(e, ring) is not None
+                except Exception:
+                    near = True
+            rope_bonus = -90.0 if near else -25.0
+        pair = 70.0 * max(0, crowd.get(id(e), 0) - (1 if e is ai.target else 0)) if crowd else 0.0
         sticky = -32.0 if e is ai.target else 0.0
         # Multi-man pinfall matches: a beaten man lying free on the mat is the win, so go cover him.
         # Without this a CPU broke up a pin and then kicked the pinner forever while the beaten man lay
@@ -227,7 +246,7 @@ def _choose_ai_target(ai, enemies: list, match, rumble, dt: float) -> object | N
                 and str(getattr(e, "state", "")) == "down" and float(getattr(e, "damage", 0.0)) >= 60.0
                 and e.outside_ring == ai.outside_ring):
             steal = -260.0
-        return d + rope_bonus + sticky + steal
+        return d + rope_bonus + sticky + steal + (0.0 if steal else pair)
 
     best = min(cands, key=_score)
     if best is not ai.target:
@@ -564,6 +583,44 @@ def decide_ai(
                 mx, my = _steer_toward(dx, dy, 12.0, 10.0)
                 return AIDecision(move_x=mx, move_y=my)
 
+        # WRC7.2: a double-team: with the partner on the apron and the opponent worked over near our
+        # corner, grab him there (handle_action turns a grapple with either man at the own corner
+        # into DOUBLE CLOTHESLINE / HART ATTACK). Gives up after 3.5 s; 10 s between tries.
+        opp = ai.target if ai.target is not None and ai.target.team_id != ai.team_id else None
+        ai.__dict__.setdefault("dbl_cd", 6.0)
+        ai.dbl_cd = max(0.0, ai.dbl_cd - dt)
+        if (partner is not None and partner.role == "apron" and opp is not None and ai.can_act()
+                and not ai.outside_ring and not opp.outside_ring and opp.role == "active"
+                and str(opp.state) in ("idle", "walk", "hit", "dizzy", "block", "body_hit")
+                and not match.is_busy(ai) and not match.is_busy(opp)
+                and (ai.dbl_cd <= 0.0 or ai.__dict__.get("dbl_t", 0.0) > 0.0)
+                and (opp.damage >= 20.0 or str(opp.state) == "dizzy")
+                and math.hypot(opp.x - ai.x, opp.y - ai.y) < 240.0
+                and hasattr(ring, "is_near_team_corner")
+                # only when he is already near our corner (a dizzy man doesn't follow you there)
+                and ring.is_near_team_corner(opp.x, opp.y, ai.team_id, radius=230.0)):
+            ai.dbl_t = ai.__dict__.get("dbl_t", 0.0) + dt
+            if ai.dbl_t > 3.5:
+                ai.dbl_t, ai.dbl_cd = 0.0, 10.0
+            else:
+                dx, dy = opp.x - ai.x, opp.y - ai.y
+                at_corner = ring.is_near_team_corner(ai.x, ai.y, ai.team_id) or ring.is_near_team_corner(opp.x, opp.y, ai.team_id)
+                if at_corner and _near(ai, dx, dy, 136.0, 52.0):
+                    if ai.ai_attack_cooldown <= 0.0:
+                        _face(ai, dx, dy)
+                        ai.ai_attack_cooldown = 0.6 * prof.attack_cd_mult
+                        ai.dbl_t, ai.dbl_cd = 0.0, 10.0
+                        return AIDecision(btn="X")
+                    return AIDecision()
+                if at_corner:                       # he is in the corner: close in on him
+                    mx, my = _steer_toward(dx, dy, 10.0, 10.0)
+                    return AIDecision(move_x=mx, move_y=my, blocking=False)
+                cx, cy = corner_map.get(ai.team_id, (294.0, 278.0))
+                mx, my = _steer_toward(cx - ai.x, cy - ai.y, 10.0, 10.0)
+                return AIDecision(move_x=mx, move_y=my, blocking=False)
+        elif ai.__dict__.get("dbl_t", 0.0) > 0.0:
+            ai.dbl_t, ai.dbl_cd = 0.0, max(ai.dbl_cd, 6.0)     # the chance passed
+
     # ---- 4. MULTI-MAN PIN/SUB BREAKUP SAVE ----
     pin_it = match.active_pin_or_sub()
     if pin_it is not None and pin_it.actor is not None and pin_it.actor.team_id != ai.team_id and not pin_it.involves(ai)             and _goes_for_breakup(ai, pin_it):
@@ -582,6 +639,14 @@ def decide_ai(
 
     # ---- 5. ROYAL RUMBLE ROPE ELIMINATION PRIORITY (ELIMINATE NEAR ROPES, CHASE ROPE TARGETS, OR ASSIST!) ----
     if rumble is not None and rumble.active and ai.can_act():
+        # WRC7.3 ropes awareness: a hurt man on the ropes with nobody on him steps back to the middle
+        if (ai.damage >= 45.0 and not ai.outside_ring and not rumble.is_in_elim(ai)
+                and rumble.rope_side_for(ai, ring) is not None
+                and not any(_near(ai, e.x - ai.x, e.y - ai.y, 120.0, 46.0) for e in enemies if e.role == "active")):
+            cx = 0.5 * (ring.bounds_at_y(ai.y)[0] + ring.bounds_at_y(ai.y)[1])
+            cy = 0.5 * (ring.min_y + ring.max_y)
+            mx, my = _steer_toward(cx - ai.x, cy - ai.y, 10.0, 10.0)
+            return AIDecision(move_x=mx, move_y=my)
         rope_targets = [
             e for e in enemies
             if not match.is_busy(e) and not rumble.is_in_elim(e) and rumble.rope_side_for(e, ring) is not None
@@ -611,7 +676,7 @@ def decide_ai(
                         return AIDecision(btn="B")
 
     # ---- 6. STANDARD TARGET SELECTION (ON-SCREEN + HYSTERESIS + FREE-ENEMY PREFERENCE) ----
-    target = _choose_ai_target(ai, enemies, match, rumble, dt)
+    target = _choose_ai_target(ai, enemies, match, rumble, dt, everyone=wrestlers, ring=ring)
     if target is None:
         return AIDecision()
 
@@ -762,9 +827,23 @@ def decide_ai(
         ai.ai_threat_seen_t = 0.0
 
     # ---- 8. SIGNATURE FINISHER ----
-    if ai.momentum >= 100.0 and dist <= 140.0 and (ai.free_facing or abs(dy) <= 46.0) and ai.ai_attack_cooldown <= 0.0:
+    # WRC7.4 pacing: the finisher is the end of a build. It waits for a worn opponent (40+ damage),
+    # unless the match is long or the meter has sat full a while, and a press that didn't land
+    # isn't repeated for 2.5 s (the CPU re-pressed every 0.85 s while out of position).
+    ai.__dict__.setdefault("fin_press_cd", 0.0)
+    ai.fin_press_cd = max(0.0, ai.fin_press_cd - dt)
+    if ai.momentum >= 100.0:
+        ai.fin_full_t = ai.__dict__.get("fin_full_t", 0.0) + dt
+    else:
+        ai.fin_full_t = 0.0
+    worn = (float(getattr(target, "damage", 0.0)) >= 40.0
+            or float(getattr(match, "match_elapsed", 0.0) or 0.0) >= 120.0
+            or ai.fin_full_t >= 20.0)
+    if (ai.momentum >= 100.0 and worn and ai.fin_press_cd <= 0.0 and dist <= 140.0
+            and (ai.free_facing or abs(dy) <= 46.0) and ai.ai_attack_cooldown <= 0.0):
         ai.ai_attack_cooldown = 0.85 * act_cd_mult
         ai.ai_pressure_count = 0
+        ai.fin_press_cd = 2.5
         return AIDecision(btn="FIN")
 
     # ---- 8b. COWARDLY HEEL BAIL-OUT WHEN HURT & GASSED ----

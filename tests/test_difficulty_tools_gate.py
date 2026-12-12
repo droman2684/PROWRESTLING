@@ -7,7 +7,7 @@ CPU plays smarter, the levels are tuned against an expert bot.
      urge is still a plain lock-up.
   3. Taunt: HARD lets a CPU taunt over a downed man through (rate-limited); EASY drops it.
   4. Throw reversal: a CPU set to reverse turns the human's throw into its own counter.
-  5. Strike counter: a CPU set to counter rocks the human out of his punch (+16 meter).
+  5. Strike counter: a CPU set to counter catches the human's punch and throws him (WRC5.2).
   6. Lock-up (D2): between fresh men, EASY is the player's; HARD is close to even; every lock-up
      is over by the bell.
   7. Finishers: reversible only on HARD / LEGEND, inside a tighter window on LEGEND (both ways).
@@ -156,11 +156,15 @@ def test_strike_counter() -> None:
         cpu.start_state("idle")
         p1.start_state("idle")
         p1.set_facing_angle(0.0)
-        dmg0, mom0 = float(p1.damage), float(cpu.momentum)
         sim.push_edge("P1", "A", 1.0, 0.0)
-        _step(sim, sfx, 30)
-        hits += float(p1.damage) >= dmg0 + 6.0 and float(cpu.momentum) >= mom0 + 15.0
-    check(hits >= 5, f"the CPU counters the human's punch: rocked, +16 meter ({hits}/6)")
+        caught = False
+        for _ in range(45):
+            _step(sim, sfx, 1)
+            caught = caught or any(getattr(i, "proto_is_reversal", False) and i.winner is cpu and i.loser is p1
+                                   for i in sim.match.interactions)
+        hits += caught
+    # WRC5.2: a read strike is caught and turned into an authored counter throw (prototype.STRIKE_COUNTERS)
+    check(hits >= 5, f"the CPU catches the human's punch and throws him (WRC5.2 counter) ({hits}/6)")
 
 
 def _lockup(level: str, seed: int):

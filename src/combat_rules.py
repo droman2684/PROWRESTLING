@@ -844,7 +844,11 @@ def try_corner_double_team(legal_attacker, partner, defender, ring, match_mode: 
     team_id = int(getattr(legal_attacker, "team_id", getattr(legal_attacker, "team", 0)) or 0)
     if ring is None or not hasattr(ring, "is_near_team_corner"):
         return None
-    if not ring.is_near_team_corner(float(getattr(legal_attacker, "x", 640.0)), float(getattr(legal_attacker, "y", 360.0)), team_id):
+    # WRC7.2: either man at the attacker's corner (the HUD's "cornered enemy": a man backed into the
+    # corner where the partner can reach him), not only the attacker standing there
+    att_in = ring.is_near_team_corner(float(getattr(legal_attacker, "x", 640.0)), float(getattr(legal_attacker, "y", 360.0)), team_id)
+    def_in = defender is not None and ring.is_near_team_corner(float(getattr(defender, "x", 640.0)), float(getattr(defender, "y", 360.0)), team_id)
+    if not (att_in or def_in):
         return None
     if float(getattr(legal_attacker, "momentum", 0.0) or 0.0) >= 75.0:
         return "HART ATTACK"
