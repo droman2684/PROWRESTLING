@@ -129,6 +129,39 @@ def _mesh_min_z_world(rig: LiveRig, skin: np.ndarray, foot: Tuple[float, float, 
     return float(np.min(z_fig)) + float(foot[2])
 
 
+HAND_SURFACE_IN = 1.2      # WRC6.5: wrist bone to palm skin: a gripping hand's bone sits this far off the body
+
+
+def surface_world(rig: LiveRig, skin: np.ndarray, foot, facing: float, step: int = 6):
+    """WRC6.5: skinned surface points and normals in world space (linear blend, every `step`-th vertex)."""
+    key = ("_surf_idx", step)
+    cache = rig.__dict__.setdefault("_surf_cache", {})
+    if key not in cache:
+        cache[key] = np.arange(0, len(rig.pos), max(1, step))
+    ix = cache[key]
+    pts = np.asarray(rig.pos[ix], dtype=np.float64)
+    nrm = np.asarray(rig.nrm[ix], dtype=np.float64)
+    bi, bw = rig.bi[ix], np.asarray(rig.bw[ix], dtype=np.float64)
+    M = np.einsum("mk,mkij->mij", bw, skin[bi])            # (m, 4, 4) blended skin matrix
+    p_fig = np.einsum("mij,mj->mi", M[:, :3, :3], pts) + M[:, :3, 3]
+    n_fig = np.einsum("mij,mj->mi", M[:, :3, :3], nrm)
+    n_fig /= np.maximum(1e-9, np.linalg.norm(n_fig, axis=1))[:, None]
+    R = FW._rot(facing)
+    return p_fig @ R.T + np.asarray(foot, dtype=np.float64), n_fig @ R.T
+
+
+def _reachable_grip(sock_w: np.ndarray, sh_w: np.ndarray, reach: float, surf) -> Optional[np.ndarray]:
+    """The point on the victim's skin (lifted off by HAND_SURFACE_IN) nearest the socket that the
+    shoulder can reach, or None if no skin is in reach."""
+    pts, nrm = surf
+    tgt = pts + nrm * HAND_SURFACE_IN
+    ok = np.linalg.norm(tgt - sh_w, axis=1) <= reach
+    if not np.any(ok):
+        return None
+    cand = tgt[ok]
+    return cand[int(np.argmin(np.linalg.norm(cand - sock_w, axis=1)))]
+
+
 # ---------------------------------------------------------------------------
 # Authored Biomechanical Base Poses (Feet STAY planted on standing/bent poses!)
 # ---------------------------------------------------------------------------
@@ -383,6 +416,7 @@ def _attacker_grip_hands(
     vic_facing: float,
     atk_ground_dz: float = 0.0,
     atk_sh_fig: Optional[dict] = None,
+    override_w: Optional[dict] = None,
 ) -> Tuple[Optional[dict], Optional[dict]]:
     """Compute smooth, scale-invariant `(wrist_fig, elbow_pole_fig)` hand IK targets for attacker.
 
@@ -417,6 +451,13 @@ def _attacker_grip_hands(
             and wL_f[0] > wR_f[0]):
         wL_f, wR_f = wR_f, wL_f
         wL_w, wR_w = wR_w, wL_w
+    if override_w:
+        if "L" in override_w:
+            wL_w = np.asarray(override_w["L"], dtype=np.float64)
+            wL_f = Rt @ (wL_w - af) - gdz_vec
+        if "R" in override_w:
+            wR_w = np.asarray(override_w["R"], dtype=np.float64)
+            wR_f = Rt @ (wR_w - af) - gdz_vec
 
     sc = atk_rig.height / REF_HEIGHT_IN
     hands = {}
@@ -1353,30 +1394,63 @@ def evaluate_grapple_pair(
         atk_ground_dz=atk_gdz,
         atk_sh_fig=atk_sh_fig,
     )
-    if raw_sockets is not None and grip_w > 0.65 and vground_w < 0.5:
+    # WRC6.5: close the whole gap (was 55 % in one pass, capped 8 / 18 in): up to three passes, so a
+    # full grip's hands land on the victim's body within about 3 cm
+    passes = 0
+    while raw_sockets is not None and grip_w > 0.65 and vground_w < 0.5 and passes < 3:
+        passes += 1
         pull_vec = np.zeros(3, dtype=np.float64)
+        n_over = 0
         for side, sh_w in (("L", shL_w), ("R", shR_w)):
             dv = raw_sockets[side] - sh_w
             dist = float(np.linalg.norm(dv))
-            reach = atk_rig.arm_reach(side) * 0.94
+            reach = atk_rig.arm_reach(side) * 0.93
             if dist > reach and dist > 1e-6:
-                cap = 8.0 if vic_standing else 18.0
+                cap = 14.0 if vic_standing else 30.0
                 excess = min(dist - reach, cap)
-                pull_vec += (-dv / dist) * excess * 0.55
+                pull_vec += (-dv / dist) * excess
+                n_over += 1
+        if n_over == 0:
+            break
+        pull_vec /= n_over
         if vic_standing:
             pull_vec[2] = 0.0   # keep standing victim feet planted on mat; only close horizontal gap
-        if float(np.linalg.norm(pull_vec)) > 0.25:
-            cand_vf = (vic_foot[0] + float(pull_vec[0]), vic_foot[1] + float(pull_vec[1]), vic_foot[2] + float(pull_vec[2]))
-            min_z2 = _mesh_min_z_world(vic_rig, vic_skin, cand_vf, vf)
-            if min_z2 < floor_z:
-                cand_vf = (cand_vf[0], cand_vf[1], cand_vf[2] + (floor_z - min_z2))
-            vic_foot = cand_vf
+        if float(np.linalg.norm(pull_vec)) <= 0.25:
+            break
+        cand_vf = (vic_foot[0] + float(pull_vec[0]), vic_foot[1] + float(pull_vec[1]), vic_foot[2] + float(pull_vec[2]))
+        min_z2 = _mesh_min_z_world(vic_rig, vic_skin, cand_vf, vf)
+        if min_z2 < floor_z:
+            cand_vf = (cand_vf[0], cand_vf[1], cand_vf[2] + (floor_z - min_z2))
+        vic_foot = cand_vf
+        atk_hands, raw_sockets = _attacker_grip_hands(
+            atk_rig, a_j, atk_foot, af,
+            a.grip, b.grip, k, grip_w,
+            vic_rig, vic_skin, vic_foot, vf,
+            atk_ground_dz=atk_gdz,
+            atk_sh_fig=atk_sh_fig,
+        )
+
+    # WRC6.5: a full grip holds skin: each hand goes to the reachable skin point nearest its socket
+    # (an out-of-reach socket left the hand hanging short of the body)
+    if raw_sockets is not None and grip_w > 0.65:
+        over = {}
+        surf = None
+        for side, sh_w in (("L", shL_w), ("R", shR_w)):
+            reach = atk_rig.arm_reach(side) * 0.95
+            if surf is None:
+                surf = surface_world(vic_rig, vic_skin, vic_foot, vf)
+            g = _reachable_grip(raw_sockets[side], sh_w, reach, surf)
+            if g is not None:
+                # the socket's spot, moved onto the skin (sockets are authored a little off the body)
+                over[side] = g
+        if over:
             atk_hands, raw_sockets = _attacker_grip_hands(
                 atk_rig, a_j, atk_foot, af,
                 a.grip, b.grip, k, grip_w,
                 vic_rig, vic_skin, vic_foot, vf,
                 atk_ground_dz=atk_gdz,
                 atk_sh_fig=atk_sh_fig,
+                override_w=over,
             )
 
     atk_skin = atk_rig.skin_mats(a_j, ground=atk_ground_flag, feet=atk_feet, hands=atk_hands)
