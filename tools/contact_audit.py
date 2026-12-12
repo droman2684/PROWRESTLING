@@ -38,9 +38,16 @@ def audit(pairs=PAIRS, verbose: bool = True) -> dict:
     for gid, gdef in GL.GRAPPLE_LIBRARY.items():
         for a, v in pairs:
             ar, vr = get_live_rig(a), get_live_rig(v)
-            for kf in gdef.phases:
-                p = min(kf.p, gdef.end_p)
-                res = GL.evaluate_grapple_pair(gdef, p, ar, vr, ORIGIN, FLOOR, t_clock=0.0)
+            # stepped at 60 fps with the move's grip memory, as the game plays it (WRC6.6 review)
+            n = max(8, int(round(gdef.duration_s * 60.0 * gdef.end_p)))
+            steps = sorted(set([gdef.end_p * i / n for i in range(n + 1)] + [min(kf.p, gdef.end_p) for kf in gdef.phases]))
+            keyed = {round(min(kf.p, gdef.end_p), 6): kf for kf in gdef.phases}
+            gs: dict = {}
+            for p in steps:
+                res = GL.evaluate_grapple_pair(gdef, p, ar, vr, ORIGIN, FLOOR, t_clock=p * gdef.duration_s, grip_state=gs)
+                kf = keyed.get(round(p, 6))
+                if kf is None:
+                    continue
                 if kf.grip is not None and kf.grip_w >= 0.99 and res.get("debug_hands"):
                     pts, nrm = GL.surface_world(vr, res["vic_skin"], res["vic_foot"], res["vic_facing"], step=1)
                     for side, d in res["debug_hands"].items():

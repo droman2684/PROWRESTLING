@@ -129,6 +129,8 @@ def _mesh_min_z_world(rig: LiveRig, skin: np.ndarray, foot: Tuple[float, float, 
     return float(np.min(z_fig)) + float(foot[2])
 
 
+SKIN_GRIP = True           # WRC6.5 switch (diagnostics)
+PULL_PASSES = 5
 HAND_SURFACE_IN = 1.2      # WRC6.5: wrist bone to palm skin: a gripping hand's bone sits this far off the body
 
 
@@ -150,16 +152,52 @@ def surface_world(rig: LiveRig, skin: np.ndarray, foot, facing: float, step: int
     return p_fig @ R.T + np.asarray(foot, dtype=np.float64), n_fig @ R.T
 
 
-def _reachable_grip(sock_w: np.ndarray, sh_w: np.ndarray, reach: float, surf) -> Optional[np.ndarray]:
-    """The point on the victim's skin (lifted off by HAND_SURFACE_IN) nearest the socket that the
-    shoulder can reach, or None if no skin is in reach."""
+GRIP_SOFT_IN = 0.6          # soft-min width: the grip point glides over the skin instead of hopping
+
+
+GRIP_REPICK_IN = 2.5        # a held spot this far from the wanted one is let go of, for the new one
+GRIP_MOVE_P = 0.04          # progress over which a hand slides to a new hold
+
+
+def _tracked_grip(state: dict, side: str, want: np.ndarray, surf, p: float,
+                  sh_w: Optional[np.ndarray] = None, reach: float = 1e9) -> np.ndarray:
+    """The hand keeps hold of one skin vertex (it moves with the body, so it never hops). When the
+    wanted spot drifts GRIP_REPICK_IN away, the hand slides to the new spot over GRIP_MOVE_P."""
     pts, nrm = surf
     tgt = pts + nrm * HAND_SURFACE_IN
-    ok = np.linalg.norm(tgt - sh_w, axis=1) <= reach
-    if not np.any(ok):
-        return None
-    cand = tgt[ok]
-    return cand[int(np.argmin(np.linalg.norm(cand - sock_w, axis=1)))]
+    e = state.get(side)
+    i_new = int(np.argmin(np.linalg.norm(tgt - want, axis=1)))
+    last_p = state.get("_p")
+    if e is None or last_p is None or abs(p - last_p) > 0.1:
+        e = state[side] = {"idx": i_new, "from": None, "k": 1.0}
+    else:
+        if e["from"] is not None:
+            e["k"] = min(1.0, e["k"] + max(0.0, p - last_p) / GRIP_MOVE_P)
+            if e["k"] >= 1.0:
+                e["from"] = None
+        held = tgt[e["idx"]]
+        out_of_reach = sh_w is not None and float(np.linalg.norm(held - sh_w)) > reach * 1.02
+        if e["from"] is None and (float(np.linalg.norm(held - want)) > GRIP_REPICK_IN or out_of_reach):
+            e.update({"from": e["idx"], "idx": i_new, "k": 0.0})
+    state["_p_next"] = p
+    if e["from"] is not None:
+        u = e["k"] * e["k"] * (3.0 - 2.0 * e["k"])
+        return tgt[e["from"]] + (tgt[e["idx"]] - tgt[e["from"]]) * u
+    return tgt[e["idx"]]
+
+
+def _reachable_grip(sock_w: np.ndarray, sh_w: np.ndarray, reach: float, surf) -> Optional[np.ndarray]:
+    """The point on the victim's skin (lifted off by HAND_SURFACE_IN) nearest the socket that the
+    shoulder can reach. A soft minimum (out-of-reach skin costs 12x its excess) keeps it continuous
+    from frame to frame: a hard nearest point hopped between vertices."""
+    pts, nrm = surf
+    tgt = pts + nrm * HAND_SURFACE_IN
+    cost = np.linalg.norm(tgt - sock_w, axis=1) + 12.0 * np.maximum(0.0, np.linalg.norm(tgt - sh_w, axis=1) - reach)
+    c0 = float(np.min(cost))
+    near = cost < c0 + 6.0 * GRIP_SOFT_IN
+    w = np.exp(-(cost[near] - c0) / GRIP_SOFT_IN)
+    g = (tgt[near] * w[:, None]).sum(axis=0) / float(w.sum())
+    return g
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +344,9 @@ def _victim_surface_sockets(
     fwd = _unit(np.cross(up, right), fallback=(0.0, 1.0, 0.0))
 
     def near_sign(base_pt: np.ndarray) -> float:
-        return 1.0 if float(np.dot(atk_chest_w - base_pt, fwd)) >= 0.0 else -1.0
+        # WRC6.6 review: a soft sign. A hard one flipped the grip to the body's other side in one
+        # frame as the victim turned through side-on (8-30 in jumps mid-carry).
+        return math.tanh(float(np.dot(atk_chest_w - base_pt, fwd)) / (4.0 * sc))
 
     if grip == "collar":
         ns = near_sign(neck)
@@ -417,6 +457,8 @@ def _attacker_grip_hands(
     atk_ground_dz: float = 0.0,
     atk_sh_fig: Optional[dict] = None,
     override_w: Optional[dict] = None,
+    nat_hands: Optional[dict] = None,
+    memo: Optional[dict] = None,
 ) -> Tuple[Optional[dict], Optional[dict]]:
     """Compute smooth, scale-invariant `(wrist_fig, elbow_pole_fig)` hand IK targets for attacker.
 
@@ -436,6 +478,30 @@ def _attacker_grip_hands(
     pts_b = _victim_surface_sockets(grip_b, vic_rig, vic_skin, vic_foot, vic_facing, atk_chest_w) if grip_b else None
     if pts_a is None and pts_b is None:
         return None, None
+
+    # Two-handed body grips: the hand on the attacker's left takes the left socket. Decided for each
+    # grip on its own before the blend (deciding on the outgoing grip alone swapped the hands, 20 in,
+    # at the keyframe where the grip changed).
+    _two_hand = ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four")
+
+    def _side_fix(grip, pts):
+        if pts is None or grip not in _two_hand:
+            return pts
+        dx = float((Rt @ (pts[0] - af))[0]) - float((Rt @ (pts[1] - af))[0])
+        if memo is None:
+            swap = dx > 0.0
+        else:
+            # hysteresis: the hands change sides only once the sockets have crossed by 4 in (a turning
+            # victim's sockets cross the attacker's middle; deciding each frame swapped hands 13 in)
+            key = ("_swap", grip)
+            swap = memo.get(key, dx > 0.0)
+            if swap and dx < -4.0:
+                swap = False
+            elif not swap and dx > 4.0:
+                swap = True
+            memo[key] = swap
+        return (pts[1], pts[0]) if swap else pts
+    pts_a, pts_b = _side_fix(grip_a, pts_a), _side_fix(grip_b, pts_b)
     if pts_a is None:
         wL_w, wR_w = pts_b
     elif pts_b is None:
@@ -447,10 +513,6 @@ def _attacker_grip_hands(
     # Convert world targets into pre-ground attacker figure space (exact inverse of skin_mats grounding!)
     wL_f = Rt @ (wL_w - af) - gdz_vec
     wR_f = Rt @ (wR_w - af) - gdz_vec
-    if (grip_a in ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four")
-            and wL_f[0] > wR_f[0]):
-        wL_f, wR_f = wR_f, wL_f
-        wL_w, wR_w = wR_w, wL_w
     if override_w:
         if "L" in override_w:
             wL_w = np.asarray(override_w["L"], dtype=np.float64)
@@ -464,7 +526,9 @@ def _attacker_grip_hands(
     raw_sockets = {"L": wL_w.copy(), "R": wR_w.copy()}
     for side, sgn, tgt_f in (("L", -1.0, wL_f), ("R", +1.0, wR_f)):
         sh = atk_sh_fig[side] if (atk_sh_fig is not None and side in atk_sh_fig) else _v(atk_joints["sh" + side])
-        nat_h = _v(atk_joints["ha" + side])
+        # the free hand is where the model's own arm puts it (the figure's "ha" joint is not on the
+        # model: fading toward it, then letting go of the IK, jumped the hand 4-6 in)
+        nat_h = _v(nat_hands[side]) if nat_hands is not None and side in nat_hands else _v(atk_joints["ha" + side])
         max_arm = atk_rig.arm_reach(side) * 0.96
         min_arm = atk_rig.arm_reach(side) * 0.32
         blended = _lerp(nat_h, tgt_f, grip_w)
@@ -1211,6 +1275,15 @@ def evaluate_grapple_endpoints(
 # Core Paired Grapple Evaluator (Real Rig Scale + Dual IK + Flush Floor)
 # ---------------------------------------------------------------------------
 
+def _seg_flag_w(fa: bool, fb: bool, k: float) -> float:
+    """A key flag as a weight across its segment: held, or eased over the middle half (k 0.25-0.75)."""
+    if fa == fb:
+        return 1.0 if fa else 0.0
+    u = max(0.0, min(1.0, (k - 0.25) / 0.5))
+    u = u * u * (3.0 - 2.0 * u)
+    return 1.0 - u if fa else u
+
+
 def _seg_g(phases: Tuple[GrappleKeyframe, ...], p: float):
     if p <= phases[0].p:
         return phases[0], phases[0], 0.0
@@ -1229,8 +1302,12 @@ def evaluate_grapple_pair(
     origin_xf: Tuple[float, float, float, float],
     floor_z: float,
     t_clock: float = 0.0,
+    grip_state: Optional[dict] = None,
 ) -> dict:
     """Evaluate synchronized biomechanical poses, hands IK, feet IK, and skinned matrices for BOTH rigs.
+
+    `grip_state` (WRC6.6 review): a dict kept for one move; with it each gripping hand stays on the
+    victim's skin where it took hold instead of re-picking the nearest skin every frame.
 
     `origin_xf = (ax, ay, az, afacing_rad)` is the attacker's world root at grapple start.
     Returns dict with keys:
@@ -1240,6 +1317,12 @@ def evaluate_grapple_pair(
     """
     p = max(0.0, float(p))
     a, b, k = _seg_g(gdef.phases, p)
+    # the move's step since the last frame (None: first frame, a seek, or no memory)
+    dp = None
+    if grip_state is not None and grip_state.get("_tp") is not None and 0.0 <= p - grip_state["_tp"] <= 0.1:
+        dp = p - grip_state["_tp"]
+    if grip_state is not None:
+        grip_state["_tp"] = p
 
     # Height scaling factor so cruiserweight vs powerhouse maintains realistic separation & lift clearance
     sc_a = atk_rig.height / REF_HEIGHT_IN
@@ -1278,9 +1361,12 @@ def evaluate_grapple_pair(
 
     # Weight-bearing counterbalance: when victim is hoisted high close to attacker, attacker loads heels & knees
     aground_w = (1.0 if a.aground else 0.0) * (1.0 - k) + (1.0 if b.aground else 0.0) * k
-    atk_standing = abs(arot[0]) < 28.0 and (a.aground and b.aground)
-    if atk_standing and vpos[2] > 42.0 * sc_a:
-        load = max(0.0, min(1.0, (vpos[2] - 42.0 * sc_a) / (26.0 * sc_a)))
+    # WRC6.6 review: the attacker's standing is a weight too (the pitch and the keys' flags switched
+    # the planted boots on and off: 5-23 in boot pops)
+    stand_a = _seg_flag_w(a.aground, b.aground, k) * max(0.0, min(1.0, (28.0 - abs(arot[0])) / 6.0))
+    atk_standing = stand_a >= 0.5
+    if stand_a > 0.0 and vpos[2] > 42.0 * sc_a:
+        load = stand_a * max(0.0, min(1.0, (vpos[2] - 42.0 * sc_a) / (26.0 * sc_a)))
         aj_raw = P._upper_shift(aj_raw, dy=-2.6 * load, dz=-1.8 * load)
 
     aj_pel = _rot_fig_about_pelvis(aj_raw, arot[0], arot[1])
@@ -1300,61 +1386,93 @@ def evaluate_grapple_pair(
         bounce_z = 3.2 * amp * b_env * sc_v
 
     # 1. Pose VICTIM first with exact mesh-aware floor clamping so victim never sinks or hovers!
-    vic_standing = (a.vic_standing and k < 0.75) or (b.vic_standing and k >= 0.25)
-    vic_ground_flag = bool(vic_standing)
+    # WRC6.6 review: leaving the feet / landing on them is a weight across the segment, not a switch
+    # at k = 0.25 / 0.75: the planted boots ease to the keyed legs and the body's lowest point eases
+    # off the mat (a switch snapped the legs by up to 50 in and the hips by 8 in in one frame).
+    if a.vic_standing and b.vic_standing:
+        stand_w = 1.0
+    elif a.vic_standing or b.vic_standing:
+        u_s = max(0.0, min(1.0, (k - 0.25) / 0.5))
+        u_s = u_s * u_s * (3.0 - 2.0 * u_s)
+        stand_w = 1.0 - u_s if a.vic_standing else u_s
+    else:
+        stand_w = 0.0
+    vic_standing = stand_w >= 0.5                      # reported / used by the attacker's grip pull
+    transition = a.vic_standing != b.vic_standing
     vic_feet = None
-    if vic_standing:
+    vic_foot = (vx, vy, floor_z)
+    if stand_w >= 1.0:
+        vic_ground_flag = True
         _, vbf = FW._base_feet(vic_rig)
         vic_feet = {"L": (vbf["L"][0].copy(), vbf["L"][1].copy(), None),
                     "R": (vbf["R"][0].copy(), vbf["R"][1].copy(), None)}
-
-    vic_foot = (vx, vy, floor_z)
-    vic_skin = vic_rig.skin_mats(v_j, ground=vic_ground_flag, feet=vic_feet)
+        vic_skin = vic_rig.skin_mats(v_j, ground=True, feet=vic_feet)
+    else:
+        vic_ground_flag = False
+        if stand_w > 1e-3:
+            vic_rig.skin_mats(v_j, ground=False)                 # the keyed legs' boots
+            fk = vic_rig.last_feet
+            _, vbf = FW._base_feet(vic_rig)
+            vic_feet = {s_: (np.asarray(fk[s_][0]) + (vbf[s_][0] - np.asarray(fk[s_][0])) * stand_w,
+                             np.asarray(fk[s_][1]) + (vbf[s_][1] - np.asarray(fk[s_][1])) * stand_w, None)
+                        for s_ in ("L", "R")}
+        vic_skin = vic_rig.skin_mats(v_j, ground=False, feet=vic_feet)
 
     # Flush-to-mat clamp for grounded impacts/landings (exact skinned vertex min-Z == floor_z + bounce_z!)
     vground_w = (1.0 if a.vground else 0.0) * (1.0 - k) + (1.0 if b.vground else 0.0) * k
-    if not vic_standing and vground_w > 0.05:
+    if stand_w < 1.0 and vground_w > 0.05:
         min_z = _mesh_min_z_world(vic_rig, vic_skin, vic_foot, vf)
         corr = (floor_z + bounce_z - min_z) * vground_w
         # Also NEVER allow victim to penetrate beneath the mat even mid-arc!
         if min_z + corr < floor_z:
             corr = floor_z - min_z
         vic_foot = (vx, vy, floor_z + corr)
-    elif not vic_standing:
+    elif stand_w < 1.0:
         min_z = _mesh_min_z_world(vic_rig, vic_skin, vic_foot, vf)
         if min_z < floor_z:
             vic_foot = (vx, vy, floor_z + (floor_z - min_z))
-    # Leaving the feet / coming back to them: while standing the body is planted on the mat, so the
-    # airborne side of that hand-over starts (ends) with its lowest point on the mat and eases to the
-    # keyed height. Without this the body jumped to 75 % of the lift in one frame (suplex: 33 in).
-    if not vic_standing and a.vic_standing != b.vic_standing:
-        w_air = (k - 0.25) / 0.75 if a.vic_standing else (0.75 - k) / 0.75
-        w_air = max(0.0, min(1.0, w_air))
-        w_air = w_air * w_air * (3.0 - 2.0 * w_air)
+    # Leaving the feet / coming back to them: the body's lowest point sits on the mat by the standing
+    # weight and eases to the keyed height as it falls to 0.
+    if transition and stand_w < 1.0:
         min_z = _mesh_min_z_world(vic_rig, vic_skin, vic_foot, vf)
-        vic_foot = (vic_foot[0], vic_foot[1], vic_foot[2] + (floor_z - min_z) * (1.0 - w_air))
+        vic_foot = (vic_foot[0], vic_foot[1], vic_foot[2] + (floor_z - min_z) * stand_w)
 
     # 2. Compute ATTACKER grounded feet & continuous dual-character Surface-Socket Hand IK!
     atk_feet = None
-    atk_ground_flag = bool(atk_standing)
     _non_gnd_poses = (
         "atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
         "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
         "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
         "atk_crouch_ready", "atk_superkick", "atk_band_stomp",
     ) + tuple(FL.NON_GROUNDED_FINISHER_POSES)
-    if (atk_standing and abs(arot[0]) < 22.0
-            and a.atk not in _non_gnd_poses
-            and b.atk not in _non_gnd_poses):
+    plant_w = (_seg_flag_w(a.aground and a.atk not in _non_gnd_poses, b.aground and b.atk not in _non_gnd_poses, k)
+               * max(0.0, min(1.0, (22.0 - abs(arot[0])) / 6.0)))
+    if grip_state is not None:
+        # planted boots let go / take hold over at least 0.08 of the move: a fast pitch crossed the
+        # 6-degree window in one frame and the boots snapped 15-25 in
+        prev_pw = grip_state.get("_plant")
+        if prev_pw is not None and dp is not None:
+            lim = dp / 0.08
+            plant_w = max(prev_pw - lim, min(prev_pw + lim, plant_w))
+        grip_state["_plant"] = plant_w
+    atk_ground_flag = plant_w >= 1.0
+    if plant_w > 1e-3:
         _, abf = FW._base_feet(atk_rig)
-        # Slightly wider athletic base during heavy lifts/slams
-        wid_scale = 1.15 if (a.atk in ("atk_squat", "atk_slam") or b.atk in ("atk_squat", "atk_slam")) else 1.0
+        # Slightly wider athletic base during heavy lifts/slams (blended across the segment)
+        wide = ("atk_squat", "atk_slam")
+        wid_scale = 1.0 + 0.15 * _lerp(1.0 if a.atk in wide else 0.0, 1.0 if b.atk in wide else 0.0, k)
         aL, tL = abf["L"][0].copy(), abf["L"][1].copy()
         aR, tR = abf["R"][0].copy(), abf["R"][1].copy()
         aL[0] *= wid_scale
         tL[0] *= wid_scale
         aR[0] *= wid_scale
         tR[0] *= wid_scale
+        if plant_w < 1.0:
+            atk_rig.skin_mats(a_j, ground=False)                 # the keyed legs' boots
+            fk = atk_rig.last_feet
+            mix = lambda f, t: np.asarray(f) + (t - np.asarray(f)) * plant_w
+            aL, tL = mix(fk["L"][0], aL), mix(fk["L"][1], tL)
+            aR, tR = mix(fk["R"][0], aR), mix(fk["R"][1], tR)
         atk_feet = {"L": (aL, tL, None), "R": (aR, tR, None)}
 
     grip_w = _lerp(a.grip_w, b.grip_w, k)
@@ -1363,11 +1481,13 @@ def evaluate_grapple_pair(
     # Pre-pose attacker (without hands) to obtain exact post-grounded floor height & real model shoulders!
     pre_skin = atk_rig.skin_mats(a_j, ground=atk_ground_flag, feet=atk_feet)
     atk_gdz = float(getattr(atk_rig, "last_ground_dz", 0.0))
+    lh = getattr(atk_rig, "last_hands", None)
+    nat_hands = {s_: np.asarray(lh[s_], dtype=np.float64).copy() for s_ in ("L", "R")} if lh else None
     aground_w = (1.0 if a.aground else 0.0) * (1.0 - k) + (1.0 if b.aground else 0.0) * k
     if not atk_ground_flag:
         min_az = _mesh_min_z_world(atk_rig, pre_skin, atk_foot, af)
-        if aground_w > 0.05:
-            corr_a = (floor_z - min_az) * aground_w
+        if max(aground_w, plant_w) > 0.05:
+            corr_a = (floor_z - min_az) * max(aground_w, plant_w)
             if min_az + corr_a < floor_z:
                 corr_a = floor_z - min_az
             atk_foot = (ax, ay, floor_z + corr_a)
@@ -1393,28 +1513,36 @@ def evaluate_grapple_pair(
         vic_rig, vic_skin, vic_foot, vf,
         atk_ground_dz=atk_gdz,
         atk_sh_fig=atk_sh_fig,
+        nat_hands=nat_hands,
+        memo=grip_state,
     )
     # WRC6.5: close the whole gap (was 55 % in one pass, capped 8 / 18 in): up to three passes, so a
     # full grip's hands land on the victim's body within about 3 cm
     passes = 0
-    while raw_sockets is not None and grip_w > 0.65 and vground_w < 0.5 and passes < 3:
+    vf_keyed = vic_foot
+    # faded in by the grip's weight and out as the victim is laid on the mat (thresholds at 0.65 /
+    # 0.5 dropped a carried body 33 in in one frame)
+    u_g = max(0.0, min(1.0, (grip_w - 0.5) / 0.35))
+    u_v = max(0.0, min(1.0, 1.0 - vground_w / 0.6))
+    pull_w = (u_g * u_g * (3.0 - 2.0 * u_g)) * (u_v * u_v * (3.0 - 2.0 * u_v))
+    while raw_sockets is not None and pull_w > 1e-3 and passes < PULL_PASSES:
         passes += 1
         pull_vec = np.zeros(3, dtype=np.float64)
         n_over = 0
         for side, sh_w in (("L", shL_w), ("R", shR_w)):
             dv = raw_sockets[side] - sh_w
             dist = float(np.linalg.norm(dv))
-            reach = atk_rig.arm_reach(side) * 0.93
+            reach = atk_rig.arm_reach(side) * 0.95
             if dist > reach and dist > 1e-6:
-                cap = 14.0 if vic_standing else 30.0
+                cap = 30.0 - 16.0 * stand_w
                 excess = min(dist - reach, cap)
-                pull_vec += (-dv / dist) * excess
+                pull_vec += (-dv / dist) * excess * 0.6 * pull_w     # summed, never averaged: continuous in time
                 n_over += 1
         if n_over == 0:
             break
-        pull_vec /= n_over
-        if vic_standing:
-            pull_vec[2] = 0.0   # keep standing victim feet planted on mat; only close horizontal gap
+        pull_vec[2] *= 1.0 - stand_w   # a standing victim's boots stay on the mat: only close the horizontal gap
+        if pull_vec[2] < 0.0:
+            pull_vec[2] *= 0.5         # a hoisted body comes down only half as far: lifts keep their height
         if float(np.linalg.norm(pull_vec)) <= 0.25:
             break
         cand_vf = (vic_foot[0] + float(pull_vec[0]), vic_foot[1] + float(pull_vec[1]), vic_foot[2] + float(pull_vec[2]))
@@ -1428,11 +1556,36 @@ def evaluate_grapple_pair(
             vic_rig, vic_skin, vic_foot, vf,
             atk_ground_dz=atk_gdz,
             atk_sh_fig=atk_sh_fig,
+            nat_hands=nat_hands,
+            memo=grip_state,
         )
 
     # WRC6.5: a full grip holds skin: each hand goes to the reachable skin point nearest its socket
     # (an out-of-reach socket left the hand hanging short of the body)
-    if raw_sockets is not None and grip_w > 0.65:
+    if grip_state is not None:
+        # the pull moves the victim no faster than 2 in per 0.01 of the move
+        off = np.asarray(vic_foot, dtype=np.float64) - np.asarray(vf_keyed, dtype=np.float64)
+        prev_off = grip_state.get("_pull_off")
+        if prev_off is not None and dp is not None:
+            d_off = off - prev_off
+            lim = max(0.3, 200.0 * dp)
+            n_off = float(np.linalg.norm(d_off))
+            if n_off > lim:
+                off = prev_off + d_off * (lim / n_off)
+                cand_vf = tuple(float(x) for x in np.asarray(vf_keyed, dtype=np.float64) + off)
+                min_z2 = _mesh_min_z_world(vic_rig, vic_skin, cand_vf, vf)
+                if min_z2 < floor_z:
+                    cand_vf = (cand_vf[0], cand_vf[1], cand_vf[2] + (floor_z - min_z2))
+                    off = np.asarray(cand_vf) - np.asarray(vf_keyed, dtype=np.float64)
+                vic_foot = cand_vf
+                atk_hands, raw_sockets = _attacker_grip_hands(
+                    atk_rig, a_j, atk_foot, af, a.grip, b.grip, k, grip_w,
+                    vic_rig, vic_skin, vic_foot, vf, atk_ground_dz=atk_gdz, atk_sh_fig=atk_sh_fig,
+                    nat_hands=nat_hands, memo=grip_state)
+        grip_state["_pull_off"] = off
+
+    skin_w = max(0.0, min(1.0, (grip_w - 0.4) / 0.35))
+    if SKIN_GRIP and raw_sockets is not None and skin_w > 1e-3:
         over = {}
         surf = None
         for side, sh_w in (("L", shL_w), ("R", shR_w)):
@@ -1440,9 +1593,14 @@ def evaluate_grapple_pair(
             if surf is None:
                 surf = surface_world(vic_rig, vic_skin, vic_foot, vf)
             g = _reachable_grip(raw_sockets[side], sh_w, reach, surf)
+            if g is not None and grip_state is not None:
+                g = _tracked_grip(grip_state, side, g, surf, p, sh_w, reach)
             if g is not None:
-                # the socket's spot, moved onto the skin (sockets are authored a little off the body)
-                over[side] = g
+                # the socket's spot, moved onto the skin (sockets are authored a little off the body);
+                # faded by the grip's weight so letting go is not a jump
+                over[side] = raw_sockets[side] + (g - raw_sockets[side]) * skin_w
+        if grip_state is not None and "_p_next" in grip_state:
+            grip_state["_p"] = grip_state.pop("_p_next")
         if over:
             atk_hands, raw_sockets = _attacker_grip_hands(
                 atk_rig, a_j, atk_foot, af,
@@ -1450,6 +1608,8 @@ def evaluate_grapple_pair(
                 vic_rig, vic_skin, vic_foot, vf,
                 atk_ground_dz=atk_gdz,
                 atk_sh_fig=atk_sh_fig,
+                nat_hands=nat_hands,
+                memo=grip_state,
                 override_w=over,
             )
 

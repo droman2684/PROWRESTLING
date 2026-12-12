@@ -1795,6 +1795,20 @@ def _punch_style(who, opp, step: int, d: dict) -> str:
 
 FIST_CLOSED = 1.0
 FIST_RATE = 7.0                 # per second: a hand opens / closes in ~0.15 s
+GRIP_CURL = 0.55                # WRC6.6: a holding hand's curl (live_rig.HAND_POSES["grip"])
+PRESS_CURL = 0.15               # a hand pressing flat (a cover's shoulder push)
+
+
+def _grip_fists(hands, weight: float = 1.0, press: tuple = ()) -> tuple:
+    """WRC6.6: hand shapes for a paired pose: a hand placed by IK on the other body holds it (curled
+    by the grip's weight); a hand in `press` pushes flat; a free hand stays open."""
+    out = []
+    for side in ("L", "R"):
+        if hands and side in hands and hands[side] is not None:
+            out.append(PRESS_CURL if side in press else GRIP_CURL * max(0.0, min(1.0, float(weight))))
+        else:
+            out.append(0.0)
+    return (out[0], out[1])
 OPEN_HAND_CLIPS = {"tie", "pin", "sub", "whip", "corner", "down", "getup", "hit", "body_hit", "fall", "cover"}
 OPEN_HAND_STATES = {"down", "getup", "fall", "down_roll", "floor_flat", "pin_atk", "pin_vic", "sub_atk", "sub_vic",
                     "top_rope", "corner_stun", "dive", "grapple", "grapple_lock", "thrown", "lifted"}
@@ -2525,7 +2539,9 @@ def _live_corner(it):
         hands = {"L": head + np.array((-3.0, 5.0, -6.0)), "R": head + np.array((3.0, 5.0, -6.0))}
         cock = np.asarray(aj["sh" + side], float) + np.array((3.0 if side == "R" else -3.0, 2.0, 6.0))
         hands[side] = cock + (tgt - cock) * punch
-        a_over = {"joints": aj, "hands": hands, "feet": afeet, "look": (0.0, -0.45), "fist": 1.0}
+        # WRC6.6: one hand holds the head, the punching hand is a fist
+        a_over = {"joints": aj, "hands": hands, "feet": afeet, "look": (0.0, -0.45),
+                  "fist": (1.0, GRIP_CURL) if side == "L" else (GRIP_CURL, 1.0)}
     out = []
     for w, foot, fl, face, over in ((vic, (vf[0], vf[1], floor), floor, out_dir, {"joints": {n: list(v) for n, v in vj.items()}}),
                                     (att, afoot, floor, a_face, a_over)):
@@ -2572,7 +2588,7 @@ def _live_whip(it):
     Rt = FW._rot(a_face).T
     hands = {"R": Rt @ (wrist - np.asarray((af[0], af[1], floor), float))}
     out = []
-    for w, j, foot, fl, face, extra in ((att, aj, (af[0], af[1], floor), floor, a_face, {"hands": hands}),
+    for w, j, foot, fl, face, extra in ((att, aj, (af[0], af[1], floor), floor, a_face, {"hands": hands, "fist": _grip_fists(hands)}),
                                         (vic, vj, (vf[0], vf[1], vfloor), vfloor, v_face, {})):
         sp = _live_item(w.roster_id, "whip", u, False, face, foot, fl, who=w,
                         override=dict({"joints": j, "look": (0.0, 0.0)}, **extra))
@@ -2685,7 +2701,8 @@ def _live_pin(it):
         out.append(v_sp)
     a_sp = _live_item(
         att.roster_id, "cover", 0.0, False, aface, afoot, floor, who=att,
-        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": False},
+        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": False,
+                  "fist": _grip_fists(hands, press=(head_hand,))},
     )
     if a_sp is not None:
         out.append(a_sp)
@@ -2776,7 +2793,8 @@ def _live_rip_pin(it):
         out.append(v_sp)
     a_sp = _live_item(
         att.roster_id, "cover", 0.0, False, aface, afoot, floor, who=att,
-        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": True, "look": (0.0, 0.35)},
+        override={"joints": {n: list(v) for n, v in aj.items()}, "hands": hands, "ground": True, "look": (0.0, 0.35),
+                  "fist": _grip_fists(hands, press=("L", "R"))},
     )
     if a_sp is not None:
         out.append(a_sp)
@@ -2873,7 +2891,8 @@ def _live_submission(it):
         (att, res["atk_joints"], res["atk_foot"], res["atk_facing"], res["atk_hands"], res["atk_feet"], res["atk_ground"]),
     ):
         sp = _live_item(w.roster_id, "sub", 0.0, False, face, foot, floor, who=w,
-                        override={"joints": j, "hands": hands, "feet": feet, "ground": gnd, "look": (0.0, -0.15)})
+                        override={"joints": j, "hands": hands, "feet": feet, "ground": gnd, "look": (0.0, -0.15),
+                                  "fist": _grip_fists(hands)})
         if sp is not None:
             out.append(sp)
     return out
@@ -3017,7 +3036,7 @@ def _live_lockup(it, parts):
         lp[id(w)] = (tuple(float(v) for v in d["foot"]), float(d["facing"]))
         sp = _live_item(w.roster_id, "tie", 0.0, True, d["facing"], d["foot"], fl, who=w,
                         override={"joints": d["joints"], "feet": d["feet"], "hands": d["hands"],
-                                  "ground": True, "look": d["look"]})
+                                  "ground": True, "look": d["look"], "fist": _grip_fists(d["hands"])})
         if sp is not None:
             out.append(sp)
     return out
@@ -3063,6 +3082,7 @@ def rig_pair_sprites(it, cam: Camera):
                         gdef, min(prog, gdef.end_p),
                         _live_rig(it.winner.roster_id), _live_rig(it.loser.roster_id),
                         _throw_origin_xf(it), floor_a, t_clock=_LIVE_T,
+                        grip_state=it.__dict__.setdefault("_grip_state", {}),     # WRC6.6: hands keep their hold
                     )
                     # All 36-Legend bespoke finisher mid-sequence beat feedback
                     if gid == "atomic_leg_drop" and last_p < 0.18 <= prog:
@@ -3150,7 +3170,8 @@ def rig_pair_sprites(it, cam: Camera):
                             df = (face - fa0 + math.pi) % (2.0 * math.pi) - math.pi
                             face = fa0 + df * entry_k
                         sp = _live_item(w.roster_id, f"{slug}-{role}", u, False, face, ft, fl, who=w,
-                                        override={"joints": j, "hands": h_ik, "feet": f_ik, "ground": gnd})
+                                        override={"joints": j, "hands": h_ik, "feet": f_ik, "ground": gnd,
+                                                  "fist": _grip_fists(h_ik, res.get("grip_w", 1.0))})
                         if sp is not None:
                             out.append(sp)
                     return out
@@ -3161,7 +3182,10 @@ def rig_pair_sprites(it, cam: Camera):
                 floor = 0.0 if w.outside_ring else RS.MAT_H
                 if live_pair:
                     sp = _live_item(w.roster_id, f"{slug}-{role}", u, False, act.facing,
-                                    (act.x, act.y, floor + act.z), floor, who=w, override={"joints": act.joints})
+                                    (act.x, act.y, floor + act.z), floor, who=w,
+                                    # WRC6.6: the thrower holds on until the impact, then lets go
+                                    override={"joints": act.joints,
+                                              "fist": (GRIP_CURL, GRIP_CURL) if role == "atk" and prog < 0.95 else (0.0, 0.0)})
                     if sp is not None:
                         out.append(sp)
                     continue
