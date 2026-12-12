@@ -41,7 +41,7 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (5.6): `tests/test_wrc5_balance_gate.py`, 30 seeded singles matches against bands fitted to the CLASSIC pace (length, near-falls, pins, finishers, reversals, move variety, win split). The phase9 gate (METHODICAL) is required again, its length floor now matching the sim's tuned 3-5 minute pace.
 - Gate: rules scenarios pass and the balance gate holds on 30 seeds (1.9 game min, 1.0 near-falls, 1.6 finishers, 2.6 reversals, 12.7 distinct moves a match).
 
-## In progress: WRC6 — Animation quality
+## Done: WRC6 — Animation quality
 
 - Done (6.1): sprint foot locking. A run grounds on the planted boot and holds its height in flight, landing boots pin from touchdown, boots planted mid-crossfade stay put, and the turn off the ropes takes lifted pivot steps. Slide p95 0.7 / 0.8 / 1.9 in (HBK, Bret, Vader; was 9.3 / 8.8 / 6.2); `tests/test_wrc6_foot_lock_gate.py`.
 - Done (6.2): a running dropkick lands the attacker on his back for a beat (no cover or pick-up on that self-bump) before the normal get-up; a man who went down face-first pushes up off his front.
@@ -62,7 +62,7 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 ## Known gaps
 
-- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (6.2 in body overlap, WRC6), `difficulty_tools` (CPU win rates per difficulty, WRC7).
+- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (WRC13: it measures the figure-actor fallback drawn for roster entries without a 3D model; idle turns slide its planted feet and a throw start overlaps 7 in for a frame), `difficulty_tools` (CPU win rates per difficulty, WRC7).
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
 - Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.

@@ -107,7 +107,7 @@ SERIAL = ("test_3d_depth_phases12_gate.py",)
 # Gates that measure what a later RC fixes: run with --deferred, reported but not counted.
 DEFERRED = {
     "test_active_roster_gate.py": "WRC13: written for an older 10-legend active roster (austin, rock, andre)",
-    "test_render3d_rc1_rc2_gate.py": "WRC6: worst residual body penetration 6.2 in",
+    "test_render3d_rc1_rc2_gate.py": "WRC13: the figure-actor fallback (wrestlers without a 3D model): idle turns slide planted feet 3.6 in/s, one 7 in overlap frame at a throw start",
     "test_difficulty_tools_gate.py": "WRC7: bot win rates per difficulty off target (EASY 62 %, LEGEND 43 %)",
 }
 
