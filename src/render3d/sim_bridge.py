@@ -1288,9 +1288,52 @@ def _live_ref_item(sim):
     )
 
 
+_CUR_SIM = None              # weakref to the match the per-wrestler caches belong to
+_SEED_SEQ = [0]
+
+
+def _vis_seed(obj) -> int:
+    """A stable per-match number for an interaction's cosmetic sway (id() differed run to run)."""
+    v = obj.__dict__.get("_vis_seed")
+    if v is None:
+        _SEED_SEQ[0] += 1
+        v = obj.__dict__["_vis_seed"] = _SEED_SEQ[0] * 37
+    return v
+
+
+def reset_match_caches() -> None:
+    """WRC8.4: forget every per-wrestler render cache (keyed by id(wrestler)). A new match's men
+    could be given a finished match's addresses and pick up its smoothing, foot plants, blends
+    and impact state, so frames differed run to run (and a new match's first frames blended from
+    another man's pose)."""
+    for d in (_LOCO, _FEET, _SEEDS, _SMOOTH, _LAST_GROUP, _ENTERED, _POP, _MOVE_P, _CALM, _WINDED, _LIVE_FW):
+        d.clear()
+    _REF.update({"x": None, "y": None, "dist": 0.0, "v": 0.0})
+    _SEED_SEQ[0] = 0
+    _KICK.update({"t0": -99.0, "amp": 0.0})
+    try:
+        from render3d import impact_vfx as _VFX
+        _VFX.reset_global_vfx()
+    except Exception:
+        pass
+
+
+def _track_sim(sim) -> None:
+    global _CUR_SIM
+    import weakref
+    cur = _CUR_SIM() if _CUR_SIM is not None else None
+    if cur is not sim:
+        reset_match_caches()
+        try:
+            _CUR_SIM = weakref.ref(sim)
+        except TypeError:
+            _CUR_SIM = None
+
+
 def scene(sim, cam: Camera):
     """(3D actors, sprites) for the current presentation mode."""
     global _LIVE_T, _LIVE_SIM
+    _track_sim(sim)
     _LIVE_T = sim.clock.tick / 60.0
     _LIVE_SIM = sim
     has_live = bool(LIVE_LEGENDS) and any(
@@ -2999,7 +3042,7 @@ def _live_lockup(it, parts):
     mx, my = (f1[0] + f2[0]) * 0.5, (f1[1] + f2[1]) * 0.5
     dx, dy = f2[0] - f1[0], f2[1] - f1[1]
     ang = math.atan2(dy, dx) if math.hypot(dx, dy) > 1e-3 else to_3d_facing(w1.facing_angle)
-    seed = (id(it) % 97) * 0.13
+    seed = (_vis_seed(it) % 97) * 0.13
     ang += math.radians(7.0) * math.sin(2.0 * math.pi * 0.17 * t + seed)
     push = 0.6 * math.sin(2.0 * math.pi * 0.5 * t + seed) + 0.4 * math.sin(2.0 * math.pi * 0.9 * t + 1.3)
     mash = getattr(it, "proto_mash", None)

@@ -297,3 +297,9 @@ _GLOBAL_VFX = ImpactVFXManager()
 
 def global_vfx() -> ImpactVFXManager:
     return _GLOBAL_VFX
+
+
+def reset_global_vfx() -> None:
+    """WRC8.4: a new match starts with no particles left from the last one."""
+    global _GLOBAL_VFX
+    _GLOBAL_VFX = ImpactVFXManager()

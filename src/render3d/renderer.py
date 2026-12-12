@@ -1314,6 +1314,15 @@ class WrestlingRenderer:
         self._mat_impact_vel = 14.0
         self._mat_impact_rad = max(18.0, float(radius))
 
+    def reset_world(self) -> None:
+        """WRC8.4: a new match: still ropes, a flat canvas and the crowd clock back at zero (so a
+        match's frames don't depend on what was drawn before it)."""
+        from render3d.ropes import Ropes
+        self.ropes = Ropes()
+        self._ropes_dirty = True
+        self._mat_impact_depth = self._mat_impact_vel = 0.0
+        self.time = 0.0
+
     def update(self, dt: float) -> None:
         """Advance world animation (ropes, canvas spring bounce, crowd clock). Call at the sim tick rate."""
         self.ropes.update(dt)

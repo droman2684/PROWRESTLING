@@ -5,7 +5,10 @@
 
 Scenes are built from poses / choreography directly (no live simulation), so they are fully
 deterministic: the ten legends' lineup, strikes at contact, finisher key frames, a submission hold,
-a pin with the referee counting and the broadcast view of the ring. A scene regresses when its mean
+a pin with the referee counting and the broadcast view of the ring. WRC8.4 adds the broadcast view
+in each of the six ring themes (arena_*) and one frame of every match type (match_*): a seeded CPU
+match stepped headless to tick MATCH_TICK under the game's camera director, live rigs, crowd, cage
+and props included (the simulation is deterministic for a seed). A scene regresses when its mean
 absolute pixel difference exceeds TOLERANCE (GPU / driver differences stay far below it).
 References live in tests/visual_refs/.
 """
@@ -25,6 +28,7 @@ REFS = ROOT / "tests" / "visual_refs"
 OUT = ROOT / "screenshots" / "3d" / "regression"
 TOLERANCE = 3.0          # mean |diff| per channel (0..255)
 SIZE = (480, 360)
+MATCH_TICK = 300
 
 
 def _scenes(r):
@@ -63,6 +67,63 @@ def _scenes(r):
     shot("broadcast", [Actor(L("hogan"), P.wrestling_stance(0.2, 1), -30, 0, 0, 0.0),
                        Actor(L("macho"), P.wrestling_stance(0.2, 2), 30, 0, 0, math.pi)],
          Camera(half_height=120.0))
+    # WRC8.4: every arena (ring theme)
+    from render3d.ring_themes import RING_THEMES
+    for th in RING_THEMES:
+        r.set_ring_theme(th["id"])
+        shot(f"arena_{th['id']}", [Actor(L("hogan"), P.wrestling_stance(0.2, 1), -30, 0, 0, 0.0),
+                                   Actor(L("macho"), P.wrestling_stance(0.2, 2), 30, 0, 0, math.pi)],
+             Camera(half_height=150.0))
+    r.set_ring_theme("wwf")
+    return out
+
+
+def _match_scenes(r) -> dict:
+    """WRC8.4: one frame of every match type, as the game draws it."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import match_harness
+    import play3d
+    from render3d.camera import CameraDirector
+    from render3d import sim_bridge as SB
+    match_harness.setup()
+    out = {}
+    import random
+    import numpy as np
+    # the game's default feel, whatever FPSPW_FEEL or game_settings.json says (make_match applies it)
+    prev_feel = os.environ.get("FPSPW_FEEL")
+    os.environ["FPSPW_FEEL"] = "CLASSIC"
+    try:
+        return _match_frames(r, match_harness, play3d, CameraDirector, SB, random, np)
+    finally:
+        if prev_feel is None:
+            os.environ.pop("FPSPW_FEEL", None)
+        else:
+            os.environ["FPSPW_FEEL"] = prev_feel
+
+
+def _match_frames(r, match_harness, play3d, CameraDirector, SB, random, np) -> dict:
+    out = {}
+    for mode in match_harness.EXHIBITION_MODES + match_harness.MULTI_MAN_MODES:
+        r.reset_world()
+        random.seed(11)                 # some sim and effects code draws from the global generators
+        np.random.seed(11)
+        sim, sfx = play3d.make_match("hogan", "undertaker", 11, headless=True, mode=mode, cpu_only=True)
+        for w in sim.wrestlers:
+            w.control = "CPU"
+        director = CameraDirector(aspect=SIZE[0] / SIZE[1])
+        director.snap(SB.focus_points(sim))
+        cam = director.cam
+        for _ in range(MATCH_TICK):
+            sim.step_fixed_tick(sim.clock.tick + 1, (0.0, 0.0, False), (0.0, 0.0, False), sfx)
+            sim.clock.tick += 1
+            SB.feed_ropes(r.ropes, sim)
+            r.update(play3d.DT)
+            cam = director.update(play3d.DT, SB.focus_points(sim))
+        cage, props = SB.scene_props(sim)
+        acts, spr = SB.scene(sim, cam)
+        r.excite, r.pop = 0.4, (0.0, 0.0, 0.0)
+        r.render(SB.kicked_camera(cam), acts, cage=cage, props=props, sprites=spr, live=SB.take_live())
+        out[f"match_{mode}"] = r.read_pixels()
     return out
 
 
@@ -75,6 +136,8 @@ def run(update: bool = False) -> dict:
     ctx = moderngl.create_standalone_context(require=330)
     r = WrestlingRenderer(ctx, size=SIZE)
     shots = _scenes(r)
+    if "--no-matches" not in sys.argv:
+        shots.update(_match_scenes(r))
     REFS.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     results = {}

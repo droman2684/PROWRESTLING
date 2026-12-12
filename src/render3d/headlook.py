@@ -35,6 +35,11 @@ def _wrap(a: float) -> float:
     return (a + math.pi) % (2.0 * math.pi) - math.pi
 
 
+def _key(w) -> str:
+    """Stable per-wrestler key (id() differed run to run, so glances did too)."""
+    return str(getattr(w, "roster_id", "") or getattr(w, "name", "")) + f"/{getattr(w, 'team_id', 0)}"
+
+
 def _rnd(key, n: int) -> float:
     return (zlib.crc32(f"{key}/{n}".encode()) % 1000) / 1000.0
 
@@ -84,13 +89,13 @@ def target_point(w, sim, clip, foot_of, head: Head, t: float):
     if clip == "stance" and dist > GLANCE_FAR_IN:
         if t >= head.glance_at and head.glance_until < t:
             head.n += 1
-            head.glance_until = t + 0.7 + 0.6 * _rnd(id(w), head.n)
-            head.glance_at = head.glance_until + GLANCE_EVERY[0] + (GLANCE_EVERY[1] - GLANCE_EVERY[0]) * _rnd(id(w), head.n + 50)
-            if ref is not None and _rnd(id(w), head.n + 99) < 0.5:
+            head.glance_until = t + 0.7 + 0.6 * _rnd(_key(w), head.n)
+            head.glance_at = head.glance_until + GLANCE_EVERY[0] + (GLANCE_EVERY[1] - GLANCE_EVERY[0]) * _rnd(_key(w), head.n + 50)
+            if ref is not None and _rnd(_key(w), head.n + 99) < 0.5:
                 rf = foot_of(ref)
                 head.glance_pt = (rf[0], rf[1], rf[2] + 62.0)
             else:
-                side = 1.0 if _rnd(id(w), head.n + 7) < 0.5 else -1.0
+                side = 1.0 if _rnd(_key(w), head.n + 7) < 0.5 else -1.0
                 fa = getattr(w, "_look_facing", 0.0) + side * 1.1
                 head.glance_pt = (me[0] + math.cos(fa) * 400.0, me[1] + math.sin(fa) * 400.0, me[2] + 160.0)
         if t < head.glance_until and head.glance_pt is not None:
