@@ -38,6 +38,9 @@ _TILE_FILES = {
     "fca": "tile_falls_count_anywhere.png",
     "tables": "tile_tables_match.png",
     "hiac": "tile_hell_in_a_cell.png",
+    # after 2.0: rendered in the game's own engine (tools/make_menu_tiles.py)
+    "roster": "tile_roster.png",
+    "chamber": "tile_elimination_chamber.png",
 }
 
 
