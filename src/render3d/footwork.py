@@ -617,7 +617,10 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step
             k = max(0.0, min(1.0, (t - s0) / step_dur))
             sm = k * k * (3.0 - 2.0 * k)
             wa, wt = want[s_]
-            up = np.array((0.0, 0.0, lift * math.sin(math.pi * k)))
+            # a long step lifts higher (a 25 in step back to the stance cleared the mat by under an inch)
+            reach = float(np.linalg.norm((wa - a0)[:2]))
+            lift_k = max(lift, min(STEP_LIFT_LONG_MAX, STEP_LIFT_PER_IN * reach))
+            up = np.array((0.0, 0.0, lift_k * math.sin(math.pi * k)))
             an, to = a0 + (wa - a0) * sm + up, t0_ + (wt - t0_) * sm + up
         else:
             an, to = st.planted[s_]
@@ -658,6 +661,12 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
     return to_figure(out, foot, facing) if out is not world else joints
 
 
+STEP_LIFT_PER_IN = 0.18     # a catch-up step lifts this much per inch it travels ...
+STEP_LIFT_LONG_MAX = 4.5    # ... up to this (in)
+FADE_STEP_FREE_IN = 2.0      # a boot moved less than this in a cross-fade may shuffle on the mat
+FADE_STEP_LOW_IN = 6.0       # ankle height (in) under which a boot counts as on the mat
+
+
 def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float):
     """During a cross-fade the feet blend too: from where the model's feet were when the change
     started to wherever the new animation (or its foot targets) puts them."""
@@ -696,6 +705,15 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
                     travel = float(np.linalg.norm((na - fa)[:2]))
                     up = min(4.0, 0.5 * travel) * math.sin(math.pi * sm)
                     ba, bt = ba + np.array((0.0, 0.0, up)), bt + np.array((0.0, 0.0, up))
+                else:
+                    # leg-realism pass: into a standing pose too, a boot that has to go somewhere steps
+                    # there (lifted) instead of skating along the mat (a walk stopping dragged the
+                    # trailing boot up to 22 in); one already off the mat just blends
+                    travel = float(np.linalg.norm((na - fa)[:2]))
+                    on_mat = fa[2] - f[2] < FADE_STEP_LOW_IN and na[2] - f[2] < FADE_STEP_LOW_IN
+                    if on_mat and travel > FADE_STEP_FREE_IN:
+                        up = min(4.0, 0.5 * (travel - FADE_STEP_FREE_IN)) * math.sin(math.pi * sm)
+                        ba, bt = ba + np.array((0.0, 0.0, up)), bt + np.array((0.0, 0.0, up))
                 out[s_] = (Rt @ (ba - f), Rt @ (bt - f))
     return out
 

@@ -1893,6 +1893,9 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     return _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who, override)
 
 
+DROP_STATES = ("elbow_drop", "leg_drop", "knee_drop", "fist_drop")
+
+
 def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
     rig = _live_rig(legend)
     override = override or {}
@@ -2086,6 +2089,11 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
     ground = bool(override["ground"]) if "ground" in override else (
         not is_airborne_strike and clip not in rig.noground and not clip.startswith("mv-")
     )
+    if who is not None and mode.startswith("ring:") and str(who.state) in DROP_STATES:
+        # leg-realism pass: the drops' hand-set poses are grounded like any pose (the lowest boot at the
+        # hop's height in the air, the body on the mat after); ungrounded, the body hung 30 in under
+        # the hop and the boots went through the mat
+        ground = True
     ground_on = None
     if st is not None:
         if mode == "run":
@@ -2094,9 +2102,14 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
             ground_on = ("L", "R") if st.__dict__.get("locks") else ()
         else:
             st.__dict__.pop("run_dz", None)
-    skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
-                         state=st.__dict__ if st is not None else None, now=_LIVE_T,
-                         limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
+    from render3d.live_rig import paired_pose
+    import contextlib
+    # an aimed kick (render3d.strikes) keeps its authored path to the contact point: the hip range cap
+    # would land the boot inches short of the man it hits (its chamber reaches ~170 deg of hip flexion)
+    with (paired_pose() if clip == "kick" else contextlib.nullcontext()):
+        skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
+                             state=st.__dict__ if st is not None else None, now=_LIVE_T,
+                             limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
     # closed fists for fighting (stance, footwork, strikes, the guard); open hands for chops, slaps,
     # knee-clinch, grabs, holds, pins, selling and working the ropes. Eased smoothly per hand.

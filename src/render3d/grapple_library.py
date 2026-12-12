@@ -2176,3 +2176,22 @@ def evaluate_hold_pair(
         "holder": {"foot": hfoot, "facing": hfacing, "joints": hj, "feet": hfeet, "hands": hands,
                    "look": hlook, "skin": hskin},
     }
+
+
+# leg-realism pass: paired moves pose both bodies together; the live rig's hip range cap (which moves a
+# foot that asks for more than a hip allows) is left out of them, or a victim's flung legs jumped
+def _paired_wrap(fn):
+    import functools
+    from render3d import live_rig as _LR
+
+    @functools.wraps(fn)
+    def run(*a, **k):
+        with _LR.paired_pose():
+            return fn(*a, **k)
+    return run
+
+
+evaluate_grapple_pair = _paired_wrap(evaluate_grapple_pair)
+evaluate_lockup_pair = _paired_wrap(evaluate_lockup_pair)
+evaluate_submission_pair = _paired_wrap(evaluate_submission_pair)
+evaluate_hold_pair = _paired_wrap(evaluate_hold_pair)

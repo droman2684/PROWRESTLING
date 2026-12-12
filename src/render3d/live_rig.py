@@ -142,6 +142,35 @@ FIST_CURL_DEG = 250.0            # how far the fingers wrap round toward the pal
 FIST_THUMB_DEG = 70.0            # the thumb swings across the curled fingers
 ANKLE_POINT = 55.0               # degrees the foot may point past its rest angle to the shin
 ANKLE_FLEX = 32.0                # ... and flex up toward the shin (a boot stops it there)
+# Leg joints as a human's (leg-realism pass): the knee is a hinge, so the thigh turns about its own axis
+# to square its hinge to the bend (that turn is the hip's rotation, capped here); the shin turns a little
+# toward the foot (tibial rotation, more with the knee bent); the rest of the foot's heading is the ankle's.
+HIP_ROT_MAX = 40.0               # degrees the knee may face away from the hips' front (internal / external)
+TIBIA_ROT_MAX = 30.0             # shin twist against the thigh with the knee bent (about 10 when straight)
+HIP_FLEX_MAX = 125.0             # thigh forward of the hips with the knee bent (a high knee / kick chamber)
+HIP_FLEX_STRAIGHT = 100.0        # ... with the knee straight: the hamstrings stop a straight-leg kick here
+HIP_EXT_PLANTED = 30.0           # more extension allowed for a foot on the mat (a run's push-off)
+HIP_EXT_MAX = 40.0               # thigh behind the hips (a run's push-off: ~30, plus the rig's pelvis tilt)
+HIP_ABD_MAX = 50.0               # leg out to the side
+HIP_ADD_MAX = 25.0               # leg across the body
+FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side to side (feet never cross)
+FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
+_PAIRED = [0]                    # > 0 while a paired move or an aimed kick is posed: its legs are authored
+                                 # to a contact point on the other body, so the hip range cap leaves them be
+
+
+class paired_pose:
+    """Context: legs posed inside it skip the hip range cap (paired moves and aimed kicks keep their
+    authored contact)."""
+
+    def __enter__(self):
+        _PAIRED[0] += 1
+
+    def __exit__(self, *exc):
+        _PAIRED[0] -= 1
+        return False
+
+
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
@@ -200,6 +229,19 @@ def _frame(up, right):
         xx, xy, xz = 1.0, 0.0, 0.0
     zx, zy, zz = xy * uz - xz * uy, xz * ux - xx * uz, xx * uy - xy * ux
     return np.array(((xx, ux, zx), (xy, uy, zy), (xz, uz, zz)))
+
+
+def _norm(v) -> float:
+    """Length of a 3-vector (np.linalg.norm costs several times more on single vectors)."""
+    x, y, z = float(v[0]), float(v[1]), float(v[2])
+    return math.sqrt(x * x + y * y + z * z)
+
+
+def _cross(a, b) -> np.ndarray:
+    """Cross product of two 3-vectors (np.cross costs ~10x more on single vectors)."""
+    a0, a1, a2 = float(a[0]), float(a[1]), float(a[2])
+    b0, b1, b2 = float(b[0]), float(b[1]), float(b[2])
+    return np.array((a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0))
 
 
 def _rot_between(a, b):
@@ -607,6 +649,18 @@ class LiveRig:
                 "lf": float(np.linalg.norm(head(pre + "ToeBase") - head(pre + "Foot"))),
             }
         self._up_a = _unit(self.Ainv[:3, :3] @ np.array((0.0, 0.0, 1.0)))   # world up, in armature space
+        # each leg's knee hinge in the thigh's and shin's own bone frames: the hips' left-right axis in the
+        # rest pose (the kneecaps face the hips' front; the toes turn out a little on their own)
+        right0 = head("RightUpLeg") - head("LeftUpLeg")
+        for side, pre in (("L", "Left"), ("R", "Right")):
+            t0 = _unit(head(pre + "Leg") - head(pre + "UpLeg"))
+            h0 = _unit(right0 - t0 * float(np.dot(right0, t0)))
+            for key, bn in (("hinge_up", pre + "UpLeg"), ("hinge_lo", pre + "Leg")):
+                Rb = R[idx[bn]][:3, :3]
+                Rb = Rb / np.linalg.norm(Rb, axis=0)
+                hl = Rb.T @ h0
+                yl = np.array((0.0, 1.0, 0.0))
+                self._legs[side][key] = _unit(hl - yl * float(np.dot(hl, yl)))
         # The model's foot bone (ankle -> ball) slopes steeply down on a flat foot (the ankle sits high
         # in the boot); the game figure's ankle -> toe line is much flatter. Aiming the bone along the
         # figure's line tipped every boot toe-up (and the ankle / toes then crumpled getting it back
@@ -743,7 +797,39 @@ class LiveRig:
             memo[memo_key] = posed.copy()
         return posed
 
+    def _feet_clear(self, feet: dict, Jw, jn) -> dict:
+        """Feet never cross: the left ankle stays FEET_GAP_K x hip width left of the right one (along the
+        hips' left-right axis). The higher (swinging) foot moves out; a planted foot isn't dragged."""
+        fl, fr = feet.get("L"), feet.get("R")
+        if fl is None or fr is None or fl[0] is None or fr[0] is None:
+            return feet
+        right = np.asarray(Jw[jn["hipR"]], float) - np.asarray(Jw[jn["hipL"]], float)
+        right[2] = 0.0
+        hw = _norm(right)
+        if hw < 1e-3:
+            return feet
+        right /= hw
+        aL, aR = np.asarray(fl[0], float), np.asarray(fr[0], float)
+        gap = float(np.dot(aR - aL, right))
+        need = FEET_GAP_K * hw
+        if gap >= need:
+            return feet
+        deficit = need - gap
+        zl, zr = float(aL[2]), float(aR[2])
+        wl = min(1.0, max(0.0, 0.5 + (zl - zr) / 3.0))       # the higher foot moves more (smoothly)
+        wr = 1.0 - wl
+        out = dict(feet)
+        for side, w_, sg in (("L", wl, -1.0), ("R", wr, 1.0)):
+            if w_ <= 0.0:
+                continue
+            f = feet[side]
+            sh = right * (sg * deficit * w_)
+            out[side] = (np.asarray(f[0], float) + sh, None if f[1] is None else np.asarray(f[1], float) + sh) + tuple(f[2:])
+        return out
+
     def _bone_mats(self, joints, jn, Jw, look, feet, hands) -> np.ndarray:
+        if feet:
+            feet = self._feet_clear(feet, Jw, jn)
         Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
         hip_head = (self.Ainv @ np.append(Jw[jn["pelvis"]] * self._hip_s, 1.0))[:3]
         posed = np.empty_like(self.rest)
@@ -775,7 +861,11 @@ class LiveRig:
                 dirv = Ja[t] - Ja[a]
                 if leg and (feet or AUTO_LEG_IK):
                     if n.endswith("UpLeg"):
-                        self._leg_ik(n, follow[:3, 3], Ja, feet or {}, ik)
+                        # the hips' frame as posed (the bone the pelvis mesh follows), carried onto the
+                        # thigh's rest frame: the reference for the hip's range and rotation
+                        hb = self.idx["Hips"]
+                        R_hip = posed[hb][:3, :3] @ (self.rest[hb][:3, :3].T @ self.rest[b][:3, :3])
+                        self._leg_ik(n, follow[:3, 3], Ja, feet or {}, ik, R_hip)
                 elif hands and not leg and n in ("LeftArm", "RightArm"):
                     side_arm = "L" if n.startswith("Left") else "R"
                     sp1 = posed[self.idx["Spine1"]][:3, 3] if "Spine1" in self.idx else None
@@ -788,19 +878,21 @@ class LiveRig:
                     # Anatomical elbow flexion guard for non-IK arms: clamp against parent upper-arm axis
                     # so interior elbow angle stays >= ~35 deg (dot(upper_arm, forearm) >= -0.82),
                     # preventing elbow collapse and anti-parallel _rot_between 180-deg whips.
-                    dn = float(np.linalg.norm(dirv))
+                    dn = _norm(dirv)
                     if dn > 1e-6:
                         ud = dirv / dn
                         u1 = _unit(posed[p][:3, 1]) if p >= 0 else R1[:, 1]
                         cd = float(np.dot(u1, ud))
                         if cd < -0.82:
                             perp = ud - u1 * cd
-                            pn = float(np.linalg.norm(perp))
+                            pn = _norm(perp)
                             if pn < 1e-6:
-                                perp = np.cross(u1, np.array((0.0, 0.0, 1.0)) if abs(u1[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
-                                pn = float(np.linalg.norm(perp))
+                                perp = _cross(u1, np.array((0.0, 0.0, 1.0)) if abs(u1[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
+                                pn = _norm(perp)
                             dirv = (u1 * (-0.82) + (perp / max(pn, 1e-9)) * math.sqrt(1.0 - 0.82 * 0.82)) * dn
                 Rd = R1 if dirv is None else _rot_between(R1[:, 1], dirv) @ R1
+                if leg and n in ik and dirv is not None:
+                    Rd = self._leg_twist(n, Rd, dirv, ik)
             else:
                 sh, l, r = ref
                 R1 = base.get("Spine2", eye3) @ C
@@ -831,7 +923,7 @@ class LiveRig:
             tgt_pt = tgt
         hand = (self.Ainv @ np.append(np.asarray(tgt_pt, float), 1.0))[:3]
         d_vec = hand - root_arm
-        d = float(np.linalg.norm(d_vec))
+        d = _norm(d_vec)
         l1, l2 = L["l1"], L["l2"]
         # Anatomical elbow bounds: max ~166 deg (no lock/hyperextension), min ~34 deg (no collapse/flip)
         max_reach = (l1 + l2) * 0.972
@@ -839,14 +931,14 @@ class LiveRig:
         if d < 1e-6:
             sgn_f = 1.0 if side == "R" else -1.0
             d_vec = self._fig_to_arm_rot @ np.array((sgn_f * 0.25, 0.9, -0.35))
-            d = float(np.linalg.norm(d_vec))
+            d = _norm(d_vec)
         if d > max_reach:
             hand = root_arm + d_vec / d * max_reach
             d = max_reach
         elif d < min_reach:
             hand = root_arm + d_vec / d * min_reach
             d = min_reach
-        u = (hand - root_arm) / max(1e-9, float(np.linalg.norm(hand - root_arm)))
+        u = (hand - root_arm) / max(1e-9, _norm(hand - root_arm))
         sgn = 1.0 if side == "R" else -1.0
         fallback_pole = _unit(self._fig_to_arm_rot @ np.array((sgn * 0.62, -0.22, -0.75)))
         if pole_fig is not None:
@@ -854,15 +946,15 @@ class LiveRig:
         else:
             raw_pole = Ja[L["knee_j"]] - Ja[L["hip_j"]]
         pole = raw_pole - u * float(np.dot(raw_pole, u))
-        pn = float(np.linalg.norm(pole))
-        if pn < 0.22 * max(1e-4, float(np.linalg.norm(raw_pole))):
+        pn = _norm(pole)
+        if pn < 0.22 * max(1e-4, _norm(raw_pole)):
             fb = fallback_pole - u * float(np.dot(fallback_pole, u))
-            fbn = float(np.linalg.norm(fb))
+            fbn = _norm(fb)
             if fbn > 1e-6:
                 fb = fb / fbn
-                w_raw = min(1.0, pn / max(1e-6, 0.22 * float(np.linalg.norm(raw_pole))))
+                w_raw = min(1.0, pn / max(1e-6, 0.22 * _norm(raw_pole)))
                 pole = (pole / max(pn, 1e-9)) * w_raw + fb * (1.0 - w_raw)
-                pn = float(np.linalg.norm(pole))
+                pn = _norm(pole)
         pole = pole / pn if pn > 1e-6 else _unit(fallback_pole - u * float(np.dot(fallback_pole, u)))
         a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
         h = math.sqrt(max(0.0, l1 * l1 - a * a))
@@ -877,7 +969,7 @@ class LiveRig:
                 t_c = max(0.0, min(1.0, float(np.dot(elbow - s0, seg)) / sl2))
                 closest = s0 + seg * t_c
                 diff = elbow - closest
-                dist_c = float(np.linalg.norm(diff))
+                dist_c = _norm(diff)
                 min_r = getattr(self, "_torso_clear_r", 0.0)
                 if 1e-6 < dist_c < min_r:
                     push = diff / dist_c
@@ -885,7 +977,7 @@ class LiveRig:
                     blend = min(1.0, (min_r - dist_c) / max(1e-4, min_r * 0.5))
                     pole2 = pole + push * (1.4 * blend)
                     pole2 = pole2 - u * float(np.dot(pole2, u))
-                    pn2 = float(np.linalg.norm(pole2))
+                    pn2 = _norm(pole2)
                     if pn2 > 1e-6:
                         pole = pole2 / pn2
                         elbow = root_arm + u * a + pole * h
@@ -895,7 +987,7 @@ class LiveRig:
         out[lo] = hand - elbow
         out[hd] = hand - elbow
 
-    def _leg_ik(self, upleg: str, hip_arm, Ja, feet, out: dict) -> None:
+    def _leg_ik(self, upleg: str, hip_arm, Ja, feet, out: dict, R_hip=None) -> None:
         """Two-bone leg IK on the MODEL's own thigh / shin.
 
         Target: feet[side] = (ankle, toe[, knee direction]) in figure space, or - with no target -
@@ -922,7 +1014,7 @@ class LiveRig:
             if len(tgt) > 2 and tgt[2] is not None:
                 pole_hint = self.Ainv[:3, :3] @ np.asarray(tgt[2], float)
         d_vec = ankle - hip_arm
-        d = float(np.linalg.norm(d_vec))
+        d = _norm(d_vec)
         # Anatomical knee bounds: max ~170 deg (no lock/hyperextension), min ~32 deg (no collapse)
         reach = (l1 + l2) * 0.986
         min_reach = math.sqrt(max(1e-6, l1 * l1 + l2 * l2 - 2.0 * l1 * l2 * math.cos(math.radians(32.0))))
@@ -932,11 +1024,11 @@ class LiveRig:
         elif d < min_reach:
             ankle = hip_arm + (d_vec / max(d, 1e-6)) * min_reach
             d = min_reach
-        u = (ankle - hip_arm) / max(1e-9, float(np.linalg.norm(ankle - hip_arm)))
+        u = (ankle - hip_arm) / max(1e-9, _norm(ankle - hip_arm))
 
         def perp(v):
             v = np.asarray(v, float) - u * float(np.dot(v, u))
-            n_ = float(np.linalg.norm(v))
+            n_ = _norm(v)
             return (v / n_, n_) if n_ > 1e-6 else (None, 0.0)
         if pole_hint is not None:
             pole, _ = perp(pole_hint)
@@ -945,7 +1037,7 @@ class LiveRig:
             fwd = (toe_a - ankle) if toe_a is not None else (Ja[L["to_j"]] - Ja[L["an_j"]])
             fwd = fwd - self._up_a * float(np.dot(fwd, self._up_a))       # the foot's heading, level
             fp, fm = perp(fwd)
-            fig_len = float(np.linalg.norm(Ja[L["knee_j"]] - Ja[L["hip_j"]])) or 1.0
+            fig_len = _norm(Ja[L["knee_j"]] - Ja[L["hip_j"]]) or 1.0
             wk = min(1.0, km / (0.25 * fig_len))                         # a clearly bent figure knee counts
             if kp is not None and fp is not None:
                 pole = _unit(kp * (0.35 + 0.65 * wk) + fp * (1.0 - 0.5 * wk))
@@ -961,26 +1053,246 @@ class LiveRig:
             pole = np.array((0.0, 0.0, 1.0))
         a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
         h = math.sqrt(max(0.0, l1 * l1 - a * a))
+        if R_hip is not None:
+            pole = self._hip_rot_limit(pole, u, R_hip, L, a, h)
+            t_try = _unit(u * a + pole * h)
+            tw_ex = abs(self._hip_twist(pole, t_try, R_hip, L)) - math.radians(HIP_ROT_MAX)
+            if tw_ex > 0.0:
+                # no knee direction reaches this foot with a forward-bending knee (feet asked far above
+                # the hips with the knees bent): aim the thigh at the target, knee facing front, and let
+                # the foot fall short rather than the knee bend backwards. Faded in over 20 deg of the
+                # excess, so the foot never jumps between the two
+                Rs = _rot_between(R_hip[:, 1], u) @ R_hip
+                Rs = Rs / np.linalg.norm(Rs, axis=0)
+                f0 = _cross(Rs @ L["hinge_up"], u)
+                if _norm(f0) > 1e-6:
+                    f0 = _unit(f0)
+                    cos_i = max(-1.0, min(1.0, (l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2)))
+                    beta = math.pi - math.acos(cos_i)                 # knee bend kept
+                    knee_n = hip_arm + u * l1
+                    ankle_n = knee_n + (u * math.cos(beta) - f0 * math.sin(beta)) * l2
+                    w_ = min(1.0, tw_ex / math.radians(20.0))
+                    w_ = w_ * w_ * (3.0 - 2.0 * w_)
+                    ankle_n = ankle + (ankle_n - ankle) * w_
+                    if toe_a is not None:
+                        toe_a = toe_a + (ankle_n - ankle)
+                    ankle = ankle_n
+                    u = _unit(ankle - hip_arm)
+                    d = max(min_reach, min(reach, _norm(ankle - hip_arm)))
+                    a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+                    h = math.sqrt(max(0.0, l1 * l1 - a * a))
+                    pole = _unit(f0 * w_ + pole * (1.0 - w_))
+                    pole = _unit(pole - u * float(np.dot(pole, u)))
+                    pole = self._hip_rot_limit(pole, u, R_hip, L, a, h)
         knee = hip_arm + u * a + pole * h
+        if R_hip is not None:
+            # the hip's range, then its rotation again (turning the leg back changes the twist), a few
+            # times; the range is applied last, so it always holds
+            # a foot on the mat pushing off behind keeps its spot: the extension cap opens with its height
+            fz = lambda q: float((self.A @ np.append(q, 1.0))[2])        # figure height (in)
+            hz = min(fz(ankle), fz(toe_a) if toe_a is not None else 99.0)
+            cone_w = min(1.0, max(0.0, (hz - 3.0) / 12.0))
+            cone_w = cone_w * cone_w * (3.0 - 2.0 * cone_w)
+            for _it in range(0 if _PAIRED[0] else 3):
+                knee2, ankle2, toe2, pole2 = self._hip_cone(hip_arm, knee, ankle, toe_a, pole, R_hip, L, side, cone_w)
+                if knee2 is knee:
+                    break
+                knee, ankle, toe_a = knee2, ankle2, toe2
+                u = _unit(ankle - hip_arm)
+                pole = _unit(pole2 - u * float(np.dot(pole2, u)))
+                if _it == 2:
+                    break
+                pole = self._hip_rot_limit(pole, u, R_hip, L, a, h)
+                knee = hip_arm + u * a + pole * h
         up, lo, foot, toe = L["names"]
         out[up] = knee - hip_arm
         out[lo] = ankle - knee
-        if toe_a is not None and float(np.linalg.norm(toe_a - ankle)) > 1e-6:
-            toe_a = ankle + self._ankle_limit(toe_a - ankle, ankle - knee, L["ankle0"])
+        out[up + "#front"] = pole                    # the knee's front (squares the thigh's hinge)
+        if toe_a is not None and _norm(toe_a - ankle) > 1e-6:
+            fvec, tw = self._tibia_and_foot(toe_a - ankle, knee - hip_arm, ankle - knee, pole)
+            out[lo + "#twist"] = tw                  # tibial rotation (radians, about the shin)
+            toe_a = ankle + self._ankle_limit(fvec, ankle - knee, L["ankle0"])
             out[foot] = toe_a - ankle
             out[toe] = None          # the toes keep their rest angle to the foot (a stiff boot)
+
+    def _hip_twist(self, pole, t, R_hip, L) -> float:
+        """The thigh's turn about its own axis (radians) for this knee front: from the thigh swung
+        straight out of the hips' rest frame onto t, to the knee's front."""
+        # the hips' hinge carried by the swing that takes the thigh's rest line onto t (Rodrigues with
+        # k = y x t, |k| = sin): h' = h c + k x h + k (k.h) / (1 + c); plain floats, it runs a lot
+        y = R_hip[:, 1]
+        yn = math.sqrt(float(y @ y))
+        y0, y1, y2 = float(y[0]) / yn, float(y[1]) / yn, float(y[2]) / yn
+        hv = R_hip @ L["hinge_up"]
+        h0, h1, h2 = float(hv[0]), float(hv[1]), float(hv[2])
+        t0, t1, t2 = float(t[0]), float(t[1]), float(t[2])
+        c = y0 * t0 + y1 * t1 + y2 * t2
+        if c > -0.9999:
+            k0, k1, k2 = y1 * t2 - y2 * t1, y2 * t0 - y0 * t2, y0 * t1 - y1 * t0
+            kh = (k0 * h0 + k1 * h1 + k2 * h2) / (1.0 + c)
+            h0, h1, h2 = (h0 * c + (k1 * h2 - k2 * h1) + k0 * kh,
+                          h1 * c + (k2 * h0 - k0 * h2) + k1 * kh,
+                          h2 * c + (k0 * h1 - k1 * h0) + k2 * kh)
+        f00, f01, f02 = h1 * t2 - h2 * t1, h2 * t0 - h0 * t2, h0 * t1 - h1 * t0      # f0 = h' x t
+        p0, p1, p2 = float(pole[0]), float(pole[1]), float(pole[2])
+        pt = p0 * t0 + p1 * t1 + p2 * t2
+        g0, g1, g2 = p0 - t0 * pt, p1 - t1 * pt, p2 - t2 * pt                        # f: pole off t
+        if f00 * f00 + f01 * f01 + f02 * f02 < 1e-12 or g0 * g0 + g1 * g1 + g2 * g2 < 1e-12:
+            return 0.0
+        cx0, cx1, cx2 = f01 * g2 - f02 * g1, f02 * g0 - f00 * g2, f00 * g1 - f01 * g0
+        return math.atan2(cx0 * t0 + cx1 * t1 + cx2 * t2, f00 * g0 + f01 * g1 + f02 * g2)
+
+    def _hip_rot_limit(self, pole, u, R_hip, L, a=None, h=None) -> np.ndarray:
+        """Keep the hip's rotation (the thigh's twist that squares the knee hinge) within HIP_ROT_MAX.
+        The knee's front turns about the hip -> ankle line (the foot stays put); when the asked-for front
+        is outside the limit, the allowed front nearest it is found by a search round the line (a twist
+        near 180 deg wraps, so stepping by the excess oscillates) and refined by bisection."""
+        lim = math.radians(HIP_ROT_MAX)
+
+        def twist_of(pl):
+            t = u if a is None else _unit(u * a + pl * h)
+            return self._hip_twist(pl, t, R_hip, L)
+
+        if abs(twist_of(pole)) <= lim:
+            return pole
+        side = _cross(u, pole)
+
+        def at(phi):
+            return pole * math.cos(phi) + side * math.sin(phi)
+
+        # turn the knee the way that unwinds the twist (the excess's own sign), so it comes to rest on
+        # the limit on its own side: taking the nearer allowed front of either side flipped it across
+        # between frames, and the joint speed limit then dragged the planted boot along the mat
+        tw0 = twist_of(pole)
+        e = 0.05
+        dir_ = 1.0 if abs(twist_of(at(e))) < abs(twist_of(at(-e))) else -1.0
+        if abs(tw0) < math.pi - 0.35:                       # clearly one side: unwind by its sign
+            dir_ = -1.0 if (twist_of(at(e)) - tw0) * tw0 > 0.0 else 1.0
+        best, least, least_tw = None, 0.0, 9.0
+        for k in range(1, 16):
+            phi = dir_ * k * (math.pi / 8.0)
+            tw = abs(twist_of(at(phi)))
+            if tw <= lim:
+                best = phi
+                break
+            if tw < least_tw:
+                least, least_tw = phi, tw
+        if best is None:
+            return at(least)
+        lo, hi = 0.0, best                     # lo: outside the limit, hi: inside
+        for _ in range(5):
+            mid = 0.5 * (lo + hi)
+            if abs(twist_of(at(mid))) <= lim:
+                hi = mid
+            else:
+                lo = mid
+        return at(hi)
+
+    def _hip_cone(self, hip, knee, ankle, toe_a, pole, R_hip, L, side, weight: float = 1.0):
+        """Keep the thigh inside the hip's range (HIP_FLEX_MAX / _STRAIGHT, HIP_EXT_MAX, HIP_ABD_MAX,
+        HIP_ADD_MAX), measured in the hips' own frame. Past it the whole leg turns back about the hip
+        (the knee's bend kept): a kick lands lower rather than the hip doing what a hip can't."""
+        Rn = R_hip / np.linalg.norm(R_hip, axis=0)
+        right = Rn @ L["hinge_up"]                  # hips' left-right axis (toward the body's right)
+        down = Rn[:, 1]                             # the thigh's rest line
+        right = _unit(right - down * float(np.dot(right, down)))
+        fwd = _cross(right, down)
+        out_ax = right if side == "R" else -right
+        t = _unit(knee - hip)
+        tf, td, to = float(np.dot(t, fwd)), float(np.dot(t, down)), float(np.dot(t, out_ax))
+        flex = math.atan2(tf, td)
+        abd = math.atan2(to, math.hypot(tf, td))
+        sd = _unit(ankle - knee)
+        bend = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(t, sd))))))
+        fmax = HIP_FLEX_STRAIGHT + (HIP_FLEX_MAX - HIP_FLEX_STRAIGHT) * min(1.0, max(0.0, (bend - 15.0) / 45.0))
+        # the forbidden arc runs from fmax forward, over the top, to -HIP_EXT_MAX behind; a thigh in it
+        # goes to the nearer end (split at the arc's middle, not at +-180, where it flipped sides)
+        # a foot on the mat (weight 0) pushing off behind keeps its spot: the extension cap opens up
+        # there (the pelvis tips in a real push-off, which the rig can't); flexion and spread always hold
+        f_hi, f_lo = math.radians(fmax), -math.radians(HIP_EXT_MAX + HIP_EXT_PLANTED * (1.0 - weight))
+        mid = (f_hi + (f_lo + 2.0 * math.pi)) * 0.5 - 2.0 * math.pi          # the arc's middle, negative
+        if f_lo <= flex <= f_hi:
+            flex_c = flex
+        elif flex > f_hi or flex <= mid:
+            flex_c = f_hi
+        else:
+            flex_c = f_lo
+        abd_c = max(-math.radians(HIP_ADD_MAX), min(math.radians(HIP_ABD_MAX), abd))
+        if abs(flex_c - flex) < 1e-4 and abs(abd_c - abd) < 1e-4:
+            return knee, ankle, toe_a, pole
+        r = math.cos(abd_c)
+        t2 = _unit(fwd * (r * math.sin(flex_c)) + down * (r * math.cos(flex_c)) + out_ax * math.sin(abd_c))
+        Rc = _rot_between(t, t2)
+        knee2 = hip + Rc @ (knee - hip)
+        ankle2 = hip + Rc @ (ankle - hip)
+        toe2 = None if toe_a is None else hip + Rc @ (toe_a - hip)
+        return knee2, ankle2, toe2, Rc @ pole
+
+    def _tibia_and_foot(self, fvec, thigh, shin, front):
+        """The shin's twist toward the foot's heading (tibial rotation: TIBIA_ROT_MAX with the knee bent,
+        a third of it straight) and the foot direction with its remaining turn capped at FOOT_TURN_MAX."""
+        sd = _unit(np.asarray(shin, float))
+        td = _unit(np.asarray(thigh, float))
+        # the shin's front: the knee's front carried down the bend (perpendicular to the shin, in the
+        # leg's plane, on the toes' side)
+        sf = np.asarray(front, float) - sd * float(np.dot(front, sd))
+        if _norm(sf) < 1e-6:
+            return np.asarray(fvec, float), 0.0
+        sf = _unit(sf)
+        fp = np.asarray(fvec, float) - sd * float(np.dot(fvec, sd))
+        if _norm(fp) < 0.25 * _norm(fvec):
+            return np.asarray(fvec, float), 0.0      # foot along the shin (pointed straight): no heading
+        psi = math.atan2(float(np.dot(_cross(sf, fp), sd)), float(np.dot(sf, fp)))
+        bend = math.acos(max(-1.0, min(1.0, float(np.dot(td, sd)))))
+        tib_lim = math.radians(TIBIA_ROT_MAX) * (0.33 + 0.67 * min(1.0, bend / math.radians(60.0)))
+        tw = max(-tib_lim, min(tib_lim, psi))
+        rest = psi - tw
+        lim = math.radians(FOOT_TURN_MAX)
+        if abs(rest) > lim:
+            # turn the toe back toward the shin's front, about the shin
+            back = rest - math.copysign(lim, rest)
+            c, s_ = math.cos(-back), math.sin(-back)
+            f = np.asarray(fvec, float)
+            fvec = f * c + _cross(sd, f) * s_ + sd * float(np.dot(sd, f)) * (1.0 - c)
+        return fvec, tw
+
+    def _leg_twist(self, n: str, Rd, dirv, ik) -> np.ndarray:
+        """Thigh: turn it about its axis so its knee hinge is square to the bend (the knee then bends as a
+        hinge). Shin: add the tibial rotation."""
+        side = "L" if n.startswith("Left") else "R"
+        L = self._legs[side]
+        t = _unit(np.asarray(dirv, float))
+        if n.endswith("UpLeg"):
+            f = ik.get(n + "#front")
+            if f is None:
+                return Rd
+            f = np.asarray(f, float) - t * float(np.dot(f, t))
+            if _norm(f) < 1e-6:
+                return Rd
+            h_des = _unit(_cross(t, _unit(f)))
+            Rn = Rd / np.linalg.norm(Rd, axis=0)
+            h_cur = Rn @ L["hinge_up"]
+            phi = math.atan2(float(np.dot(_cross(h_cur, h_des), t)), float(np.dot(h_cur, h_des)))
+        else:
+            phi = float(ik.get(n + "#twist", 0.0))
+        if abs(phi) < 1e-5:
+            return Rd
+        c, s_ = math.cos(phi), math.sin(phi)
+        K = np.array(((0.0, -t[2], t[1]), (t[2], 0.0, -t[0]), (-t[1], t[0], 0.0)))
+        Rt = np.eye(3) + s_ * K + (1.0 - c) * (K @ K)
+        return Rt @ Rd
 
     def _ankle_limit(self, fvec, shin, ankle0: float) -> np.ndarray:
         """Keep the ankle inside what a booted ankle can do: the foot may point up to ANKLE_POINT
         past its rest angle to the shin and flex toward the shin no more than ANKLE_FLEX."""
-        n_f = float(np.linalg.norm(fvec))
+        n_f = _norm(fvec)
         sd, fd = _unit(np.asarray(shin, float)), np.asarray(fvec, float) / n_f
         a = math.acos(max(-1.0, min(1.0, float(np.dot(sd, fd)))))
         lo, hi = max(0.05, ankle0 - math.radians(ANKLE_POINT)), ankle0 + math.radians(ANKLE_FLEX)
         if lo <= a <= hi:
             return np.asarray(fvec, float)
         side = fd - sd * float(np.dot(fd, sd))
-        if float(np.linalg.norm(side)) < 1e-6:
+        if _norm(side) < 1e-6:
             return np.asarray(fvec, float)
         side = _unit(side)
         a2 = min(hi, max(lo, a))
@@ -990,15 +1302,15 @@ class LiveRig:
         """The figure's ankle -> toe direction turned down by `drop` about the foot's own side axis,
         so it aims the model's (steeper) ankle -> ball bone."""
         f = _unit(np.asarray(fdir, float))
-        ax = np.cross(f, self._up_a)
-        if float(np.linalg.norm(ax)) < 0.2:                   # foot pointing straight up / down
-            ax = np.cross(f, np.asarray(shin_up, float))
-        n_ = float(np.linalg.norm(ax))
+        ax = _cross(f, self._up_a)
+        if _norm(ax) < 0.2:                   # foot pointing straight up / down
+            ax = _cross(f, np.asarray(shin_up, float))
+        n_ = _norm(ax)
         if n_ < 1e-6:
             return f
         ax = ax / n_
         c, s_ = math.cos(-drop), math.sin(-drop)           # about (foot x up): negative turns it down
-        return f * c + np.cross(ax, f) * s_ + ax * float(np.dot(ax, f)) * (1.0 - c)
+        return f * c + _cross(ax, f) * s_ + ax * float(np.dot(ax, f)) * (1.0 - c)
 
     def arm_reach(self, side: str = "R") -> float:
         """Total model shoulder-to-wrist reach (upper arm + forearm) in figure-space inches."""

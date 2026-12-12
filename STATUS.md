@@ -212,6 +212,16 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 - Tables is cut: it is gone from the Exhibition menu, Federation booking (the Great American Bash is now a No DQ show; the WrestleMania opener and the rotating TV stipulation use No DQ) and Career scheduling. A Tables match booked in an old save plays as No DQ. The engine code (`match_modes3d` TablesMatch) stays, still covered by its mode gate.
 - WarGames has no cage escape (the Chamber already had none): only a pin or submission wins. CPUs still climb the walls to dive. Harness, 8 seeds each: WarGames 8/8 by pinfall, 2.4 game min average (was 0.8, mostly escapes); Chamber 8/8 by elimination, 4.7 min.
+- Leg and foot realism pass. The live rig keeps every leg inside a human's joint ranges (`src/render3d/live_rig.py`):
+  - the knee is a true hinge (its axis comes from the hips, and the thigh and shin twist to keep it square, so a knee no longer bends sideways);
+  - the hip turns at most 40 deg, flexes to 100-125 deg (more with the knee bent), extends to 40 deg (70 with the boot pushing off the mat), spreads to 50 deg and crosses to 25 deg; past that, the whole leg turns back about the hip, so a kick lands lower;
+  - the shin twists at most 30 deg (less when straight), and the foot turns at most 18 deg past it;
+  - the boots never cross;
+  - a foot asked for somewhere no forward-bending knee reaches gets as close as it can with the knee facing front.
+  Paired moves and aimed kicks keep their authored legs (no hip range cap; their contact is posed against the other body). The fist, knee, elbow and leg drops are grounded, so the boots no longer go 12 in under the mat.
+  - Measured by `tools/leg_audit.py` (CPU matches, every leg every frame; `--moves` for the paired moves; `--shots` for close-ups). Before: knee bent sideways 519/1000 leg-frames, foot turned past range 115, hip turned past range 21. After (singles, tag and cage, 2 seeds, 115,200 leg-frames): every check under 2/1000; the worst are a knee 3-4 deg past the sideways limit in getup crouches (1.7) and boots slipping or turning in thrown victims. Aimed kicks skip the hip range cap (their chamber reaches ~170 deg; capping it made the big boot miss by 6 in): 3.8/1000 over the hip-flex limit, all kicks.
+  - Walk stops step instead of skate: a catch-up step lifts with its length (a 25 in step back to the stance cleared the mat by under an inch, and the joint speed limit had been hiding a 22 in boot slide), and a boot travelling in a cross-fade into a standing pose lifts.
+  - Gate: `tests/test_leg_realism_gate.py`. Posing costs about 0.14 ms more per body. Full gates: 79/80 (the perf gate fails on this machine with the committed 2.0.0 code too).
 
 ## The game today (survey of 2026-12-08)
 
@@ -219,7 +229,7 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 | --- | --- | --- |
 | Wrestlers with 3D models | 36, plus a referee and 2 test harness rigs | `build/live` |
 | Roster entries | 63 in `roster.FULL_ROSTER`; 5 in `assets/roster_active.json` | `src/roster.py` |
-| Exhibition match types | 15 (10 + the multi-man page) | `MATCH_TYPES` in `src/exhibition3d.py` |
+| Exhibition match types | 14 (9 + the multi-man page) | `MATCH_TYPES` in `src/exhibition3d.py` |
 | Title-screen modes | Exhibition, Career Mode, Title Ladder, Federation | `TITLE_TILES` in `src/exhibition3d.py` |
 
 ## Known gaps

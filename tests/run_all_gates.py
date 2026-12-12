@@ -51,6 +51,7 @@ GATES = (
     "test_wrc6_contact_gate.py",             # WRC6.5
     "test_wrc6_hand_shape_gate.py",          # WRC6.6
     "test_wrc6_review_sheet_gate.py",        # WRC6 RC gate
+    "test_leg_realism_gate.py",              # after 2.0: leg and foot realism pass
     "test_difficulty_tools_gate.py",         # WRC7: back from deferred
     "test_wrc7_ai_bench_gate.py",            # WRC7.1
     "test_wrc7_tag_tactics_gate.py",         # WRC7.2
