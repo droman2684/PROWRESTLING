@@ -1,16 +1,19 @@
 """Menu tile art rendered with the game's own engine (after 2.0): 640x360 PNGs in assets/ui3d.
 
-  chamber   an Elimination Chamber match, low perspective camera, graded like the photo tiles
-  roster    the wrestlers' full-length cut-outs (build/live/cache/hero_*.png) lined up on a lit stage
+  roster                        the wrestlers' cut-outs (build/live/cache/hero_*.png) lined up on a lit stage
+  chamber, triple, fatal4,      a CPU match of that mode, shot at a set moment from a low perspective camera
+  survivor, wargames            (MODE_TILES), with a vignette to sit beside the photographic tiles
 
 Usage:
-    python tools/make_menu_tiles.py                       # both tiles
-    python tools/make_menu_tiles.py --only chamber --probe C:/tmp/probe   # camera probe sheet
+    python tools/make_menu_tiles.py                        # every tile (each match tile in its own process)
+    python tools/make_menu_tiles.py --only fatal4
+    python tools/make_menu_tiles.py --only fatal4 --probe C:/tmp/probe     # camera probe shots
 """
 from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,9 +29,17 @@ OUT_DIR = ROOT / "assets" / "ui3d"
 TILE = (640, 360)
 RENDER = (1280, 720)            # rendered at 2x, scaled down (smooth edges)
 
-CHAMBER_TICK = 5400            # about 90 s in: most of the pods have opened
-CHAMBER_CAM = (-36.0, 7.0, 32.0, 56.0, 0.74)   # azimuth, elevation, fov, target height over the mat, zoom
-CHAMBER_CAST = ("hogan", "undertaker", "vader", "macho", "warrior", "bret")
+# mode -> (file, cast, tick, camera); camera = (azimuth, elevation, fov, target height over the mat, zoom)
+MODE_TILES = {
+    "chamber": ("tile_elimination_chamber.png", ("hogan", "undertaker", "vader", "macho", "warrior", "bret"),
+                5400, (-36.0, 7.0, 32.0, 56.0, 0.74)),       # ~90 s in: most of the pods have opened
+    "triple": ("tile_triple_threat.png", ("hogan", "undertaker", "macho"), 2100, (-36.0, 7.0, 32.0, 40.0, 0.527)),
+    "fatal4": ("tile_fatal_4way.png", ("bret", "hbk", "vader", "warrior"), 2100, (-50.0, 7.0, 32.0, 40.0, 0.527)),
+    "survivor": ("tile_survivor_series.png", ("hogan", "macho", "warrior", "bret", "undertaker", "vader", "hbk", "dibiase"),
+                 1500, (-36.0, 7.0, 32.0, 40.0, 0.70)),
+    "wargames": ("tile_wargames.png", ("hogan", "macho", "warrior", "undertaker", "vader", "dibiase"),
+                 2400, (-36.0, 7.0, 32.0, 56.0, 0.765)),
+}
 ROSTER_LINEUP = ("bret", "macho", "hogan", "undertaker", "warrior", "hbk", "vader")
 
 
@@ -57,7 +68,8 @@ def _finish(surf):
     return t
 
 
-def render_chamber(probe: str | None = None, ticks: int = 1500, cam_spec=None):
+def render_mode(mode: str, ticks: int, cams):
+    """{camera index: 2x surface} of a CPU match of `mode` at tick `ticks`, one shot per camera."""
     import moderngl
     import pygame
     import match_harness
@@ -65,30 +77,28 @@ def render_chamber(probe: str | None = None, ticks: int = 1500, cam_spec=None):
     import play3d
     from render3d import sim_bridge as SB
     from render3d.renderer import Camera, WrestlingRenderer
+    from render3d.camera import CameraDirector
 
     pygame.init()
-    a, b, *extra = CHAMBER_CAST
-    sim, sfx = play3d.make_match(a, b, 11, headless=True, mode="chamber", cpu_only=True, extra_ids=list(extra))
+    a, b, *extra = MODE_TILES[mode][1]
+    sim, sfx = play3d.make_match(a, b, 11, headless=True, mode=mode, cpu_only=True, extra_ids=list(extra))
     for w in sim.wrestlers:
         if w.control == "P1":
             w.control = "CPU"
     ctx = moderngl.create_standalone_context(require=330)
     r = WrestlingRenderer(ctx, size=RENDER)
     r.set_ring_theme("wwf")
-    from render3d.camera import CameraDirector
     director = CameraDirector(aspect=RENDER[0] / RENDER[1])
     director.snap(SB.focus_points(sim))
     shots = {}
-    cams = cam_spec or [CHAMBER_CAM]
-    want = {ticks}
-    for f in range(max(want) + 1):
+    for f in range(ticks + 1):
         sim.step_fixed_tick(sim.clock.tick + 1, (0.0, 0.0, False), (0.0, 0.0, False), sfx)
         sim.clock.tick += 1
         SB.feed_ropes(r.ropes, sim)
         r.update(play3d.DT)
         bcam = director.update(play3d.DT, SB.focus_points(sim))
-        if f not in want:
-            SB.scene(sim, bcam)
+        if f < ticks:
+            SB.scene(sim, bcam)          # the live poses keep their per-frame memory (footwork, fades)
             SB.take_live()
             continue
         cage, props = SB.scene_props(sim)
@@ -102,27 +112,27 @@ def render_chamber(probe: str | None = None, ticks: int = 1500, cam_spec=None):
             cam.target = (bcam.target[0], bcam.target[1], 44.0 + zt)
             cam.half_height = bcam.half_height * zoom
             r.render(cam, acts, cage=cage, props=props, sprites=spr, live=SB.take_live())
-            surf = pygame.transform.flip(pygame.image.frombytes(r.read_pixels(), RENDER, "RGB"), False, True)
-            shots[(f, ci)] = surf
+            shots[ci] = pygame.transform.flip(pygame.image.frombytes(r.read_pixels(), RENDER, "RGB"), False, True)
     return shots
 
 
-def make_chamber(probe: str | None = None):
+def make_mode_tile(mode: str, probe: str | None = None):
     import pygame
+    fname, _cast, tick, cam = MODE_TILES[mode]
     if probe:
-        cams = [(az, 7.0, 32.0, zt, zm) for az in (-48.0, -36.0) for (zt, zm) in ((50.0, 0.62), (56.0, 0.74), (62.0, 0.86))]
-        shots = render_chamber(probe=probe, ticks=CHAMBER_TICK, cam_spec=cams)
+        az0, el0, fov, zt0, zm0 = cam
+        cams = [(az, el0, fov, zt0, zm) for az in (az0 - 14.0, az0, az0 + 40.0) for zm in (zm0 * 0.85, zm0, zm0 * 1.25)]
+        ticks = [tick, tick + 600]
         Path(probe).mkdir(parents=True, exist_ok=True)
-        for (f, ci), s in shots.items():
-            az, el, _fov, zt, zm = cams[ci]
-            pygame.image.save(pygame.transform.smoothscale(s, TILE),
-                              str(Path(probe) / f"ec_f{f}_az{int(az)}_el{int(el)}_z{int(zm * 100)}.png"))
+        for tk in ticks:
+            for ci, s in render_mode(mode, tk, cams).items():
+                az, _el, _f, _zt, zm = cams[ci]
+                pygame.image.save(pygame.transform.smoothscale(s, TILE),
+                                  str(Path(probe) / f"{mode}_t{tk}_az{int(az)}_z{int(zm * 100)}.png"))
         return None
-    shots = render_chamber(ticks=CHAMBER_TICK)
-    surf = next(iter(shots.values()))
-    tile = _finish(surf)
-    path = OUT_DIR / "tile_elimination_chamber.png"
-    pygame.image.save(tile, str(path))
+    surf = render_mode(mode, tick, [cam])[0]
+    path = OUT_DIR / fname
+    pygame.image.save(_finish(surf), str(path))
     return path
 
 
@@ -200,13 +210,17 @@ def make_roster():
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=("chamber", "roster"))
-    ap.add_argument("--probe", help="chamber: write a camera probe sheet to this folder instead")
+    ap.add_argument("--only", choices=("roster", *MODE_TILES))
+    ap.add_argument("--probe", help="a match tile: write camera probe shots to this folder instead")
     a = ap.parse_args()
-    if a.only in (None, "roster"):
+    if a.only == "roster":
         print("wrote", make_roster())
-    if a.only in (None, "chamber"):
-        print("wrote", make_chamber(a.probe) or a.probe)
+    elif a.only:
+        print("wrote", make_mode_tile(a.only, a.probe) or a.probe)
+    else:                                   # one process per match (a fresh GL context and sim each time)
+        print("wrote", make_roster())
+        for m in MODE_TILES:
+            subprocess.run([sys.executable, __file__, "--only", m], check=True)
     return 0
 
 

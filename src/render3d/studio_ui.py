@@ -41,6 +41,10 @@ _TILE_FILES = {
     # after 2.0: rendered in the game's own engine (tools/make_menu_tiles.py)
     "roster": "tile_roster.png",
     "chamber": "tile_elimination_chamber.png",
+    "triple": "tile_triple_threat.png",
+    "fatal4": "tile_fatal_4way.png",
+    "survivor": "tile_survivor_series.png",
+    "wargames": "tile_wargames.png",
 }
 
 
