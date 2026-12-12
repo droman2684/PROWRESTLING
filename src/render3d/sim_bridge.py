@@ -151,7 +151,12 @@ def pose_for(w, sim=None):
     if st == "dizzy":
         return poses.dizzy(t * 0.5)
     if st in ("taunt", "celebrate", "victory"):
-        return poses.pose(lean=-4, legs=((4, 8), (-4, 6)), arms=((165, 30, 20), (160, 34, 24)), stance_w=7, head_pitch=-14)
+        clip_t = poses.taunt_clip(getattr(w, "roster_id", ""), _seed_of(w))
+        arms_up = poses.pose(lean=-4, legs=((4, 8), (-4, 6)), arms=((165, 30, 20), (160, 34, 24)), stance_w=7, head_pitch=-14)
+        if st != "taunt":
+            return poses.celebrate(clip_t, t, arms_up)     # WRC6.3: arms up, the captured taunt in the body
+        j = poses.taunt(clip_t, t)
+        return j if j is not None else arms_up
     if st == "stomp":
         return poses.kick(min(1.0, t / 0.4))
     if st in ("elbow_drop", "leg_drop", "knee_drop", "fist_drop"):
@@ -223,9 +228,10 @@ def pose_for(w, sim=None):
             ph = 1.0 - ph
         guard = max(0.0, min(1.0, (90.0 - _opponent_dist_in(w, sim)) / 40.0)) if sim is not None else 1.0
         if k < 0.35:
-            moving = poses.lerp_pose(poses.stalk(ph, clock, seed, guard=guard), poses.hurt_walk(ph, k, clock), k / 0.35)
+            moving = poses.lerp_pose(poses.stalk(ph, clock, seed, guard=guard),
+                                     poses.hurt_walk(ph, k, clock, getattr(w, "sell_zone", None), seed), k / 0.35)
         else:
-            moving = poses.hurt_walk(ph, k, clock)
+            moving = poses.hurt_walk(ph, k, clock, getattr(w, "sell_zone", None), seed)
     j = poses.lerp_pose(stand, moving, weight)
     # lean into the travel
     lean = min(1.0, speed / 45.0) * weight
@@ -1844,7 +1850,8 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
                                                guard=0.0 if is_run_st else _guard_up(who), wear=wear_of(who),
                                                run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0,
-                                               running=is_run_st)
+                                               running=is_run_st, sell_zone=getattr(who, "sell_zone", None),
+                                               seed=_seed_of(who))
             if str(getattr(who, "state", "")) == "rope_rebound":
                 joints = _rope_bounce(joints, float(getattr(who, "state_time", 0.0)))
     if joints is None and solo:
@@ -1856,6 +1863,15 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
             joints, f3 = rp
             feet = f3 if f3 is not None else feet
             mode = "ring:" + str(who.state)
+    if joints is None and solo and clip == "taunt":
+        # WRC6.3: a captured taunt by archetype (the CPU's taunt; the winner's celebration loops it)
+        wst_t = str(getattr(who, "state", ""))
+        clip_t = poses.taunt_clip(getattr(who, "roster_id", legend), _seed_of(who))
+        t_t = float(getattr(who, "state_time", 0.0))
+        if wst_t == "taunt":
+            joints = poses.taunt(clip_t, t_t)
+        else:
+            joints = poses.celebrate(clip_t, t_t, rig.clip_joints("taunt", 0.0, False, LIVE_SMOOTH))
     if joints is None and solo and LIVE_ALIVE:
         # Phase 6: selling on the mat, staged get-ups, a stumble once up
         from render3d import recovery

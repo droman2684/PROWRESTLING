@@ -1,6 +1,6 @@
 # Status
 
-Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-08
+Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-11
 
 The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
 
@@ -45,7 +45,8 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 - Done (6.1): sprint foot locking. A run grounds on the planted boot and holds its height in flight, landing boots pin from touchdown, boots planted mid-crossfade stay put, and the turn off the ropes takes lifted pivot steps. Slide p95 0.7 / 0.8 / 1.9 in (HBK, Bret, Vader; was 9.3 / 8.8 / 6.2); `tests/test_wrc6_foot_lock_gate.py`.
 - Done (6.2): a running dropkick lands the attacker on his back for a beat (no cover or pick-up on that self-bump) before the normal get-up; a man who went down face-first pushes up off his front.
-- Open: 6.3 more mocap clips, 6.4 blends measured by bone velocity, 6.5 paired contact within 3 cm (the deferred rc1/rc2 gate reads 7.2 in of body overlap), 6.6 hand shapes.
+- Done (6.3): 25 CMU clips (was 11) plus the Meshy walk and run; 14 new trials in `tools/mocap_import.py`, which now merges into `assets/anim3d/mocap_clips.npz` instead of overwriting it (the Meshy walk and run survive) and finds clean gait cycles in long, wandering trials. In the game: each archetype's walk carries a captured posture and arm carriage (powerhouse heavyset, showstopper cool, dirty heel macho, brawler angry; the legs, foot locking and arm swing stay the base walk's); the CPU's taunt is a captured clip per archetype (flex, cheer, wave, upset, jawing) instead of one frozen frame, and the winner keeps both arms up while that clip moves his body and head; a hurt man walks by the body part the last big move hit (a limp or dragged leg for leg holds, a new `legs` sell zone; an achey walk for the back; a stumble for the head); a worn man's rope run sags toward a captured jog. `tests/test_wrc6_walk_gait_gate.py`: the layers add no foot slide (selling the legs 3.2 -> 2.2 in p95).
+- Open: 6.4 blends measured by bone velocity, 6.5 paired contact within 3 cm (the deferred rc1/rc2 gate reads 7.2 in of body overlap), 6.6 hand shapes.
 
 ## The game today (survey of 2026-12-08)
 

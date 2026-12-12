@@ -181,7 +181,8 @@ RUN_FROM_IN, RUN_FULL_IN = 86.0, 128.0   # inches / second: walk -> run blend
 
 
 def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, guard: float = 0.0,
-               wear: float = 0.0, run_cycle_in: float = 0.0, running: bool = False):
+               wear: float = 0.0, run_cycle_in: float = 0.0, running: bool = False,
+               sell_zone: str | None = None, seed: int = 0):
     """(mode, joints, feet) while walking: forward walk, backpedal or circling side-step, distance driven.
 
     Every cycle advances at true travel distance / cycle_in so feet never skate, while arm swing
@@ -242,12 +243,20 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     walk_spd = amp * (0.78 if is_back else 1.0)
     walkj = P.walk(u, speed=walk_spd)
     if wear > 0.45 and not running:
-        walkj = P.hurt_walk(u, (wear - 0.45) / 0.55, st.t)
+        walkj = P.hurt_walk(u, (wear - 0.45) / 0.55, st.t, zone=sell_zone, seed=seed)
+    else:
+        # WRC6.3: the archetype's captured carriage (fades out as he tires and starts to sell)
+        style = rig.__dict__.get("_walk_style")
+        if style is None:
+            style = rig._walk_style = P.walk_style_for(rig.legend)
+        walkj = P.styled_walk(walkj, u, style, P.WALK_STYLE_WEIGHT * (1.0 - min(1.0, wear / 0.45)) * (1.0 - guard * 0.5))
     base = _base_feet(rig)[0]
     j = {n: list(walkj[n]) for n in walkj}
     if run_k > 0.0:
         # running: full counter-phase pumping arms take over cleanly via segment-length-preserving blend
         runj = P.run(u)
+        if wear > 0.45:
+            runj = P.tired_run(runj, u, (wear - 0.45) / 0.55)       # WRC6.3: a worn man's run sags to a jog
         j = blend_pose_hierarchy(j, runj, run_k)
         guard = guard * ((1.0 - run_k) ** 2)
     if is_back:

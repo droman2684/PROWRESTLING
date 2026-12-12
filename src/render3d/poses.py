@@ -708,12 +708,179 @@ def run(phase: float) -> Joints:  # noqa: F811
     return _athletic_arm_swing(base, is_run=True)
 
 
-def hurt_walk(phase: float, k: float, t: float) -> Joints:  # noqa: F811
+# WRC6.3: selling walks by the body part the last big move hit (sim_grapple.SELL_ZONE); a man
+# with no zone picks one of the general hurt walks by his seed.
+SELL_WALKS = {"legs": ("limp_walk", "drag_leg_walk", "limp_r_walk"), "back": ("achey_walk", "hurt_walk"),
+              "groin": ("hurt_walk",), "head": ("stumble_walk", "achey_walk")}
+SELL_WALKS_ANY = ("hurt_walk", "achey_walk", "limp_walk")
+
+
+def _sell_clip(zone: str | None, seed: int) -> str:
+    opts = [c for c in SELL_WALKS.get(zone or "", SELL_WALKS_ANY) if _mc.available(c)]
+    return opts[seed % len(opts)] if opts else "hurt_walk"
+
+
+def _match_stride(j: Joints, clip: str) -> Joints:
+    """Scale a captured gait's fore-aft leg reach to the base walk's stride, so a short limp step
+    advances on the same cycle (the live walk phase runs at distance / the walk's cycle length)."""
+    s = _mc.stride_in(clip, WALK_CYCLE_IN)
+    k = max(0.7, min(1.7, WALK_CYCLE_IN / max(1.0, s)))
+    if abs(k - 1.0) < 0.03:
+        return j
+    out = {n: list(v) for n, v in j.items()}
+    py = out["pelvis"][1]
+    for side in ("L", "R"):
+        for n, f in (("kn" + side, 0.5 + 0.5 * k), ("an" + side, k), ("to" + side, k)):
+            out[n][1] = py + (out[n][1] - py) * f
+    return out
+
+
+def hurt_walk(phase: float, k: float, t: float, zone: str | None = None, seed: int = 0) -> Joints:  # noqa: F811
     if not _mc.available("hurt_walk"):
         return _proc_hurt_walk(phase, k, t)
     k = max(0.0, min(1.0, k))
-    j = lerp_pose(_mc.sample("walk", phase), _mc.sample("hurt_walk", phase), min(1.0, k * 1.3))
+    clip = _sell_clip(zone, seed)
+    j = lerp_pose(_mc.sample("walk", phase), _match_stride(_mc.sample(clip, phase), clip), min(1.0, k * 1.3))
     return breathe(j, t * (0.3 + 0.5 * k), 0.3 + 1.2 * k)
+
+
+# WRC6.3: each archetype carries itself its own way on the walk: captured posture and arm carriage
+# layered over the base gait's legs (the legs and their foot locking stay the base walk's).
+WALK_STYLE = {"powerhouse": "heavy_walk", "showstopper": "cool_walk", "dirty_heel": "macho_walk",
+              "brawler": "angry_walk"}
+WALK_STYLE_WEIGHT = 0.55
+_POSTURE = ("belly", "chest", "neck", "head")      # shoulders keep the base counter-swing
+_ARMS = ("elL", "haL", "elR", "haR")
+
+
+def walk_style_for(legend: str) -> str:
+    try:
+        from movesets import wrestler_archetype
+        return WALK_STYLE.get(wrestler_archetype(str(legend or "")), "")
+    except Exception:
+        return ""
+
+
+def _on_lengths(src: Joints, base: Joints) -> Joints:
+    """src's bone directions on base's bone lengths, rooted at base's pelvis (the Meshy walk / run
+    and the CMU retarget have different proportions: blending across them stretched the neck)."""
+    from render3d.footwork import _JOINT_EDGES
+    out = {"pelvis": list(base["pelvis"])}
+    for par, ch in _JOINT_EDGES:
+        if ch not in src or par not in out:
+            continue
+        v = [src[ch][i] - src[par][i] for i in range(3)]
+        n = math.hypot(*v) or 1.0
+        L = math.dist(base[ch], base[par])
+        out[ch] = [out[par][i] + v[i] / n * L for i in range(3)]
+    for k in base:
+        out.setdefault(k, list(base[k]))
+    return out
+
+
+_ARM_CARRY: dict = {}
+
+
+def _arm_carry(clip: str | None) -> dict:
+    """Cycle-mean elbow / hand offsets from the shoulder for a gait (None = the base walk): a style's
+    carriage (arms held wide, hanging or bent) without its own, smaller swing."""
+    key = clip or ""
+    if key not in _ARM_CARRY:
+        acc = {n: [0.0, 0.0, 0.0] for n in _ARMS}
+        N = 24
+        for i in range(N):
+            f = walk(i / N) if clip is None else _on_lengths(_mc.sample(clip, i / N), walk(i / N))
+            for n in _ARMS:
+                sh = f["sh" + n[-1]]
+                for c in range(3):
+                    acc[n][c] += (f[n][c] - sh[c]) / N
+        _ARM_CARRY[key] = acc
+    return _ARM_CARRY[key]
+
+
+def styled_walk(j: Joints, phase: float, style: str, weight: float = WALK_STYLE_WEIGHT) -> Joints:
+    """Posture from a captured style walk (same phase: every gait loop starts on the left plant),
+    re-rooted on the base walk's pelvis and blended bone by bone; the arms keep the base walk's swing
+    and take on the style's average carriage. No limb changes length."""
+    if not style or weight <= 0.0 or not _mc.available(style):
+        return j
+    from render3d.footwork import blend_pose_hierarchy
+    s = _on_lengths(_mc.sample(style, phase), j)
+    tgt = {n: list(v) for n, v in j.items()}
+    for n in _POSTURE:
+        tgt[n] = s[n]
+    out = blend_pose_hierarchy(j, tgt, weight * 0.8, subset=set(_POSTURE))
+    cs, cb = _arm_carry(style), _arm_carry(None)
+    tgt2 = {n: list(v) for n, v in out.items()}
+    for n in _ARMS:
+        tgt2[n] = [out[n][c] + cs[n][c] - cb[n][c] for c in range(3)]
+    return blend_pose_hierarchy(out, tgt2, weight, subset=set(_ARMS))
+
+
+def tired_run(j: Joints, phase: float, k: float) -> Joints:
+    """WRC6.3: a worn man's rope run sags toward the captured jog (shorter, upright, heavier arms)."""
+    if k <= 0.0 or not _mc.available("jog"):
+        return j
+    from render3d.footwork import blend_pose_hierarchy
+    tgt = _on_lengths(_mc.sample("jog", phase), j)
+    return blend_pose_hierarchy(j, tgt, 0.6 * min(1.0, k))
+
+
+# WRC6.3: captured taunts by archetype (the CPU's taunt over a downed man, the winner's celebration)
+TAUNTS = {"powerhouse": ("taunt_flex",), "showstopper": ("taunt_cheer", "taunt_wave"),
+          "dirty_heel": ("taunt_upset", "taunt_jaw"), "brawler": ("taunt_jaw", "taunt_flex"),
+          "technician": ("taunt_wave", "taunt_cheer")}
+_TAUNT_PEAK: dict = {}
+
+
+def taunt_clip(legend: str, seed: int = 0) -> str:
+    try:
+        from movesets import wrestler_archetype
+        arch = wrestler_archetype(str(legend or ""))
+    except Exception:
+        arch = "brawler"
+    opts = [c for c in TAUNTS.get(arch, TAUNTS["brawler"]) if _mc.available(c)]
+    return opts[seed % len(opts)] if opts else ""
+
+
+def _taunt_peak(clip: str) -> float:
+    """Seconds into a taunt clip where the hands are highest: a short taunt opens just before it."""
+    if clip not in _TAUNT_PEAK:
+        n = _mc.frames(clip)
+        best, bi = -1e9, 0
+        for i in range(n):
+            f = _mc.sample(clip, i / max(1, n - 1), loop=False)
+            h = max(f["haL"][2], f["haR"][2]) - f["head"][2]
+            if h > best:
+                best, bi = h, i
+        _TAUNT_PEAK[clip] = bi / 30.0
+    return _TAUNT_PEAK[clip]
+
+
+def celebrate(clip: str, t: float, base: Joints) -> Joints:
+    """The winner's celebration: the arms-up victory pose (base), alive with the archetype's captured
+    taunt in the spine and head (a flexer crunches, a cheerer bounces, a heel jaws at the crowd)."""
+    j = taunt(clip, t, loop=True)
+    if j is None:
+        return base
+    from render3d.footwork import blend_pose_hierarchy
+    s = _on_lengths(j, base)
+    tgt = {n: list(v) for n, v in base.items()}
+    for n in _POSTURE:
+        tgt[n] = s[n]
+    return blend_pose_hierarchy(base, tgt, 0.6, subset=set(_POSTURE))
+
+
+def taunt(clip: str, t: float, loop: bool = False) -> Joints | None:
+    """A captured taunt at real speed. One-shots (a 0.6 s CPU taunt) open 0.35 s before the peak so
+    the show lands inside the state; loops (a celebration) run the whole clip from the same point."""
+    if not clip or not _mc.available(clip):
+        return None
+    dur = _mc.duration(clip)
+    start = max(0.0, _taunt_peak(clip) - 0.35)
+    if loop:
+        return _mc.sample(clip, ((start + t) % dur) / dur, loop=True)
+    return _mc.sample(clip, min(1.0, (start + t) / dur), loop=False)
 
 
 GETUP_SEATED = 0.33

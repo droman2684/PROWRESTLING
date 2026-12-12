@@ -255,6 +255,51 @@ def gait_cycle(A: np.ndarray, search=(0.25, 0.75)) -> tuple[int, int]:
     return merged[0], merged[1]
 
 
+def best_cycle(A: np.ndarray, fps: int = 120, dur=(0.8, 2.0), min_speed: float = 12.0,
+               search=(0.0, 1.0)) -> tuple[int, int]:
+    """Frames [a, b) of the cleanest single gait cycle anywhere in the trial: the start and end
+    poses match (relative to the pelvis, heading-aligned), the actor walks straight ahead at
+    min_speed in/s or more, and the left foot is planted at the start. For long trials where the
+    actor wanders, turns and stops (plant detection alone picks noise there)."""
+    ip, iL, iR = JOINTS.index("pelvis"), JOINTS.index("hipL"), JOINTS.index("hipR")
+    n = len(A)
+    step = 4
+    rel = A - A[:, ip:ip + 1]
+    r = A[:, iR, :2] - A[:, iL, :2]
+    yaw = np.unwrap(np.arctan2(r[:, 1], r[:, 0]))
+    c, s_ = np.cos(-yaw), np.sin(-yaw)
+    relx = rel[:, :, 0] * c[:, None] - rel[:, :, 1] * s_[:, None]
+    rely = rel[:, :, 0] * s_[:, None] + rel[:, :, 1] * c[:, None]
+    R = np.stack([relx, rely, rel[:, :, 2]], axis=2)
+    zL = smooth(A[:, JOINTS.index("anL"), 2:3], 4)[:, 0]
+    lo_i, hi_i = int(n * search[0]), int(n * search[1])
+    best, best_ab = 1e18, None
+    for a in range(lo_i, hi_i, step):
+        if zL[a] > np.percentile(zL[max(0, a - 120):a + 120], 25) + 0.4:
+            continue                                   # left foot not down
+        for L in range(int(dur[0] * fps), int(dur[1] * fps), step):
+            b = a + L
+            if b >= hi_i:
+                break
+            travel = float(np.linalg.norm(A[b, ip, :2] - A[a, ip, :2]))
+            if travel / (L / fps) < min_speed:
+                continue
+            turn = abs(float(yaw[b] - yaw[a]))
+            if turn > 0.35:
+                continue
+            path = float(np.sum(np.linalg.norm(np.diff(A[a:b + 1, ip, :2], axis=0), axis=1)))
+            straight = travel / max(path, 1e-6)
+            if straight < 0.9:
+                continue
+            err = float(np.mean(np.linalg.norm(R[a] - R[b], axis=1)))
+            score = err + 6.0 * turn + 4.0 * (1.0 - straight)
+            if score < best:
+                best, best_ab = score, (a, b)
+    if best_ab is None:
+        return gait_cycle(A, search)
+    return best_ab
+
+
 def make_loop(A: np.ndarray, blend: int = 10) -> np.ndarray:
     """Cross-fade the cycle's tail into its head so frame N wraps to frame 0 seamlessly."""
     out = A.copy()
@@ -293,9 +338,10 @@ def rise_window(A: np.ndarray, fps: int = 120) -> tuple[int, int]:
 
 
 # (name, trial, kind, options)
+# walk / run are Meshy GLB captures now (tools/import_glb_walk.py); the CMU versions are kept as backups.
 CLIPS = (
-    ("walk", "35_01", "gait", {}),
-    ("run", "35_17", "gait", {"search": (0.2, 0.8)}),
+    ("walk_cmu_backup", "35_01", "gait", {}),
+    ("run_cmu_backup", "35_17", "gait", {"search": (0.2, 0.8)}),
     ("hurt_walk", "91_26", "gait", {}),
     ("limp_walk", "91_24", "gait", {}),
     ("drunk_walk", "91_09", "gait", {"search": (0.3, 0.7)}),
@@ -305,6 +351,21 @@ CLIPS = (
     ("kick", "143_24", "peak", {"joint": "anR", "pick": 1, "before": 0.6, "after": 0.8}),
     ("guard", "76_04", "slice", {"range": (0.30, 0.70)}),
     ("climb", "143_37", "slice", {"range": (0.25, 0.55)}),
+    # WRC6.3: walk styles (upper-body swagger per archetype), a tired jog, taunts and selling walks
+    ("heavy_walk", "17_09", "gait", {"auto": True}),
+    ("macho_walk", "91_33", "gait", {"auto": True}),
+    ("angry_walk", "17_01", "gait", {"auto": True}),
+    ("cool_walk", "91_23", "gait", {"auto": True}),
+    ("jog", "16_35", "gait", {"auto": True, "min_speed": 60.0, "dur": (0.5, 1.0)}),
+    ("taunt_flex", "79_94", "act", {"range": (0.17, 0.90)}),
+    ("taunt_cheer", "79_69", "act", {"range": (0.06, 0.86)}),
+    ("taunt_jaw", "18_10", "act", {"range": (0.79, 0.93)}),
+    ("taunt_upset", "79_74", "act", {"range": (0.17, 0.90)}),
+    ("taunt_wave", "141_16", "act", {"range": (0.0, 0.85)}),
+    ("drag_leg_walk", "91_25", "gait", {"auto": True, "min_speed": 8.0}),
+    ("achey_walk", "91_21", "gait", {"auto": True, "min_speed": 8.0}),
+    ("stumble_walk", "104_13", "gait", {"auto": True}),
+    ("limp_r_walk", "77_19", "gait", {"auto": True, "min_speed": 8.0}),
 )
 
 
@@ -317,7 +378,11 @@ def build(only=None) -> dict:
             continue
         A = body_frame(load_trial(trial))
         if kind == "gait":
-            a, b = gait_cycle(A, opt.get("search", (0.25, 0.75)))
+            if opt.get("auto"):
+                a, b = best_cycle(A, min_speed=opt.get("min_speed", 12.0), dur=opt.get("dur", (0.8, 2.0)),
+                                  search=opt.get("search", (0.0, 1.0)))
+            else:
+                a, b = gait_cycle(A, opt.get("search", (0.25, 0.75)))
             ip = JOINTS.index("pelvis")
             stride = float(np.linalg.norm(A[b, ip, :2] - A[a, ip, :2]))
             seg = body_frame(A[a:b + 1].copy(), 0)
@@ -331,6 +396,13 @@ def build(only=None) -> dict:
         elif kind == "peak":
             a, b = peak_window(A, opt["joint"], opt.get("before", 0.55), opt.get("after", 0.65), pick=opt.get("pick", 0))
             seg = strip_root(body_frame(A, a)[a:b].copy())
+            stride, loop = 0.0, False
+        elif kind == "act":
+            # a one-shot performance (taunt): body frame at its start, root travel removed, the tail
+            # cross-faded into the head so it can also loop (a celebration)
+            r0, r1 = opt["range"]
+            a, b = int(len(A) * r0), int(len(A) * r1)
+            seg = make_loop(strip_root(body_frame(A, a)[a:b].copy()), 36)
             stride, loop = 0.0, False
         else:
             r0, r1 = opt["range"]
@@ -349,15 +421,46 @@ def build(only=None) -> dict:
     return out
 
 
-def main() -> int:
-    data = build()
+def main(argv=None) -> int:
+    """Merge into the existing clip file: clips not rebuilt (the Meshy walk / run) are kept.
+    By default only clips missing from the file are built; --all rebuilds every CMU clip,
+    or name clips to rebuild just those."""
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("names", nargs="*")
+    ap.add_argument("--all", action="store_true")
+    args = ap.parse_args(argv)
+    old: dict = {}
+    old_meta: dict = {}
+    if OUT.exists():
+        d = np.load(OUT, allow_pickle=False)
+        old_meta = json.loads(str(d["_meta"]))
+        old = {k: d[k] for k in old_meta}
+    if args.all:
+        only = None
+    elif args.names:
+        only = set(args.names)
+    else:
+        only = {c[0] for c in CLIPS if c[0] not in old}
+        if not only:
+            print("nothing to build (pass names or --all)")
+            return 0
+    data = build(only)
+    meta = dict(old_meta)
+    meta.update(json.loads(str(data.pop("_meta"))))
+    joints = data.pop("_joints")
+    merged = {k: old[k] for k in old_meta}
+    merged.update(data)
+    merged["_meta"] = np.array(json.dumps(meta))
+    merged["_joints"] = joints
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT, **data)
+    np.savez_compressed(OUT, **merged)
+    trials = sorted({m["trial"] for m in meta.values() if "trial" in m})
     (OUT.parent / "CREDITS.txt").write_text(
         "Motion capture: the data used in this project was obtained from mocap.cs.cmu.edu.\n"
         "The database was created with funding from NSF EIA-0196217.\n"
-        "Trials: " + ", ".join(sorted({c[1] for c in CLIPS})) + "\n", encoding="utf-8")
-    print("wrote", OUT)
+        "Trials: " + ", ".join(trials) + "\n", encoding="utf-8")
+    print("wrote", OUT, f"({len(meta)} clips)")
     return 0
 
 
