@@ -1236,6 +1236,8 @@ class Wrestler:
                 self.x, self.y = ring.clamp_ringside(self.x, max(320.0, self.y + 42.0))
                 self.z, self.vz = 26.0, 95.0
                 self.start_state("idle")
+                if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                    sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
                 sfx.play("mat", x=self.x)
                 return "RINGSIDE"
 
@@ -1745,6 +1747,8 @@ class Wrestler:
             else:
                 self.start_state("getup")
                 self.wakeup_guard = 0.55
+            if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
             sfx.play("slam", x=self.x)
             sfx.play("impact_grunt", x=self.x)
             return self.x, self.y - 26.0
@@ -1763,6 +1767,8 @@ class Wrestler:
                 self.start_state("getup")
                 self.wakeup_guard = 0.55
             sfx.play("punch_3", x=self.x)
+            if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
             sfx.play("mat", x=self.x)
             sfx.play_crowd_pop(0.35)
             return self.x, self.y - 28.0
@@ -1779,6 +1785,8 @@ class Wrestler:
         else:
             self.start_state("getup")
             self.wakeup_guard = 0.55
+        if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+            sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
         sfx.play("slam" if heavy else "stomp", x=self.x)
         return self.x, self.y - 26.0
 
@@ -1918,6 +1926,8 @@ class Wrestler:
                     self.pose_angle = 0.0
                     self.start_state("down")
                     self.down_duration = 1.65
+                    if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                        sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
                     sfx.play("slam_heavy", x=self.x)
             elif self.state == "down":
                 self.x += self.vx * dt
@@ -2024,6 +2034,8 @@ class Wrestler:
                 self.vx *= 0.25
                 self.vy *= 0.25
                 self.start_state("getup")
+                if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                    sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
                 sfx.play("slam_heavy" if high_dive else "slam", x=self.x)
                 ring.trigger_mat_bounce(125.0 if high_dive else 105.0)
                 mat_impact = True
@@ -2489,6 +2501,8 @@ class Wrestler:
                 self.z = 3.0
                 self.vz = 155.0
                 self.mat_squash_timer = 0.12
+                if hasattr(sfx, "impact_weight"):      # WRC10.2: layered by his weight
+                    sfx.impact_weight = str(getattr(self, "weight_class", "heavy"))
                 sfx.play("mat" if self.outside_ring else "slam", x=self.x)
                 if not self.outside_ring:
                     ring.trigger_mat_bounce(100.0)

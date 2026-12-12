@@ -620,6 +620,69 @@ def synth_rope(seed: int = 33, pitch: float = 1.0) -> tuple[list[float], list[fl
     return add_arena_reverb_stereo(out, wet=0.18, tail_sec=0.08)
 
 
+# WRC10.2: layers under a landing, by weight ---------------------------------------------------------
+BODY_THUD = {           # weight -> (seconds, start Hz, end Hz, flesh band Hz, level)
+    "light": (0.20, 150.0, 92.0, 420.0, 0.62),
+    "heavy": (0.27, 118.0, 66.0, 330.0, 0.74),
+    "super": (0.36, 92.0, 48.0, 250.0, 0.84),
+}
+
+
+def synth_body_thud(weight: str = "heavy", seed: int = 501, pitch: float = 1.0) -> tuple[list[float], list[float]]:
+    """A body meeting the canvas: a falling low thump and a short flesh smack; bigger men go
+    lower and longer."""
+    rate = SAMPLE_RATE
+    dur, f0, f1, band, level = BODY_THUD[weight]
+    n = int(rate * dur)
+    rng = random.Random(seed)
+    raw = [rng.random() * 2.0 - 1.0 for _ in range(n)]
+    flesh = apply_biquad(raw, "bp", band * pitch, 1.6, rate)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        ts = i / rate
+        hz = (f1 + (f0 - f1) * math.exp(-ts * 16.0)) * pitch
+        ph += 2.0 * math.pi * hz / rate
+        thump = math.sin(ph) * math.exp(-ts * (5.5 / dur)) * 1.1
+        smack = flesh[i] * math.exp(-ts * 70.0) * 1.4
+        out[i] = thump + smack
+    out = apply_soft_clip(out, drive=1.6)
+    out = normalize_mono(out, level)
+    return add_arena_reverb_stereo(out, wet=0.16, tail_sec=0.10)
+
+
+def synth_ring_rattle(seed: int = 531, pitch: float = 1.0) -> tuple[list[float], list[float]]:
+    """The whole ring shaking after a big landing: turnbuckle chains jingling, the ropes
+    humming and the posts ringing, over about half a second."""
+    rate = SAMPLE_RATE
+    n = int(rate * 0.55)
+    rng = random.Random(seed)
+    out = [0.0] * n
+    partials = [(2350.0, 0.30), (3170.0, 0.24), (4420.0, 0.18), (5630.0, 0.12)]
+    # chain links: a burst of short metallic ticks, thinning out
+    t = 0.0
+    while t < 0.42:
+        amp = math.exp(-t * 6.0) * (0.5 + 0.5 * rng.random())
+        start = int(t * rate)
+        for f, g in partials:
+            ff = f * pitch * (0.97 + 0.06 * rng.random())
+            for k in range(int(rate * 0.012)):
+                if start + k >= n:
+                    break
+                out[start + k] += math.sin(2.0 * math.pi * ff * k / rate) * g * amp * math.exp(-k / (rate * 0.003))
+        t += 0.012 + 0.03 * rng.random() * (1.0 + t * 4.0)
+    p1 = p2 = 0.0
+    for i in range(n):
+        ts = i / rate
+        p1 += 2.0 * math.pi * 88.0 * pitch / rate
+        p2 += 2.0 * math.pi * 176.0 * pitch / rate
+        out[i] += (math.sin(p1) * 0.40 + math.sin(p2) * 0.18) * math.exp(-ts * 7.0) * min(1.0, ts * 60.0)
+        out[i] += math.sin(2.0 * math.pi * 612.0 * pitch * ts) * 0.08 * math.exp(-ts * 9.0)
+    out = apply_soft_clip(out, drive=1.3)
+    out = normalize_mono(out, 0.66)
+    return add_arena_reverb_stereo(out, wet=0.22, tail_sec=0.12)
+
+
 def synth_corner_crash(seed: int = 66, pitch: float = 1.0) -> tuple[list[float], list[float]]:
     """Irish Whip into padded Turnbuckle: dense foam thud + steel ring-post shudder + cable hum!"""
     rate = SAMPLE_RATE
@@ -1756,6 +1819,11 @@ def build_audio_manifest() -> dict[str, tuple[callable, tuple]]:
         m[f"cage_climb_{idx}"] = (synth_cage_climb, (812 + idx * 13, p))
         m[f"ladder_climb_{idx}"] = (synth_ladder_climb, (620 + idx * 13, p))
         m[f"belt_chain_{idx}"] = (synth_belt_chain, (650 + idx * 13, p))
+
+    for idx, p in enumerate((0.97, 1.04)):           # WRC10.2: landing layers by weight
+        for wt in ("light", "heavy", "super"):
+            m[f"body_thud_{wt}_{idx}"] = (synth_body_thud, (wt, 501 + idx * 17 + len(wt), p))
+        m[f"ring_rattle_{idx}"] = (synth_ring_rattle, (531 + idx * 19, p))
 
     for idx, p in enumerate((0.97, 1.04)):
         m[f"dive_whoosh_{idx}"] = (synth_dive_whoosh, (21 + idx * 9, p))

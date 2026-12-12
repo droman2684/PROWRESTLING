@@ -53,6 +53,7 @@ TITLE_TILES = (
     ("CAREER MODE", "Rise to the Hall of Fame", "career"),
     ("TITLE LADDER", "WWF Heavyweight Championship", "title_ladder"),
     ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
+    ("SETTINGS", "Audio mixer, controls, display", "settings"),     # WRC10.4 / WRC11
     ("QUIT", "Back to the desktop", "quit"),
 )
 MATCH_TYPES = (
@@ -416,7 +417,8 @@ class Menu:
             surf.blit(hero_r, hero_r.get_rect(midbottom=(1045, 650)))
         UI.logo(surf, (640, 212), 450)
         UI.text(surf, 640, 356, f"FEATURED MATCHUP   •   {a}   VS   {b}", 17, UI.INK, "ExtraBold", anchor="center")
-        tw, th, gap = 220, 194, 14
+        gap, th = 14, 194
+        tw = min(220, (1240 - (len(TITLE_TILES) - 1) * gap) // len(TITLE_TILES))
         total_w = len(TITLE_TILES) * tw + (len(TITLE_TILES) - 1) * gap
         x0, y0 = (1280 - total_w) // 2, 424
         for i, (title, sub, ic) in enumerate(TITLE_TILES):
@@ -443,7 +445,8 @@ class Menu:
                 UI.tag(surf, well.right - 6, well.top + 14, badge,
                        (184, 132, 20) if fst.is_ppv else UI.CRIMSON, 11, anchor="midright")
             UI.text(surf, rect.left + 12, well.bottom + 8, title, 22, UI.WHITE, "ExtraBold")
-            UI.text(surf, rect.left + 12, well.bottom + 36, sub, 12, (242, 226, 226) if sel else UI.MUTED, "SemiBold", shadow=False)
+            UI.text(surf, rect.left + 12, well.bottom + 36, UI.fit(sub, 12, "SemiBold", rect.w - 20), 12,
+                    (242, 226, 226) if sel else UI.MUTED, "SemiBold", shadow=False)
         UI.controller_footer(surf, [("A", "Select"), ("LEFT/RIGHT", "Navigate"), ("B", "Quit")])
 
     def _draw_exhibition_toolbar(self, surf, active_step: int, mouse_pos=(-1, -1)):
@@ -3582,6 +3585,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     toast_txt = ""
     toast_until = 0.0
     paused = False                             # the in-match pause menu (Esc / P / Start)
+    import settings3d as _SET3
+    settings_screen = _SET3.SettingsScreen()   # WRC10.4: title > SETTINGS
     pause_cursor = 0
     pause_movelist = False
     sim = sfx = director = entrance = None
@@ -3863,6 +3868,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     fed_store.ensure_active()
                     fed_slot_cursor = 0
                     state = "fed_hub"
+                elif picked == "SETTINGS":
+                    settings_screen.sfx = sfx
+                    settings_screen.cursor = 0
+                    state = "settings"
                 else:
                     return "quit"
             elif kind == "back":
@@ -4277,6 +4286,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             if kind in ("ok", "back"):
                 career_recap = None
                 state = "career_dilemma" if (career_store.state is not None and career_store.state.pending_dilemma) else "career_hub"
+        elif state == "settings":
+            if settings_screen.handle(kind) == "back":
+                state = "main"
         return None
 
     def handle_mouse_click(lx: int, ly: int, button: int):
@@ -4301,6 +4313,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     fed_toast = "SIDES SWAPPED!"
                     fed_toast_until = time.perf_counter() - t0 + 1.8
                 return None
+            return None
+        if button == 1 and state == "settings":       # the settings screen keeps its own hit map
+            if settings_screen.click((lx, ly)) == "back":
+                state = "main"
             return None
         if button != 1 or hz is None:
             return None
@@ -5237,6 +5253,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 r.render(cam, [], target=ctx.screen, cage=show_cage, props=preview_props)
             if state == "main":
                 menu.draw_title(overlay, now, main_cursor, store=store, fed_store=fed_store, career_store=career_store, mouse_pos=mouse_pos)
+            elif state == "settings":
+                settings_screen.draw(overlay, now, mouse_pos=mouse_pos)
             elif state == "select":
                 menu.draw_select(overlay, now, cursor, p1_pick, step, mouse_pos=mouse_pos)
             elif state == "type":

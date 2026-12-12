@@ -162,6 +162,15 @@ DEFAULT_THROW_BOUNCE: tuple[float, float] = (225.0, 240.0)
 # kicks out more, so its matches build longer)
 CPU_KICKOUT_DMG_WEIGHT: float = 0.45
 
+
+def _set_impact_weight(sfx, w) -> None:
+    """WRC10.2: tell the sound bank how heavy the man landing is (layers the next landing cue)."""
+    try:
+        if sfx is not None and hasattr(sfx, "impact_weight"):
+            sfx.impact_weight = str(getattr(w, "weight_class", "heavy") or "heavy")
+    except Exception:
+        pass
+
 class Interaction:
     """Single paired interaction between two wrestlers (grapple/throw, pullup, pin, or submission)."""
 
@@ -2179,6 +2188,7 @@ class Interaction:
                                 "STINGER SPLASH", "DOUBLE CLOTHESLINE",
                             )
                             finisher_sfx = is_signature_finisher or is_critical_finisher or self.move_name in ("SUPERPLEX", "FROG SPLASH", "HART ATTACK")
+                            _set_impact_weight(sfx, v)      # WRC10.2: the landing is layered by his weight
                             sfx.play(
                                 "superkick" if mdef.get("kind") == "superkick" else (
                                     "slam_finisher" if finisher_sfx else (
@@ -2579,6 +2589,7 @@ class Interaction:
                         fx_factory(sparks, waves, dusts, imp_x, imp_y, heavy=False)
                         callouts.append(FloatingCallout(self.move_name + "!", imp_x, imp_y - 96.0, (255, 224, 96)))
                         return 0.12, 6.0
+                    _set_impact_weight(sfx, v)              # WRC10.2
                     if mdef.get("kind") == "superkick":
                         sfx.play("superkick", x=imp_x)
                     elif is_fin:

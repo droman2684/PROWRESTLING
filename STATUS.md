@@ -74,7 +74,15 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (9.3): each archetype has its own entrance theme (`tools/bake_music.py`, synthesized, `assets/music/theme_*.wav`). It starts as each man walks out (`audio3d.set_entrance_theme`). Pyro, camera cuts and skipping were already there.
 - Done (9.4): the replay buffer holds 8 s. 2.9 near-falls get an auto replay of the cover and the kick-out, alongside finishers and big spots. Pause > REPLAY opens the replay menu: scrub, pause, five cameras (reverse, hard cam, ringside, overhead, tight) and 0.25x / 0.5x / 1x.
 - Done (9.5): the nameplate shows HEALTH, a bar that drains green, amber, orange, red in four segments with the phase in words, plus STAMINA and MOMENTUM rows. Labels are 13 px and bars 10–16 px. The limb bars sit under the plate. `tools/shot3d.py --hud` takes screenshots with the HUD.
-- Gate: `test_wrc9_broadcast_gate`: the same seeded match with presentation on (HUD, voices, announcer, replays) and off plays out tick for tick the same, with presentation on at 1.2x the wall time (budget 1.75x + 4 s).
+- Gate (commit bea63c6, 71/71 gates): `test_wrc9_broadcast_gate`: the same seeded match with presentation on (HUD, voices, announcer, replays) and off plays out tick for tick the same, with presentation on at 1.2x the wall time (budget 1.75x + 4 s).
+
+## Done: WRC10 — Audio
+
+- Done (10.1): original title, menu and victory music beside the five entrance themes (`tools/bake_music.py`, loudness-matched to the WrestleFest pack). Settings > MENU MUSIC switches CLASSIC (the pack, the default) / ORIGINAL.
+- Done (10.2): landings are layered by the move's weight (slam: + body thud; heavy: + ring rattle; finisher: + bounce), and the body's weight class sets the thud (light / heavy / super) and level (`sfx.IMPACT_LAYERS`, `sfx.impact_weight` set by the rules before the landing).
+- Done (10.3): `crowd3d` builds over a match: each near-fall, comeback and finisher leaves it hotter (`drama`), the count swells it on one and two, and a finisher pops the building.
+- Done (10.4): Settings screen (title > SETTINGS): master, music, effects, crowd and commentary volumes and the menu-music style (`audio_mix`, `settings3d`), saved to game_settings.json and applied live.
+- Gate (72/72 gates): `test_wrc10_audio_gate` runs `docs/WRC10_audio_checklist.md`. At 100 % everything (loudest crowd, finisher with all layers, pop, bell, commentary, victory music, all at once) the mix peaks at 0.83 (CLASSIC) / 0.91 (ORIGINAL). It found the booth voice and the new layers too hot (1.20 first), fixed by a booth gain and lower layer levels.
 
 ## The game today (survey of 2026-12-08)
 

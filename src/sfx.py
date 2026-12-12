@@ -66,6 +66,10 @@ VARIANT_GROUPS: dict[str, tuple[str, ...]] = {
     "slam": ("slam_0", "slam_1", "slam_2"),
     "slam_heavy": ("slam_heavy_0", "slam_heavy_1", "slam_heavy_2"),
     "slam_finisher": ("slam_finisher_0", "slam_finisher_1"),
+    "body_thud_light": ("body_thud_light_0", "body_thud_light_1"),     # WRC10.2
+    "body_thud_heavy": ("body_thud_heavy_0", "body_thud_heavy_1"),
+    "body_thud_super": ("body_thud_super_0", "body_thud_super_1"),
+    "ring_rattle": ("ring_rattle_0", "ring_rattle_1"),
     "bounce": ("bounce_0", "bounce_1", "bounce_2"),
     "stomp": ("stomp_0", "stomp_1", "stomp_2"),
     "stomp_mat": ("stomp_mat_0", "stomp_mat_1", "stomp_mat_2"),
@@ -171,6 +175,7 @@ ROSTER_INTRO_CUES: dict[str, str] = {
 
 # Calibrated mix gains with clean headroom (eliminates the A01 1.47x clipping while keeping impacts punchy!)
 CUE_GAINS: dict[str, float] = {
+    "body_thud_light": 0.40, "body_thud_heavy": 0.46, "body_thud_super": 0.52, "ring_rattle": 0.42,
     "whiff": 0.38,
     "dive_whoosh": 0.56,
     "punch_1": 0.68,
@@ -285,6 +290,19 @@ CENTERED_CUES = frozenset({
 # Headroom scaling keeps simultaneous multi-layer mixes cleanly under 1.0 FS (matching WrestleFest's 0-clip mix)
 SFX_HEADROOM_SCALE = 0.78
 
+# WRC10.2: a landing is layered by the move's weight (the cue) and the body's (impact_weight, a
+# one-shot hint the rules set before they play the landing; "heavy" when nobody set it)
+IMPACT_LAYERS: dict[str, tuple[tuple[str, float], ...]] = {
+    "mat": (),
+    "slam": (("body_thud_{w}", 0.55),),
+    "slam_heavy": (("body_thud_{w}", 0.75), ("ring_rattle", 0.45)),
+    "slam_finisher": (("body_thud_{w}", 0.95), ("ring_rattle", 0.70), ("bounce", 0.55)),
+    "corner_crash": (("ring_rattle", 0.60),),
+    "table_break": (("body_thud_{w}", 0.70),),
+}
+WEIGHT_LAYER = {"cruiser": ("light", 0.72), "light": ("light", 0.80), "heavy": ("heavy", 1.0),
+                "super_heavy": ("super", 1.22)}
+
 
 class SoundBank:
     """44.1 kHz Stereo Arcade Wrestling Audio Controller with Default WWF WrestleFest Audio Pack."""
@@ -345,6 +363,8 @@ class SoundBank:
         self._current_bgm_key: str = ""
         self.custom_bgm_path: str | None = None
         self._music_loaded: bool = False
+        self.impact_weight: str = "heavy"        # WRC10.2: one-shot weight hint for the next landing
+        self.commentary_volume: float = 1.0      # WRC10.4: the booth (voice_bank)
 
         # Subtle HUD feedback toast when toggling mute / BGM / volume
         self.toast_text: str = ""
@@ -798,7 +818,7 @@ class SoundBank:
         use_bell_bus: bool = False,
     ) -> None:
         """Backward-compatible cue playback routed cleanly through `emit_audio`."""
-        self.emit_audio(
+        ok = self.emit_audio(
             name,
             sim_tick=self.sim_tick,
             x=x,
@@ -806,6 +826,13 @@ class SoundBank:
             variant=variant,
             use_bell_bus=use_bell_bus,
         )
+        layers = IMPACT_LAYERS.get(name)
+        if layers is not None:
+            wkey, wgain = WEIGHT_LAYER.get(str(getattr(self, "impact_weight", "heavy")), ("heavy", 1.0))
+            self.impact_weight = "heavy"
+            if ok:
+                for cue, g in layers:
+                    self.emit_audio(cue.format(w=wkey), sim_tick=self.sim_tick, x=x, volume=volume * g * wgain)
 
     def play_move_callout(self, move_name: str, sim_tick: int | None = None, actor_id: Any = None) -> bool:
         """Emit authentic WrestleFest play-by-play move call when verified for `move_name`."""

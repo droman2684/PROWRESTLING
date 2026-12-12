@@ -52,6 +52,14 @@ def apply(sfx) -> None:
     sfx.master_volume = vol
     sfx.muted = muted
     try:
+        import audio_mix                 # WRC10.4: the mixer's effects / crowd / commentary levels
+        mix = audio_mix.load()
+        sfx.sfx_volume = float(mix["effects_volume"])
+        sfx.crowd_volume = audio_mix.CROWD_BASE * float(mix["crowd_volume"])
+        sfx.commentary_volume = float(mix["commentary_volume"])
+    except Exception:
+        pass
+    try:
         sfx._apply_bus_volumes()
     except Exception:
         pass
@@ -111,7 +119,7 @@ def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
 # WRC9.3: each wrestler walks out to his archetype's own theme (tools/bake_music.py, assets/music)
 _entrance_theme: str | None = None
 _theme_gen = 0                 # bumps each walk-out, so the same theme restarts for the second man
-THEME_GAIN = 0.42
+THEME_GAIN = 0.40
 
 
 def theme_for(roster_id: str, ai_style: str = "") -> str:
@@ -128,11 +136,44 @@ def set_entrance_theme(roster_id: str | None, ai_style: str = "") -> str | None:
 
 
 def _music_path(scene: str) -> str:
+    """The file for a music scene: an entrance theme, or the menu / title / victory music in the
+    player's style (WRC10.1: CLASSIC = the WrestleFest pack, ORIGINAL = tools/bake_music.py)."""
     import os
     from app_paths import get_resource_root
+    root = get_resource_root()
     if scene.startswith("theme_"):
-        return os.path.join(get_resource_root(), "assets", "music", f"{scene}.wav")
-    return os.path.join(get_resource_root(), "assets", "audio_wrestlefest", MUSIC_FOR_SCENE[scene])
+        return os.path.join(root, "assets", "music", f"{scene}.wav")
+    try:
+        import audio_mix
+        style = audio_mix.cached()["music_style"]
+    except Exception:
+        style = "CLASSIC"
+    if style == "ORIGINAL" and scene in ("title", "menu", "victory"):
+        orig = os.path.join(root, "assets", "music", f"{scene}.wav")
+        if os.path.exists(orig):
+            return orig
+    return os.path.join(root, "assets", "audio_wrestlefest", MUSIC_FOR_SCENE[scene])
+
+
+def music_gain(scene: str | None) -> float:
+    """The streamed music's volume for a scene: master x the mixer's MUSIC x the scene's level."""
+    import time
+    if time.perf_counter() - _vol_cache[0] > 0.5:
+        _vol_cache[:] = [time.perf_counter(), *load()]
+    vol, muted = _vol_cache[1], _vol_cache[2]
+    try:
+        import audio_mix
+        mv = float(audio_mix.cached()["music_volume"])
+    except Exception:
+        mv = 1.0
+    is_theme = str(scene).startswith("theme_")
+    return 0.0 if muted else vol * mv * (THEME_GAIN if is_theme else MUSIC_GAIN.get(scene or "", 0.0))
+
+
+def restart_music() -> None:
+    """Load the current scene's music again (the style changed)."""
+    global _music_scene
+    _music_scene = "__restart__"
 
 
 def music(scene: str | None) -> None:
@@ -144,12 +185,8 @@ def music(scene: str | None) -> None:
         return
     if scene == "entrance" and _entrance_theme and os.path.exists(_music_path(_entrance_theme)):
         scene = _entrance_theme
-    import time
-    if time.perf_counter() - _vol_cache[0] > 0.5:
-        _vol_cache[:] = [time.perf_counter(), *load()]
-    vol, muted = _vol_cache[1], _vol_cache[2]
     is_theme = str(scene).startswith("theme_")
-    gain = 0.0 if muted else vol * (THEME_GAIN if is_theme else MUSIC_GAIN.get(scene or "", 0.0))
+    gain = music_gain(scene)
     key = f"{scene}#{_theme_gen}" if is_theme else scene
     if key == _music_scene:
         if scene is not None:

@@ -61,6 +61,7 @@ GATES = (
     "test_wrc8_crowd_gate.py",               # WRC8.3
     "test_wrc8_visual_baselines_gate.py",    # WRC8.4
     "test_wrc9_broadcast_gate.py",           # WRC9
+    "test_wrc10_audio_gate.py",              # WRC10
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",

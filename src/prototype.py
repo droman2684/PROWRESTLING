@@ -1871,7 +1871,9 @@ IMPACT_SOUNDS = {"punch_1", "punch_2", "punch_3", "kick", "chop", "slap", "club"
                  "guard_block", "parry", "whiff", "miss", "lockup", "grab", "step_run",
                  "buzzer", "rumble_tick", "rumble_tick_final",
                  # S1: bodies too - grunts on the big hits, the lift, the dive, the stomp, the push
-                 "impact_grunt", "impact_grunt_heavy", "lift", "dive_whoosh", "stomp_mat", "mash"}
+                 "impact_grunt", "impact_grunt_heavy", "lift", "dive_whoosh", "stomp_mat", "mash",
+                 # WRC10.2: landing layers by weight
+                 "body_thud_light", "body_thud_heavy", "body_thud_super", "ring_rattle"}
 
 ENTRANCE_AUDIO_ACTIVE: bool = False
 LIVE_CROWD_AUDIO: bool = False

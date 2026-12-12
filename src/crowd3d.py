@@ -33,6 +33,14 @@ CHANT_HOLD = 4.0               # ... this long starts a clap chant ...
 CHANT_GAP = 14.0               # ... at most this often
 HOLD_GRUNT_EVERY = 1.4
 RESTLESS_GAP = 12.0
+# WRC10.3: the crowd builds over a match: each near-fall and comeback leaves it a little hotter
+DRAMA_NEAR_FALL = 0.09
+DRAMA_COMEBACK = 0.06
+DRAMA_FINISHER = 0.05
+DRAMA_MAX = 0.30
+DRAMA_DECAY = 0.003            # per second
+COUNT_SWELL = (0.0, 0.16, 0.30)   # held up on the referee's one, two
+FINISHER_SPIKE = 0.45
 
 _ACTION_STATES = {"punch", "kick", "throw_atk", "throw_vic", "grapple", "run", "rope_run", "dive",
                   "top_rope", "stomp", "leg_drop", "elbow_drop", "fist_drop", "knee_drop", "hit", "fall"}
@@ -93,6 +101,9 @@ class CrowdMood:
         self._comebacks = set()
         self._grunt_t = 0.0
         self._chant_q = []         # (time, cue, volume)
+        self.drama = 0.0           # WRC10.3: what the match has built so far
+        self.swell = 0.0           # the count in progress
+        self._fin_seen = None      # telemetry finishers_hit last looked at
         self.ready = False
         if sfx is not None:
             self.attach(sfx)
@@ -105,7 +116,8 @@ class CrowdMood:
 
     # --- S4 -------------------------------------------------------------------------------------
     def excitement(self, base: float) -> float:
-        return max(0.0, min(1.0, base + self.spike + self.exchange - (DULL_SAG if self.dull_t >= DULL_AFTER else 0.0)))
+        return max(0.0, min(1.0, base + self.spike + self.exchange + self.drama + self.swell
+                            - (DULL_SAG if self.dull_t >= DULL_AFTER else 0.0)))
 
     def heat_baseline(self, sim) -> float:
         atm = getattr(getattr(sim, "match", None), "atmosphere", None)
@@ -122,8 +134,21 @@ class CrowdMood:
         m = sim.match
         ws = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"][:2]
         self.spike = max(0.0, self.spike - SPIKE_DECAY * dt)
+        self.drama = max(0.0, self.drama - DRAMA_DECAY * dt)
         if getattr(m, "is_victory", False):
+            self.swell = 0.0
             return self.excitement(base)
+
+        # finishers: the building comes unglued
+        fin = int(getattr(getattr(m, "telemetry", None), "finishers_hit", 0) or 0)
+        if self._fin_seen is None:
+            self._fin_seen = fin
+        elif fin > self._fin_seen:
+            self._fin_seen = fin
+            self.spike = min(0.6, self.spike + FINISHER_SPIKE)
+            self.drama = min(DRAMA_MAX, self.drama + DRAMA_FINISHER)
+            self._play(sfx, "crowd_pop_big", 1.0)
+            self._later(0.5, "crowd_ooh", 0.7)
 
         # near-falls & live 1-2-3 crowd count-alongs!
         live = set()
@@ -138,6 +163,9 @@ class CrowdMood:
                         self._pin_announced[it] = cnt
                         self._play(sfx, "crowd_pop_light" if cnt == 1 else ("crowd_pop_med" if cnt == 2 else "crowd_pop_big"),
                                    0.45 if cnt == 1 else (0.72 if cnt == 2 else 0.95))
+        live_count = max((int(getattr(it, "pin_count", 0)) for it in live if not it.done), default=0)
+        target = COUNT_SWELL[min(len(COUNT_SWELL) - 1, live_count)]
+        self.swell = target if target > self.swell else max(target, self.swell - 0.5 * dt)
         for it in list(self._pin_announced):
             if it not in live or it.done:
                 self._pin_announced.pop(it, None)
@@ -146,7 +174,8 @@ class CrowdMood:
                 del self._pins[it]
                 if count >= NEAR_FALL_COUNT and not getattr(m, "is_victory", False):
                     self.spike = min(0.55, self.spike + 0.40)
-                    self._play(sfx, "crowd_ooh", 0.9)
+                    self.drama = min(DRAMA_MAX, self.drama + DRAMA_NEAR_FALL)
+                    self._play(sfx, "crowd_ooh", min(1.0, 0.8 + self.drama))
                     self._later(0.35, "announcer_oh_no", 1.0)
                     self._later(0.55, "crowd_pop_big", 0.8)
 
@@ -169,6 +198,7 @@ class CrowdMood:
             if tm > 0.0 and wid not in self._comebacks:
                 self._comebacks.add(wid)
                 self.spike = min(0.55, self.spike + 0.35)
+                self.drama = min(DRAMA_MAX, self.drama + DRAMA_COMEBACK)
                 self._play(sfx, "crowd_pop_big", 0.9)
 
         # holds: grunts; the exchange builds; a long hold with nothing happening is a rest hold

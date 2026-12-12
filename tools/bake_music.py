@@ -3,7 +3,7 @@
     python tools/bake_music.py             # write assets/music/*.wav
 
 One entrance theme per wrestler archetype (powerhouse, technician, showstopper, brawler, dirty heel),
-Each track is synthesized from scratch with numpy: a drum
+plus the original title, menu and victory music. Each track is synthesized from scratch with numpy: a drum
 machine (kick, snare, hats, crash), a bass line, distorted power-chord guitar and a lead melody
 built from a seeded motif. Tempo, key, scale, chord progression, groove and instruments differ per
 archetype. 22.05 kHz mono 16-bit WAV, streamed by audio3d.music().
@@ -19,6 +19,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "music"
 SR = 22050
+TARGET_RMS = 0.13
 
 MAJOR = (0, 2, 4, 5, 7, 9, 11)
 MINOR = (0, 2, 3, 5, 7, 8, 10)
@@ -33,9 +34,10 @@ TRACKS = {
     "theme_showstopper": dict(bpm=140, root=47, scale=MAJOR, prog=(0, 7, 9, 5), groove="anthem", lead="saw", bars=16, seed=37, swing=0.0, dens=1.0),
     "theme_brawler":     dict(bpm=156, root=43, scale=MINOR, prog=(0, 5, 3, 5), groove="punk", lead="square", bars=16, seed=41, swing=0.0, dens=1.0),
     "theme_dirty_heel":  dict(bpm=100, root=38, scale=PHRYG, prog=(0, 1, 0, -2), groove="shuffle", lead="saw", bars=16, seed=53, swing=0.33, dens=0.7),
-
-
-
+    # WRC10.1: original title, menu and victory music (MENU MUSIC: ORIGINAL in Settings)
+    "title":             dict(bpm=132, root=40, scale=MINOR, prog=(0, -4, -2, -7), groove="anthem", lead="saw", bars=16, seed=61, swing=0.0, dens=1.0),
+    "menu":              dict(bpm=108, root=45, scale=MINOR, prog=(0, -4, -2, -5), groove="light", lead="square", bars=16, seed=71, swing=0.0, dens=0.5),
+    "victory":           dict(bpm=120, root=48, scale=MAJOR, prog=(0, 5, 7, 0), groove="fanfare", lead="saw", bars=6, seed=83, swing=0.0, dens=0.8),
 }
 
 
@@ -230,7 +232,10 @@ def build(name: str, spec: dict) -> np.ndarray:
     fo = int(1.5 * SR)
     mix[-fo:] *= np.linspace(1, 0, fo)
     mix = np.tanh(1.2 * mix / (np.abs(mix).max() or 1.0) * 1.6)
-    mix = mix / (np.abs(mix).max() or 1.0) * 0.89
+    # WRC10: as loud as the WrestleFest pack's music (RMS about 0.13), never past 0.89 peak, so a
+    # track sits in the full mix without clipping it
+    rms = float(np.sqrt((mix ** 2).mean())) or 1.0
+    mix = mix * min(TARGET_RMS / rms, 0.89 / (np.abs(mix).max() or 1.0))
     return (mix * 32767).astype(np.int16)
 
 

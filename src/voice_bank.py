@@ -30,6 +30,7 @@ BANK_PATH = ROOT / "assets" / "voice" / "voices.npz"
 RATE = 16000
 GAP_S = 0.07                     # between the pieces of a line
 SPEAKER_VOICE = {"GORILLA": "pbp", "BRAIN": "color", "ANNOUNCER": "ring"}
+VOICE_GAIN = 0.58                # the booth at 100 % (WRC10 gate: no clipping at full mix)
 KEEP_CAPS = {"WWF", "WCW", "ECW", "NWO", "LOD", "DDT", "TV", "PPV", "AEW", "TNA", "DX", "HBK", "IC", "USA", "RVD",
              "AJ", "CM", "MVP", "JBL", "HHH", "NWA", "WWE", "IRS", "TKO", "KO", "RKO", "OK"}
 
@@ -206,7 +207,7 @@ class VoicePlayer:
             v = getattr(s, name, default) if s is not None else default
             return float(v) if isinstance(v, (int, float)) else default
         muted = getattr(s, "muted", False) if s is not None else False
-        return num("commentary_volume", 1.0) * num("master_volume", 1.0) * (0.0 if muted is True else 1.0)
+        return VOICE_GAIN * num("commentary_volume", 1.0) * num("master_volume", 1.0) * (0.0 if muted is True else 1.0)
 
     def say(self, speaker: str, parts, which: str = "comm") -> bool:
         voice = SPEAKER_VOICE.get(str(speaker).upper(), "pbp")

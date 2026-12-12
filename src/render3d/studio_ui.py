@@ -640,6 +640,22 @@ def icon(surf, kind, center, size, col=WHITE):
         pygame.draw.polygon(surf, col, pts, max(2, lw - 1))
         base_r = pygame.Rect(cx - int(s * 0.28), cy + int(s * 0.30), int(s * 0.56), max(4, int(s * 0.10)))
         pygame.draw.rect(surf, col, base_r, border_radius=2)
+    elif kind == "settings":                       # WRC10.4: a gear and three slider lines
+        teeth = 8
+        ro, ri = s * 0.34, s * 0.25
+        pts = []
+        for k in range(teeth * 2):
+            ang = math.pi * k / teeth
+            for da, rad in ((-0.17, ro if k % 2 == 0 else ri), (0.17, ro if k % 2 == 0 else ri)):
+                pts.append((cx - int(s * 0.12) + math.cos(ang + da * (math.pi / teeth)) * rad,
+                            cy + math.sin(ang + da * (math.pi / teeth)) * rad))
+        pygame.draw.polygon(surf, col, pts, lw)
+        pygame.draw.circle(surf, GOLD, (cx - int(s * 0.12), cy), int(s * 0.10), lw)
+        for k, f in enumerate((0.3, 0.7, 0.5)):
+            y = cy - int(s * 0.22) + k * int(s * 0.22)
+            x0, x1 = cx + int(s * 0.30), cx + int(s * 0.62)
+            pygame.draw.line(surf, col, (x0, y), (x1, y), max(1, lw - 1))
+            pygame.draw.circle(surf, GOLD, (int(x0 + (x1 - x0) * f), y), max(3, int(s * 0.05)))
     elif kind == "quit":
         r = pygame.Rect(0, 0, int(s * 0.5), int(s * 0.7))
         r.midright = (cx + int(s * 0.05), cy)
