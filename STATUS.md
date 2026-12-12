@@ -1,6 +1,6 @@
 # Status
 
-Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-12 (WRC14)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-12 (WRC15, the 2.0 release)
 
 The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
 
@@ -190,6 +190,24 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
   - `test_wrc14_release_gate`: presets and the Settings row; JPEG texture fallback; spec contents and built-app size; the ready marker; installer install, upgrade and uninstall in a temp folder, saves kept.
   - `test_wrc14_perf_gate` (runs alone): p95 under 16.7 ms at 1080p in singles, tag, Fatal 4-Way and Survivor Series; the game-window entrance and match under budget, with no 100 ms stall; load budgets.
 
+## Done: WRC15 — Final QA and the 2.0 release
+
+- Done (15.1): `test_wrc15_release_gate` plays the WRC5 rule scenarios at 6 seeds with 3 pairs of wrestlers. They cover DQ, count-out, rope breaks, tags, eliminations and falls count anywhere.
+  - Fixed from it: the rope-hold scenario asked for a hold while the attacker was still getting up from an earlier knockdown (seed 7). This was the scenario's setup, not the rule.
+- Done (15.2): `tools/long_runs.py` played 20 CPU-vs-CPU matches through the menus in the game window, with presentation on. Report: `docs/qa/wrc15_long_runs.json`.
+  - All 20 were decided: the 10 exhibition types, the 5 multi-man modes, and KO only, submission only, 2 out of 3 falls, Iron Man and finisher start.
+  - Lengths ran from 1.0 game minutes (No DQ) to 9.6 (the 20-man Rumble), with Survivor Series at 7.1.
+  - The 10-year Federation soak played 600 shows with no problems.
+- Done (15.3): saves made by earlier 3D builds' own code load and play on. Fixtures are in `tests/fixtures/saves/*_build_<commit>.json`, from 22ad825 (the first official 3D game) and f883c50 (WRC11): Federation, Career and Title Ladder each. The player's own saves (repo root and the 1.x install) load too; they are read from copies, never written.
+- Done (15.4): `tools/playtest.py` played every mode (Exhibition, Career, Title Ladder, Federation) twice, from the title screen to a played result and back to the mode's menus. Report: `docs/qa/wrc15_playtest.json`; all 8 runs passed.
+  - On a controller alone: D-pad, A / B / RB through the menus, and the stick and buttons in the match.
+  - On keyboard and mouse: the menus by mouse, the match on the keyboard.
+  - Fixed from it, in playbot: match caps counted frames as if the game ran at 60 fps, so a 20-man Rumble was cut off after 8 real minutes. The caps are now real seconds.
+- Done (15.5): version 2.0.0, `RELEASE_NOTES.md` and the README (install, build and checks). `FPSPW_USER_DIR` and the user-data paths are in place, so gates and tools never touch the player's saves.
+  - No open crash reports: the three in `crash_report.log` (2026-12-05) come from the archived 2D variants and a test run under the dummy video driver.
+- Gate (79/79 gates): `test_wrc15_release_gate` (the rules at 6 seeds, the long-run and playtest reports for 2.0.0, old saves, release docs, no open crash reports), with every earlier gate, the balance gate and the soak.
+- Release: `dist/EmpireProWrestling-2.0.0-win64.zip`. It installed over a copy of the 1.x install with its saves kept, and the installed exe played a smoke match. Tagged `v2.0.0` locally; not pushed.
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
@@ -205,5 +223,5 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
-- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
+- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).

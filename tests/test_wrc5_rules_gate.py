@@ -133,6 +133,7 @@ def main() -> int:
     b.down_duration = 30.0
     b.damage = 100.0
     a.x, a.y = b.x - 30.0, CENTER_Y
+    a.start_state("idle")                    # (WRC15.1: at some seeds he was still getting up)
     ok = PR.ground_hold(sim, a, b, sfx)
     _step(sim, sfx, 60 * 8)
     check(ok and not sim.match.is_victory, "a hold on a man by the ropes is broken")

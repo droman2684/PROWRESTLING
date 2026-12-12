@@ -193,7 +193,11 @@ def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: b
         yield from bot.snap("match")
     t0 = bot.frame
     mid = False
-    for _ in range(int(cap_s * FPS)):
+    import time as _t
+    t_cap = _t.perf_counter() + cap_s           # real seconds (the loop runs up to 144 fps, WRC15)
+    while True:
+        if _t.perf_counter() > t_cap:
+            raise BotFail(f"no result after {cap_s:.0f}s of {label}")
         sim = bot.sim
         if bot.state != "match":
             raise BotFail(f"left the match screen to '{bot.state}' before a result")
@@ -210,12 +214,10 @@ def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: b
             yield from bot.snap("midmatch")
             continue
         yield []
-    else:
-        raise BotFail(f"no result after {cap_s:.0f}s of {label}")
     m = bot.sim.match
     w = getattr(m, "winner", None)
     bot.result.update(winner=getattr(w, "name", None), game_minutes=round(float(getattr(bot.sim, "match_elapsed", 0.0)) / 60.0, 2),
-                      real_seconds=round((bot.frame - t0) / FPS, 1), rating=getattr(getattr(m, "sim_rating", None), "stars", None))
+                      real_seconds=round(cap_s - (t_cap - _t.perf_counter()), 1), rating=getattr(getattr(m, "sim_rating", None), "stars", None))
     bot.result["reason"] = getattr(m, "_bot_reason", None)
     tm = getattr(bot.sim, "telemetry", None)
     if tm is not None:
@@ -903,7 +905,13 @@ def _play_to_result(bot: Bot, act, cap_s: float):
         yield from act("skip", False)
         yield from bot.at("match", seconds=15)
     foe0 = None
-    for i in range(int(cap_s * FPS)):
+    import time as _t
+    t_cap = _t.perf_counter() + cap_s           # real seconds (WRC15)
+    i = -1
+    while True:
+        i += 1
+        if _t.perf_counter() > t_cap:
+            raise BotFail(f"no result after {cap_s:.0f}s")
         if bot.state != "match":
             raise BotFail(f"left the match to '{bot.state}' before a result")
         m = bot.sim.match
@@ -912,8 +920,6 @@ def _play_to_result(bot: Bot, act, cap_s: float):
         if foe0 is None:
             foe0 = [w for w in bot.sim.wrestlers if getattr(w, "control", "") != "P1"]
         yield from act(i, True)
-    else:
-        raise BotFail(f"no result after {cap_s:.0f}s")
     w = getattr(bot.sim.match, "winner", None)
     bot.result["winner"] = getattr(w, "name", None)
     bot.result["p1_won"] = getattr(w, "control", "") == "P1"

@@ -2,20 +2,24 @@
 
 A 3D pro wrestling game in Python, on pygame-ce and moderngl. Wrestlers are skinned 3D rigs drawn on the GPU in a broadcast-style arena. The 3D game is the official version; the older 2D, HD-2D and WrestleFest-arcade variants are archived.
 
-Version: **1.9.0** (from `src/version.py`). The work toward 2.0 is tracked in the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15). See `STATUS.md` for where things stand.
+Version: **2.0.0** (from `src/version.py`), the end of the AAA RC plan (the Claude Doc "Wrestling 3D — AAA RC Plan", WRC1–WRC15). `RELEASE_NOTES.md` says what 2.0 brings; `STATUS.md` says where things stand.
 
 ## What's in it
 
 - **36 wrestlers** with live 3D models, plus a referee (`build/live`).
-- **Exhibition** with 10 match types: Regular, Tag Team, Royal Rumble, Steel Cage, Ladder, No DQ / Extreme, Last Man Standing, Falls Count Anywhere, Tables and Hell in a Cell.
+- **Exhibition** with 15 match types: Regular, Tag Team, Royal Rumble, Steel Cage, Ladder, No DQ / Extreme, Last Man Standing, Falls Count Anywhere, Tables, Hell in a Cell, and on the MULTI-MAN page Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames; custom rules on top.
 - **Career Mode**: a created rookie or one of the 36 legends, through a 12-PPV calendar to the Hall of Fame.
 - **Title Ladder**: climb the ranks to a title shot.
-- **Federation**: book weekly TV and 12 PPVs, with titles and ratings.
-- Entrances, instant replay, a broadcast HUD and a text commentary ticker.
+- **Federation**: book weekly TV and 12 PPVs against a rival show, with titles, contracts, feuds and ratings.
+- **Roster editor**: edit any wrestler, create your own on any of the 36 bodies, import and export them.
+- Entrances with themes, voiced commentary and a ring announcer, instant replays, a broadcast HUD.
+- Settings: audio mix, remappable keyboard and pad controls, accessibility, and GRAPHICS (HIGH / LOW).
 
-Feature claims from the AAA-1 to AAA-7 and CM-1 to CM-6 commits are still being checked by play (WRC3); STATUS.md lists what is verified.
+## Install the release (Windows)
 
-## Run it (Windows)
+Unzip `EmpireProWrestling-2.0.0-win64.zip` and run `Install.bat`. It installs for your user (no admin rights) to `%LOCALAPPDATA%\EmpireProWrestling` with Start-menu and desktop shortcuts; `install.ps1 -Dest <folder>` installs elsewhere. Installing over an older build keeps saves and settings, and `Uninstall.bat` in the install folder removes the game but keeps them.
+
+## Run it from source (Windows)
 
 ```powershell
 python -m venv .venv
@@ -42,15 +46,22 @@ The 3D rigs and pose files live in `build/live` and `build/sprites/*_poses.json`
 | Taunt | T | 9 |
 | Target | V | 8 |
 
-Defaults come from `src/sim_core.py`; rebinding is in the game's settings.
+Defaults come from `src/sim_core.py`; Settings > CONTROLS remaps them (saved in `controls.json`).
 
-## Building
+## Building the release
 
 ```powershell
-.\.venv\Scripts\pyinstaller EmpireProWrestling.spec
+.\.venv\Scripts\python.exe tools\package_release.py
 ```
 
-The spec stamps the version from `src/version.py` into the exe. The output is a onedir folder in `dist/EmpireProWrestling`.
+It converts the rig textures to JPEG (`build/release_tex`), runs PyInstaller on `EmpireProWrestling.spec` (which stamps the version from `src/version.py` into the exe), fails if the app is 1 GB or more, and writes `dist/EmpireProWrestling-<version>-win64.zip` holding the app and the installer.
+
+## Checks
+
+- `tests/run_all_gates.py` runs every gate (4 at a time; timing gates alone at the end).
+- `tools/frame_budget.py` (frame times per match type at 1080p), `tools/live_fps.py` (an entrance and match in the game window), `tools/load_budget.py` (cold start and match load, `--exe` for the build).
+- `tools/long_runs.py` (20 CPU matches in the window and a 10-year Federation soak) and `tools/playtest.py` (every mode on pad and on keyboard and mouse) write their reports to `docs/qa/`.
+- Saves and settings go to the user data folder: the checkout in development, the install folder in the release. `FPSPW_USER_DIR` points them elsewhere (the gates and tools use temp folders).
 
 ## Layout
 

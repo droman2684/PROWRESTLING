@@ -1,0 +1,225 @@
+{
+ "version": "2.0.0",
+ "date": "2026-12-12",
+ "runs": [
+  {
+   "scenario": "playtest:exhibition:pad",
+   "ok": true,
+   "winner": "HULK HOGAN",
+   "p1_won": true,
+   "foe_damage": 96.3,
+   "back_to": "select",
+   "mode": "exhibition",
+   "input": "pad",
+   "axis_polls": 42532,
+   "error": null,
+   "log": [
+    "[    31 main] reached main",
+    "[    44 select] reached select",
+    "[    70 type] reached type",
+    "[    83 ring] reached ring",
+    "[    96 entrance] exhibition/pad: into the match from 'entrance'",
+    "[    96 entrance] reached entrance",
+    "[   157 match] reached match",
+    "[ 10342 match] result: HULK HOGAN (P1 won: True, foe damage 96.3)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_exhibition_pad_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_exhibition_pad_01_after.png"
+   ],
+   "wall_s": 98.3,
+   "run": "exhibition:pad"
+  },
+  {
+   "scenario": "playtest:exhibition:kbm",
+   "ok": true,
+   "winner": "HULK HOGAN",
+   "p1_won": true,
+   "foe_damage": 90.9,
+   "back_to": "select",
+   "mode": "exhibition",
+   "input": "kbm",
+   "error": null,
+   "log": [
+    "[    30 main] reached main",
+    "[    46 select] reached select",
+    "[    57 type] reached type",
+    "[    68 ring] reached ring",
+    "[    79 entrance] exhibition/kbm: into the match from 'entrance'",
+    "[    79 entrance] reached entrance",
+    "[   140 match] reached match",
+    "[  8706 match] result: HULK HOGAN (P1 won: True, foe damage 90.9)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_exhibition_kbm_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_exhibition_kbm_01_after.png"
+   ],
+   "wall_s": 82.3,
+   "run": "exhibition:kbm"
+  },
+  {
+   "scenario": "playtest:career:pad",
+   "ok": true,
+   "winner": "TATANKA",
+   "p1_won": false,
+   "foe_damage": 100.0,
+   "back_to": "career_hub",
+   "mode": "career",
+   "input": "pad",
+   "axis_polls": 213384,
+   "error": null,
+   "log": [
+    "[    31 main] reached main",
+    "[    53 career_slots] reached career_slots",
+    "[    66 career_new_caw] reached career_new_caw",
+    "[    79 career_hub] reached career_hub",
+    "[    79 career_hub] reached career_hub",
+    "[    92 entrance] career/pad: into the match from 'entrance'",
+    "[    92 entrance] reached entrance",
+    "[   153 match] reached match",
+    "[ 53007 match] result: TATANKA (P1 won: False, foe damage 100.0)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_career_pad_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_career_pad_01_after.png"
+   ],
+   "wall_s": 468.8,
+   "run": "career:pad"
+  },
+  {
+   "scenario": "playtest:career:kbm",
+   "ok": true,
+   "winner": "HULK HOGAN",
+   "p1_won": true,
+   "foe_damage": 100.0,
+   "back_to": "career_hub",
+   "mode": "career",
+   "input": "kbm",
+   "error": null,
+   "log": [
+    "[    30 main] reached main",
+    "[    46 career_slots] reached career_slots",
+    "[    79 career_hub] reached career_hub",
+    "[    79 career_hub] reached career_hub",
+    "[   111 entrance] career/kbm: into the match from 'entrance'",
+    "[   111 entrance] reached entrance",
+    "[   172 match] reached match",
+    "[ 24528 match] result: HULK HOGAN (P1 won: True, foe damage 100.0)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_career_kbm_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_career_kbm_01_after.png"
+   ],
+   "wall_s": 213.4,
+   "run": "career:kbm"
+  },
+  {
+   "scenario": "playtest:ladder:pad",
+   "ok": true,
+   "winner": "HULK HOGAN",
+   "p1_won": true,
+   "foe_damage": 100.0,
+   "back_to": "ladder_hub",
+   "mode": "ladder",
+   "input": "pad",
+   "axis_polls": 54432,
+   "error": null,
+   "log": [
+    "[    31 main] reached main",
+    "[    62 ladder_select] reached ladder_select",
+    "[    62 ladder_select] reached ladder_select",
+    "[    75 ladder_hub] reached ladder_hub",
+    "[    88 ring] reached ring",
+    "[   101 entrance] ladder/pad: into the match from 'entrance'",
+    "[   101 entrance] reached entrance",
+    "[   162 match] reached match",
+    "[ 13297 match] result: HULK HOGAN (P1 won: True, foe damage 100.0)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_ladder_pad_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_ladder_pad_01_after.png"
+   ],
+   "wall_s": 113.2,
+   "run": "ladder:pad"
+  },
+  {
+   "scenario": "playtest:ladder:kbm",
+   "ok": true,
+   "winner": "HULK HOGAN",
+   "p1_won": true,
+   "foe_damage": 100.0,
+   "back_to": "ladder_hub",
+   "mode": "ladder",
+   "input": "kbm",
+   "error": null,
+   "log": [
+    "[    30 main] reached main",
+    "[    46 ladder_select] reached ladder_select",
+    "[    46 ladder_select] reached ladder_select",
+    "[    59 ladder_hub] reached ladder_hub",
+    "[    72 ring] reached ring",
+    "[    83 entrance] ladder/kbm: into the match from 'entrance'",
+    "[    83 entrance] reached entrance",
+    "[   144 match] reached match",
+    "[ 10582 match] result: HULK HOGAN (P1 won: True, foe damage 100.0)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_ladder_kbm_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_ladder_kbm_01_after.png"
+   ],
+   "wall_s": 89.8,
+   "run": "ladder:kbm"
+  },
+  {
+   "scenario": "playtest:federation:pad",
+   "ok": true,
+   "winner": "BRET HART",
+   "p1_won": true,
+   "foe_damage": 71.5,
+   "back_to": "fed_hub",
+   "mode": "federation",
+   "input": "pad",
+   "axis_polls": 35864,
+   "error": null,
+   "log": [
+    "[    31 main] reached main",
+    "[    71 fed_hub] reached fed_hub",
+    "[    84 entrance] federation/pad: into the match from 'entrance'",
+    "[    84 entrance] reached entrance",
+    "[   145 match] reached match",
+    "[  8672 match] result: BRET HART (P1 won: True, foe damage 71.5)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_federation_pad_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_federation_pad_01_after.png"
+   ],
+   "wall_s": 73.2,
+   "run": "federation:pad"
+  },
+  {
+   "scenario": "playtest:federation:kbm",
+   "ok": true,
+   "winner": "BRET HART",
+   "p1_won": true,
+   "foe_damage": 82.2,
+   "back_to": "fed_hub",
+   "mode": "federation",
+   "input": "kbm",
+   "error": null,
+   "log": [
+    "[    30 main] reached main",
+    "[    46 fed_hub] reached fed_hub",
+    "[    71 entrance] federation/kbm: into the match from 'entrance'",
+    "[    71 entrance] reached entrance",
+    "[   132 match] reached match",
+    "[ 10438 match] result: BRET HART (P1 won: True, foe damage 82.2)"
+   ],
+   "shots": [
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_federation_kbm_00_result.png",
+    "C:\\Users\\droma\\AppData\\Local\\Temp\\fpspw_playtest\\playtest_federation_kbm_01_after.png"
+   ],
+   "wall_s": 83.5,
+   "run": "federation:kbm"
+  }
+ ]
+}

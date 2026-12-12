@@ -1,0 +1,539 @@
+{
+ "version": 4,
+ "year": 1,
+ "month": 2,
+ "week": 2,
+ "show_kind": "weekly",
+ "ring_theme": "wwf",
+ "fed_name": "EMPIRE SPORTS PRO WRESTLING",
+ "weekly_show_name": "MONDAY NIGHT WRESTLING",
+ "default_ring": "wwf",
+ "ai_difficulty": "NORMAL",
+ "entrances_enabled": true,
+ "titles": {
+  "world": {
+   "belt_id": "world",
+   "name": "WORLD HEAVYWEIGHT CHAMPIONSHIP",
+   "holder": "hogan",
+   "holder_partner": null,
+   "team_name": "",
+   "defenses": 3,
+   "won_at": "YEAR 1 \u2022 INAUGURAL",
+   "history": []
+  },
+  "ic": {
+   "belt_id": "ic",
+   "name": "INTERCONTINENTAL CHAMPIONSHIP",
+   "holder": "sid",
+   "holder_partner": null,
+   "team_name": "",
+   "defenses": 0,
+   "won_at": "ROYAL RUMBLE (Y1 JAN W4 PPV)",
+   "history": [
+    {
+     "winner": "sid",
+     "defeated": "perfect",
+     "event": "ROYAL RUMBLE",
+     "date": "Y1 JAN W4 PPV"
+    }
+   ]
+  },
+  "tag": {
+   "belt_id": "tag",
+   "name": "WORLD TAG TEAM CHAMPIONSHIP",
+   "holder": "hawk",
+   "holder_partner": "animal",
+   "team_name": "THE LEGION OF DOOM",
+   "defenses": 2,
+   "won_at": "MONDAY NIGHT WRESTLING (Y1 JAN W2 MON)",
+   "history": [
+    {
+     "winner": "hawk",
+     "winner_partner": "animal",
+     "team_name": "THE LEGION OF DOOM",
+     "defeated": "DEMOLITION",
+     "event": "MONDAY NIGHT WRESTLING",
+     "date": "Y1 JAN W2 MON"
+    }
+   ]
+  }
+ },
+ "rumble_winner": "bret",
+ "rumble_shot_pending": true,
+ "rumble_winner_year": 1,
+ "records": {
+  "ax": {
+   "w": 2,
+   "l": 5
+  },
+  "smash": {
+   "w": 2,
+   "l": 4
+  },
+  "hawk": {
+   "w": 5,
+   "l": 2
+  },
+  "animal": {
+   "w": 5,
+   "l": 2
+  },
+  "hbk": {
+   "w": 0,
+   "l": 1
+  },
+  "jannetty": {
+   "w": 0,
+   "l": 1
+  },
+  "sid": {
+   "w": 2,
+   "l": 1
+  },
+  "hogan": {
+   "w": 6,
+   "l": 1
+  },
+  "warrior": {
+   "w": 1,
+   "l": 1
+  },
+  "diesel": {
+   "w": 0,
+   "l": 1
+  },
+  "perfect": {
+   "w": 1,
+   "l": 2
+  },
+  "undertaker": {
+   "w": 0,
+   "l": 2
+  },
+  "earthquake": {
+   "w": 1,
+   "l": 1
+  },
+  "rude": {
+   "w": 0,
+   "l": 1
+  },
+  "bret": {
+   "w": 1,
+   "l": 0
+  }
+ },
+ "streaks": {
+  "ax": 0,
+  "smash": 0,
+  "hawk": 3,
+  "animal": 3,
+  "hbk": 0,
+  "jannetty": 0,
+  "sid": 0,
+  "hogan": 6,
+  "warrior": 0,
+  "diesel": 0,
+  "perfect": 0,
+  "undertaker": 0,
+  "earthquake": 0,
+  "rude": 0,
+  "bret": 1
+ },
+ "card": [
+  {
+   "slot_idx": 0,
+   "label": "OPENER",
+   "mode": "tag",
+   "p1": "ax",
+   "p2": "hawk",
+   "p1_partner": "smash",
+   "p2_partner": "animal",
+   "title_id": "tag",
+   "rivalry_id": "riv_2",
+   "pre_angle": "staredown",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 1,
+   "label": "FEATURED BOUT",
+   "mode": "fca",
+   "p1": "bundy",
+   "p2": "perfect",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 2,
+   "label": "MAIN EVENT",
+   "mode": "singles",
+   "p1": "sid",
+   "p2": "animal",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": "ic",
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  }
+ ],
+ "show_history": [
+  {
+   "year": 1,
+   "month": 1,
+   "week": 1,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W1 MON",
+   "avg_stars": 3.67,
+   "results": [
+    "DEMOLITION RETAINED WORLD TAG TITLES (DEF #1)",
+    "THE LEGION OF DOOM DEF. THE ROCKERS",
+    "SYCHO SID DEF. HULK HOGAN"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 2,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W2 MON",
+   "avg_stars": 4.17,
+   "results": [
+    "NEW WORLD TAG CHAMPS: THE LEGION OF DOOM!",
+    "ULTIMATE WARRIOR DEF. DIESEL",
+    "MR. PERFECT RETAINED INTERCONTINENTAL TITLE (DEF #1)"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 3,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W3 MON",
+   "avg_stars": 3.48,
+   "results": [
+    "HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #1)",
+    "DEMOLITION DEF. THE LEGION OF DOOM",
+    "HULK HOGAN DEF. ULTIMATE WARRIOR"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 4,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W4 MON",
+   "avg_stars": 3.45,
+   "results": [
+    "THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #1)",
+    "EARTHQUAKE DEF. RICK RUDE",
+    "HULK HOGAN DEF. MR. PERFECT"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 4,
+   "show_kind": "ppv",
+   "show_name": "ROYAL RUMBLE",
+   "date": "Y1 JAN W4 PPV",
+   "avg_stars": 4.34,
+   "results": [
+    "THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #2)",
+    "NEW INTERCONTINENTAL TITLE: SYCHO SID!",
+    "HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #2)",
+    "BRET HART WON THE 20-MAN ROYAL RUMBLE!"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 2,
+   "week": 1,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 FEB W1 MON",
+   "avg_stars": 3.88,
+   "results": [
+    "HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #3)",
+    "THE LEGION OF DOOM DEF. DEMOLITION",
+    "HULK HOGAN DEF. SYCHO SID"
+   ]
+  }
+ ],
+ "rivalries": [
+  {
+   "rivalry_id": "riv_1",
+   "kind": "singles",
+   "side_a": [
+    "hogan"
+   ],
+   "side_b": [
+    "undertaker"
+   ],
+   "heat": 66,
+   "target_ppv_month": 3,
+   "weeks_active": 6,
+   "title_id": "world",
+   "active": true,
+   "beats": [
+    "Y1 JAN W1 MON: RIVALRY IGNITED \u2014 HULK HOGAN VS THE UNDERTAKER!",
+    "Y1 JAN W3 MON: HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #1) (+7 HEAT)",
+    "Y1 FEB W1 MON: HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #3) (+7 HEAT)"
+   ]
+  },
+  {
+   "rivalry_id": "riv_2",
+   "kind": "tag",
+   "side_a": [
+    "ax",
+    "smash"
+   ],
+   "side_b": [
+    "hawk",
+    "animal"
+   ],
+   "heat": 100,
+   "target_ppv_month": 2,
+   "weeks_active": 6,
+   "title_id": "tag",
+   "active": true,
+   "beats": [
+    "Y1 JAN W1 MON: RIVALRY IGNITED \u2014 DEMOLITION AX & DEMOLITION SMASH VS ROAD WARRIOR HAWK & ROAD WARRIOR ANIMAL!",
+    "Y1 JAN W1 MON: DEMOLITION RETAINED WORLD TAG TITLES (DEF #1) (+7 HEAT)",
+    "Y1 JAN W2 MON: NEW WORLD TAG CHAMPS: THE LEGION OF DOOM! \u2022 STAREDOWN (+13 HEAT)",
+    "Y1 JAN W3 MON: DEMOLITION DEF. THE LEGION OF DOOM \u2022 STAREDOWN (+13 HEAT)",
+    "Y1 JAN W4 MON: THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #1) \u2022 STAREDOWN (+13 HEAT)",
+    "Y1 JAN W4 PPV: THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #2) \u2022 STAREDOWN (+16 HEAT)",
+    "Y1 FEB W1 MON: THE LEGION OF DOOM DEF. DEMOLITION \u2022 STAREDOWN (+13 HEAT)"
+   ]
+  },
+  {
+   "rivalry_id": "riv_3",
+   "kind": "singles",
+   "side_a": [
+    "sid"
+   ],
+   "side_b": [
+    "perfect"
+   ],
+   "heat": 48,
+   "target_ppv_month": 2,
+   "weeks_active": 2,
+   "title_id": "ic",
+   "active": true,
+   "beats": [
+    "Y1 JAN W4 PPV: RIVALRY IGNITED \u2014 SYCHO SID VS MR. PERFECT!"
+   ]
+  }
+ ],
+ "teams": [
+  {
+   "team_id": "team_1",
+   "name": "DEMOLITION",
+   "members": [
+    "ax",
+    "smash"
+   ],
+   "tagline": "HERE COMES THE AX... AND HERE COMES THE SMASHER!!",
+   "alignment": "HEEL",
+   "wins": 2,
+   "losses": 4,
+   "active": true
+  },
+  {
+   "team_id": "team_2",
+   "name": "THE LEGION OF DOOM",
+   "members": [
+    "hawk",
+    "animal"
+   ],
+   "tagline": "OOOOOH WHAT A RUSH!!",
+   "alignment": "FACE",
+   "wins": 5,
+   "losses": 2,
+   "active": true
+  },
+  {
+   "team_id": "team_3",
+   "name": "THE ROCKERS",
+   "members": [
+    "hbk",
+    "jannetty"
+   ],
+   "tagline": "SHAWN MICHAELS & MARTY JANNETTY",
+   "alignment": "FACE",
+   "wins": 0,
+   "losses": 1,
+   "active": true
+  },
+  {
+   "team_id": "team_4",
+   "name": "THE HART FOUNDATION",
+   "members": [
+    "bret",
+    "anvil"
+   ],
+   "tagline": "BRET HART & JIM 'THE ANVIL' NEIDHART",
+   "alignment": "FACE",
+   "wins": 0,
+   "losses": 0,
+   "active": true
+  },
+  {
+   "team_id": "team_5",
+   "name": "MONEY INC.",
+   "members": [
+    "dibiase",
+    "irs"
+   ],
+   "tagline": "TED DIBIASE & I.R.S. \u2014 PAY YOUR TAXES!",
+   "alignment": "HEEL",
+   "wins": 0,
+   "losses": 0,
+   "active": true
+  },
+  {
+   "team_id": "team_6",
+   "name": "THE HART BROTHERS",
+   "members": [
+    "bret",
+    "owen"
+   ],
+   "tagline": "BRET HART & OWEN HART",
+   "alignment": "FACE",
+   "wins": 0,
+   "losses": 0,
+   "active": true
+  },
+  {
+   "team_id": "team_7",
+   "name": "THE MEGA POWERS",
+   "members": [
+    "hogan",
+    "macho"
+   ],
+   "tagline": "HULK HOGAN & MACHO MAN",
+   "alignment": "FACE",
+   "wins": 0,
+   "losses": 0,
+   "active": true
+  },
+  {
+   "team_id": "team_8",
+   "name": "THE MEGA-MANIACS",
+   "members": [
+    "hogan",
+    "brutus"
+   ],
+   "tagline": "HULK HOGAN & BRUTUS BEEFCAKE",
+   "alignment": "FACE",
+   "wins": 0,
+   "losses": 0,
+   "active": true
+  }
+ ],
+ "roster_alignment": {
+  "hogan": "FACE",
+  "undertaker": "FACE",
+  "vader": "HEEL",
+  "bambam": "HEEL",
+  "bundy": "HEEL",
+  "bret": "FACE",
+  "owen": "HEEL",
+  "perfect": "HEEL",
+  "rude": "HEEL",
+  "warrior": "FACE",
+  "bossman": "FACE",
+  "mountie": "HEEL",
+  "hawk": "FACE",
+  "animal": "FACE",
+  "ax": "HEEL",
+  "smash": "HEEL",
+  "brutus": "FACE",
+  "duggan": "FACE",
+  "tito": "FACE",
+  "dibiase": "HEEL",
+  "honky": "HEEL",
+  "hbk": "FACE",
+  "jannetty": "FACE",
+  "macho": "FACE",
+  "razor": "HEEL",
+  "danroman": "FACE",
+  "flair": "FACE",
+  "sting": "FACE",
+  "earthquake": "FACE",
+  "sid": "FACE",
+  "jake": "FACE",
+  "irs": "HEEL",
+  "anvil": "FACE",
+  "diesel": "FACE",
+  "bulldog": "FACE",
+  "tatanka": "FACE"
+ },
+ "manual_contenders": {},
+ "prebooked_ppv": {},
+ "ppv_ring_overrides": {},
+ "year_awards": [],
+ "best_match_year": {
+  "stars": 5.0,
+  "summary": "THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #2)",
+  "event": "ROYAL RUMBLE",
+  "date": "Y1 JAN W4 PPV"
+ },
+ "news_feed": [
+  "[Y1 FEB W1 MON] BLOOD FEUD: THE LEGION OF DOOM DEF. DEMOLITION \u2022 STAREDOWN (HEAT 100)",
+  "[Y1 FEB W1 MON] HEATED: HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #3) (HEAT 66)",
+  "[Y1 JAN W4 PPV] NEW FEUD: SYCHO SID VS MR. PERFECT (HEATED \u2022 HEAT 48)",
+  "[Y1 JAN W4 PPV] BLOOD FEUD: THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #2) \u2022 STAREDOWN (HEAT 100)",
+  "[Y1 JAN W4 MON] BLOOD FEUD: THE LEGION OF DOOM RETAINED WORLD TAG TITLES (DEF #1) \u2022 STAREDOWN (HEAT 100)",
+  "[Y1 JAN W3 MON] BLOOD FEUD: DEMOLITION DEF. THE LEGION OF DOOM \u2022 STAREDOWN (HEAT 97)",
+  "[Y1 JAN W3 MON] HEATED: HULK HOGAN RETAINED WORLD HEAVYWEIGHT TITLE (DEF #1) (HEAT 59)",
+  "[Y1 JAN W2 MON] BLOOD FEUD: NEW WORLD TAG CHAMPS: THE LEGION OF DOOM! \u2022 STAREDOWN (HEAT 84)",
+  "[Y1 JAN W2 MON] TITLE CHANGE: THE LEGION OF DOOM WON THE WORLD TAG TEAM TITLES!",
+  "[Y1 JAN W1 MON] BLOOD FEUD: DEMOLITION RETAINED WORLD TAG TITLES (DEF #1) (HEAT 71)",
+  "[Y1 JAN W1 MON] NEW FEUD: DEMOLITION AX & DEMOLITION SMASH VS ROAD WARRIOR HAWK & ROAD WARRIOR ANIMAL (HEATED \u2022 HEAT 64)",
+  "[Y1 JAN W1 MON] NEW FEUD: HULK HOGAN VS THE UNDERTAKER (HEATED \u2022 HEAT 52)"
+ ],
+ "rivalry_seq": 4,
+ "team_seq": 9,
+ "seed_counter": 1032,
+ "gm_mode": false,
+ "budget": 250000,
+ "tv_rating": 3.2,
+ "rival_rating": 3.0,
+ "brand_map": {},
+ "fatigue": {},
+ "morale": {},
+ "mitb_holder": null,
+ "pending_promos": [],
+ "custom_commentary": []
+}

@@ -1,0 +1,174 @@
+{
+ "slot": 1,
+ "player_id": "bret",
+ "player_name": "BRET HART",
+ "nickname": "THE HITMAN",
+ "is_caw": false,
+ "base_legend": "bret",
+ "archetype": "technical",
+ "finisher": "SHARPSHOOTER",
+ "finisher_type": "submission",
+ "secondary_finisher": "",
+ "secondary_finisher_type": "impact",
+ "attire_rgb": [
+  220,
+  42,
+  46
+ ],
+ "pyro_rgb": [
+  255,
+  208,
+  56
+ ],
+ "year": 1,
+ "month": 1,
+ "week": 4,
+ "total_weeks": 4,
+ "difficulty": "NORMAL",
+ "attrs": {
+  "strength": 78,
+  "grappling": 81,
+  "striking": 81,
+  "speed": 80,
+  "toughness": 82,
+  "aerial": 76,
+  "charisma": 84
+ },
+ "sp": 13,
+ "cash": 11550,
+ "overness": 48,
+ "alignment": 59,
+ "fatigue": 24.0,
+ "wear_head": 13.440000000000001,
+ "wear_torso": 16.8,
+ "wear_legs": 11.76,
+ "unlocked_perks": [],
+ "equipped_perks": [],
+ "unlocked_managers": [
+  "NONE"
+ ],
+ "manager_id": "NONE",
+ "tag_partner_id": "owen",
+ "wins": 2,
+ "losses": 1,
+ "streak": 1,
+ "best_streak": 1,
+ "best_stars": 3.0,
+ "stars_sum": 9.0,
+ "matches_played": 3,
+ "finishers_hit_total": 0,
+ "title_defenses_total": 0,
+ "royal_rumble_winner_year": 0,
+ "mitb_holder": false,
+ "champions": {
+  "world": "hogan",
+  "ic": "perfect",
+  "tag": [
+   "hawk",
+   "animal"
+  ]
+ },
+ "reign_defenses": {
+  "world": 0,
+  "ic": 0,
+  "tag": 0
+ },
+ "rankings": {
+  "world": [
+   "vader",
+   "irs",
+   "sting",
+   "brutus",
+   "bundy",
+   "bret",
+   "bulldog",
+   "macho",
+   "mountie",
+   "hbk"
+  ],
+  "ic": [
+   "sid",
+   "bambam",
+   "flair",
+   "hogan",
+   "smash",
+   "bret",
+   "vader",
+   "irs",
+   "undertaker",
+   "hawk"
+  ],
+  "tag": [
+   "brutus",
+   "vader",
+   "dibiase",
+   "bambam",
+   "bossman",
+   "mountie",
+   "macho",
+   "bret",
+   "jake",
+   "bulldog"
+  ]
+ },
+ "rivalry": null,
+ "next_match": {
+  "opponent_id": "honky",
+  "partner_id": null,
+  "opp_partner_id": null,
+  "mode": "rumble",
+  "title_id": null,
+  "is_ppv": true,
+  "show_name": "ROYAL RUMBLE",
+  "ring_theme": "wwf",
+  "label": "20-MAN ROYAL RUMBLE  \u2022  WINNER HEADLINES WRESTLEMANIA",
+  "difficulty": "NORMAL",
+  "rivalry_heat": 0,
+  "is_title_shot": false,
+  "is_cash_in": false,
+  "objectives": [
+   {
+    "obj_id": "win",
+    "label": "WIN THE MATCH",
+    "reward_sp": 2,
+    "reward_cash": 1600,
+    "primary": true,
+    "completed": false
+   },
+   {
+    "obj_id": "clean_win",
+    "label": "WIN UNDER 75% DAMAGE TAKEN",
+    "reward_sp": 1,
+    "reward_cash": 800,
+    "primary": false,
+    "completed": false
+   },
+   {
+    "obj_id": "finisher",
+    "label": "CONNECT WITH SHARPSHOOTER",
+    "reward_sp": 1,
+    "reward_cash": 750,
+    "primary": false,
+    "completed": false
+   }
+  ],
+  "pre_angle": null,
+  "opp_start_dmg": 0.0,
+  "player_start_mom": 0.0
+ },
+ "weekly_action_used": false,
+ "weekly_action_id": "",
+ "pending_dilemma": null,
+ "news_wire": [
+  "Y1 M1W3: BRET HART DEFEATS VADER (3.0\u2605) AT MONDAY NIGHT WRESTLING  \u2022  WK 3!",
+  "Y1 M1W2: BRET HART FALLS TO I.R.S. (3.0\u2605) AT MONDAY NIGHT WRESTLING  \u2022  WK 2!",
+  "Y1 M1W1: BRET HART DEFEATS I.R.S. (3.0\u2605) AT MONDAY NIGHT WRESTLING  \u2022  WK 1!",
+  "Y1 M1W1: HALL OF FAME MILESTONE UNLOCKED: FIRST VICTORY!!",
+  "Y1 M1W1: BRET HART LAUNCHES A NEW CHAMPIONSHIP CAMPAIGN IN YEAR 1!"
+ ],
+ "milestones": [
+  "first_win"
+ ],
+ "hof_inducted": false,
+ "seed": 14254183
+}
