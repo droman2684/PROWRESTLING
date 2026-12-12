@@ -1,0 +1,71 @@
+"""WRC13.3 Attire recolour for created wrestlers (and edited legends) on a live rig.
+
+A created wrestler borrows a legend's rig. Their attire colour goes into the rig's texture: every
+saturated pixel that is not skin (trunks, boots, kneepads, tassels, wristbands) takes the attire hue and
+saturation and keeps its own brightness, so folds, shading and printed detail survive. Skin, hair,
+dark outlines and greys are left alone.
+"""
+from __future__ import annotations
+
+import colorsys
+
+import numpy as np
+
+SAT_MIN = 0.22          # below this a pixel is grey / white / black and stays as it is
+DARK_MIN = 88           # r+g+b below this is an outline or deep shadow
+
+
+def skin_mask(rgb: np.ndarray) -> np.ndarray:
+    """Warm human skin tones (custom_legends._is_skin_rgb, vectorised). rgb: (..., 3) int."""
+    r, g, b = (rgb[..., i].astype(np.int32) for i in range(3))
+    return (r > 125) & (g > 75) & (b > 45) & (r > g) & (g > b) & ((r - b) >= 24) & ((r - g) <= 78)
+
+
+def gear_mask(rgba: np.ndarray) -> np.ndarray:
+    rgb = rgba[..., :3].astype(np.int32)
+    mx = rgb.max(axis=-1)
+    mn = rgb.min(axis=-1)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0.0)
+    # hue 0..1 (only needed to keep gold / yellow trim: it stays as the second colour)
+    r, g, b = (rgb[..., i].astype(np.float32) for i in range(3))
+    d = np.maximum(mx - mn, 1).astype(np.float32)
+    hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6.0
+    gold = (hue > 0.095) & (hue < 0.2) & (sat > 0.45)
+    return (rgba[..., 3] >= 100) & (rgb.sum(axis=-1) >= DARK_MIN) & ~skin_mask(rgb) & (sat >= SAT_MIN) & ~gold
+
+
+def recolor_array(rgba: np.ndarray, target_rgb) -> np.ndarray:
+    """A copy of rgba (H, W, 4 uint8) with the gear in target_rgb's hue and saturation."""
+    out = rgba.copy()
+    m = gear_mask(rgba)
+    if not m.any():
+        return out
+    th, ts, tv = colorsys.rgb_to_hsv(*(max(0, min(255, int(c))) / 255.0 for c in target_rgb[:3]))
+    px = rgba[m][:, :3].astype(np.float32) / 255.0
+    v = px.max(axis=1)
+    # the gear's brightness, scaled so the brightest gear pixel lands on the target's own brightness
+    v = v * (max(tv, 0.08) / max(float(np.percentile(v, 95)), 1e-3))
+    v = np.clip(v, 0.0, 1.0)
+    r, g, b = colorsys.hsv_to_rgb(th, ts, 1.0)          # the target hue at full brightness
+    rgb = v[:, None] * np.array((r, g, b), dtype=np.float32)[None, :]
+    out[m, :3] = np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
+def recolor_surface(surf, target_rgb):
+    """pygame Surface in, recoloured Surface out (same size, RGBA)."""
+    import pygame
+    w, h = surf.get_size()
+    arr = np.frombuffer(pygame.image.tobytes(surf, "RGBA"), dtype=np.uint8).reshape(h, w, 4)
+    return pygame.image.frombytes(recolor_array(arr, target_rgb).tobytes(), (w, h), "RGBA")
+
+
+def attire_of(wid: str):
+    """The attire colour a wrestler wears, or None for the rig's own look."""
+    try:
+        import roster
+        ent = roster.ROSTER_BY_ID.get(wid) or {}
+        rgb = ent.get("attire_rgb")
+        return tuple(int(c) for c in rgb[:3]) if rgb else None
+    except Exception:
+        return None

@@ -681,7 +681,7 @@ def apply_career_modifiers_to_sim(st: CareerState, sim, player_w, opp_w=None) ->
 
 def _all_opponent_ids(player_id: str) -> list[str]:
     import roster as R
-    return [rid for rid in R.three_d_ids() if rid != player_id]
+    return [rid for rid in R.game_ids() if rid != player_id]
 
 
 def _name_of(rid: str) -> str:

@@ -53,6 +53,7 @@ TITLE_TILES = (
     ("CAREER MODE", "Rise to the Hall of Fame", "career"),
     ("TITLE LADDER", "WWF Heavyweight Championship", "title_ladder"),
     ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
+    ("ROSTER", "Edit, create, import & export", "roster"),          # WRC13.2-13.4
     ("SETTINGS", "Audio mixer, controls, display", "settings"),     # WRC10.4 / WRC11
     ("QUIT", "Back to the desktop", "quit"),
 )
@@ -3102,9 +3103,15 @@ def _menu_cache_dir() -> Path:
 
 
 def _legend_source_sig(lid: str, size: tuple[int, int]) -> list:
+    from render3d import attire, live_rig
     live_dir = ROOT / "build" / "live"
-    npz = live_dir / f"{lid}.npz"
-    tex = live_dir / f"{lid}_tex0.png"
+    base = live_rig.ALIASES.get(lid, lid)                  # WRC13.3: created wrestlers wear a legend's rig
+    npz = live_dir / f"{base}.npz"
+    tex = live_dir / f"{base}_tex0.png"
+    rgb = attire.attire_of(lid)
+    if rgb is not None:
+        return [_MENU_CACHE_VER, int(size[0]), int(size[1]), base, list(rgb),
+                int(tex.stat().st_mtime_ns) if tex.exists() else 0]
     ns = npz.stat() if npz.exists() else None
     ts = tex.stat() if tex.exists() else None
     if is_frozen_bundle():
@@ -3293,7 +3300,9 @@ def _setup():
                 "(tools/bake_arcade2d_fighters.py)."
             )
     else:
-        ids = roster.three_d_ids()
+        import roster_store
+        roster_store.register_all()          # WRC13: created wrestlers and roster edits
+        ids = roster.game_ids()
         if len(ids) < 2:
             raise SystemExit("Exhibition 3D needs at least two legends with a live model in build/live "
                              "(tools/blender3d/export_live_rig.py).")
@@ -3474,6 +3483,20 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             on_progress=lambda f, msg: _splash(0.50 + 0.48 * f, msg),
         )
     menu = Menu(legends, cards, heroes)
+
+    def _roster_changed() -> None:
+        """WRC13: the roster editor added, removed or restyled wrestlers: refresh the select roster
+        and render portraits for anyone new or recoloured (cached like the rest)."""
+        import roster as _RO
+        from render3d import sim_bridge as _SB
+        ids = _RO.game_ids()
+        _SB.LIVE_LEGENDS.update(ids)
+        legends[:] = [_RO.ROSTER_BY_ID[i] for i in ids if i in _RO.ROSTER_BY_ID]
+        if os.environ.get("FPSPW_PURE_2D") != "1":
+            cards.update(render_cards(ctx, legends, renderer=r))
+            heroes.update(render_heroes(ctx, legends, renderer=r))   # both put the renderer's size back
+        menu._scaled.clear()
+
     pad = None
     bot_held = frozenset()
     if pygame.joystick.get_count() > 0:
@@ -3618,6 +3641,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     import accessibility as _ACC3
     settings_screen = _SET3.SettingsScreen()   # WRC10.4: title > SETTINGS
     controls_screen = _CTL3.ControlsScreen()   # WRC11.1: SETTINGS > CONTROLS
+    from ui3d.roster_editor import RosterEditorScreen
+    roster_screen = RosterEditorScreen()          # WRC13.2: main menu > ROSTER
     import rumble as _RMB
     _rumbler = _RMB.Rumbler()                  # WRC11.3
     _ACC3.apply()                              # WRC11.4: colour mode, text size, HUD scale
@@ -3902,6 +3927,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     fed_store.ensure_active()
                     fed_slot_cursor = 0
                     state = "fed_hub"
+                elif picked == "ROSTER":
+                    roster_screen.__init__(hero_fn=menu._hero)
+                    state = "roster"
                 elif picked == "SETTINGS":
                     settings_screen.sfx = sfx
                     settings_screen.cursor = 0
@@ -4366,6 +4394,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if button == 1 and state == "controls":
             if controls_screen.click((lx, ly)) == "back":
                 state = "settings"
+            return None
+        if button == 1 and state == "roster":
+            if roster_screen.click((lx, ly)) == "back":
+                state = "main"
+                _roster_changed()
             return None
         if button != 1 or hz is None:
             return None
@@ -5050,6 +5083,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 elif isinstance(act, tuple) and act and act[0] == "hat":
                     events.append(pygame.event.Event(pygame.JOYHATMOTION, value=(int(act[1]), int(act[2])), hat=0,
                                                      joy=0, instance_id=0))
+                elif isinstance(act, tuple) and act and act[0] == "text":     # WRC13: type a name
+                    for ch in str(act[1]):
+                        events.append(pygame.event.Event(pygame.KEYDOWN, key=ord(ch.lower()) if ch.isalnum() else pygame.K_SPACE,
+                                                         mod=0, unicode=ch, scancode=0))
                 elif isinstance(act, tuple) and act and act[0] == "click":
                     events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(act[1], act[2]), rel=(0, 0), buttons=(0, 0, 0)))
                     events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(act[1], act[2]), button=1))
@@ -5070,6 +5107,17 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             if not pad.get_init():
                 pad.init()
             toast_txt, toast_until = f"CONTROLLER CONNECTED: {pad.get_name()[:24]}", now + 2.5
+        if state == "roster":                     # WRC13.2: the roster editor types names, so raw events
+            rest = []
+            for ev in events:
+                if ev.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION):
+                    if roster_screen.handle_event(ev) == "back":
+                        state = "main"
+                        _roster_changed()
+                        break
+                else:
+                    rest.append(ev)
+            events = rest
         if state == "controls":                   # WRC11.1: the remap screen needs the raw key / button
             rest = []
             for ev in events:
@@ -5286,7 +5334,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         overlay.fill((0, 0, 0, 0))
         if state in ("main", "select", "type", "tag_partners", "ring", "ladder_select", "ladder_hub", "ladder_champ",
                      "fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude",
-                     "career_slots", "career_new_caw", "career_new_legend", "career_hub", "career_dilemma", "career_recap"):
+                     "career_slots", "career_new_caw", "career_new_legend", "career_hub", "career_dilemma", "career_recap",
+                     "settings", "controls", "roster"):
             from render3d.ring_themes import RING_THEMES
             orbit += dt * 6.0
             active_ring_id = None
@@ -5338,6 +5387,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 settings_screen.draw(overlay, now, mouse_pos=mouse_pos)
             elif state == "controls":
                 controls_screen.draw(overlay, now, mouse_pos=mouse_pos)
+            elif state == "roster":
+                roster_screen.draw(overlay, now, mouse_pos=mouse_pos)
             elif state == "select":
                 menu.draw_select(overlay, now, cursor, p1_pick, step, mouse_pos=mouse_pos)
             elif state == "type":

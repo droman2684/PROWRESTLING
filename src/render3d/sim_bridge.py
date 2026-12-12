@@ -1464,6 +1464,8 @@ def register_live_alias(alias_id: str, base_legend: str) -> None:
         return
     _LIVE_ALIASES[aid] = bid
     LIVE_LEGENDS.add(aid)
+    from render3d import live_rig as _LR
+    _LR.ALIASES[aid] = bid           # every get_live_rig() caller (menus, entrances, angles) sees it
 
 
 # ---- pop absorber ---------------------------------------------------------------------------

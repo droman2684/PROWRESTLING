@@ -36,12 +36,42 @@ _RIG_CACHE: dict[str, "LiveRig"] = {}
 _DERIVED_CACHE_VER = 1
 
 
+ALIASES: dict[str, str] = {}   # WRC13.3: created wrestler id -> the legend rig they wear
+
+
 def get_live_rig(legend: str) -> "LiveRig":
-    """Return a shared CPU-side LiveRig instance (avoids reloading .npz + masks multiple times)."""
+    """Return a shared CPU-side LiveRig instance (avoids reloading .npz + masks multiple times).
+    A created wrestler's id gives the rig of the legend they are built on."""
+    legend = ALIASES.get(legend, legend)
     rig = _RIG_CACHE.get(legend)
     if rig is None:
         rig = _RIG_CACHE[legend] = LiveRig(legend)
     return rig
+
+
+def _attire_texture(legend: str):
+    """The texture a wrestler wears: the rig's own, or (created wrestlers, attire edits) the rig's
+    recoloured to their attire, cached in build/live/cache."""
+    import pygame
+    from render3d import attire
+    base = ALIASES.get(legend, legend)
+    src = LIVE_DIR / f"{base}_tex0.png"
+    rgb = attire.attire_of(legend)
+    if rgb is None:
+        return pygame.image.load(str(src))
+    cpath = LIVE_CACHE_DIR / f"attire_{base}_{rgb[0]}_{rgb[1]}_{rgb[2]}.png"
+    try:
+        if cpath.exists() and cpath.stat().st_mtime_ns >= src.stat().st_mtime_ns:
+            return pygame.image.load(str(cpath))
+    except Exception:
+        pass
+    surf = attire.recolor_surface(pygame.image.load(str(src)), rgb)
+    try:
+        LIVE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        pygame.image.save(surf, str(cpath))
+    except Exception:
+        pass
+    return surf
 
 HEAD_AO_KEEP = 0.45
 TASSEL_MIN_VERTS = 120          # per arm, before arm-skinned vivid points count as tassels
@@ -1348,7 +1378,9 @@ class LiveDrawer:
         self.models: dict[str, tuple] = {}
 
     def model(self, legend: str):
-        m = self.models.get(legend)
+        from render3d import attire
+        key = (legend, attire.attire_of(legend))
+        m = self.models.get(key)
         if m is None:
             import pygame
             rig = get_live_rig(legend)
@@ -1363,13 +1395,12 @@ class LiveDrawer:
                                                            "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
             vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_norm",
                                                             "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
-            surf = pygame.image.load(str(LIVE_DIR / f"{legend}_tex0.png"))
-            surf = pygame.transform.flip(surf, False, True)
+            surf = pygame.transform.flip(_attire_texture(legend), False, True)
             tex = self.ctx.texture(surf.get_size(), 4, pygame.image.tobytes(surf, "RGBA"))
             tex.build_mipmaps()
             tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)
-            m = self.models[legend] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl)
+            m = self.models[key] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl)
         return m
 
     @staticmethod

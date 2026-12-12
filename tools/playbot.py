@@ -1007,7 +1007,127 @@ def kbm_match():
     return scenario
 
 
+def create_wrestler(mode: str = "singles"):
+    """WRC13 gate: main menu > ROSTER > CREATE WRESTLER (typed name, a body), restyle them, then play
+    `mode` as them from the Exhibition select to a result. Run with FPSPW_ROSTER_DIR set (the gate does)."""
+    def scenario(bot: Bot):
+        import exhibition3d as EX
+        import roster as RO
+        pg = _pg()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        roster_tile = [t[2] for t in EX.TITLE_TILES].index("roster")
+        yield from bot.click_action("main_tile", roster_tile)
+        yield from bot.at("roster")
+        scr = bot.L["roster_screen"]
+        yield from bot.press(pg.K_UP)
+        yield from bot.press(pg.K_UP)                         # list row 0: + CREATE WRESTLER
+        yield from bot.press(pg.K_RETURN)
+        yield [("text", "Iron Duke")]
+        yield from bot.wait(4)
+        for _ in range(3):
+            yield from bot.press(pg.K_RIGHT)                  # a different body
+        yield from bot.snap("roster_create")
+        yield from bot.press(pg.K_RETURN, after=20)
+        cid = scr.selected()
+        if not cid or not cid.startswith("caw_"):
+            raise BotFail(f"no created wrestler selected after CREATE ({cid})")
+        bot.result["created"] = cid
+        bot.result["base"] = RO.ROSTER_BY_ID[cid].get("base_legend")
+        for _ in range(5):
+            yield from bot.press(pg.K_DOWN)                   # NAME > NICKNAME > ALIGN > FINISHER > TYPE > ATTIRE
+        for _ in range(3):
+            yield from bot.press(pg.K_RIGHT)                  # a new attire colour
+        bot.result["attire"] = list(RO.ROSTER_BY_ID[cid].get("attire_rgb") or ())
+        yield from bot.wait(20)
+        yield from bot.snap("roster_fields")
+        yield from bot.press(pg.K_ESCAPE)
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.at("main", seconds=60)                 # portraits for the new wrestler render on the way out
+        yield from bot.snap("title_with_roster")
+        yield from bot.click_action("main_tile", 0)
+        yield from bot.at("select")
+        legends = bot.L["legends"]
+        idx = next((i for i, e in enumerate(legends) if e["id"] == cid), None)
+        if idx is None:
+            raise BotFail("the created wrestler is not on the Exhibition select")
+        for _ in range(len(legends)):
+            if legends[int(bot.L.get("p1_pick", 0)) % len(legends)]["id"] == cid:
+                break
+            yield from bot.click_action("ex_cycle_wrestler", (0, -1))
+        if legends[int(bot.L.get("p1_pick", 0)) % len(legends)]["id"] != cid:
+            raise BotFail("could not pick the created wrestler")
+        yield from bot.snap("select_created")
+        yield from bot.click_action("ex_nav", "type")
+        yield from bot.at("type")
+        idx_t = [m[3] for m in EX.MATCH_TYPES].index(mode)
+        yield from bot.click_action("ex_pick_type", idx_t)
+        yield from bot.at("ring", "tag_partners", seconds=10)
+        while bot.state == "tag_partners":
+            yield from bot.press(pg.K_RETURN, after=10)
+        yield from bot.at("ring")
+        yield from bot.click_action("ex_pick_ring", 1)
+        shots = [0]
+
+        def act(i, live):
+            if i == "skip":
+                yield [pg.K_ESCAPE]
+                return
+            if i in (240, 900):
+                shots[0] += 1
+                yield [("shot", str(bot.out_dir / f"{bot.name.replace(':', '_')}_match{shots[0]}.png"))]
+                return
+            yield []
+        yield from bot.at("entrance", "match", seconds=20)
+        for w in bot.sim.wrestlers:
+            if getattr(w, "control", "") == "P1":
+                w.control = "CPU"                             # let the CPU fight for the created wrestler
+        bot.result["in_match"] = [w.roster_id for w in bot.sim.wrestlers]
+        yield from _play_to_result(bot, act, cap_s=900)
+        yield from bot.press(pg.K_ESCAPE, after=30)
+        yield from bot.until(lambda: bot.state not in ("match", "entrance"), 10, "a menu after the result")
+    return scenario
+
+
+def menus_fresh():
+    """WRC13 gate: SETTINGS, CONTROLS and ROSTER open straight from the title screen (before any
+    match: SETTINGS used to crash there, the loop treated it as a match screen) and come back."""
+    def scenario(bot: Bot):
+        import exhibition3d as EX
+        pg = _pg()
+        tiles = [t[2] for t in EX.TITLE_TILES]
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.click_action("main_tile", tiles.index("settings"))
+        yield from bot.at("settings")
+        yield from bot.wait(20)
+        yield from bot.snap("settings")
+        rows = bot.L["settings_screen"].rows() if hasattr(bot.L["settings_screen"], "rows") else []
+        ci = next((i for i, r in enumerate(rows) if (r.get("key") if isinstance(r, dict) else None) == "controls"), None)
+        if ci is not None:
+            bot.L["settings_screen"].cursor = ci
+            yield from bot.press(pg.K_RETURN, after=20)
+            yield from bot.at("controls")
+            yield from bot.snap("controls")
+            yield from bot.press(pg.K_ESCAPE, after=20)
+            yield from bot.at("settings")
+        bot.result["controls_opened"] = ci is not None
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.at("main")
+        yield from bot.click_action("main_tile", tiles.index("roster"))
+        yield from bot.at("roster")
+        yield from bot.wait(20)
+        yield from bot.snap("roster")
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.at("main", seconds=30)
+        bot.result["ok"] = True
+        yield ["quit"]
+    return scenario
+
+
 SCENARIOS: dict = {"pad_match": lambda: pad_match(), "kbm_match": lambda: kbm_match(),
+                   "menus_fresh": lambda: menus_fresh(),
+                   **{f"create_wrestler:{m}": (lambda m=m: create_wrestler(m)) for m in ("singles", "tag")},
                    "career_gym": lambda: career_gym(),
                    **{f"multi_menu:{m}": (lambda m=m: multi_menu(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")},
                    **{f"multi:{m}": (lambda m=m: multiman(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")}, "fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),

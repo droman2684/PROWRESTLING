@@ -65,6 +65,8 @@ GATES = (
     "test_wrc11_controls_gate.py",    # WRC11
     "test_wrc11_bots_gate.py",        # WRC11: pad and keyboard+mouse bots, title to result
     "test_wrc12_gate.py",             # WRC12: one shell, booker, Career / Federation depth, saves, soak
+    "test_wrc13_roster_gate.py",      # WRC13: one roster, editor, created wrestlers everywhere, import/export
+    "test_active_roster_gate.py",     # WRC13.1: rewritten for the one roster source
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",
@@ -118,10 +120,7 @@ GATES = (
 SERIAL = ("test_3d_depth_phases12_gate.py",)
 
 # Gates that measure what a later RC fixes: run with --deferred, reported but not counted.
-DEFERRED = {
-    "test_active_roster_gate.py": "WRC13: written for an older 10-legend active roster (austin, rock, andre)",
-    "test_render3d_rc1_rc2_gate.py": "WRC13: the figure-actor fallback (wrestlers without a 3D model): idle turns slide planted feet 3.6 in/s, one 7 in overlap frame at a throw start",
-}
+DEFERRED: dict = {}   # WRC13 settled the last two (see tests/retired_2d/README.md for rc1_rc2)
 
 # The old runner set FPSPW_FULL_ROSTER for content gates; the 3D gates run as the game does.
 ACTIVE_ROSTER_GATES = ("test_render3d_", "test_classic_feel_gate", "test_active_roster_gate",
@@ -131,6 +130,9 @@ ACTIVE_ROSTER_GATES = ("test_render3d_", "test_classic_feel_gate", "test_active_
 def gate_env(script: str) -> dict:
     env = dict(os.environ)
     env.setdefault("SDL_AUDIODRIVER", "dummy")      # always test on mute
+    # WRC13: each gate gets an empty roster folder (created wrestlers, edits, exports), so the player's
+    # roster never leaks into a gate and one gate's created wrestlers never reach another
+    env["FPSPW_ROSTER_DIR"] = tempfile.mkdtemp(prefix="gate_roster_")
     env.setdefault("SDL_VIDEODRIVER", "dummy")
     env["PYTHONIOENCODING"] = "utf-8"
     if not script.startswith(ACTIVE_ROSTER_GATES):

@@ -76,9 +76,9 @@ def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
               rumble_max_active: int = 5, cpu_only: bool = False,
               p2_is_human: bool = False, tag_control_mode: str = "1P_CPU",
               extra_ids: list[str] | None = None) -> dict:
-    from roster import ROSTER, three_d_ids
+    from roster import ROSTER, game_ids
     mm = MODES.get(mode, "SINGLES")
-    pool = three_d_ids() or [r["id"] for r in ROSTER]
+    pool = game_ids() or [r["id"] for r in ROSTER]
     ids = [p1, p2]
     if mm == "TAG TEAM":
         used = {p1, p2}

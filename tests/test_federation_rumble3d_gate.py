@@ -217,7 +217,7 @@ def test_booker_editor_persistence_and_ui_smoke() -> None:
         surf = pygame.Surface(EX.SIZE, pygame.SRCALPHA)
         menu = EX.Menu(legends, {}, {})
         # WRC2.2: four mode tiles plus SETTINGS and QUIT
-        modes = [t[2] for t in EX.TITLE_TILES if t[2] not in ("quit", "settings")]   # WRC10.4 adds SETTINGS
+        modes = [t[2] for t in EX.TITLE_TILES if t[2] not in ("quit", "settings", "roster")]   # WRC10.4 SETTINGS, WRC13 ROSTER
         assert len(modes) == 4 and "federation" in modes
         assert (ROOT / "assets" / "ui3d" / "tile_federation.png").exists()
         assert (ROOT / "assets" / "ui3d" / "tile_royal_rumble.png").exists()

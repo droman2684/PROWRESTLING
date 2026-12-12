@@ -49,6 +49,7 @@ class CAWProfile:
     toughness: int = 86
     aerial: int = 76
     charisma: int = 88
+    ratings: tuple = ()                 # WRC13.2: the editor's exact seven ratings (pwr spd tec tou sub stm cha)
 
     @property
     def ovr(self) -> int:
@@ -87,6 +88,7 @@ class CAWProfile:
         d = asdict(self)
         d["attire_rgb"] = list(self.attire_rgb)
         d["pyro_rgb"] = list(self.pyro_rgb)
+        d["ratings"] = list(self.ratings)
         return d
 
     @classmethod
@@ -113,6 +115,7 @@ class CAWProfile:
             toughness=int(d.get("toughness", 86)),
             aerial=int(d.get("aerial", 76)),
             charisma=int(d.get("charisma", 88)),
+            ratings=tuple(int(v) for v in (d.get("ratings") or ())[:7]),
         )
 
 

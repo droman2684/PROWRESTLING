@@ -32,6 +32,10 @@ ppv_show_save.json
 booking_save.json
 federation_3d_save.json
 custom_legends.json
+custom_wrestlers.json
+custom_titles.json
+custom_arenas.json
+roster_overrides.json
 crash_report.log
 exports/
 

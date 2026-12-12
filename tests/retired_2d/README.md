@@ -11,3 +11,10 @@ wrestler now uses a live rig from `build/live`, so it was retired too.
 
 They are kept for history and are not run by `tests/run_all_gates.py`. The 3D game is covered by the
 gates listed there and by `tools/match_harness.py`.
+
+`test_render3d_rc1_rc2_gate.py` (retired in WRC13) checked body collision and foot grounding of the
+figure actors, the fallback for wrestlers without a 3D model. WRC13 made the roster one source
+(`roster.game_ids()`): every wrestler has a live rig, created wrestlers wear a legend's rig, and a stored
+legend asked for gets a roster stand-in, so the fallback no longer draws wrestlers.
+`test_active_roster_gate` and `test_wrc13_roster_gate` check that every roster wrestler resolves to a rig.
+Live-rig contact and grounding are covered by the WRC6 gates.

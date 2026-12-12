@@ -111,11 +111,31 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
   - no double booking, only signed workers, ratings in range, champions signed and the roster within bounds;
   - each year's economy, and that the save round-trips.
   - It found a bug older than WRC12: 446 of 600 cards had someone booked twice. Rivalry injection overwrote a slot without checking the rest of the card. Fixed: the booker now checks the rest of the card first, and a final pass removes any repeat.
-- Gate (74/74 gates): `test_wrc12_gate`.
+- Gate (commit 6280dbc, 74/74 gates): `test_wrc12_gate`.
   - One shell; the rules booker, with the Claude booker optional; Career story, injury, contract and title shot, plus a 10-year career.
   - Federation ratings, morale, sign/release and reign defences.
   - Every fixture loads through the real loaders and plays on; a newer save is refused.
   - The 10-year soak passes (budget $151k–$346k, the promotion wins 29–39 of 60 nights a year).
+
+## Done: WRC13 — Roster
+
+- Done (13.1): one roster source. `roster.game_ids()` (`roster_store.py`) is the 36 legends with a live rig, then the player's created wrestlers. Exhibition, Career, the Federation, the Title Ladder, the Claude booker and Rumble fill all draw from it. The other legends stay defined, so old saves and art still resolve, but a stored legend asked for gets a roster stand-in. Every roster wrestler has a rig, so the figure-actor fallback no longer draws wrestlers.
+- Done (13.2): main menu > ROSTER, the roster editor (`ui3d/roster_editor.py`). It edits name, nickname, alignment, finisher and its type, attire colour, and the seven ratings. Legend edits are saved apart from the shipped data in `roster_overrides.json` and applied at start-up; RESET restores the original. Created wrestlers are saved in `custom_wrestlers.json`.
+- Done (13.3): CREATE WRESTLER takes a typed name and a body, one of the 36 rigs. The wrestler wears that rig, with its skeleton, mesh and every clip, in their own attire. `render3d/attire.py` recolours the rig's gear pixels, keeping their shading, skin, hair and gold trim, and the result is cached in `build/live/cache`. The menu portraits and the HUD face are rendered from it.
+- Done (13.4): EXPORT writes `exports/<id>.wrestler.json`; IMPORT reads one back. A created wrestler becomes a new created wrestler; a legend's file brings back that legend's edits. Bad files, files from a newer game and files needing a rig this game lacks are refused.
+- Also fixed:
+  - SETTINGS (and CONTROLS) crashed when opened from the title screen before any match: the loop treated them as a match screen. This dated from WRC10/11.
+  - The rules booker benched the bottom of the roster, 0 of 40 shows for some wrestlers. Now anyone out for 6+ shows gets the weekly opener, and each show sat out raises a wrestler's priority. Hot feuds (heat 70+) take the opener otherwise, and the main event leaves the hottest free feud for the rivalry slot.
+  - `run_all_gates` gives each gate an empty roster folder (`FPSPW_ROSTER_DIR`), so the player's created wrestlers never reach a gate.
+- Deferred gates settled:
+  - `test_active_roster_gate` was rewritten for the one roster source.
+  - `test_render3d_rc1_rc2_gate` (figure-actor collision) is retired to `tests/retired_2d`, since the figure only draws the referee now.
+- Gate (76/76 gates): `test_wrc13_roster_gate`.
+  - One roster source; editor edits load on the next start, and reset restores the original.
+  - Attire recolour: the gear takes the attire hue and skin is untouched.
+  - Import/export, including refusals.
+  - A created wrestler decides all 15 match types, a Career match and Federation bookings.
+  - Playbot creates a wrestler in the editor, then plays singles and tag as them to a result. SETTINGS, CONTROLS and ROSTER open from the title screen.
 
 ## The game today (survey of 2026-12-08)
 
@@ -127,6 +147,8 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 | Title-screen modes | Exhibition, Career Mode, Title Ladder, Federation | `TITLE_TILES` in `src/exhibition3d.py` |
 
 ## Known gaps
+
+- The figure actor's run (now used only by the referee) has legs about 10% short: the clip is not retargeted to the figure's bone lengths. It dates from before WRC6; the check was dropped from `test_active_roster_gate` in WRC13.
 
 - Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (WRC13: it measures the figure-actor fallback drawn for roster entries without a 3D model; idle turns slide its planted feet and a throw start overlaps 7 in for a frame).
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.

@@ -101,7 +101,14 @@ def _get_mugshot(roster_id: str, size: int = 54):
         root = Path(__file__).resolve().parents[2]
     surf = None
     # 1. Check studio hero/card portraits first (e.g. our 16 new studio legends)
-    for base_d in (root / "assets" / "ui3d" / "menu_cache", root / "build" / "menu_cache"):
+    dirs = [root / "assets" / "ui3d" / "menu_cache", root / "build" / "menu_cache", root / "build" / "live" / "cache"]
+    try:                                   # WRC13: created wrestlers / restyled legends: the game's own render first
+        from render3d import attire as _AT
+        if _AT.attire_of(roster_id) is not None:
+            dirs.insert(0, dirs.pop())
+    except Exception:
+        pass
+    for base_d in dirs:
         for fn, crop_top in ((f"hero_{roster_id}.png", True), (f"card_{roster_id}.png", False)):
             p = base_d / fn
             if p.exists():

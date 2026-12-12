@@ -125,7 +125,7 @@ def _resolve_legend_id(raw: Any, valid_pool: list[str]) -> Optional[str]:
 
 def build_booker_prompt(fed_state: FED.FederationState, user_prompt: str) -> str:
     """Build a compact, structured Head Booker prompt grounded in the exact live FederationState."""
-    pool = list(roster.three_d_ids())
+    pool = list(roster.game_ids())
     roster_lines = []
     for lid in pool:
         ent = roster.ROSTER_BY_ID.get(lid, {})
@@ -233,7 +233,7 @@ def extract_json_object(raw_stdout: str) -> dict[str, Any]:
 
 def apply_booking_plan(fed_state: FED.FederationState, plan: dict[str, Any]) -> dict[str, Any]:
     """Validate and apply a Claude JSON booking plan onto `fed_state` safely."""
-    pool = list(roster.three_d_ids())
+    pool = list(roster.game_ids())
     changes: list[str] = []
 
     # 1. Face / Heel Turns

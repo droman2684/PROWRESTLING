@@ -144,7 +144,7 @@ def default_save_path(slot: int = 1) -> Path:
 
 def _available_3d_roster() -> list[str]:
     import roster
-    ids = list(roster.three_d_ids())
+    ids = list(roster.game_ids())        # WRC13.1: legends with a rig + created wrestlers
     if ids:
         return ids
     return ["hogan", "macho", "bret", "hbk", "undertaker", "warrior", "perfect", "dibiase"]
@@ -1033,8 +1033,15 @@ class FederationState:
         if not self.is_ppv:
             # Monday Weekly Show: 3 matches (Opener, Featured Tag/Stip, Main Event)
             labels = ("OPENER", "FEATURED BOUT", "MAIN EVENT")
-            # Slot 0: Singles showcase
-            a0, b0 = _pair(used)
+            # Slot 0 (WRC13): anyone benched 6+ shows gets the opener; else the hottest free feud (heat 70+);
+            # else a showcase for whoever has sat out longest
+            benched = [x for x in pool if x not in used and BR.shows_idle(self, x) >= BR.BENCHED]
+            rv0 = None if benched else BR.rivalry_pair(self, used, min_heat=BR.HOT)
+            if rv0 is not None:
+                a0, b0 = rv0[0], rv0[1]
+            else:
+                a0 = _pick(used)
+                b0 = BR.pick(self, pool, used, rng, against=a0)
             matches.append(BookedMatch(0, labels[0], "singles", a0, b0))
 
             # Slot 1: Tag Team or Specialty match
@@ -1069,7 +1076,9 @@ class FederationState:
             else:
                 lead = world_champ if world_champ not in used else _pick(used)
                 used.add(lead)
-                opp = self.top_contender(used, rng, belt_id="world")
+                rv_hold = BR.rivalry_pair(self, set(used))          # WRC13: leave the hottest free feud for
+                hold = set(rv_hold[:2]) if rv_hold else set()        # the rivalry slot below
+                opp = self.top_contender(used | hold, rng, belt_id="world")
                 used.add(opp)
                 matches.append(BookedMatch(2, labels[2], "singles", lead, opp))
         else:
@@ -1177,7 +1186,10 @@ class FederationState:
             )
             top_r, slot_i = None, None
             for cand in cands:                    # WRC12.6: the first feud whose wrestlers are free elsewhere
-                s_i = next((i for i, m in enumerate(self.card) if not m.played and not m.title_id and m.mode != "rumble"), None)
+                open_slots = [i for i, m in enumerate(self.card) if not m.played and not m.title_id and m.mode != "rumble"]
+                if not self.is_ppv and len(open_slots) > 1 and open_slots[0] == 0:
+                    open_slots = open_slots[1:] + [0]     # WRC13: keep the weekly opener as the rotation showcase
+                s_i = open_slots[0] if open_slots else None
                 if s_i is None and self.is_ppv and cand.target_ppv_month == self.month:
                     s_i = next((i for i, m in enumerate(self.card) if not m.played and m.title_id != "world" and m.mode != "rumble"), None)
                 if s_i is None:

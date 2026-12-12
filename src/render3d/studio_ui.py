@@ -650,6 +650,18 @@ def icon(surf, kind, center, size, col=WHITE):
         pygame.draw.polygon(surf, col, pts, max(2, lw - 1))
         base_r = pygame.Rect(cx - int(s * 0.28), cy + int(s * 0.30), int(s * 0.56), max(4, int(s * 0.10)))
         pygame.draw.rect(surf, col, base_r, border_radius=2)
+    elif kind == "roster":                         # WRC13.2: three figures, the front one with a pencil
+        for k, (dx, sc) in enumerate(((-0.26, 0.8), (0.26, 0.8), (0.0, 1.0))):
+            hx, r_h = cx + int(s * dx), int(s * 0.11 * sc)
+            hy = cy - int(s * 0.16 * sc) + (0 if k == 2 else int(s * 0.04))
+            c = col if k == 2 else tuple(int(v * 0.7) for v in col[:3])
+            pygame.draw.circle(surf, c, (hx, hy), r_h, lw)
+            body = pygame.Rect(0, 0, int(s * 0.36 * sc), int(s * 0.30 * sc))
+            body.midtop = (hx, hy + r_h + 3)
+            pygame.draw.arc(surf, c, body.inflate(0, body.h), 0.0, math.pi, lw)
+        px, py = cx + int(s * 0.30), cy + int(s * 0.10)
+        pygame.draw.line(surf, GOLD, (px - int(s * 0.12), py + int(s * 0.18)), (px + int(s * 0.10), py - int(s * 0.04)), lw + 2)
+        pygame.draw.circle(surf, GOLD, (px - int(s * 0.12), py + int(s * 0.18)), max(2, lw - 1))
     elif kind == "settings":                       # WRC10.4: a gear and three slider lines
         teeth = 8
         ro, ri = s * 0.34, s * 0.25

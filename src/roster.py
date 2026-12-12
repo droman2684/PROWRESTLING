@@ -1591,6 +1591,16 @@ def _select_3d_only() -> bool:
         return False
 
 
+def game_ids() -> list[str]:
+    """WRC13.1 THE roster every mode draws from: the legends with a live 3D rig, then the player's
+    created wrestlers (roster_store / custom_wrestlers.json), who wear a legend's rig."""
+    try:
+        import roster_store
+        return roster_store.game_ids()
+    except Exception:
+        return three_d_ids()
+
+
 SELECT_3D_ONLY = _select_3d_only()
 _THREE_D = three_d_ids() if SELECT_3D_ONLY else []
 SELECT_ROSTER = [ROSTER_BY_ID[i] for i in _THREE_D] or list(ROSTER)
