@@ -699,8 +699,9 @@ CROWD_VERT = """
 #version 330
 in vec2 in_corner;
 in vec3 in_base; in float in_facing; in float in_variant; in float in_phase; in float in_scale; in float in_mode;
-out vec2 v_uv; out float v_flash; out vec2 v_local;
+out vec2 v_uv; out float v_flash; out vec2 v_local; out float v_lit; out vec3 v_sweep;
 uniform mat4 u_vp;
+uniform vec3 u_pop;          // WRC8.3: strength, x, y of the latest big moment
 uniform vec3 u_right; uniform vec3 u_up;
 uniform float u_view_face;   // facing angle that looks straight at the camera
 uniform float u_time; uniform float u_excite;
@@ -720,7 +721,21 @@ void main() {
         float active = step(1.0 - (0.25 + 0.6 * u_excite), fract(in_phase * 3.7));
         pose_i = (active > 0.5 && sin(u_time * clap_rate * 6.28318 + in_phase) > 0.0) ? 1.0 : 0.0;
         if (u_excite > 0.85 && fract(in_phase * 5.3) < (u_excite - 0.85) * 4.0) { pose_i = 2.0; }
+        // WRC8.3: a big moment brings the section nearest it to its feet
+        float near_pop = u_pop.x * exp(-length(in_base.xy - u_pop.yz) / 340.0);
+        if (fract(in_phase * 2.91) < near_pop * 0.95) {
+            pose_i = 2.0;
+            bob = abs(sin(u_time * 3.4 + in_phase)) * 1.8 * near_pop;
+        }
     }
+    // WRC8.3 lighting: spill from the ring lights the front rows, the back rows sit in house light;
+    // at high excitement a coloured follow-spot sweeps the stands
+    float ring_d = max(abs(in_base.x), abs(in_base.y));
+    v_lit = 0.66 + 0.62 * exp(-max(0.0, ring_d - 250.0) / 300.0);
+    float ang = atan(in_base.y, in_base.x);
+    float sweep = pow(max(0.0, cos(ang - u_time * 0.45)), 60.0) + pow(max(0.0, cos(ang + 2.6 + u_time * 0.31)), 60.0);
+    float on = clamp((u_excite - 0.55) * 2.4, 0.0, 1.0) + u_pop.x * 0.6;
+    v_sweep = mix(vec3(0.55, 0.62, 1.0), vec3(1.0, 0.72, 0.42), step(0.5, fract(in_phase * 1.7))) * sweep * on * 0.55;
     // AAA-3: Classic 1990s arena camera flashbulb storm intensifying with crowd excitement!
     float bucket = floor(u_time * 9.0 + in_phase * 13.7);
     float h = fract(sin(bucket * 91.3458 + in_phase * 47.11) * 47453.5453);
@@ -845,14 +860,14 @@ VISUAL_STYLES: dict[str, dict] = {
 
 CROWD_FRAG = """
 #version 330
-in vec2 v_uv; in float v_flash; in vec2 v_local;
+in vec2 v_uv; in float v_flash; in vec2 v_local; in float v_lit; in vec3 v_sweep;
 out vec4 frag;
 uniform sampler2D u_atlas;
 uniform float u_house;       // house-light level for the seats
 void main() {
     vec4 c = texture(u_atlas, v_uv);
     if (c.a < 0.5) discard;
-    vec3 outc = c.rgb * u_house;
+    vec3 outc = c.rgb * (u_house * v_lit + v_sweep);
     if (v_flash > 0.05) {
         float d = length((v_local - vec2(0.5, 0.68)) * vec2(1.0, 1.4));
         float bulb = exp(-d * d * 26.0) * v_flash;
@@ -1724,6 +1739,7 @@ class WrestlingRenderer:
         pc["u_view_face"].value = math.radians(cam.azimuth_deg)
         pc["u_time"].value = self.time
         pc["u_excite"].value = float(self.excite)
+        pc["u_pop"].value = tuple(float(v) for v in getattr(self, "pop", (0.0, 0.0, 0.0)))
         pc["u_cell_in"].value = tuple(m["cell_in"])
         pc["u_origin_v"].value = m["origin_v"]
         pc["u_yaws"].value = float(m["yaws"])

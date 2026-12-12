@@ -334,6 +334,7 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
         if _cm is not None:
             excite_val = _cm.update(sim, sfx, dt, excite_val + _cm.heat_baseline(sim))
         r.excite = excite_val
+        r.pop = _feel.crowd_pop()
         sfx.update(dt, crowd_excitement=excite_val)
         cage, props = SB.scene_props(sim)
         acts, spr = SB.scene(sim, director.cam)

@@ -5714,6 +5714,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     if legdrop_flash:
                         excite_val = max(excite_val, 0.96)
                     r.excite = excite_val
+                    r.pop = feel.crowd_pop()
                     r.house_light = 0.42 if tomb_dark else (0.80 - 0.16 * max(0.0, excite_val - 0.35))
                 sfx.update(dt, crowd_excitement=excite_val)
                 if pure_2d:

@@ -41,6 +41,7 @@ class _State:
     def __init__(self):
         self.zoom = None                        # (tick, amount)
         self.excite = 0.0
+        self.pop = None                         # WRC8.3: (tick, (x, y) inches, size) of the last big moment
         self.tick = -1
         self.dmg: dict[int, float] = {}
         self.hold: dict[int, int] = {}
@@ -132,6 +133,8 @@ def update(sim) -> None:
         if size > 0.45:
             st.zoom = (tick, ZOOM_KICK * min(1.0, size))
         st.excite = min(1.0, st.excite + 0.25 + 0.5 * size)
+        if (d1 - d0) / 5.0 >= 0.75 and str(getattr(w, "state", "")) not in ("hit", "block"):
+            st.pop = (tick, (vx, vy), size)      # a slam, a dive, a finisher: not every strike
         if _VFX is not None:
             from render3d import ring_spec as _RS
             floor_z = 0.0 if getattr(w, "outside_ring", False) else _RS.MAT_H
@@ -166,6 +169,22 @@ def zoom_scale() -> float:
 def crowd_excite() -> float:
     st = _LAST
     return 0.0 if st is None else st.excite
+
+
+POP_SECONDS = 2.5
+
+
+def crowd_pop() -> tuple[float, float, float]:
+    """WRC8.3: (strength 0..1, x, y inches) of the latest big moment: the section of the crowd
+    nearest it comes to its feet, settling over POP_SECONDS."""
+    st = _LAST
+    if st is None or st.pop is None:
+        return (0.0, 0.0, 0.0)
+    t0, (x, y), size = st.pop
+    k = 1.0 - (st.tick - t0) / (60.0 * POP_SECONDS)
+    if k <= 0.0:
+        return (0.0, 0.0, 0.0)
+    return (min(1.0, (0.55 + 0.45 * size) * k ** 0.7), float(x), float(y))
 
 
 def shake_offset() -> tuple[float, float, float]:
