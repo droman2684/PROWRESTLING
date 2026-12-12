@@ -1,6 +1,6 @@
 # Status
 
-Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-12
+Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-12 (WRC14)
 
 The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
 
@@ -137,6 +137,59 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
   - A created wrestler decides all 15 match types, a Career match and Federation bookings.
   - Playbot creates a wrestler in the editor, then plays singles and tag as them to a result. SETTINGS, CONTROLS and ROSTER open from the title screen.
 
+## Done: WRC14 — Performance and shipping
+
+- Done (14.1, 14.2): `tools/frame_budget.py` times the whole frame (sim, scene, render, broadcast HUD, composite) at 1920×1080, with the live rigs, as the game runs. On the RTX 5060, 900 frames each, HIGH preset (p95 / average):
+
+  | Match | p95 | Average |
+  | --- | --- | --- |
+  | Singles | 10.3 ms | 158 fps |
+  | Tag | 13.1 ms | 116 fps |
+  | Fatal 4-Way | 15.5 ms | 94 fps |
+  | Survivor Series | 13.5 ms | 100 fps |
+  | Rumble | 10.1 ms | 141 fps |
+  | HIAC | 10.3 ms | 159 fps |
+  | WarGames | 10.2 ms | 150 fps |
+  | Cage | 10.0 ms | 157 fps |
+  | Ladder | 9.0 ms | 141 fps |
+
+  Before this work, tag (17.5 ms) and Survivor Series (20.5 ms) were over budget.
+
+  In the game window at 1920×1080 (`tools/live_fps.py`, per-frame work logged with `FPSPW_FRAME_LOG`), the entrances run at p95 6 ms and the match after them at p95 10 ms. The second man's entrance used to stall for 363 ms: his 4096 px texture was decoded on his first frame. Textures are now decoded on a background thread at match start, and for the next two Rumble entrants as it goes. The worst entrance frame is now 42 ms.
+
+  The frame is CPU-bound in Python rig posing, not on the GPU. The fixes:
+  - The HUD overlay uploads the pygame surface's own buffer (BGRA swizzle) instead of `tobytes` (2.3 ms a frame).
+  - Faster rig maths: `rig_solver` 3-vector helpers, a shared identity matrix, and live-rig bone matrices written in place.
+  - A vectorised joint speed-limit check that skips the per-bone loop when nothing exceeds its limit.
+  - Memoised plain poses: footwork asks for the same pose several times a frame.
+  - Rope tubes built for all 12 strands in one batch (1.8 to 0.6 ms).
+  - Wrestlers waiting on the apron pose at 30 Hz, or 20 Hz with four or more on the apron. Survivor Series has six.
+- Done (14.3): Settings > GRAPHICS picks HIGH or LOW (`src/graphics_preset.py`).
+  - HIGH: 4× MSAA and a 2048 shadow map.
+  - LOW: no MSAA, a 1024 shadow map, the 3D scene drawn at 720p at most and stretched to the window (the HUD stays sharp), and 60 % of the crowd (the front rows stay full).
+  - The choice is saved in `game_settings.json` and applies at the next start; the row shows "(RESTART)" until then.
+  - Never set: integrated graphics (Intel UHD / Iris, Radeon Graphics APUs, software GL) start on LOW.
+  - A renderer the GPU refuses falls back to LOW, then to a 512 shadow map, with a toast; the game keeps running.
+  - On this machine LOW changes little, since the frame is CPU-bound.
+- Done (14.4): the build is 428 MB, down from 1.7 GB (zip 307 MB).
+  - The spec leaves out the archived HYBRID HD-2D atlas (597 MB); F6 now says it is not in this build.
+  - Rig textures ship as JPEGs (`tools/package_release.py` converts them; 19 MB to 2 MB each, no visible change). `live_rig.tex_path` loads the PNG in the dev tree and the JPEG in the build.
+  - From the cache, only the derived rig data and the menu portraits ship, never the player's recoloured attire.
+- Done (14.5): budgets are cold start 8 s and match load 4 s (`tools/load_budget.py`). Measured:
+  - dev tree: cold start 1.65 s, match load 2.06 s, 2.45 s to the bell;
+  - packaged exe: cold start 1.3–1.5 s.
+  The game writes `FPSPW_READY_FILE` on its first title frame, for the exe timing.
+- Done (14.6): `installer/Install.bat` + `install.ps1`, a per-user install with no admin rights, to `%LOCALAPPDATA%\EmpireProWrestling` or `-Dest`.
+  - It adds Start-menu and desktop shortcuts and writes an `Uninstall.bat`.
+  - Upgrades replace `_internal` wholly, so no stale files are left, and never touch saves or settings. Uninstall keeps them too.
+  - `tools/package_release.py` builds the app, fails at 1 GB or more, and writes `dist/EmpireProWrestling-<version>-win64.zip`, which holds the app and the installer.
+- Also fixed:
+  - Playbot waited frame counts meant as seconds. Since the game reaches 144 fps, `pad_match` pressed B before the result screen took input (after 1.5 s). It now waits in real time (`Bot.wait_s`).
+  - The resize handler used the requested window size, not the one the OS gave.
+- Gates (78/78):
+  - `test_wrc14_release_gate`: presets and the Settings row; JPEG texture fallback; spec contents and built-app size; the ready marker; installer install, upgrade and uninstall in a temp folder, saves kept.
+  - `test_wrc14_perf_gate` (runs alone): p95 under 16.7 ms at 1080p in singles, tag, Fatal 4-Way and Survivor Series; the game-window entrance and match under budget, with no 100 ms stall; load budgets.
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
@@ -150,10 +203,7 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 - The figure actor's run (now used only by the referee) has legs about 10% short: the clip is not retargeted to the figure's bone lengths. It dates from before WRC6; the check was dropped from `test_active_roster_gate` in WRC13.
 
-- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (WRC13: it measures the figure-actor fallback drawn for roster entries without a 3D model; idle turns slide its planted feet and a throw start overlaps 7 in for a frame).
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
 - Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
-- Frame rate (WRC14), 720p render only, measured under load: singles 79–86 fps, cage 78, Rumble 75 (one 508 ms frame), HIAC 73, tag 55, Fatal 4-Way 44.
-- The browser front office (`src/web_app.py`) and `src/claude_booker.py` (which needs a local `claude` CLI) are a second UI shell (WRC12).
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).

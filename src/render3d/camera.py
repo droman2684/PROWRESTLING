@@ -32,8 +32,8 @@ ZOOM_SETTINGS_KEY = "camera3d"
 
 
 def _settings_path():
-    from pathlib import Path
-    return Path(__file__).resolve().parents[2] / "game_settings.json"
+    from audio3d import _settings_path as _sp     # WRC15: the user data folder (not the code folder)
+    return _sp()
 
 
 def saved_zoom() -> str:

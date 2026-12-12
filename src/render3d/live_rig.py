@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import os
 from pathlib import Path
 
@@ -36,7 +37,17 @@ _RIG_CACHE: dict[str, "LiveRig"] = {}
 _DERIVED_CACHE_VER = 1
 
 
+_ROW_W = np.array((0.0, 0.0, 0.0, 1.0))
 ALIASES: dict[str, str] = {}   # WRC13.3: created wrestler id -> the legend rig they wear
+
+
+def tex_path(legend: str) -> Path:
+    """The rig's texture: <legend>_tex0.png (dev tree) or the release build's JPEG (WRC14.4)."""
+    png = LIVE_DIR / f"{legend}_tex0.png"
+    if png.exists():
+        return png
+    jpg = LIVE_DIR / f"{legend}_tex0.jpg"
+    return jpg if jpg.exists() else png
 
 
 def get_live_rig(legend: str) -> "LiveRig":
@@ -55,7 +66,7 @@ def _attire_texture(legend: str):
     import pygame
     from render3d import attire
     base = ALIASES.get(legend, legend)
-    src = LIVE_DIR / f"{base}_tex0.png"
+    src = tex_path(base)
     rgb = attire.attire_of(legend)
     if rgb is None:
         return pygame.image.load(str(src))
@@ -342,7 +353,7 @@ class LiveRig:
         m, ch = np.zeros(n, np.float32), np.zeros(n, np.int32)
         try:
             import pygame
-            surf = pygame.image.load(str(LIVE_DIR / f"{self.legend}_tex0.png"))
+            surf = pygame.image.load(str(tex_path(self.legend)))
         except Exception:
             return m, ch
         tw, th = surf.get_size()
@@ -632,6 +643,26 @@ class LiveRig:
             else:
                 self._rest_ankle_z[side] = 3.5
 
+    def _limit_fast(self, posed: np.ndarray, prev: dict, dt: float):
+        """{bone: parent-relative rotation} when no bone exceeds its speed limit, else None."""
+        lp = getattr(self, "_lim_plan", None)
+        if lp is None:
+            kids = np.array([b for b in self.order if int(self.parents[b]) >= 0], dtype=np.int64)
+            pars = np.array([int(self.parents[b]) for b in kids], dtype=np.int64)
+            neck = np.array([self.names[b] in ("Neck", "Head") for b in kids])
+            lp = self._lim_plan = (kids, pars, neck)
+        kids, pars, neck = lp
+        if any(int(b) not in prev for b in kids):
+            return None
+        R = posed[:, :3, :3]
+        L = np.einsum("nji,njk->nik", R[pars], R[kids])                     # parent^T @ child
+        P0 = np.stack([prev[int(b)] for b in kids])
+        tr = np.einsum("nij,nij->n", P0, L)                                # trace(P0^T @ L)
+        lim = np.where(neck, math.radians(MAX_NECK_DEG_PER_S), math.radians(MAX_JOINT_DEG_PER_S)) * dt
+        if np.any(tr < 1.0 + 2.0 * np.cos(lim)):
+            return None
+        return {int(b): L[i] for i, b in enumerate(kids)}
+
     def limit_speed(self, posed: np.ndarray, state: dict, now: float, active: bool = True) -> np.ndarray:
         """Joint speed limit across drawn frames: each bone's rotation relative to its parent turns at
         most MAX_JOINT_DEG_PER_S * dt for strictly advancing simulation time `dt`.
@@ -652,6 +683,15 @@ class LiveRig:
             state["lim_t"] = now
             state["lim_posed"] = posed.copy()
             return posed.copy()
+        # WRC14.1 fast path: every bone's parent-relative rotation at once; when none turns faster than
+        # its limit (most frames), the pose stands as it is and the per-bone loop is skipped
+        if prev is not None and dt > 0.0:
+            fast = self._limit_fast(posed, prev, dt)
+            if fast is not None:
+                state["lim_L"] = fast
+                state["lim_t"] = now
+                state["lim_posed"] = posed.copy()
+                return posed.copy()
         out = posed.copy()
         L_now = {}
         for b in self.order:
@@ -687,6 +727,23 @@ class LiveRig:
             self._prep(list(joints.keys()))
         jn = self._jn
         Jw = np.array([joints[n] for n in jn], float)            # figure space
+        # WRC14.1: footwork asks for the same plain pose several times a frame (model_feet / hands /
+        # the skin): remember the last few results with no foot / hand targets
+        memo_key = None
+        if feet is None and hands is None:
+            memo_key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes())
+            memo = self.__dict__.setdefault("_bm_memo", {})
+            hit = memo.get(memo_key)
+            if hit is not None:
+                return hit.copy()
+        posed = self._bone_mats(joints, jn, Jw, look, feet, hands)
+        if memo_key is not None:
+            if len(memo) >= 6:
+                memo.pop(next(iter(memo)))
+            memo[memo_key] = posed.copy()
+        return posed
+
+    def _bone_mats(self, joints, jn, Jw, look, feet, hands) -> np.ndarray:
         Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
         hip_head = (self.Ainv @ np.append(Jw[jn["pelvis"]] * self._hip_s, 1.0))[:3]
         posed = np.empty_like(self.rest)
@@ -748,10 +805,10 @@ class LiveRig:
                 sh, l, r = ref
                 R1 = base.get("Spine2", eye3) @ C
                 Rd = _rot_between(R1[:, 1], Ja[sh] - (Ja[l] + Ja[r]) * 0.5) @ R1
-            M = np.eye(4)
-            M[:3, :3] = Rd
-            M[:3, 3] = hip_head if n == "Hips" else follow[:3, 3]
-            posed[b] = M
+            pb = posed[b]                         # WRC14.1: written in place (no 4x4 identity per bone)
+            pb[:3, :3] = Rd
+            pb[:3, 3] = hip_head if n == "Hips" else follow[:3, 3]
+            pb[3] = _ROW_W
         return posed
 
     def _chain_ik(self, L: dict, root_arm, Ja, tgt, out: dict, side: str = "R", spine_seg=None) -> None:
@@ -1367,6 +1424,42 @@ def _sun_dir(rx, ry, rz):
     return (Rz @ Ry @ Rx) @ np.array((0.0, 0.0, 1.0))
 
 
+_TEX_READY: dict = {}          # WRC14.2: (legend, attire) -> ((w, h), RGBA bytes, flipped), decoded ahead
+_TEX_LOCK = threading.Lock()
+
+
+def _decode_texture(legend: str):
+    import pygame
+    from render3d import attire
+    key = (legend, attire.attire_of(legend))
+    with _TEX_LOCK:
+        if key in _TEX_READY:
+            return key, _TEX_READY[key]
+    surf = pygame.transform.flip(_attire_texture(legend), False, True)
+    val = (surf.get_size(), pygame.image.tobytes(surf, "RGBA"))
+    with _TEX_LOCK:
+        _TEX_READY[key] = val
+    return key, val
+
+
+def prefetch_textures(legends) -> threading.Thread | None:
+    """Decode these wrestlers' textures on a background thread (a 4096 px texture took ~270 ms to
+    decode on the frame a wrestler first appeared: the second man's entrance stalled)."""
+    todo = [str(l) for l in dict.fromkeys(legends) if l]
+    if not todo:
+        return None
+
+    def work():
+        for lid in todo:
+            try:
+                _decode_texture(lid)
+            except Exception:
+                pass
+    t = threading.Thread(target=work, name="tex-prefetch", daemon=True)
+    t.start()
+    return t
+
+
 class LiveDrawer:
     """GL resources for live characters; draw() is called inside WrestlingRenderer.render."""
 
@@ -1395,8 +1488,10 @@ class LiveDrawer:
                                                            "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
             vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_norm",
                                                             "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
-            surf = pygame.transform.flip(_attire_texture(legend), False, True)
-            tex = self.ctx.texture(surf.get_size(), 4, pygame.image.tobytes(surf, "RGBA"))
+            _k, (tsize, tbytes) = _decode_texture(legend)       # ready if prefetched
+            with _TEX_LOCK:
+                _TEX_READY.pop(_k, None)                         # the GPU holds it now
+            tex = self.ctx.texture(tsize, 4, tbytes)
             tex.build_mipmaps()
             tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)

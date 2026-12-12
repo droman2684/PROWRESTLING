@@ -1332,10 +1332,11 @@ def _track_sim(sim) -> None:
 
 def scene(sim, cam: Camera):
     """(3D actors, sprites) for the current presentation mode."""
-    global _LIVE_T, _LIVE_SIM
+    global _LIVE_T, _LIVE_SIM, _APRON_N
     _track_sim(sim)
     _LIVE_T = sim.clock.tick / 60.0
     _LIVE_SIM = sim
+    _APRON_N = sum(1 for w in getattr(sim, "wrestlers", ()) if getattr(w, "role", "") == "apron")
     has_live = bool(LIVE_LEGENDS) and any(
         str(getattr(w, "roster_id", "")) in LIVE_LEGENDS for w in getattr(sim, "wrestlers", ())
     )
@@ -1868,9 +1869,31 @@ OPEN_HAND_STATES = {"down", "getup", "fall", "down_roll", "floor_flat", "pin_atk
                     "top_rope", "corner_stun", "dive", "grapple", "grapple_lock", "thrown", "lifted"}
 
 
+APRON_HALF_RATE = True        # WRC14.1: wrestlers waiting on the apron are posed at 30 Hz, alternating frames
+_APRON_CACHE: dict = {}       # id(wrestler) -> (tick, item, sprite)
+_APRON_N = 0                  # wrestlers on the apron this frame (set by scene())
+
+
 def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
     """override: {"joints": figure joints (skip the clip), "hands": {"L"/"R": figure point},
     "feet": {...}, "look": (yaw, pitch)} - poses built from both bodies (lock-up, moves)."""
+    if APRON_HALF_RATE and who is not None and not override and getattr(who, "role", "") == "apron":
+        tick = int(round(_LIVE_T * 60.0))
+        every = 3 if _APRON_N >= 4 else 2        # a full Survivor Series apron: 20 Hz each
+        phase = (id(who) // 16) % every           # spread the bodies over the ticks
+        hit = _APRON_CACHE.get(id(who))
+        if hit is not None and 0 < tick - hit[0] < every and (tick % every) != phase:
+            _LIVE_ITEMS.append(hit[1])            # the pose from the last solved tick
+            return hit[2]
+        n_before = len(_LIVE_ITEMS)
+        spr = _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who, override)
+        if spr is not None and len(_LIVE_ITEMS) > n_before:
+            _APRON_CACHE[id(who)] = (tick, _LIVE_ITEMS[-1], spr)
+        return spr
+    return _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who, override)
+
+
+def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
     rig = _live_rig(legend)
     override = override or {}
     if "joints" not in override and not rig.clips.get(clip):

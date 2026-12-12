@@ -43,7 +43,11 @@ def _dir_is_writable(path: str) -> bool:
 
 
 def get_user_data_dir(preferred_dir: str | None = None) -> str:
-    """Return a guaranteed writable directory for saves, settings, custom legends & crash logs."""
+    """Return a guaranteed writable directory for saves, settings, custom legends & crash logs.
+    FPSPW_USER_DIR (WRC15) points it elsewhere: playtests and gates keep the player's saves untouched."""
+    override = os.environ.get("FPSPW_USER_DIR")
+    if override and _dir_is_writable(override):
+        return os.path.abspath(override)
     if preferred_dir and _dir_is_writable(preferred_dir):
         return os.path.abspath(preferred_dir)
     if not is_frozen_bundle():
@@ -63,6 +67,12 @@ def get_user_data_dir(preferred_dir: str | None = None) -> str:
 
 def resolve_save_path(filename: str, base_dir: str | None = None) -> str:
     return os.path.join(get_user_data_dir(base_dir), filename)
+
+
+def get_user_data_path(filename: str) -> str:
+    """The settings / save file `filename` in the user data folder (audio, feel, difficulty and graphics
+    settings ask for it; before WRC15 it was missing and they fell back to a path beside the code)."""
+    return resolve_save_path(filename)
 
 
 # WRC2.5: things a crash report should say (GPU, screen, match state), registered by the game.

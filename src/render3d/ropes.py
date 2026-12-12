@@ -203,23 +203,26 @@ class Ropes:
         ring = self._ring
         shade = self._rope_shade
         strand_cols = colors if (colors is not None and len(colors) >= len(RS.ROPE_HEIGHTS)) else (color,) * len(RS.ROPE_HEIGHTS)
-        P, N, C = [], [], []
-        up = np.array((0.0, 0.0, 1.0))
-        for side in range(4):
-            for k in range(len(RS.ROPE_HEIGHTS)):
-                pts = self.strand_points(side, k)
-                d = np.gradient(pts, axis=0)
-                d /= np.linalg.norm(d, axis=1, keepdims=True)
-                u = np.cross(d, up)
-                u /= np.linalg.norm(u, axis=1, keepdims=True)
-                w = np.cross(u, d)
-                circ = (np.cos(ring)[None, :, None] * u[:, None, :] + np.sin(ring)[None, :, None] * w[:, None, :])
-                verts = pts[:, None, :] + circ * RS.ROPE_R
-                P.append(verts[ii, jj])
-                N.append(circ[ii, jj])
-                base_c = np.asarray(strand_cols[k], np.float32).reshape(1, 3)
-                C.append(np.clip(base_c * shade, 0.0, 1.0))
-        pos = np.concatenate(P).astype(np.float32)
-        nrm = np.concatenate(N).astype(np.float32)
-        col = np.concatenate(C).astype(np.float32)
+        nk = len(RS.ROPE_HEIGHTS)
+        # WRC14.1: all 12 strands in one batch (the per-strand loop cost ~2 ms a frame when ropes moved)
+        pts = np.stack([self.strand_points(side, k) for side in range(4) for k in range(nk)])   # (S, N, 3)
+        d = np.gradient(pts, axis=1)
+        d /= np.linalg.norm(d, axis=2, keepdims=True)
+        u = np.empty_like(d)
+        u[..., 0] = d[..., 1]                        # cross(d, up) with up = +z
+        u[..., 1] = -d[..., 0]
+        u[..., 2] = 0.0
+        u /= np.linalg.norm(u, axis=2, keepdims=True)
+        w = np.cross(u, d)
+        cr, sr = np.cos(ring), np.sin(ring)
+        circ = cr[None, None, :, None] * u[:, :, None, :] + sr[None, None, :, None] * w[:, :, None, :]
+        verts = pts[:, :, None, :] + circ * RS.ROPE_R
+        pos = verts[:, ii, jj].reshape(-1, 3).astype(np.float32)
+        nrm = circ[:, ii, jj].reshape(-1, 3).astype(np.float32)
+        ckey = (tuple(tuple(float(c) for c in strand_cols[k]) for k in range(nk)), segs)
+        if getattr(self, "_col_cache", (None,))[0] != ckey:
+            C = [np.clip(np.asarray(strand_cols[k], np.float32).reshape(1, 3) * shade, 0.0, 1.0)
+                 for side in range(4) for k in range(nk)]
+            self._col_cache = (ckey, np.concatenate(C).astype(np.float32))
+        col = self._col_cache[1]
         return pos, nrm, col

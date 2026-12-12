@@ -3102,12 +3102,21 @@ def _menu_cache_dir() -> Path:
     return ROOT / "build" / "live" / "cache"
 
 
+def _hd2d_available() -> bool:
+    """The archived HYBRID HD-2D view (F6) needs its atlas, which the release build leaves out (WRC14.4)."""
+    from render3d import hybrid_hd2d as _H2D
+    try:
+        return _H2D._atlas_root().exists()
+    except Exception:
+        return False
+
+
 def _legend_source_sig(lid: str, size: tuple[int, int]) -> list:
     from render3d import attire, live_rig
     live_dir = ROOT / "build" / "live"
     base = live_rig.ALIASES.get(lid, lid)                  # WRC13.3: created wrestlers wear a legend's rig
     npz = live_dir / f"{base}.npz"
-    tex = live_dir / f"{base}_tex0.png"
+    tex = live_rig.tex_path(base)
     rgb = attire.attire_of(lid)
     if rgb is not None:
         return [_MENU_CACHE_VER, int(size[0]), int(size[1]), base, list(rgb),
@@ -3178,7 +3187,7 @@ def render_cards(ctx, legends, size=(300, 400), renderer=None, on_progress=None,
     if not missing:
         return out
 
-    prev_size = tuple(renderer.size) if renderer is not None else None
+    prev_size = tuple(getattr(renderer, "out_size", renderer.size)) if renderer is not None else None
     rr = renderer if renderer is not None else WrestlingRenderer(ctx, size=size)
     if renderer is not None:
         rr.resize(size)
@@ -3240,7 +3249,7 @@ def render_heroes(ctx, legends, size=(380, 560), renderer=None, on_progress=None
     if not missing:
         return out
 
-    prev_size = tuple(renderer.size) if renderer is not None else None
+    prev_size = tuple(getattr(renderer, "out_size", renderer.size)) if renderer is not None else None
     rr = renderer if renderer is not None else WrestlingRenderer(ctx, size=size)
     if renderer is not None:
         rr.resize(size)
@@ -3412,7 +3421,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
-        pygame.display.set_mode(SIZE, pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
+        _win0 = SIZE                              # WRC14.2: FPSPW_WINDOW=1920x1080 opens bigger (tools/live_fps.py)
+        if os.environ.get("FPSPW_WINDOW"):
+            try:
+                _win0 = tuple(int(v) for v in os.environ["FPSPW_WINDOW"].lower().split("x"))[:2]
+            except ValueError:
+                _win0 = SIZE
+        pygame.display.set_mode(_win0, pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
         pygame.display.set_caption(f"{GAME_TITLE} {__version__}")
         ctx = moderngl.create_context()
         # Immediate dark studio clear so the window is live right away (never white/frozen during cold load)
@@ -3456,13 +3471,18 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         )
     else:
         # Single shared WrestlingRenderer reused for any uncached cards/heroes AND live gameplay!
-        r = WrestlingRenderer(ctx, size=SIZE)
+        import graphics_preset as _GP              # WRC14.3: HIGH / LOW from Settings > GRAPHICS
+        r = _GP.make_renderer(ctx, SIZE)           # (LOW on integrated graphics; falls back on a GPU fault)
+        if _GP.FALLBACK_NOTE:
+            print(_GP.FALLBACK_NOTE)
+        if tuple(_win0) != tuple(SIZE):
+            r.resize(pygame.display.get_window_size())
 
         def _splash(frac: float, label: str) -> None:
             from render3d import studio_ui as UI
             pygame.event.pump()
-            old_sz = r.size
-            r.size = SIZE
+            old_sz, old_out = r.size, r.out_size
+            r.size = r.out_size = SIZE
             ctx.screen.use()
             ctx.screen.clear(0.03, 0.05, 0.11, 1.0)
             overlay.fill((0, 0, 0, 0))
@@ -3471,7 +3491,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             UI.pill_bar(overlay, bar, max(0.03, min(1.0, frac)), UI.GOLD, glow=True)
             UI.text(overlay, SIZE[0] // 2, 476, label.upper(), 16, UI.INK, "SemiBold", anchor="midtop")
             r.draw_overlay(overlay, target=ctx.screen)
-            r.size = old_sz
+            r.size, r.out_size = old_sz, old_out
             pygame.display.flip()
 
         cards = render_cards(
@@ -3505,6 +3525,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     clock = pygame.time.Clock()
 
     state = "main"
+    _ready_file = os.environ.get("FPSPW_READY_FILE")      # WRC14.5: cold-start marker
     cursor, p1_pick, step = 0, 0, 0
     tag_cursor, p1_partner_pick, cpu_partner_pick, tag_step = 0, 2, 3, 0
     main_cursor = 0
@@ -3633,8 +3654,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     ex_rumble_size_idx = 1    # default 20-Man Royal Rumble (cycles 10 / 20 / 30)
     zoom_preset = _CAM.saved_zoom()           # CLOSE by default; F2 cycles and the choice is remembered
     use_hybrid_hd2d = False                   # LIVE 3D full-model wrestlers default (F6 toggles HYBRID HD-2D <-> LIVE 3D)
-    toast_txt = ""
-    toast_until = 0.0
+    import graphics_preset as _GPN              # WRC14.3: say so when the renderer fell back on a GPU fault
+    toast_txt = _GPN.FALLBACK_NOTE
+    toast_until = 6.0 if toast_txt else 0.0
     paused = False                             # the in-match pause menu (Esc / P / Start)
     import settings3d as _SET3
     import controls3d as _CTL3
@@ -3683,6 +3705,22 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             state = "ladder_select"
 
+    def _prefetch_upcoming(sim_) -> None:
+        """WRC14.2: decode the textures of everyone on screen and the next two waiting (Rumble) in the
+        background, so nobody's first frame stalls. Called at match start and every second after."""
+        from render3d import live_rig as _LRp, attire as _ATp
+        done = sim_.__dict__.setdefault("_tex_prefetched", set())
+        have = set(getattr(getattr(r, "_live", None), "models", {}) or {})
+        ws = list(getattr(sim_, "wrestlers", ()))
+        on = [w for w in ws if getattr(w, "role", "active") in ("active", "apron", "entering")]
+        waiting = [w for w in ws if getattr(w, "role", "active") not in ("active", "apron", "entering", "eliminated")]
+        nxt = [str(wid) for _n, wid in list(getattr(getattr(sim_, "rumble", None), "queue", None) or [])[:2]]
+        ids = [str(getattr(w, "roster_id", "")) for w in on + waiting[:2]] + nxt + ["referee"]
+        todo = [i for i in dict.fromkeys(ids) if i not in done and (i, _ATp.attire_of(i)) not in have]
+        if todo:
+            done.update(todo)
+            _LRp.prefetch_textures(todo)
+
     def new_match(p1, p2, mode=None, ai_difficulty="NORMAL", is_ladder=False, is_fed=False, is_career=False, banner=None, ring_id=None,
                   with_entrance: bool = True, p1_partner=None, p2_partner=None, cpu_only: bool = False,
                   champ_override: str | None = None, custom_teams: dict | None = None,
@@ -3720,6 +3758,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         _A3.apply(sfx)                        # S1: the player's saved volume / mute
         import crowd3d as _C3
         sim._crowd3d = _C3.CrowdMood(sfx)     # S3 / S4: a crowd that reacts
+        if not pure_2d and r is not None:     # WRC14.2: decode their textures now, not on their first frame
+            _prefetch_upcoming(sim)
         if pure_2d:
             r2d.preload_match(sim)
         for w in sim.wrestlers:
@@ -5056,8 +5096,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     smoke_ticks = 0
     smoke_rendered = False
     import audio3d as _A3m
+    _flog = os.environ.get("FPSPW_FRAME_LOG")      # WRC14.2: each frame's work in ms (tools/live_fps.py)
+    _flog_rows, _fw0, _fstate = [], None, None
     while running:
         dt = clock.tick(60 if pure_2d else 144) / 1000.0
+        _fw0, _fstate = time.perf_counter(), state
         now = time.perf_counter() - t0
         _is_vic = bool(state == "match" and sim is not None and getattr(getattr(sim, "match", None), "is_victory", False))
         _A3m.music(_A3m.music_scene_for(state, is_victory=_is_vic))  # S4: menu / entrance / victory music
@@ -5137,6 +5180,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     screen = pygame.display.set_mode((nw, nh), pygame.RESIZABLE)
                 else:
                     pygame.display.set_mode((nw, nh), pygame.OPENGL | pygame.DOUBLEBUF | pygame.RESIZABLE)
+                    try:
+                        nw, nh = pygame.display.get_window_size()     # the OS may clamp it (WRC14)
+                    except Exception:
+                        pass
                     if r is not None:
                         r.resize((nw, nh))
                 win_sz = (nw, nh)
@@ -5487,6 +5534,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F6:
                     if pure_2d:
                         toast_txt, toast_until = "RENDER MODE: PURE 2D HD ARCADE", now + 2.2
+                    elif not _hd2d_available():
+                        toast_txt, toast_until = "HYBRID HD-2D IS NOT IN THIS BUILD", now + 2.2
                     elif os.environ.get("FPSPW_HYBRID_HD2D_ONLY") != "1":
                         use_hybrid_hd2d = not use_hybrid_hd2d
                         toast_txt, toast_until = f"RENDER MODE: {'HYBRID HD-2D' if use_hybrid_hd2d else 'LIVE 3D'}", now + 2.2
@@ -5695,6 +5744,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F6:
                     if pure_2d:
                         toast_txt, toast_until = "RENDER MODE: PURE 2D HD ARCADE", now + 2.2
+                    elif not _hd2d_available():
+                        toast_txt, toast_until = "HYBRID HD-2D IS NOT IN THIS BUILD", now + 2.2
                     elif os.environ.get("FPSPW_HYBRID_HD2D_ONLY") != "1":
                         use_hybrid_hd2d = not use_hybrid_hd2d
                         toast_txt, toast_until = f"RENDER MODE: {'HYBRID HD-2D' if use_hybrid_hd2d else 'LIVE 3D'}", now + 2.2
@@ -6056,7 +6107,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 else:  # GL path: read the default framebuffer back (rows come bottom-up)
                     vw, vh = ctx.screen.viewport[2], ctx.screen.viewport[3]
                     shot = pygame.transform.flip(
-                        pygame.image.frombuffer(ctx.screen.read(components=3), (vw, vh), "RGB"), False, True)
+                        pygame.image.frombuffer(ctx.screen.read(viewport=(0, 0, vw, vh), components=3), (vw, vh), "RGB"), False, True)
                 pygame.image.save(shot, smoke_frame)
                 smoke_frame = None
         if bot_shot:
@@ -6065,11 +6116,27 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             else:
                 vw, vh = ctx.screen.viewport[2], ctx.screen.viewport[3]
                 pygame.image.save(pygame.transform.flip(
-                    pygame.image.frombuffer(ctx.screen.read(components=3), (vw, vh), "RGB"), False, True), bot_shot)
+                    pygame.image.frombuffer(ctx.screen.read(viewport=(0, 0, vw, vh), components=3), (vw, vh), "RGB"), False, True), bot_shot)
+        if sim is not None and not pure_2d and frame % 60 == 0 and getattr(sim, "rumble", None) is not None:
+            _prefetch_upcoming(sim)
+        if _flog:
+            _flog_rows.append((_fstate, round((time.perf_counter() - _fw0) * 1000.0, 3)))
         pygame.display.flip()
+        if _ready_file and state == "main":
+            try:
+                Path(_ready_file).write_text(f"{time.perf_counter() - t0:.3f}\n", encoding="utf-8")
+            except OSError:
+                pass
+            _ready_file = None
         frame += 1
         if max_frames and frame >= max_frames:
             running = False
+    if _flog:
+        try:
+            import json as _json
+            Path(_flog).write_text(_json.dumps({"window": list(win_sz), "frames": _flog_rows}), encoding="utf-8")
+        except Exception:
+            pass
     pygame.quit()
     if smoke_check:
         if not smoke_rendered or smoke_ticks == 0:

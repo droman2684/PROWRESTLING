@@ -34,12 +34,23 @@ class SettingsScreen:
         return rows
 
     def extra_rows(self) -> list[dict]:
-        """Rows added by later RCs (controls, accessibility)."""
+        """Rows added by later RCs (controls, accessibility, graphics)."""
+        out = []
+        try:
+            import graphics_preset as GP          # WRC14.3
+            cur = GP.saved() or GP.started_with()
+            out.append({"key": "graphics_preset", "label": "GRAPHICS", "kind": "choice", "value": cur,
+                        "choices": list(GP.PRESETS), "show": {k: v["label"] + ("" if k == GP.started_with()
+                                                                                 else "  (RESTART)")
+                                                              for k, v in GP.PRESETS.items()}})
+        except Exception:
+            pass
         try:
             import accessibility as ACC
-            return ACC.settings_rows()
+            out += ACC.settings_rows()
         except Exception:
-            return []
+            pass
+        return out
 
     # --- changing them ----------------------------------------------------------------------------
     def change(self, row: dict, d: int) -> None:
@@ -74,6 +85,10 @@ class SettingsScreen:
             pass
 
     def _extra_set(self, row: dict, value) -> None:
+        if row["key"] == "graphics_preset":
+            import graphics_preset as GP
+            GP.save(value)
+            return
         try:
             import accessibility as ACC
             ACC.set_value(row["key"], value)

@@ -66,24 +66,40 @@ THORAX_LOOK_SHARE = 0.12
 
 
 _np_cross = np.cross
+_EYE3 = np.eye(3)
+_EYE3.flags.writeable = False     # WRC14.1: shared, read-only (sums make new arrays)
 _np_norm = np.linalg.norm
 
 
 def _cross(a, b, *args, **kwargs):
-    """Fast 3-vector cross product (the solver's hot path); defers to numpy for anything else."""
-    if args or kwargs or np.ndim(a) != 1 or np.ndim(b) != 1:
+    """Fast 3-vector cross product (the solver's hot path); defers to numpy for anything else.
+    WRC14.1: tolist() + floats is ~2x faster than indexing numpy scalars."""
+    if args or kwargs:
         return _np_cross(a, b, *args, **kwargs)
-    return np.array((a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]))
+    try:
+        x, y, z = a.tolist() if isinstance(a, np.ndarray) else a
+        p, q, r = b.tolist() if isinstance(b, np.ndarray) else b
+    except (ValueError, TypeError):
+        return _np_cross(a, b)
+    return np.array((y * r - z * q, z * p - x * r, x * q - y * p))
 
 
 def _norm(v, *args, **kwargs):
-    if args or kwargs or np.ndim(v) != 1:
+    if args or kwargs:
         return _np_norm(v, *args, **kwargs)
-    return math.sqrt(float(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])) if len(v) == 3 else _np_norm(v)
+    if isinstance(v, np.ndarray) and v.shape == (3,):
+        return math.hypot(*v.tolist())
+    if np.ndim(v) != 1:
+        return _np_norm(v)
+    return math.hypot(*(float(x) for x in v)) if len(v) == 3 else _np_norm(v)
 
 
 def _unit(v):
     v = np.asarray(v, dtype=np.float64)
+    if v.shape == (3,):
+        x, y, z = v.tolist()
+        n = math.sqrt(x * x + y * y + z * z)
+        return np.array((x / n, y / n, z / n)) if n > 1e-9 else np.array((0.0, 0.0, 1.0), dtype=np.float64)
     n = float(_norm(v))
     return v / n if n > 1e-9 else np.array((0.0, 0.0, 1.0), dtype=np.float64)
 
@@ -115,17 +131,17 @@ def _swing(a, b):
         return np.eye(3)
     if c < -0.999999:
         axis = _perp(np.array((1.0, 0.0, 0.0)), a)
-        return 2.0 * np.outer(axis, axis) - np.eye(3)
+        return 2.0 * np.outer(axis, axis) - _EYE3
     v = _cross(a, b)
     K = np.array(((0.0, -v[2], v[1]), (v[2], 0.0, -v[0]), (-v[1], v[0], 0.0)))
-    return np.eye(3) + K + (K @ K) / (1.0 + c)
+    return _EYE3 + K + (K @ K) / (1.0 + c)
 
 
 def _rodrigues(axis, rad):
     axis = _unit(axis)
     c, s = math.cos(rad), math.sin(rad)
     K = np.array(((0.0, -axis[2], axis[1]), (axis[2], 0.0, -axis[0]), (-axis[1], axis[0], 0.0)))
-    return np.eye(3) + s * K + (1.0 - c) * (K @ K)
+    return _EYE3 + s * K + (1.0 - c) * (K @ K)
 
 
 def _mat3_to_quat(R):

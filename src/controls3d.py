@@ -44,7 +44,11 @@ def key_name(k: int) -> str:
 def controls_path() -> str:
     """The controls.json a match's InputBindings reads (play3d.make_match passes root_dir=ROOT)."""
     import os
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "controls.json")
+    try:
+        from app_paths import resolve_save_path       # WRC15: the user data folder, as multiplayer3d saves it
+        return resolve_save_path("controls.json")
+    except Exception:
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "controls.json")
 
 
 class ControlsScreen:

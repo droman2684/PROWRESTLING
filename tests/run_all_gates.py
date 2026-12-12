@@ -66,6 +66,8 @@ GATES = (
     "test_wrc11_bots_gate.py",        # WRC11: pad and keyboard+mouse bots, title to result
     "test_wrc12_gate.py",             # WRC12: one shell, booker, Career / Federation depth, saves, soak
     "test_wrc13_roster_gate.py",      # WRC13: one roster, editor, created wrestlers everywhere, import/export
+    "test_wrc14_release_gate.py",     # WRC14: presets, slim build, ready marker, installer
+    "test_wrc14_perf_gate.py",        # WRC14: frame and load budgets (in SERIAL: runs alone)
     "test_active_roster_gate.py",     # WRC13.1: rewritten for the one roster source
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
@@ -117,7 +119,8 @@ GATES = (
 )
 
 # Gates that time real rendering: run alone after the parallel batch, so other gates' load can't fail them.
-SERIAL = ("test_3d_depth_phases12_gate.py",)
+SERIAL = ("test_3d_depth_phases12_gate.py",
+          "test_wrc14_perf_gate.py")       # WRC14: 60 fps at 1080p, load budgets
 
 # Gates that measure what a later RC fixes: run with --deferred, reported but not counted.
 DEFERRED: dict = {}   # WRC13 settled the last two (see tests/retired_2d/README.md for rc1_rc2)
@@ -133,6 +136,8 @@ def gate_env(script: str) -> dict:
     # WRC13: each gate gets an empty roster folder (created wrestlers, edits, exports), so the player's
     # roster never leaks into a gate and one gate's created wrestlers never reach another
     env["FPSPW_ROSTER_DIR"] = tempfile.mkdtemp(prefix="gate_roster_")
+    # WRC15: saves and settings (game_settings.json, controls.json, the mode saves) go to an empty folder too
+    env["FPSPW_USER_DIR"] = tempfile.mkdtemp(prefix="gate_user_")
     env.setdefault("SDL_VIDEODRIVER", "dummy")
     env["PYTHONIOENCODING"] = "utf-8"
     if not script.startswith(ACTIVE_ROSTER_GATES):

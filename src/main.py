@@ -3763,7 +3763,12 @@ class MatchSimulation:
         self.clock = FixedStepClock()
         self.rng_hub = SimRNGHub(seed)
         self.edge_queue = EdgeInputQueue()
-        self.bindings = InputBindings(os.path.join(self.root_dir, "controls.json"))
+        try:
+            from controls3d import controls_path as _cp     # WRC15: controls.json in the user data folder
+            _ctl = _cp()
+        except Exception:
+            _ctl = os.path.join(self.root_dir, "controls.json")
+        self.bindings = InputBindings(_ctl)
 
         self.ring = WrestlingRing(assets_dir=assets_dir if load_assets else None)
         self.telemetry = MatchTelemetry()

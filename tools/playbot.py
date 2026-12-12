@@ -81,6 +81,13 @@ class Bot:
         for _ in range(int(frames)):
             yield []
 
+    def wait_s(self, seconds: float):
+        """Wait in real time: the loop runs up to 144 fps, so frame counts are not seconds (WRC14)."""
+        import time as _t
+        t_end = _t.perf_counter() + float(seconds)
+        while _t.perf_counter() < t_end:
+            yield []
+
     def press(self, key, after: int = 8):
         yield [key]
         yield from self.wait(after)
@@ -217,7 +224,7 @@ def watch_match(bot: Bot, cap_s: float, label: str, auto: bool = False, shots: b
         t["best_moment"] = getattr(tm, "best_moment", "")
         bot.result.setdefault("matches", []).append(t)
     bot.note(f"result: {bot.result['winner']} after {bot.result['game_minutes']} game min ({bot.result['reason']})")
-    yield from bot.wait(3 * FPS)
+    yield from bot.wait_s(3.0)           # real time: the result screen takes input after 1.5 s
     if shots:
         yield from bot.snap("result")
 
@@ -912,7 +919,7 @@ def _play_to_result(bot: Bot, act, cap_s: float):
     bot.result["p1_won"] = getattr(w, "control", "") == "P1"
     bot.result["foe_damage"] = round(max(float(getattr(f, "damage", 0.0)) for f in foe0), 1)
     bot.note(f"result: {bot.result['winner']} (P1 won: {bot.result['p1_won']}, foe damage {bot.result['foe_damage']})")
-    yield from bot.wait(int(2.5 * FPS))
+    yield from bot.wait_s(2.5)              # the result screen takes input after 1.5 s (real time)
     yield from bot.snap("result")
 
 

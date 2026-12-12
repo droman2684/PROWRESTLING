@@ -758,6 +758,13 @@ out vec2 v_uv;
 void main() { v_uv = in_pos * 0.5 + 0.5; v_uv.y = 1.0 - v_uv.y; gl_Position = vec4(in_pos, 0.0, 1.0); }
 """
 
+BLIT_VERT = """
+#version 330
+in vec2 in_pos;
+out vec2 v_uv;
+void main() { v_uv = in_pos * 0.5 + 0.5; gl_Position = vec4(in_pos, 0.0, 1.0); }
+"""
+
 OVERLAY_FRAG = """
 #version 330
 in vec2 v_uv;
@@ -1057,6 +1064,9 @@ class WrestlingRenderer:
     def __init__(self, ctx: moderngl.Context, size=(1280, 720), samples: int = 4, shadow_size: int = 2048):
         self.ctx = ctx
         self.size = size
+        self.out_size = tuple(size)     # WRC14.3: the window; size is the 3D scene's (smaller with max_render_h)
+        self.max_render_h = 0           # 0: the scene renders at the window size
+        self._crowd_all = None
         self.prog_actor = ctx.program(vertex_shader=ACTOR_VERT, fragment_shader=ACTOR_FRAG)
         self.prog_actor_sh = ctx.program(vertex_shader=ACTOR_SHADOW_VERT, fragment_shader=EMPTY_FRAG)
         self.prog_static = ctx.program(vertex_shader=STATIC_VERT, fragment_shader=STATIC_FRAG)
@@ -1099,6 +1109,8 @@ class WrestlingRenderer:
         quad = np.array([(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)], dtype="f4")
         quad_buf = ctx.buffer(quad.tobytes())
         self._overlay_vao = ctx.vertex_array(self.prog_overlay, [(quad_buf, "2f", "in_pos")])
+        self.prog_blit = ctx.program(vertex_shader=BLIT_VERT, fragment_shader=OVERLAY_FRAG)
+        self._blit_vao = ctx.vertex_array(self.prog_blit, [(quad_buf, "2f", "in_pos")])
         self._post_vao = ctx.vertex_array(self.prog_post, [(quad_buf, "2f", "in_pos")])
         self._overlay_tex = None
         self.visual_style = "standard"
@@ -1272,8 +1284,49 @@ class WrestlingRenderer:
         self.post_fbo = self.ctx.framebuffer(color_attachments=[self.post_tex])
 
     def resize(self, size):
-        if tuple(size) != tuple(self.size):
-            self._alloc(tuple(size))
+        self.out_size = tuple(size)
+        want = self._scene_size(size)
+        if tuple(want) != tuple(self.size):
+            self._alloc(tuple(want))
+
+    def _scene_size(self, size) -> tuple:
+        w, h = int(size[0]), int(size[1])
+        cap = int(self.max_render_h or 0)
+        if cap and h > cap:
+            return (max(1, round(w * cap / h)), cap)
+        return (w, h)
+
+    def set_max_render_height(self, h: int) -> None:
+        """WRC14.3 LOW preset: draw the 3D scene at most h pixels tall, stretched to the window."""
+        self.max_render_h = int(h or 0)
+        self.resize(self.out_size)
+
+    def set_crowd_density(self, frac: float) -> None:
+        """WRC14.3 LOW preset: draw a share of the crowd (front rows stay full, the back thins out)."""
+        if self._crowd is None:
+            return
+        if self._crowd_all is None:
+            self._crowd_all = crowd.instances(n_variants=self.crowd_meta["variants"])
+        inst = self._crowd_all
+        frac = max(0.1, min(1.0, float(frac)))
+        if frac < 0.999:
+            import numpy as _np
+            rng = _np.random.default_rng(11)
+            z = inst[:, 2]
+            back = z > (z.min() + 0.35 * (z.max() - z.min()))       # rows behind the first third
+            keep = ~back | (rng.random(len(inst)) < (frac - 0.35) / 0.65)
+            inst = inst[keep]
+        self._crowd_ibo_data = inst.astype("f4")
+        corners = np.array([(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)], dtype="f4")
+        cbo = self.ctx.buffer(corners.tobytes())
+        ibo = self.ctx.buffer(self._crowd_ibo_data.tobytes())
+        self._crowd = self.ctx.vertex_array(self.prog_crowd, [
+            (cbo, "2f", "in_corner"),
+            (ibo, "3f 1f 1f 1f 1f 1f/i", "in_base", "in_facing", "in_variant", "in_phase", "in_scale",
+             "in_mode"),
+        ])
+        self.crowd_count = len(inst)
+        self.crowd_density = frac
 
     def solve(self, actor: Actor):
         bm = self.builds[actor.look.build]
@@ -1490,6 +1543,24 @@ class WrestlingRenderer:
 
     def render(self, cam: Camera, actors: list[Actor], target=None, draw_world: bool = True,
                clear=None, cage: bool = False, props=None, sprites=None, live=None):
+        """Draw a frame (see _render_frame). With a scaled scene (LOW preset) a frame for the window
+        is drawn at the scene size and stretched onto the target."""
+        if target is not None and tuple(self.size) != tuple(self.out_size):
+            self._render_frame(cam, actors, None, draw_world, clear, cage, props, sprites, live)
+            target.use()
+            self.ctx.viewport = (0, 0) + tuple(self.out_size)
+            self.ctx.disable(moderngl.DEPTH_TEST)
+            self.ctx.disable(moderngl.BLEND)
+            self.post_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self.post_tex.use(location=6)
+            self.prog_blit["u_tex"].value = 6
+            self._blit_vao.render(moderngl.TRIANGLES)
+            self.ctx.enable(moderngl.DEPTH_TEST)
+            return
+        return self._render_frame(cam, actors, target, draw_world, clear, cage, props, sprites, live)
+
+    def _render_frame(self, cam: Camera, actors: list[Actor], target=None, draw_world: bool = True,
+                      clear=None, cage: bool = False, props=None, sprites=None, live=None):
         """Draw a frame. target: a moderngl.Framebuffer (default: the resolved colour texture).
         draw_world=False draws only the actors (used to bake crowd sprites); clear overrides the
         RGBA clear colour (alpha 0 for a transparent background)."""
@@ -1770,14 +1841,22 @@ class WrestlingRenderer:
         broadcast overlays such as count numbers. Call after render()."""
         import pygame
         size = surface.get_size()
-        data = pygame.image.tobytes(surface, "RGBA")
+        # WRC14.1: upload the surface's own pixels (no 2.3 ms RGBA conversion per frame at 720p); a 32-bit
+        # ARGB surface is B,G,R,A in memory, which the texture swizzles back
+        bgra = (surface.get_bitsize() == 32 and surface.get_masks() == (0xFF0000, 0xFF00, 0xFF, 0xFF000000)
+                and surface.get_pitch() == size[0] * 4)
         if self._overlay_tex is None or self._overlay_tex.size != size:
             self._overlay_tex = self.ctx.texture(size, 4)
             self._overlay_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
-        self._overlay_tex.write(data)
+        if bgra:
+            self._overlay_tex.swizzle = "BGRA"
+            self._overlay_tex.write(surface.get_view("1"))
+        else:
+            self._overlay_tex.swizzle = "RGBA"
+            self._overlay_tex.write(pygame.image.tobytes(surface, "RGBA"))
         fbo = target or self.post_fbo
         fbo.use()
-        self.ctx.viewport = (0, 0) + tuple(self.size)
+        self.ctx.viewport = (0, 0) + tuple(self.size if target is None else self.out_size)
         self.ctx.disable(moderngl.DEPTH_TEST)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA

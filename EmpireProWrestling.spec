@@ -31,13 +31,22 @@ datas = [
     (str(ROOT / "assets" / "music"), "assets/music"),
     (str(ROOT / "assets" / "voice"), "assets/voice"),
     (str(ROOT / "assets" / "roster_active.json"), "assets"),
-    (str(ROOT / "build" / "hybrid_hd2d_atlas"), "build/hybrid_hd2d_atlas"),
 ]
-# Add live 3D rigs & textures, excluding dev test harnesses
-for p in sorted((ROOT / "build" / "live").iterdir()):
+# WRC14.4: live 3D rigs. The archived HYBRID HD-2D atlas (F6, 600 MB) is left out. Textures ship as
+# the JPEGs tools/package_release.py makes in build/release_tex (no alpha; a quarter of the size).
+# From the cache only the derived rig data and the select-screen portraits (rebuilt on demand anyway);
+# never the recoloured attire textures of the user's own created wrestlers.
+_rel_tex = ROOT / "build" / "release_tex"
+for p in sorted((ROOT / "build" / "live").glob("*.npz")):
     if "harness" in p.name.lower():
         continue
     datas.append((str(p), "build/live"))
+    jpg = _rel_tex / f"{p.stem}_tex0.jpg"
+    png = ROOT / "build" / "live" / f"{p.stem}_tex0.png"
+    datas.append((str(jpg if jpg.exists() else png), "build/live"))
+for pat in ("*_derived_*.npz", "card_*.png", "hero_*.png"):
+    for p in sorted((ROOT / "build" / "live" / "cache").glob(pat)):
+        datas.append((str(p), "build/live/cache"))
 # Add every *_poses.json required by LiveRig
 for p in sorted((ROOT / "build" / "sprites").glob("*_poses.json")):
     datas.append((str(p), "build/sprites"))
