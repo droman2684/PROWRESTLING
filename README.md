@@ -7,7 +7,7 @@ Version: **2.0.0** (from `src/version.py`), the end of the AAA RC plan (the Clau
 ## What's in it
 
 - **36 wrestlers** with live 3D models, plus a referee (`build/live`).
-- **Exhibition** with 15 match types: Regular, Tag Team, Royal Rumble, Steel Cage, Ladder, No DQ / Extreme, Last Man Standing, Falls Count Anywhere, Tables, Hell in a Cell, and on the MULTI-MAN page Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames; custom rules on top.
+- **Exhibition** with 14 match types: Regular, Tag Team, Royal Rumble, Steel Cage, Ladder, No DQ / Extreme, Last Man Standing, Falls Count Anywhere, Hell in a Cell, and on the MULTI-MAN page Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames; custom rules on top.
 - **Career Mode**: a created rookie or one of the 36 legends, through a 12-PPV calendar to the Hall of Fame.
 - **Title Ladder**: climb the ranks to a title shot.
 - **Federation**: book weekly TV and 12 PPVs against a rival show, with titles, contracts, feuds and ratings.

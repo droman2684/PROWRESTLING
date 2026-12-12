@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 MATCHES = ([f"exhibition:{m}" for m in ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca",
-                                         "tables", "hiac")]
+                                         "hiac")]
            + [f"multi:{m}" for m in ("triple", "fatal4", "chamber", "survivor", "wargames")]
            + [f"rules:{r}" for r in ("ko_only", "sub_only", "two_of_three", "iron_man", "finisher_start")])
 

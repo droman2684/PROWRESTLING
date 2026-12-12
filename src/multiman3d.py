@@ -56,7 +56,7 @@ class MultiManController:
             self.pods_queue = []
             self.match_beyond = True
         elif self.mode == "ELIMINATION CHAMBER":
-            sim.rules.win_cage_escape = False      # WRC5.5: only eliminations win a Chamber
+            sim.rules.win_cage_escape = False      # WRC5.5: only eliminations win a Chamber (no escape)
             sim.ring.steel_cage = True
             sim.cage_enabled = True
             for i, w in enumerate(ws):
@@ -83,6 +83,7 @@ class MultiManController:
             self.pods_queue = []
             self.match_beyond = True
         elif self.mode == "WARGAMES":
+            sim.rules.win_cage_escape = False      # no escape: only a pin or submission wins WarGames
             sim.ring.steel_cage = True
             sim.cage_enabled = True
             half = max(1, len(ws) // 2)

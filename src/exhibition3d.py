@@ -66,7 +66,6 @@ MATCH_TYPES = (
     ("NO DQ / EXTREME", "Weapons legal  •  No count-outs", "nodq", "nodq"),
     ("LAST MAN STANDING", "10-count knockout  •  No DQ", "lms", "lms"),
     ("FALLS COUNT ANYWHERE", "Pin or submit anywhere  •  No DQ", "fca", "fca"),
-    ("TABLES MATCH", "Put foe through a table  •  No DQ", "tables", "tables"),
     ("HELL IN A CELL", "Locked steel cell + roof  •  No DQ", "hiac", "hiac"),
     # WRC5.4: the multi-man modes, on the type screen's second page
     ("TRIPLE THREAT", "3 at once  •  first fall wins  •  No DQ", "triple", "triple"),
@@ -75,7 +74,8 @@ MATCH_TYPES = (
     ("SURVIVOR SERIES", "4-on-4 elimination tag", "survivor", "survivor"),
     ("WARGAMES", "3-on-3 inside two rings of steel", "wargames", "wargames"),
 )
-TYPE_PAGE = 10          # cards per page: the 10 classic types, then the multi-man page
+TYPE_PAGE = 9           # cards per page: the 9 classic types, then the multi-man page (Tables cut after 2.0)
+TYPE_ROWS = ((0, 5), (5, TYPE_PAGE), (TYPE_PAGE, None))   # [start, end) of each grid row
 MATCH_TYPE_LABELS = {m[3]: m[0] for m in MATCH_TYPES}
 DIFF_COLOR = {
     "EASY": (60, 214, 120),
@@ -4016,10 +4016,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if kind in ("left", "right"):
                     type_cursor = (type_cursor + (-1 if kind == "left" else 1)) % len(MATCH_TYPES)
                 else:
-                    # rows: 0-4, 5-9 (page 1), 10-14 (page 2, the multi-man modes; WRC5.4)
-                    cols_t = 5
-                    d = cols_t if kind == "down" else -cols_t
-                    type_cursor = (type_cursor + d) % len(MATCH_TYPES)
+                    # rows: 0-4, 5-8 (page 1), 9-13 (page 2, the multi-man modes; WRC5.4)
+                    rows_t = [(a, len(MATCH_TYPES) if b is None else b) for a, b in TYPE_ROWS]
+                    ri = next(k for k, (a, b) in enumerate(rows_t) if a <= type_cursor < b)
+                    col = type_cursor - rows_t[ri][0]
+                    a2, b2 = rows_t[(ri + (1 if kind == "down" else -1)) % len(rows_t)]
+                    type_cursor = a2 + min(col, b2 - a2 - 1)
             elif kind == "ok":
                 match_mode = MATCH_TYPES[type_cursor][3]
                 if match_mode == "tag" and n >= 4:

@@ -1152,7 +1152,7 @@ SCENARIOS: dict = {"pad_match": lambda: pad_match(), "kbm_match": lambda: kbm_ma
                    "2p:coop": lambda: two_player("coop")}
 for _r in ("nodq", "ko_only", "sub_only", "two_of_three", "iron_man", "finisher_start"):
     SCENARIOS[f"rules:{_r}"] = (lambda r=_r: exhibition("singles", cap_s=600.0, rule=r))
-for _m in ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "tables", "hiac"):
+for _m in ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "hiac"):
     SCENARIOS[f"exhibition:{_m}"] = (lambda m=_m: exhibition(m, cap_s=900.0 if m == "rumble" else 480.0))
 
 

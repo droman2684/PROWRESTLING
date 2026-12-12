@@ -203,10 +203,21 @@ def test_exhibition_5_mode_menu_and_hud_smoke() -> None:
     PR.install()
     legends = EX._setup()
     # WRC2.2: Ladder and No DQ joined the menu (10 types); WRC5.4: the five multi-man modes on a second page
-    assert len(EX.MATCH_TYPES) == 15
+    # after 2.0: the Tables match is cut from the menu (its engine stays for the mode tests)
+    assert len(EX.MATCH_TYPES) == 14
     mode_keys = [m[3] for m in EX.MATCH_TYPES]
-    assert mode_keys == ["singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "tables", "hiac",
+    assert mode_keys == ["singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "hiac",
                          "triple", "fatal4", "chamber", "survivor", "wargames"]
+    assert mode_keys[:EX.TYPE_PAGE][-1] == "hiac" and mode_keys[EX.TYPE_PAGE] == "triple"
+    import federation3d as FED
+    assert "tables" not in FED.BOOKABLE_MODES and all(p["theme_mode"] != "tables" for p in FED.PPV_CALENDAR)
+    assert FED.BookedMatch.from_dict({"slot_idx": 0, "label": "X", "mode": "tables", "p1": "a", "p2": "b"}).mode == "nodq"
+    # WarGames and the Chamber: no cage escape, only falls (pins / submissions / eliminations) win
+    for mm in ("wargames", "chamber"):
+        sim_mm, _ = play3d.make_match("hogan", "bret", seed=81, headless=True, mode=mm)
+        assert sim_mm.ring.steel_cage and not sim_mm.rules.win_cage_escape, mm
+    sim_c, _ = play3d.make_match("hogan", "bret", seed=81, headless=True, mode="cage")
+    assert sim_c.rules.win_cage_escape                       # the classic Steel Cage keeps its escape
 
     surf = pygame.Surface(EX.SIZE, pygame.SRCALPHA)
     menu = EX.Menu(legends, {}, {})
@@ -214,7 +225,7 @@ def test_exhibition_5_mode_menu_and_hud_smoke() -> None:
         surf.fill((0, 0, 0, 0))
         menu.draw_type(surf, 1.0, idx, legends[0]["id"], legends[1]["id"])
 
-    for mkey in ("lms", "fca", "tables", "hiac"):
+    for mkey in ("lms", "fca", "hiac"):
         sim, sfx = play3d.make_match("hogan", "bret", seed=80, headless=True, mode=mkey)
         if mkey == "lms":
             sim.wrestlers[1].start_state("down")

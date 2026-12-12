@@ -208,6 +208,11 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Gate (79/79 gates): `test_wrc15_release_gate` (the rules at 6 seeds, the long-run and playtest reports for 2.0.0, old saves, release docs, no open crash reports), with every earlier gate, the balance gate and the soak.
 - Release: `dist/EmpireProWrestling-2.0.0-win64.zip`. It installed over a copy of the 1.x install with its saves kept, and the installed exe played a smoke match. Tagged `v2.0.0` locally; not pushed.
 
+## After 2.0
+
+- Tables is cut: it is gone from the Exhibition menu, Federation booking (the Great American Bash is now a No DQ show; the WrestleMania opener and the rotating TV stipulation use No DQ) and Career scheduling. A Tables match booked in an old save plays as No DQ. The engine code (`match_modes3d` TablesMatch) stays, still covered by its mode gate.
+- WarGames has no cage escape (the Chamber already had none): only a pin or submission wins. CPUs still climb the walls to dive. Harness, 8 seeds each: WarGames 8/8 by pinfall, 2.4 game min average (was 0.8, mostly escapes); Chamber 8/8 by elimination, 4.7 min.
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
@@ -223,5 +228,5 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
-- Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
+- Match length (WRC5): most match types average about 2 game minutes; the Chamber HUD shows only the first two wrestlers.
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).

@@ -30,7 +30,7 @@ if str(ROOT / "src") not in sys.path:
 
 DT = 1.0 / 60.0
 # The 10 exhibition match types, then the multi-man modes play3d also offers.
-EXHIBITION_MODES = ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "tables", "hiac")
+EXHIBITION_MODES = ("singles", "tag", "rumble", "cage", "ladder", "nodq", "lms", "fca", "hiac")
 MULTI_MAN_MODES = ("triple", "fatal4", "chamber", "survivor", "wargames")
 # Game-time cap per match: 30 minutes (a Rumble gets 60), in 60 Hz ticks.
 CAP_TICKS = {"default": 30 * 60 * 60, "rumble": 60 * 60 * 60}

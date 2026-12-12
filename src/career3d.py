@@ -256,7 +256,7 @@ class CareerMatchCard:
             opponent_id=str(d.get("opponent_id", "bret")),
             partner_id=d.get("partner_id"),
             opp_partner_id=d.get("opp_partner_id"),
-            mode=str(d.get("mode", "singles")),
+            mode="nodq" if str(d.get("mode", "singles")) == "tables" else str(d.get("mode", "singles")),  # Tables cut
             title_id=d.get("title_id"),
             is_ppv=bool(d.get("is_ppv", False)),
             show_name=str(d.get("show_name", "MONDAY NIGHT WRESTLING")),
@@ -843,8 +843,8 @@ def generate_next_match(st: CareerState, *, force_title_id: str | None = None, f
             if heat >= 80:
                 mode = rng.choice(("hiac", "cage", "lms"))
             elif heat >= 55:
-                mode = rng.choice(("cage", "nodq", "fca", "tables"))
-            elif sinfo["theme_mode"] in ("cage", "tables", "fca", "lms"):
+                mode = rng.choice(("cage", "nodq", "fca"))
+            elif sinfo["theme_mode"] in ("cage", "nodq", "fca", "lms"):
                 mode = sinfo["theme_mode"]
     else:
         # Weekly TV match: rivalry escalation, rankings bout, or occasional tag showcase
@@ -852,7 +852,7 @@ def generate_next_match(st: CareerState, *, force_title_id: str | None = None, f
             opp_id = st.rivalry.rival_id
             label = f"RIVALRY CLASH  •  {st.rivalry.intensity()}"
             if force_mode is None and st.rivalry.heat >= 60 and st.week == 3:
-                mode = rng.choice(("nodq", "fca", "tables"))
+                mode = rng.choice(("nodq", "fca"))
         else:
             div = "world" if st.rank_in("world") <= 8 else "ic"
             rlist = [x for x in st.rankings.get(div, opps) if x != st.player_id]

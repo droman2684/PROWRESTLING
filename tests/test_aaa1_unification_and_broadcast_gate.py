@@ -125,7 +125,7 @@ def test_aaa1_unification_and_broadcast() -> None:
 
     # 8. Exhibition Menu: 10 match types (including ladder & nodq), Custom Rules hitzones, full roster in Fed Tab 2
     modes_in_menu = [m[3] for m in EX.MATCH_TYPES]
-    assert len(EX.MATCH_TYPES) == 15 and "triple" in modes_in_menu and "ladder" in modes_in_menu and "nodq" in modes_in_menu
+    assert len(EX.MATCH_TYPES) == 14 and "tables" not in modes_in_menu and "triple" in modes_in_menu and "ladder" in modes_in_menu and "nodq" in modes_in_menu
     import roster as R
     legends = [e for e in R.ROSTER]
     menu = EX.Menu(legends, {}, {})

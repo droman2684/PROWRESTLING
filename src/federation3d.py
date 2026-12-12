@@ -50,7 +50,7 @@ PPV_CALENDAR: tuple[dict[str, Any], ...] = (
     {"month": 3,  "name": "WRESTLEMANIA",            "ring": "wwf", "theme_mode": "singles", "tagline": "THE GRANDEST STAGE OF THEM ALL"},
     {"month": 4,  "name": "SPRING STAMPEDE",         "ring": "wcw", "theme_mode": "fca",     "tagline": "WILD BRAWLS  •  FALLS COUNT ANYWHERE"},
     {"month": 5,  "name": "KING OF THE RING",        "ring": "wwf", "theme_mode": "singles", "tagline": "CROWN THE SOVEREIGN OF THE SQUARED CIRCLE"},
-    {"month": 6,  "name": "THE GREAT AMERICAN BASH", "ring": "wcw", "theme_mode": "tables",  "tagline": "STARS, STRIPES & BROKEN TABLES"},
+    {"month": 6,  "name": "THE GREAT AMERICAN BASH", "ring": "wcw", "theme_mode": "nodq",    "tagline": "STARS, STRIPES & NO RULES"},
     {"month": 7,  "name": "BASH AT THE BEACH",       "ring": "wcw", "theme_mode": "tag",     "tagline": "SUMMER HEAT AT RINGSIDE"},
     {"month": 8,  "name": "SUMMERSLAM",              "ring": "wwf", "theme_mode": "lms",     "tagline": "THE BIGGEST PARTY OF THE SUMMER"},
     {"month": 9,  "name": "FALL BRAWL WARGAMES",     "ring": "wcw", "theme_mode": "cage",    "tagline": "STEEL CAGE WARFARE"},
@@ -70,7 +70,13 @@ TITLE_DEFS: dict[str, dict[str, str]] = {
     "tag":   {"id": "tag",   "name": "WORLD TAG TEAM CHAMPIONSHIP",    "short": "WORLD TAG TEAM TITLES"},
 }
 
-BOOKABLE_MODES: tuple[str, ...] = ("singles", "tag", "cage", "lms", "fca", "tables", "hiac", "ladder", "nodq", "rumble")
+def _live_mode(m) -> str:
+    """A booked mode from a save; Tables was cut after 2.0, so a saved Tables match plays as No DQ."""
+    m = str(m)
+    return "nodq" if m == "tables" else m
+
+
+BOOKABLE_MODES: tuple[str, ...] = ("singles", "tag", "cage", "lms", "fca", "hiac", "ladder", "nodq", "rumble")
 MODE_LABELS: dict[str, str] = {
     "singles": "SINGLES",
     "nodq":    "NO DQ / EXTREME",
@@ -80,10 +86,9 @@ MODE_LABELS: dict[str, str] = {
     "fca":     "FALLS COUNT ANYWHERE",
     "hiac":    "HELL IN A CELL",
     "ladder":  "LADDER MATCH",
-    "tables":  "TABLES MATCH",
     "rumble":  "20-MAN ROYAL RUMBLE",
 }
-SINGLES_TITLE_MODES: frozenset[str] = frozenset({"singles", "nodq", "cage", "hiac", "ladder", "lms", "fca", "tables"})
+SINGLES_TITLE_MODES: frozenset[str] = frozenset({"singles", "nodq", "cage", "hiac", "ladder", "lms", "fca"})
 TAG_TITLE_MODES: frozenset[str] = frozenset({"tag"})
 
 DEFAULT_ALIGNMENTS: dict[str, str] = {
@@ -291,7 +296,7 @@ class Rivalry:
             return "cage"
         if self.heat >= 60:
             return "lms"
-        return "tables"
+        return "nodq"
 
     def label(self) -> str:
         sa = " & ".join(_legend_name(x) for x in self.side_a if x)
@@ -389,7 +394,7 @@ class BookedMatch:
         return cls(
             slot_idx=int(d.get("slot_idx", 0)),
             label=str(d.get("label", "MATCH")),
-            mode=str(d.get("mode", "singles")),
+            mode=_live_mode(d.get("mode", "singles")),
             p1=str(d.get("p1", "hogan")),
             p2=str(d.get("p2", "macho")),
             p1_partner=d.get("p1_partner"),
@@ -1063,7 +1068,7 @@ class FederationState:
                     t1a, t1b, t2a, t2b = _pick(used), _pick(used), _pick(used), _pick(used)
                     matches.append(BookedMatch(1, labels[1], "tag", t1a, t2a, p1_partner=t1b, p2_partner=t2b))
             else:
-                stip = ("fca", "tables", "lms", "cage")[(self.month + self.week) % 4]
+                stip = ("fca", "nodq", "lms", "cage")[(self.month + self.week) % 4]
                 a1, b1 = _pair(used)
                 matches.append(BookedMatch(1, labels[1], stip, a1, b1))
 
@@ -1116,7 +1121,7 @@ class FederationState:
                 used.add(ic_chal)
                 # Slot 0: Grudge Tables/FCA opener
                 a0, b0 = _pair(used)
-                matches.append(BookedMatch(0, "WRESTLEMANIA OPENER", "tables", a0, b0))
+                matches.append(BookedMatch(0, "WRESTLEMANIA OPENER", "nodq", a0, b0))
                 # Slot 1: Intercontinental Championship
                 matches.append(BookedMatch(1, "INTERCONTINENTAL TITLE", "singles", ic_champ, ic_chal, title_id="ic"))
                 # Slot 2: World Tag Team Championship Co-Main!
@@ -1151,7 +1156,7 @@ class FederationState:
                 if theme_mode == "tag" or (len(pool) - len(used) >= 4 and m_idx in (5, 7, 11)):
                     matches.append(_pick_tag_title_match(used, 2, labels[2]))
                 else:
-                    co_mode = theme_mode if theme_mode in SINGLES_TITLE_MODES else "tables"
+                    co_mode = theme_mode if theme_mode in SINGLES_TITLE_MODES else "nodq"
                     a2, b2 = _pair(used)
                     matches.append(BookedMatch(2, labels[2], co_mode, a2, b2))
 
