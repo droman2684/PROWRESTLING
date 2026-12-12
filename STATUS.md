@@ -59,6 +59,14 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (7.4): the CPU finisher waits for 40+ damage (or 2 min, or 20 s full meter); a miss waits 2.5 s. First finisher at 73 % of the match; move tier rises 1.41 -> 2.14 by thirds.
 - Gate (commit 4e30f50): 66/66 gates, with `test_wrc7_ai_bench`, `_tag_tactics`, `_multiman_tactics`, `_pacing` and `difficulty_tools` (back from deferred).
 
+## Done: WRC8 — Camera and rendering
+
+- Done (8.1): cage, Hell in a Cell, WarGames and Chamber walls are cut away along the line of sight through each wrestler (`Renderer.cage_cuts`, dithered edge). `tools/occlusion_audit.py`: hidden wrestler pixels 17 % -> 0.0 % (cage), 15 % -> 0.0 % (HIAC).
+- Done (8.2): the ref's slap meets the mat on the count tick (HUD badge, banner and call fire on it). The ref walked to the pin anchor, which is in the pair frame during 3D interactions (up to 215 px off); `Interaction.ref_xy()` gives the world position, he kneels beside the pinned man and the count waits until he is within 115 px.
+- Done (8.3): ring spill lights the front rows; `feel.crowd_pop()` stands up the section nearest a slam, dive or finisher; follow-spots at high excitement.
+- Done (8.4): `tools/visual_regression.py` has 35 scenes, adding every match type and ring theme. Per-wrestler render caches (keyed by `id()`) reset per match (`sim_bridge.reset_match_caches`), so frames are reproducible.
+- Gate (commit a2d1ee7): 70/70 gates, with `test_wrc8_occlusion`, `_ref_count`, `_crowd`, `_visual_baselines`.
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
