@@ -51,6 +51,14 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (6.6): a holding hand curls to the grip shape (the rigs have no fingers; the fist morph at 0.55) in lock-ups, throws until the impact, holds, submissions, the whip and corner moves. A cover's pressing hand is nearly flat, the punching hand in the corner is a fist, and downed men's hands stay open. `tests/test_wrc6_hand_shape_gate.py`.
 - Done (WRC6 gate): `tools/anim_review_sheet.py` steps all 42 paired moves at 60 fps on two body pairs, checks for pops, boot slides and floating contact, and renders the review sheet (`--sheet DIR`). Pops inside moves fell from 1527 to 30 in 84 move runs. Every on/off switch in `evaluate_grapple_pair` is now a weight across its segment: the victim leaving or landing on his feet, the attacker's planted boots, the reach pull, the skin grip, the near-side choice of a grip and the hands' left/right sides. Hands fade to the model's own FK hand, and a gripping hand keeps hold of one skin vertex for the whole move (state kept per interaction). Contact: 980/980 gripping hands within 3 cm of the skin, 670/670 victims laid on the mat. `tests/test_wrc6_review_sheet_gate.py`. The deferred rc1/rc2 gate measures the fallback figure actors, not the live rigs, and still reads 7.2 in of body overlap.
 
+## Done: WRC7 — AI
+
+- Done (7.1): difficulty retuned (`difficulty3d.TUNING`); `tools/difficulty_bench.py --skill casual|expert`. The bench gate has the expert bot winning 75/67/50/9 % EASY..LEGEND and a casual bot 75 % on EASY, 0 % on HARD.
+- Done (7.2): CPU corner double-teams (DOUBLE CLOTHESLINE / HART ATTACK) with a worn opponent near the own corner, partner on the apron; a man backed into the attacker's corner counts. Six tag matches: 3 double-teams, saves on 26 of 40 pins, 8 tags, 3 hot.
+- Done (7.3): pairing off (a crowded target costs more), Rumble targets hurt men near the ropes, hurt men step off the ropes. Three on one in 0.2 % of samples; hurt men on the ropes 10 % vs fresh 35 %.
+- Done (7.4): the CPU finisher waits for 40+ damage (or 2 min, or 20 s full meter); a miss waits 2.5 s. First finisher at 73 % of the match; move tier rises 1.41 -> 2.14 by thirds.
+- Gate (commit 4e30f50): 66/66 gates, with `test_wrc7_ai_bench`, `_tag_tactics`, `_multiman_tactics`, `_pacing` and `difficulty_tools` (back from deferred).
+
 ## The game today (survey of 2026-12-08)
 
 | Thing | Count | Where |
@@ -62,7 +70,7 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 
 ## Known gaps
 
-- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (WRC13: it measures the figure-actor fallback drawn for roster entries without a 3D model; idle turns slide its planted feet and a throw start overlaps 7 in for a frame), `difficulty_tools` (CPU win rates per difficulty, WRC7).
+- Deferred gates: `active_roster` (WRC13), `render3d_rc1_rc2` (WRC13: it measures the figure-actor fallback drawn for roster entries without a 3D model; idle turns slide its planted feet and a throw start overlaps 7 in for a frame).
 - Weapons pulled from under the apron have no prop in the wrestler's hand (WRC8); CPUs pull them only in no-DQ matches.
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
 - Match length (WRC5): Tables often ends in seconds (a table starts in the ring and an early throw lands on it), Survivor Series ends on the first pinfall, WarGames and Elimination Chamber end by cage escape (WarGames 0.8 min average), and the Chamber HUD shows only the first two wrestlers, and most match types average about 2 game minutes.
