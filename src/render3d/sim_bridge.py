@@ -1753,25 +1753,27 @@ def _live_strike(who, clip, rig, st, foot, facing):
             move_id, base, bfeet, u, tgt, whiff=whiff, legs=legs, support_fig=sup_fig, rig_height=rig.height
         )
         return j, hands, feet
-    # Biomechanical hit reactions matched precisely to the incoming strike's zone, direction & power
-    by = getattr(who, "struck_by", None)
-    kind = getattr(who, "struck_kind", "")
-    atk_move_id = str(getattr(by, "live_strike_id", "") or "") if by is not None else ""
+    # Biomechanical hit reactions matched precisely to the incoming strike's zone, direction & power.
+    # WRC6.4: chosen once, when the reaction starts: the attacker's strike id clears ~0.2 s in, and
+    # re-choosing then switched the reaction mid-way (the head and hands snapped 14 in in a frame)
     base, bfeet = FW._base_feet(rig)
-    if atk_move_id in SK.STRIKE_LIBRARY:
-        sdef = SK.STRIKE_LIBRARY[atk_move_id]
-        rdur = 0.46 if sdef.heavy else 0.36
-        pwr = 1.15 if sdef.heavy else 0.85
-        return SK.hit_reaction_pose(
-            sdef.hit_reaction, min(1.0, te / rdur), base, bfeet,
-            hit_side=sdef.reaction_dir, intensity=pwr, rig_height=rig.height,
-        )
-    if clip == "body_hit" or kind == "kick":
-        return SK.hit_reaction_pose("body_fold", min(1.0, te / 0.44), base, bfeet, hit_side=0.0, intensity=1.0, rig_height=rig.height)
-    step = int(getattr(who, "struck_step", 1))
-    rkind = "head_light" if step == 0 else ("head_heavy" if step >= 2 else "head_medium")
-    rdir = 1.0 if step == 0 else -1.0
-    return SK.hit_reaction_pose(rkind, min(1.0, te / 0.42), base, bfeet, hit_side=rdir, intensity=1.0, rig_height=rig.height)
+    if d.get("sk_react_n") != d.get("sk_n"):
+        by = getattr(who, "struck_by", None)
+        kind = getattr(who, "struck_kind", "")
+        atk_move_id = str(getattr(by, "live_strike_id", "") or "") if by is not None else ""
+        if atk_move_id in SK.STRIKE_LIBRARY:
+            sdef = SK.STRIKE_LIBRARY[atk_move_id]
+            react = (sdef.hit_reaction, 0.46 if sdef.heavy else 0.36, sdef.reaction_dir, 1.15 if sdef.heavy else 0.85)
+        elif clip == "body_hit" or kind == "kick":
+            react = ("body_fold", 0.44, 0.0, 1.0)
+        else:
+            step = int(getattr(who, "struck_step", 1))
+            react = ("head_light" if step == 0 else ("head_heavy" if step >= 2 else "head_medium"), 0.42,
+                     1.0 if step == 0 else -1.0, 1.0)
+        d["sk_react_n"], d["sk_react"] = d.get("sk_n"), react
+    rkind, rdur, rdir, pwr = d["sk_react"]
+    return SK.hit_reaction_pose(rkind, min(1.0, te / rdur), base, bfeet, hit_side=rdir, intensity=pwr,
+                                rig_height=rig.height)
 
 
 def _punch_style(who, opp, step: int, d: dict) -> str:
@@ -1878,7 +1880,15 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
         from sim_style import wear_of
         wst = str(who.state)
         if clip == "down" and wst in ("down", "floor_flat", "bumped"):
-            joints = recovery.down_pose(who, wear_of(who))
+            tt = float(getattr(who, "state_time", 0.0))
+            if st is not None:
+                # WRC6.4: the sim's down clock jumps on each wake-up mash tap; the pose catches up
+                # smoothly instead of skipping ahead (the head swung 20 in in one frame)
+                prev_t, prev_at, prev_st = st.__dict__.get("down_clock", (None, None, None))
+                if prev_t is not None and prev_st == wst and tt >= prev_t and 0.0 <= _LIVE_T - prev_at < 0.1:
+                    tt = min(tt, prev_t + (_LIVE_T - prev_at) * recovery.DOWN_CATCHUP)
+                st.down_clock = (tt, _LIVE_T, wst)
+            joints = recovery.down_pose(who, wear_of(who), tt)
         elif clip == "getup":
             joints = recovery.getup_pose(u, float(getattr(who, "getup_dur", 0.7)), prone=bool(getattr(who, "getup_prone", False)))
         if st is not None:

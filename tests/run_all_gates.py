@@ -47,6 +47,7 @@ GATES = (
     "test_wrc5_balance_gate.py",             # WRC5.6
     "test_wrc6_foot_lock_gate.py",           # WRC6.1
     "test_wrc6_walk_gait_gate.py",           # WRC6.3
+    "test_wrc6_blend_gate.py",               # WRC6.4
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",

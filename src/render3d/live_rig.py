@@ -180,6 +180,10 @@ def _rot_between(a, b):
                      (-vy + vx * vz * k, vx + vy * vz * k, 1.0 - (vx * vx + vy * vy) * k)))
 
 
+GROUND_DROP_RATE = 40.0     # WRC6.4: in/s the grounding may lower the body
+GROUND_SNAP_IN = 10.0       # a bigger change (lying down, a lift) still lands at once
+
+
 class LiveRig:
     """One character: skeleton retarget + skinning data (CPU side)."""
 
@@ -1036,10 +1040,21 @@ class LiveRig:
                 w = self.bw[sub, k][:, None]
                 out += w * np.einsum("nij,nj->ni", S[self.bi[sub, k]], p)[:, :3]
             zmin = float(out[:, 2].min())
-            S[:, 2, 3] -= zmin
-            self.last_ground_dz = -zmin
+            dz = -zmin
+            if state is not None and now is not None:
+                # WRC6.4: the grounding offset lowers the body at a walking pace instead of in one
+                # frame (a change of support foot or pose dropped the whole body 2 in at once);
+                # lifting stays instant so a boot never dips under the mat
+                prev, pt = state.get("ground_dz"), state.get("ground_dz_t")
+                if prev is not None and pt is not None and 0.0 < now - pt < 0.1 and abs(prev - dz) < GROUND_SNAP_IN:
+                    step = GROUND_DROP_RATE * (now - pt)
+                    if dz < prev:
+                        dz = max(dz, prev - step)
+                state["ground_dz"], state["ground_dz_t"] = dz, now
+            S[:, 2, 3] += dz
+            self.last_ground_dz = dz
             if ground_on is not None and state is not None:
-                state["run_dz"] = -zmin               # a run's first frame too, so its next flight holds
+                state["run_dz"] = dz                  # a run's first frame too, so its next flight holds
         else:
             self.last_ground_dz = 0.0
         return S

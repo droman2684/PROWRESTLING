@@ -224,6 +224,9 @@ def post(sim, w, joints: dict, facing: float) -> dict:
 LIVE_RECOIL_GAIN = 1.5       # live models are larger on screen than the figures the amplitudes were tuned on
 
 
+RECOIL_ATTACK = 0.04        # seconds for a live recoil to reach full strength
+
+
 def live_recoil(w, joints: dict, facing: float) -> dict:
     """The standing recoil of `post` for a live model (which never went through `post`): the upper
     body snaps away from the blow and springs back. Mat impacts are the bridge's own bounce."""
@@ -237,6 +240,8 @@ def live_recoil(w, joints: dict, facing: float) -> dict:
     if t < 0.0 or t > 6 * RECOIL_DECAY:
         return joints
     k = LIVE_RECOIL_GAIN * rc[2] * math.exp(-t / RECOIL_DECAY) * math.cos(2.0 * math.pi * RECOIL_HZ * t)
+    a = min(1.0, t / RECOIL_ATTACK)
+    k *= a * a * (3.0 - 2.0 * a)          # WRC6.4: the snap lands over 2-3 frames, not in one (a pop)
     fx, fy = _to_figure(rc[1], facing)
     out = dict(joints)
     for name, share in _UPPER.items():

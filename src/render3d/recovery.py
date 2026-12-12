@@ -48,9 +48,14 @@ def _ease(k: float) -> float:
     return k * k * (3.0 - 2.0 * k)
 
 
-def down_pose(w, wear: float) -> dict:
-    """Lying and selling; the last stretch of the knockdown sits him up."""
-    t = float(getattr(w, "state_time", 0.0))
+DOWN_CATCHUP = 2.5          # WRC6.4: a jumped clock is caught up at this many times real speed
+
+
+def down_pose(w, wear: float, t: float | None = None) -> dict:
+    """Lying and selling; the last stretch of the knockdown sits him up. t: the render's smoothed
+    down clock (the sim's jumps forward on every wake-up mash tap)."""
+    if t is None:
+        t = float(getattr(w, "state_time", 0.0))
     j = P.sell_down(t, max(0.0, min(1.0, wear)), _seed(w), prone=bool(getattr(w, "down_prone", False)))
     if getattr(w, "sim_seated", False):
         from sim_positions import sim_seated_window

@@ -26,7 +26,7 @@ import math
 import numpy as np
 
 FADE_DEFAULT = 0.14
-FADE = {"punch": 0.05, "kick": 0.05, "hit": 0.05, "body_hit": 0.05, "fall": 0.07, "getup": 0.1}
+FADE = {"punch": 0.07, "kick": 0.07, "hit": 0.07, "body_hit": 0.07, "fall": 0.07, "getup": 0.1}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
 TURN_TAU = 0.065                 # seconds: snappy facing spring
 SIDESTEP_IN = 34.0               # body travel per full side-step cycle (calm circling glide)
 STEP_DUR = 0.17                  # seconds for a catch-up step
@@ -369,6 +369,17 @@ RELEASE_DUR = 0.08
 LOCK_TURN_RELEASE_RAD = math.radians(40.0)
 
 
+REMEMBER_GROUND_MAX_IN = 3.0   # WRC6.4: a lying body's big grounding offset is not carried into fades
+RELOCK_FREE_IN = 2.0        # WRC6.4: a released boot this far off the cycle's spot steps over first
+STEP_LIFT_IN = 3.5          # WRC6.4: and lifts this high (in) at mid-step
+
+
+
+def _release_dur(gap_in: float) -> float:
+    """WRC6.4: a short catch-up keeps the quick 0.08 s release; a long one takes a real step's time."""
+    return RELEASE_DUR if gap_in <= 4.0 else min(0.2, RELEASE_DUR + 0.006 * gap_in)
+
+
 def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", width: float | None = None,
               stride: float = 1.0, mf: dict | None = None, contact: dict | None = None):
     """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
@@ -428,6 +439,12 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
                                               # it stays until it lifts (releasing it popped it onto the cycle)
             if hip_dist > max_hip_xy or cyc_err > max_cycle_err or turn_err > LOCK_TURN_RELEASE_RAD:
                 in_contact = False
+        if in_contact and s_ not in locks and s_ in rel:
+            (la0, _lt0), t0 = rel[s_]
+            g0 = float(np.linalg.norm(la0[:2] - wa[:2]))
+            if (t - t0) < _release_dur(g0) and g0 > RELOCK_FREE_IN:
+                in_contact = False            # WRC6.4: finish the catch-up step before it plants again
+                                              # (re-locking at once on the cycle's spot popped the boot)
         if in_contact:
             if s_ not in locks:
                 locks[s_] = (wa.copy(), wt.copy())
@@ -449,13 +466,19 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
             an, to = wa, wt
             if s_ in rel:
                 (la, lt), t0 = rel[s_]
-                k = (t - t0) / RELEASE_DUR
+                k = (t - t0) / _release_dur(float(np.linalg.norm(la[:2] - wa[:2])))
                 if k >= 1.0:
                     rel.pop(s_)
                 else:
                     sm = k * k * (3.0 - 2.0 * k)
                     an = np.array((la[0], la[1], wa[2])) + (wa - np.array((la[0], la[1], wa[2]))) * sm
                     to = np.array((lt[0], lt[1], wt[2])) + (wt - np.array((lt[0], lt[1], wt[2]))) * sm
+                    # WRC6.4: a boot carried a real distance steps there (lifted), it doesn't skid
+                    gap = float(np.linalg.norm(la[:2] - wa[:2]))
+                    if gap > RELOCK_FREE_IN:
+                        lift = STEP_LIFT_IN * min(1.0, gap / 8.0) * math.sin(math.pi * k)
+                        an = an + np.array((0.0, 0.0, lift))
+                        to = to + np.array((0.0, 0.0, lift))
         feet[s_] = (Rt @ (an - f), Rt @ (to - f))
     return feet
 
@@ -678,18 +701,30 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
 
 
 def remember_feet(st: State, rig, foot, facing: float) -> None:
+    # WRC6.4: where the boots and hands really were, after grounding (the model's feet are taken before
+    # it; a fade starting from them began up to 3.5 in off and the grounding then hopped the body)
+    gdz = float(getattr(rig, "last_ground_dz", 0.0))
+    gz = np.array((0.0, 0.0, gdz if abs(gdz) < REMEMBER_GROUND_MAX_IN else 0.0))   # standing offsets only
     lf = getattr(rig, "last_feet", None)
     if lf is not None:
-        R, f = _rot(facing), np.asarray(foot, float)
+        R, f = _rot(facing), np.asarray(foot, float) + gz
         st.last_feet_world = {s_: (R @ a + f, R @ b + f) for s_, (a, b) in lf.items()}
     lh = getattr(rig, "last_hands", None)
     if lh is not None:
-        R, f = _rot(facing), np.asarray(foot, float)
+        R, f = _rot(facing), np.asarray(foot, float) + gz
         st.last_hands_world = {s_: R @ p + f for s_, p in lh.items()}
         st.last_hands_fig = {s_: np.asarray(p, float).copy() for s_, p in lh.items()}
 
 
 def fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: float):
+    out = _fade_hands(st, rig, joints, hands, foot, facing, t)
+    # WRC6.4: remember whether the arms were last solved by IK (a fade's own output counts), so an
+    # IK -> FK hand-over is faded too (the model's FK hands sit up to 5 in off the figure's)
+    st.had_hand_ik = out is not None
+    return out
+
+
+def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: float):
     """During a cross-fade involving an IK hand state (strike, block), blend hand targets
     smoothly in figure space along an arc that respects shoulder clearance, so arms never pop,
     collapse through the chest, or reach backward to stale world coordinates.
@@ -702,9 +737,14 @@ def fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: floa
     if st.__dict__.get("hands_fade_t0") != st.fade_t0 and st.fade_from is not None:
         st.hands_fade_t0 = st.fade_t0
         # Skip IK fade on paired grapple/throw modes (they own exact contact grips directly)
-        st.hands_fade_active = (has_ik or prev_ik) and not str(st.mode).startswith("mv-") and st.mode != "tie"
+        st.hands_fade_active = (has_ik or prev_ik) and not str(st.mode).startswith("mv-")
         st.hands_from_fig = st.__dict__.get("last_hands_fig")
-    st.had_hand_ik = has_ik
+        lhw = st.__dict__.get("last_hands_world")
+        if st.mode == "tie" and lhw is not None:
+            # WRC6.4: the lock-up solver re-places the body (up to 6 in): reach from where the hands
+            # really were in the world, not from the old body's figure frame
+            Rt, f0 = _rot(facing).T, np.asarray(foot, float)
+            st.hands_from_fig = {s_: Rt @ (np.asarray(v, float) - f0) for s_, v in lhw.items()}
     if not st.__dict__.get("hands_fade_active", False):
         return hands
     if st.fade_from is None or st.__dict__.get("hands_from_fig") is None:
