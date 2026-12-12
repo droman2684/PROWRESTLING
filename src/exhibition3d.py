@@ -1229,6 +1229,7 @@ class Menu:
             (3, "4. TITLES", 88),
             (4, "5. CALENDAR", 106),
             (5, "6. SETTINGS", 102),
+            (6, "7. OFFICE", 84),               # WRC12.4: ratings, money, contracts, free agency, lineages
         ]
         tx = 22
         for tidx, tlbl, tw in tabs:
@@ -1293,6 +1294,15 @@ class Menu:
             return
         if tab == 5:
             self._draw_fed_settings_tab(surf, t, fed_state, mouse_pos, fed_store, settings_focus, wizard_draft, toast)
+            hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
+            if hz and hz.tooltip:
+                draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
+            return
+        if tab == 6:
+            from ui3d.fed_office import draw_office
+            draw_office(self, surf, fed_state, mouse_pos, getattr(self, "office_belt", 0), getattr(self, "office_page", 0))
+            if toast:
+                UI.text(surf, 640, 690, toast, 13, UI.GOLD, "ExtraBold", anchor="center")
             hz = self.hits.hit(mouse_pos[0], mouse_pos[1])
             if hz and hz.tooltip:
                 draw_tooltip(surf, pg, UI, mouse_pos[0], mouse_pos[1], hz.tooltip)
@@ -4127,6 +4137,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif kind == "fed_tab_5":
                 fed_tab = 5
                 fed_settings_focus = ""
+            elif kind == "fed_tab_6":
+                fed_tab = 6
+                fed_settings_focus = ""
             elif kind == "fed_new_rivalry":
                 if len(fst.active_rivalries()) < FED.MAX_ACTIVE_RIVALRIES:
                     fed_riv_draft["target_ppv_month"] = ((fst.month) % 12) + 1
@@ -4559,6 +4572,17 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     fed_store.save()
                     fed_toast = "RIVALRY CONCLUDED & ARCHIVED!"
                     fed_toast_until = time.perf_counter() - t0 + 2.2
+            elif act == "fed_office_belt":           # WRC12.4: OFFICE tab
+                menu.office_belt = int(pay)
+            elif act == "fed_office_page":
+                menu.office_page = int(pay)
+            elif act in ("fed_office_sign", "fed_office_release"):
+                import fed_depth as _FDP
+                ok_o, msg_o = (_FDP.sign if act == "fed_office_sign" else _FDP.release)(fst, str(pay))
+                if ok_o:
+                    fed_store.save()
+                fed_toast = msg_o
+                fed_toast_until = time.perf_counter() - t0 + 2.4
             elif act == "fed_roster_sub":
                 fed_roster_sub = int(pay)
             elif act == "fed_roster_pick":
@@ -5183,7 +5207,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         fed_settings_focus = ""
                 elif state == "fed_hub" and ev.key in (
                     pygame.K_e, pygame.K_s, pygame.K_p, pygame.K_w, pygame.K_a, pygame.K_n,
-                    pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6,
+                    pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7,
                     pygame.K_r, pygame.K_t, pygame.K_c,
                 ):
                     fed_key_map = {
@@ -5199,6 +5223,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         pygame.K_4: "fed_tab_3",
                         pygame.K_5: "fed_tab_4",
                         pygame.K_6: "fed_tab_5",
+                        pygame.K_7: "fed_tab_6",
                         pygame.K_r: "fed_new_rivalry",
                         pygame.K_t: "fed_new_team",
                         pygame.K_c: "fed_claude",
@@ -5226,9 +5251,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if not in_live_scene and pad is not None:
             for sp_k in stick_rep.poll(pad, dt):
                 if sp_k == "tab_prev" and state == "fed_hub":
-                    fed_tab = (fed_tab - 1) % 6
+                    fed_tab = (fed_tab - 1) % 7
                 elif sp_k == "tab_next" and state == "fed_hub":
-                    fed_tab = (fed_tab + 1) % 6
+                    fed_tab = (fed_tab + 1) % 7
                 elif sp_k == "tab_prev" and state == "career_hub":
                     career_tab = (career_tab - 1) % len(_CHUB.CAREER_TABS)
                 elif sp_k == "tab_next" and state == "career_hub":

@@ -1,0 +1,351 @@
+{
+ "version": 4,
+ "year": 1,
+ "month": 2,
+ "week": 3,
+ "show_kind": "weekly",
+ "ring_theme": "wwf",
+ "fed_name": "EMPIRE SPORTS PRO WRESTLING",
+ "weekly_show_name": "MONDAY NIGHT WRESTLING",
+ "default_ring": "wwf",
+ "ai_difficulty": "NORMAL",
+ "entrances_enabled": true,
+ "titles": {},
+ "rumble_winner": "jannetty",
+ "rumble_shot_pending": true,
+ "rumble_winner_year": 1,
+ "records": {
+  "hogan": {
+   "w": 2,
+   "l": 3
+  },
+  "anvil": {
+   "w": 1,
+   "l": 3
+  },
+  "flair": {
+   "w": 1,
+   "l": 1
+  },
+  "tito": {
+   "w": 1,
+   "l": 0
+  },
+  "irs": {
+   "w": 0,
+   "l": 1
+  },
+  "smash": {
+   "w": 0,
+   "l": 1
+  },
+  "jake": {
+   "w": 6,
+   "l": 1
+  },
+  "tatanka": {
+   "w": 0,
+   "l": 1
+  },
+  "hbk": {
+   "w": 1,
+   "l": 0
+  },
+  "ax": {
+   "w": 0,
+   "l": 2
+  },
+  "rude": {
+   "w": 2,
+   "l": 1
+  },
+  "brutus": {
+   "w": 0,
+   "l": 1
+  },
+  "perfect": {
+   "w": 1,
+   "l": 3
+  },
+  "diesel": {
+   "w": 1,
+   "l": 0
+  },
+  "mountie": {
+   "w": 1,
+   "l": 0
+  },
+  "bundy": {
+   "w": 0,
+   "l": 1
+  },
+  "warrior": {
+   "w": 0,
+   "l": 1
+  },
+  "bret": {
+   "w": 1,
+   "l": 0
+  },
+  "animal": {
+   "w": 0,
+   "l": 2
+  },
+  "dibiase": {
+   "w": 1,
+   "l": 0
+  },
+  "bulldog": {
+   "w": 1,
+   "l": 1
+  },
+  "hawk": {
+   "w": 1,
+   "l": 0
+  },
+  "jannetty": {
+   "w": 1,
+   "l": 0
+  },
+  "razor": {
+   "w": 0,
+   "l": 1
+  },
+  "undertaker": {
+   "w": 2,
+   "l": 0
+  },
+  "honky": {
+   "w": 1,
+   "l": 0
+  },
+  "danroman": {
+   "w": 1,
+   "l": 0
+  },
+  "bambam": {
+   "w": 0,
+   "l": 1
+  }
+ },
+ "streaks": {
+  "hogan": 0,
+  "anvil": 0,
+  "flair": 0,
+  "tito": 1,
+  "irs": 0,
+  "smash": 0,
+  "jake": 0,
+  "tatanka": 0,
+  "hbk": 1,
+  "ax": 0,
+  "rude": 0,
+  "brutus": 0,
+  "perfect": 1,
+  "diesel": 1,
+  "mountie": 1,
+  "bundy": 0,
+  "warrior": 0,
+  "bret": 1,
+  "animal": 0,
+  "dibiase": 1,
+  "bulldog": 1,
+  "hawk": 1,
+  "jannetty": 1,
+  "razor": 0,
+  "undertaker": 2,
+  "honky": 1,
+  "danroman": 1,
+  "bambam": 0
+ },
+ "card": [
+  {
+   "slot_idx": 0,
+   "label": "OPENER",
+   "mode": "singles",
+   "p1": "danroman",
+   "p2": "rude",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 1,
+   "label": "FEATURED BOUT",
+   "mode": "tag",
+   "p1": "ax",
+   "p2": "tatanka",
+   "p1_partner": "bret",
+   "p2_partner": "owen",
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 2,
+   "label": "MAIN EVENT",
+   "mode": "singles",
+   "p1": "hogan",
+   "p2": "jake",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  }
+ ],
+ "show_history": [
+  {
+   "year": 1,
+   "month": 1,
+   "week": 1,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W1 MON",
+   "avg_stars": 2.83,
+   "results": [
+    "HULK HOGAN DEF. JIM NEIDHART",
+    "RIC FLAIR & TITO SANTANA DEF. I.R.S. & DEMOLITION SMASH",
+    "JAKE ROBERTS DEF. TATANKA"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 2,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W2 MON",
+   "avg_stars": 3.98,
+   "results": [
+    "SHAWN MICHAELS DEF. DEMOLITION AX",
+    "RICK RUDE DEF. BRUTUS BEEFCAKE",
+    "JAKE ROBERTS DEF. MR. PERFECT"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 3,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W3 MON",
+   "avg_stars": 3.22,
+   "results": [
+    "DIESEL DEF. JIM NEIDHART",
+    "THE MOUNTIE & JAKE ROBERTS DEF. KING KONG BUNDY & ULTIMATE WARRIOR",
+    "RICK RUDE DEF. HULK HOGAN"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 4,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 JAN W4 MON",
+   "avg_stars": 3.48,
+   "results": [
+    "BRET HART DEF. ROAD WARRIOR ANIMAL",
+    "MILLION DOLLAR MAN DEF. BRITISH BULLDOG",
+    "JAKE ROBERTS DEF. HULK HOGAN"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 1,
+   "week": 4,
+   "show_kind": "ppv",
+   "show_name": "ROYAL RUMBLE",
+   "date": "Y1 JAN W4 PPV",
+   "avg_stars": 4.04,
+   "results": [
+    "ROAD WARRIOR HAWK & BRITISH BULLDOG DEF. DEMOLITION AX & RIC FLAIR",
+    "JAKE ROBERTS DEF. MR. PERFECT",
+    "HULK HOGAN DEF. RICK RUDE",
+    "MARTY JANNETTY WON THE 20-MAN ROYAL RUMBLE!"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 2,
+   "week": 1,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 FEB W1 MON",
+   "avg_stars": 3.35,
+   "results": [
+    "JIM NEIDHART DEF. RAZOR RAMON",
+    "THE UNDERTAKER & HONKY TONK MAN DEF. MR. PERFECT & ROAD WARRIOR ANIMAL",
+    "JAKE ROBERTS DEF. HULK HOGAN"
+   ]
+  },
+  {
+   "year": 1,
+   "month": 2,
+   "week": 2,
+   "show_kind": "weekly",
+   "show_name": "MONDAY NIGHT WRESTLING",
+   "date": "Y1 FEB W2 MON",
+   "avg_stars": 3.2,
+   "results": [
+    "DAN ROMAN DEF. JIM NEIDHART",
+    "THE UNDERTAKER DEF. BAM BAM BIGELOW",
+    "MR. PERFECT DEF. JAKE ROBERTS"
+   ]
+  }
+ ],
+ "rivalries": [],
+ "teams": [],
+ "roster_alignment": {},
+ "manual_contenders": {},
+ "prebooked_ppv": {},
+ "ppv_ring_overrides": {},
+ "year_awards": [],
+ "best_match_year": {
+  "stars": 4.43,
+  "summary": "JAKE ROBERTS DEF. MR. PERFECT",
+  "event": "MONDAY NIGHT WRESTLING",
+  "date": "Y1 JAN W2 MON"
+ },
+ "news_feed": [],
+ "rivalry_seq": 1,
+ "team_seq": 1,
+ "seed_counter": 1030,
+ "gm_mode": false,
+ "budget": 250000,
+ "tv_rating": 3.2,
+ "rival_rating": 3.0,
+ "brand_map": {},
+ "fatigue": {},
+ "morale": {},
+ "mitb_holder": null,
+ "pending_promos": [],
+ "custom_commentary": []
+}

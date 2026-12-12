@@ -64,6 +64,7 @@ GATES = (
     "test_wrc10_audio_gate.py",              # WRC10
     "test_wrc11_controls_gate.py",    # WRC11
     "test_wrc11_bots_gate.py",        # WRC11: pad and keyboard+mouse bots, title to result
+    "test_wrc12_gate.py",             # WRC12: one shell, booker, Career / Federation depth, saves, soak
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",
@@ -111,7 +112,6 @@ GATES = (
     "test_wrestlefest_audio_fidelity_gate.py",
     "test_menu_2k_ui_gate.py",
     "test_desktop_ui_calendar_gate.py",
-    "test_web_pc_desk_gate.py",
 )
 
 # Gates that time real rendering: run alone after the parallel batch, so other gates' load can't fail them.

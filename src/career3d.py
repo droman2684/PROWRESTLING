@@ -399,6 +399,7 @@ class CareerState:
     milestones: list[str] = field(default_factory=list)
     hof_inducted: bool = False
     seed: int = 1993
+    depth: dict[str, Any] = field(default_factory=dict)   # WRC12.3 career_depth: story, injury, contract
 
     @property
     def ovr(self) -> int:
@@ -483,12 +484,16 @@ class CareerState:
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        import save_schema
+        d["version"] = save_schema.CURRENT["career"]           # WRC12.5
         d["rivalry"] = self.rivalry.to_dict() if self.rivalry else None
         d["next_match"] = self.next_match.to_dict() if self.next_match else None
         return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "CareerState":
+        import save_schema
+        d = save_schema.migrate("career", d)                   # WRC12.5
         st = cls(
             slot=int(d.get("slot", 1)),
             player_id=str(d.get("player_id", "hogan")),
@@ -545,6 +550,7 @@ class CareerState:
             milestones=list(d.get("milestones") or []),
             hof_inducted=bool(d.get("hof_inducted", False)),
             seed=int(d.get("seed", 1993)),
+            depth=dict(d.get("depth") or {}),
         )
         return st
 
@@ -609,11 +615,16 @@ def apply_career_modifiers_to_sim(st: CareerState, sim, player_w, opp_w=None) ->
     player_w.finisher_type = st.finisher_type
     player_w.alignment = "face" if st.alignment >= 0 else "heel"
 
+    import career_depth                         # WRC12.3: working hurt costs attributes
+    A = dict(st.attrs)
+    for k_i, v_i in career_depth.injury_mods(st).items():
+        A[k_i] = int(A.get(k_i, 70)) + int(v_i)
+
     # 1. Attribute scaling around 82 baseline
-    str_s = 1.0 + (st.attrs["strength"] - 80) * 0.0065
-    spd_s = 1.0 + (st.attrs["speed"] - 80) * 0.0055
-    tgh_s = 1.0 + (st.attrs["toughness"] - 80) * 0.0060
-    cha_s = 1.0 + (st.attrs["charisma"] - 80) * 0.0070
+    str_s = 1.0 + (A["strength"] - 80) * 0.0065
+    spd_s = 1.0 + (A["speed"] - 80) * 0.0055
+    tgh_s = 1.0 + (A["toughness"] - 80) * 0.0060
+    cha_s = 1.0 + (A["charisma"] - 80) * 0.0070
     player_w.power = max(0.72, min(1.38, float(getattr(player_w, "power", 1.0)) * str_s))
     player_w.speed = max(0.75, min(1.32, float(getattr(player_w, "speed", 1.0)) * spd_s))
     player_w.career_toughness_mult = max(0.78, min(1.32, tgh_s))
@@ -764,6 +775,16 @@ def generate_next_match(st: CareerState, *, force_title_id: str | None = None, f
             opp_id = rng.choice(opps)
         mode = "singles"
         label = "WRESTLEMANIA MAIN EVENT  •  WORLD HEAVYWEIGHT TITLE"
+    elif is_ppv and force_title_id is None and not is_cash_in and st.depth.get("title_shot") \
+            and not st.holds_title("world") and st.month not in (1, 3):
+        # WRC12.3: a storyline (CHASING GOLD) earned a championship match on the next PPV
+        title_id = "world"
+        opp_id = str(st.champions.get("world", "hogan"))
+        if opp_id == st.player_id:
+            opp_id = rng.choice(opps)
+        mode = "singles"
+        label = "STORYLINE PAYOFF  •  WORLD HEAVYWEIGHT TITLE SHOT"
+        st.depth["title_shot"] = False
     elif is_ppv and st.month == 8 and not st.mitb_holder and force_title_id is None and not st.holds_title("world") and st.overness >= 30:
         # Month 8 SummerSlam MITB Ladder Opportunity!
         mode = "ladder"
@@ -1145,6 +1166,10 @@ def perform_weekly_action(st: CareerState, action_id: str) -> tuple[bool, str, A
         st.wear_legs = max(0.0, st.wear_legs - 22.0)
         st.add_news(f"{st.player_name} COMPLETES FULL MEDICAL REHAB & ICE BATH RECOVERY.")
         msg = "REHAB COMPLETE! -25 FATIGUE & -22 LIMB WEAR!"
+        import career_depth
+        healed = career_depth.heal_injury(st)    # WRC12.3: halves an injury's time out
+        if healed:
+            msg = healed
     elif action_id == "gym_spar":
         st.sp += 4
         st.fatigue = min(100.0, st.fatigue + 6.0)
@@ -1167,6 +1192,9 @@ def resolve_dilemma(st: CareerState, choice_idx: int) -> str:
         return ""
     choices = dil.get("choices") or []
     ch = choices[max(0, min(len(choices) - 1, int(choice_idx)))]
+    if ch.get("contract"):
+        import career_depth                      # WRC12.3: contract talks
+        career_depth.apply_contract_choice(st, ch)
     st.cash = max(0, st.cash + int(ch.get("cash", 0)))
     st.alignment = max(-100, min(100, st.alignment + int(ch.get("align", 0))))
     st.overness = max(0, min(100, st.overness + int(ch.get("overness", 0))))
@@ -1440,6 +1468,10 @@ def record_career_match_result(
     # 7. Advance Calendar (Week 1->2->3->4 -> Next Month/Year) + Background World Sim + Next Dilemma!
     headline = f"{st.player_name} {'DEFEATS' if won else 'FALLS TO'} {opp_nm} ({eff_stars:.1f} STARS) AT {card.show_name}!"
     st.add_news(headline)
+    import career_depth                          # WRC12.3: pay, injuries, storyline beats
+    for line in career_depth.after_match(st, won, float(player_damage_taken), card.mode, card.is_ppv,
+                                         card.opponent_id, rng):
+        st.add_news(line)
     _sim_background_world(st, rng)
 
     st.total_weeks += 1
@@ -1457,8 +1489,14 @@ def record_career_match_result(
     st.weekly_action_id = ""
     generate_next_match(st)
 
+    # WRC12.3: injuries heal, contracts run down (talks are a dilemma), storylines start
+    wk_news, contract_talks = career_depth.weekly(st, rng)
+    for line in wk_news:
+        st.add_news(line)
     # Trigger an interactive backstage dilemma every ~3rd week on TV!
-    if not st.is_ppv and st.total_weeks % 3 == 0:
+    if contract_talks is not None:
+        st.pending_dilemma = contract_talks
+    elif not st.is_ppv and st.total_weeks % 3 == 0:
         dil = dict(rng.choice(CAREER_DILEMMAS))
         opp_n = _name_of(st.next_match.opponent_id)
         part_n = _name_of(st.tag_partner_id)

@@ -20,6 +20,7 @@ CAREER_TABS: tuple[tuple[str, str], ...] = (
     ("RANKINGS", "World / IC / Tag Championships & Top-10 Contender Ladders"),
     ("CALENDAR", "12-Month PPV Calendar Grid, Rivalries & Career News Wire"),
     ("HALL OF FAME", "10 Career Milestones, Trophy Case & Hall of Fame Plaques"),
+    ("STORY", "Storyline, Injuries, Contract & the Road to the World Title"),   # WRC12.3
 )
 
 DIFF_OPTIONS: tuple[str, ...] = ("EASY", "NORMAL", "HARD")
@@ -256,7 +257,7 @@ def draw_career_hub(menu, surf, t: float, st: C3.CareerState, tab_idx: int, sub_
 
     # 5 Navigation Tabs (LT / RT or Click)
     tx, ty = 28, 68
-    tw = 236
+    tw = (1224 - 11 * (len(CAREER_TABS) - 1)) // len(CAREER_TABS)
     for i, (t_lbl, t_tip) in enumerate(CAREER_TABS):
         tr = pg.Rect(tx + i * (tw + 11), ty, tw, 34)
         hov = tr.collidepoint(mouse_pos)
@@ -274,8 +275,10 @@ def draw_career_hub(menu, surf, t: float, st: C3.CareerState, tab_idx: int, sub_
         _draw_tab_rankings(menu, surf, t, st, body_y, mouse_pos)
     elif tab_idx == 3:
         _draw_tab_calendar(menu, surf, t, st, body_y, mouse_pos)
-    else:
+    elif tab_idx == 4:
         _draw_tab_hof(menu, surf, t, st, body_y, mouse_pos)
+    else:
+        _draw_tab_story(menu, surf, t, st, body_y, mouse_pos)
 
     UI.controller_footer(surf, [("LT / RT / TAB", "Switch Hub Tab"), ("ENTER / A", "Play / Select"), ("ESC / B", "Save Slots")])
 
@@ -713,3 +716,100 @@ def draw_career_recap(menu, surf, t: float, st: C3.CareerState, recap: C3.Career
     draw_pill_button(surf, pg, UI, cont_r, "CONTINUE TO CAREER HUB  >", hovered=cont_r.collidepoint(mouse_pos), accent=(36, 146, 76), text_size=15)
     menu.hits.add(cont_r, "career_recap_continue", None, priority=6)
     UI.controller_footer(surf, [("ENTER / A / CLICK", "Return to Career Hub")])
+
+
+def _draw_tab_story(menu, surf, t: float, st: C3.CareerState, y0: int, mouse_pos) -> None:
+    """WRC12.3: the storyline in progress, the body (injury and wear), the contract, and the title path."""
+    import career_depth as CD
+    pg, UI = menu.pg, menu.UI
+    d = CD.depth(st)
+
+    # storyline
+    sr = UI.panel(surf, pg.Rect(28, y0, 600, 300), alpha=215, radius=10, edge=UI.GOLD, top_rule=UI.GOLD)
+    sv = CD.story_view(st)
+    UI.text(surf, sr.left + 18, sr.top + 20, "STORYLINE", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+    if sv is None:
+        UI.text(surf, sr.left + 18, sr.top + 56, "NO STORYLINE RIGHT NOW", 22, UI.WHITE, "ExtraBold", anchor="midleft")
+        UI.text(surf, sr.left + 18, sr.top + 86, "A NEW ONE STARTS WITHIN A COUPLE OF WEEKS.", 13, UI.INK, "SemiBold",
+                anchor="midleft", shadow=False)
+    else:
+        UI.text(surf, sr.left + 18, sr.top + 56, sv["title"], 26, UI.GOLD, "ExtraBold", anchor="midleft")
+        y = sr.top + 98
+        for i, b in enumerate(sv["beats"]):
+            col = UI.GREEN if b["done"] else (UI.GOLD if b["current"] else UI.MUTED)
+            pg.draw.circle(surf, col, (sr.left + 32, y + 9), 9, 0 if b["done"] else 2)
+            UI.text(surf, sr.left + 52, y, f"CHAPTER {i + 1}:  {b['label']}", 16, UI.WHITE if b["current"] else col,
+                    "ExtraBold" if b["current"] else "Bold", shadow=False)
+            if b["current"]:
+                UI.text(surf, sr.left + 52, y + 22, f"{sv['patience'] - sv['open']} MATCHES LEFT TO GET IT DONE"
+                        + (f"  •  {sv['count']} WIN(S) SO FAR" if "WIN " in b["label"] else ""),
+                        11, UI.INK, "SemiBold", shadow=False)
+            y += 52
+    done = d.get("stories_done") or []
+    if done:
+        UI.text(surf, sr.left + 18, sr.bottom - 18, "PAST: " + "  •  ".join(CD.STORY_BY_ID[x]["title"] for x in done[-3:]
+                if x in CD.STORY_BY_ID), 10, UI.MUTED, "Bold", anchor="midleft", shadow=False)
+
+    # body
+    br = UI.panel(surf, pg.Rect(28, y0 + 312, 296, 236), alpha=215, radius=10, edge=(230, 82, 72), top_rule=(230, 82, 72))
+    UI.text(surf, br.left + 16, br.top + 20, "MEDICAL", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+    inj = d.get("injury")
+    if inj:
+        UI.text(surf, br.left + 16, br.top + 50, inj["name"], 20, (255, 118, 118), "ExtraBold", anchor="midleft")
+        UI.text(surf, br.left + 16, br.top + 76, f"WORKING HURT: {inj['weeks']} WEEK(S) LEFT", 12, UI.WHITE, "Bold",
+                anchor="midleft", shadow=False)
+        hits = ", ".join(f"{k.upper()} {v:+d}" for k, v in (inj.get("mods") or {}).items())
+        UI.text(surf, br.left + 16, br.top + 98, hits, 11, UI.INK, "SemiBold", anchor="midleft", shadow=False)
+        UI.text(surf, br.left + 16, br.top + 120, "REST & REHAB (NEXT SHOW) HALVES IT", 10, UI.GOLD, "Bold", anchor="midleft", shadow=False)
+    else:
+        UI.text(surf, br.left + 16, br.top + 50, "CLEARED TO WRESTLE", 20, UI.GREEN, "ExtraBold", anchor="midleft")
+    by = br.top + 148
+    for lbl, val in (("HEAD", st.wear_head), ("TORSO", st.wear_torso), ("LEGS", st.wear_legs)):
+        UI.text(surf, br.left + 16, by, lbl, 10, UI.MUTED, "Bold", shadow=False)
+        bar = pg.Rect(br.left + 70, by + 3, 170, 9)
+        pg.draw.rect(surf, (24, 30, 44), bar, border_radius=4)
+        col = (230, 82, 72) if val >= 60 else (230, 168, 62)
+        pg.draw.rect(surf, col, pg.Rect(bar.left, bar.top, int(bar.w * min(100.0, val) / 100.0), bar.h), border_radius=4)
+        UI.text(surf, bar.right + 8, by - 1, f"{int(val)}%", 10, UI.WHITE, "Bold", shadow=False)
+        by += 22
+    UI.text(surf, br.left + 16, br.bottom - 14, "WEAR OVER 60% RISKS INJURY", 9, UI.MUTED, "SemiBold", anchor="midleft", shadow=False)
+
+    # contract
+    cr = UI.panel(surf, pg.Rect(336, y0 + 312, 292, 236), alpha=215, radius=10, edge=(178, 128, 22), top_rule=(178, 128, 22))
+    c = CD.ensure_contract(st)
+    UI.text(surf, cr.left + 16, cr.top + 20, "CONTRACT", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+    UI.text(surf, cr.left + 16, cr.top + 54, f"${int(c['pay']):,} A SHOW", 22, UI.GOLD, "ExtraBold", anchor="midleft")
+    UI.text(surf, cr.left + 16, cr.top + 84, f"{int(c['weeks'])} WEEKS LEFT", 16, UI.WHITE if c["weeks"] > 4 else (255, 118, 118),
+            "Bold", anchor="midleft", shadow=False)
+    UI.text(surf, cr.left + 16, cr.top + 112, f"TALKS OPEN AT {CD.OFFER_WEEKS_LEFT} WEEKS LEFT:", 11, UI.INK, "SemiBold",
+            anchor="midleft", shadow=False)
+    UI.text(surf, cr.left + 16, cr.top + 130, "RE-SIGN, A SHORT RICH DEAL OR A BONUS", 11, UI.INK, "SemiBold", anchor="midleft", shadow=False)
+    UI.text(surf, cr.left + 16, cr.bottom - 18, f"MARKET VALUE NOW: ${CD.pay_per_show(st):,} A SHOW", 10, UI.MUTED, "Bold",
+            anchor="midleft", shadow=False)
+
+    # title path
+    pr = UI.panel(surf, pg.Rect(640, y0, 612, 548), alpha=215, radius=10, edge=UI.CRIMSON, top_rule=UI.CRIMSON)
+    UI.text(surf, pr.left + 18, pr.top + 20, "THE ROAD TO THE WORLD TITLE", 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
+    steps = CD.title_path(st)
+    nxt = next((i for i, s_ in enumerate(steps) if not s_["done"]), None)
+    y = pr.top + 56
+    for i, s_ in enumerate(steps):
+        cur = i == nxt
+        col = UI.GREEN if s_["done"] else (UI.GOLD if cur else UI.MUTED)
+        box = pg.Rect(pr.left + 18, y, pr.w - 36, 62)
+        pg.draw.rect(surf, (30, 40, 70) if cur else (20, 26, 40), box, border_radius=8)
+        pg.draw.rect(surf, col, box, 2, border_radius=8)
+        UI.text(surf, box.left + 18, box.centery, "DONE" if s_["done"] else ("NEXT" if cur else f"STEP {i + 1}"), 11, col,
+                "ExtraBold", anchor="midleft", shadow=False)
+        UI.text(surf, box.left + 88, box.centery, UI.fit(s_["label"], 15, "ExtraBold", box.w - 106), 15,
+                UI.WHITE if (cur or s_["done"]) else UI.INK, "ExtraBold", anchor="midleft", shadow=False)
+        if i < len(steps) - 1:
+            pg.draw.line(surf, (60, 70, 96), (box.left + 38, box.bottom), (box.left + 38, box.bottom + 14), 2)
+        y += 76
+    def _rank(div: str) -> str:
+        if st.holds_title(div):
+            return "CHAMPION"
+        r = st.rank_in(div)
+        return f"#{r}" if 0 < r < 99 else "UNRANKED"
+    UI.text(surf, pr.left + 18, pr.bottom - 18, f"WORLD: {_rank('world')}   •   IC: {_rank('ic')}   •   {st.wins}-{st.losses}",
+            12, UI.GOLD, "Bold", anchor="midleft", shadow=False)

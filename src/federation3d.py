@@ -156,6 +156,12 @@ def _legend_name(lid: str) -> str:
     return str(ent.get("name", lid)).upper()
 
 
+def _close_reign(belt) -> None:
+    """WRC12.4: the reign ending now keeps its defence count in the title history."""
+    if belt.history and isinstance(belt.history[-1], dict):
+        belt.history[-1]["defenses"] = int(belt.defenses)
+
+
 @dataclass
 class TitleBelt:
     belt_id: str
@@ -189,7 +195,7 @@ class TitleBelt:
             "team_name": self.team_name,
             "defenses": int(self.defenses),
             "won_at": self.won_at,
-            "history": list(self.history[-24:]),
+            "history": list(self.history[-400:]),       # WRC12.4: full title histories
         }
 
     @classmethod
@@ -445,6 +451,15 @@ class FederationState:
     mitb_holder: Optional[str] = None
     pending_promos: list[dict[str, Any]] = field(default_factory=list)
     custom_commentary: list[str] = field(default_factory=list)
+    # WRC12.4 (fed_depth): lid -> {"shows": left, "salary": per show}; unsigned talent; one row per show
+    contracts: dict[str, dict[str, int]] = field(default_factory=dict)
+    free_agents: list[str] = field(default_factory=list)
+    ratings_history: list[dict[str, Any]] = field(default_factory=list)
+
+    def roster_ids(self) -> list[str]:
+        """WRC12.4: who this promotion can book (the wrestlers under contract)."""
+        import fed_depth
+        return fed_depth.roster_ids(self, _available_3d_roster())
 
     # ---- Show & Calendar Metadata ----
     @property
@@ -573,7 +588,7 @@ class FederationState:
     def compute_year_awards(self, target_year: Optional[int] = None) -> dict[str, Any]:
         yr = self.year if target_year is None else int(target_year)
         # Wrestler of the Year: best W-L differential, tie-break wins + reigning World Champ bonus
-        pool = list(_available_3d_roster())
+        pool = list(self.roster_ids())
         w_champ = self.title_holder("world")
         best_w = max(
             pool,
@@ -701,7 +716,7 @@ class FederationState:
         return {t.pair(): (t.name, t.tagline) for t in self.active_teams()}
 
     def _seed_default_teams(self) -> None:
-        pool = set(_available_3d_roster())
+        pool = set(self.roster_ids())
         existing_pairs = {t.pair() for t in self.teams}
         for a, b, nm, tagl, al in DEFAULT_TAG_TEAMS:
             if a in pool and b in pool and frozenset((a, b)) not in existing_pairs:
@@ -718,7 +733,7 @@ class FederationState:
         tagline: str = "",
         alignment: str = "FACE",
     ) -> Optional[TagTeam]:
-        pool = _available_3d_roster()
+        pool = self.roster_ids()
         if not member_a or not member_b or member_a == member_b:
             return None
         if member_a not in pool or member_b not in pool:
@@ -786,7 +801,7 @@ class FederationState:
                 for i, tm in enumerate(ranked)
             ]
 
-        pool = list(_available_3d_roster())
+        pool = list(self.roster_ids())
         champ = self.title_holder(belt_id)
         other_exclude = {champ}
         if belt_id == "ic":
@@ -827,7 +842,7 @@ class FederationState:
             self.manual_contenders["tag"] = tm.team_id
             self._push_news(f"#1 TAG CONTENDERS: {tm.name}")
             return True
-        if target_id not in _available_3d_roster() or target_id == self.title_holder(belt_id):
+        if target_id not in self.roster_ids() or target_id == self.title_holder(belt_id):
             return False
         self.manual_contenders[belt_id] = target_id
         self._push_news(f"#1 {TITLE_DEFS[belt_id]['short']} CONTENDER: {_legend_name(target_id)}")
@@ -852,6 +867,7 @@ class FederationState:
             belt.holder = holder_id
             belt.holder_partner = partner_id
             belt.team_name = tnm
+            _close_reign(belt)
             belt.defenses = 0
             belt.won_at = f"BOOKER CROWNED ({self.short_date()})"
             belt.history.append({
@@ -866,12 +882,13 @@ class FederationState:
                 self.manual_contenders.pop("tag", None)
             self._push_news(f"NEW WORLD TAG CHAMPS CROWNED: {tnm}!")
             return True
-        if holder_id not in _available_3d_roster():
+        if holder_id not in self.roster_ids():
             return False
         old_holder = belt.holder
         if old_holder == holder_id:
             return False
         belt.holder = holder_id
+        _close_reign(belt)
         belt.defenses = 0
         belt.won_at = f"BOOKER CROWNED ({self.short_date()})"
         belt.history.append({
@@ -898,7 +915,7 @@ class FederationState:
         if belt_id == "tag":
             c1, c2 = belt.holder, belt.holder_partner
             if not c2:
-                pool = _available_3d_roster()
+                pool = self.roster_ids()
                 c2 = next((x for x in pool if x != c1), c1)
             chal_tm = self.get_team(challenger_id) if challenger_id else None
             if chal_tm is None or not chal_tm.active or (set(chal_tm.members) & {c1, c2}):
@@ -910,7 +927,7 @@ class FederationState:
             if chal_tm is not None:
                 o1, o2 = chal_tm.members
             else:
-                pool = [x for x in _available_3d_roster() if x not in (c1, c2)]
+                pool = [x for x in self.roster_ids() if x not in (c1, c2)]
                 o1, o2 = pool[0], pool[1]
             m.mode = "tag"
             m.p1, m.p1_partner = c1, c2
@@ -920,10 +937,10 @@ class FederationState:
             return True
 
         champ = belt.holder
-        chal = challenger_id if (challenger_id and challenger_id != champ and challenger_id in _available_3d_roster()) else None
+        chal = challenger_id if (challenger_id and challenger_id != champ and challenger_id in self.roster_ids()) else None
         if chal is None:
             ranks = self.contender_rankings(belt_id, limit=5)
-            chal = ranks[0]["id"] if ranks else next((x for x in _available_3d_roster() if x != champ), "macho")
+            chal = ranks[0]["id"] if ranks else next((x for x in self.roster_ids() if x != champ), "macho")
         m.mode = "singles" if m.mode not in SINGLES_TITLE_MODES else m.mode
         m.p1, m.p2 = champ, chal
         m.p1_partner = None
@@ -945,7 +962,7 @@ class FederationState:
         if opp is not None:
             o1, o2 = opp.members
         else:
-            pool = [x for x in _available_3d_roster() if x not in tm.members]
+            pool = [x for x in self.roster_ids() if x not in tm.members]
             o1, o2 = pool[0], pool[1]
         m.mode = "tag"
         m.p1, m.p1_partner = tm.members
@@ -961,11 +978,11 @@ class FederationState:
     def top_contender(self, exclude: set[str], rng: random.Random, belt_id: Optional[str] = None) -> str:
         if belt_id in ("world", "ic"):
             manual = self.manual_contenders.get(belt_id)
-            if manual and manual not in exclude and manual in _available_3d_roster():
+            if manual and manual not in exclude and manual in self.roster_ids():
                 return manual
-        pool = [lid for lid in _available_3d_roster() if lid not in exclude]
+        pool = [lid for lid in self.roster_ids() if lid not in exclude]
         if not pool:
-            pool = _available_3d_roster()
+            pool = self.roster_ids()
         # Weight slightly toward winning records while keeping fresh variety
         ranked = sorted(pool, key=lambda lid: (self.record_for(lid)[0] - self.record_for(lid)[1], rng.random()), reverse=True)
         return ranked[0]
@@ -976,25 +993,24 @@ class FederationState:
         Preserves already-played matches unless `force=True`."""
         if self.card and not force and any(m.played for m in self.card):
             return self.card
+        import fed_depth
+        fed_depth.ensure(self)                    # WRC12.4: contracts and free agents (older saves too)
         rng = random.Random(self.year * 10000 + self.month * 100 + self.week * 10 + (7 if self.is_ppv else 1) + self.seed_counter)
         self.seed_counter += 1
-        pool = list(_available_3d_roster())
+        pool = list(self.roster_ids())
         rng.shuffle(pool)
 
         world_champ = self.title_holder("world")
         ic_champ = self.title_holder("ic")
         used: set[str] = set()
 
+        import booker_rules as BR                 # WRC12.2: the rules-based booker fills open slots
+
         def _pick(avoid: set[str]) -> str:
-            for lid in pool:
-                if lid not in avoid:
-                    avoid.add(lid)
-                    return lid
-            for lid in _available_3d_roster():
-                if lid not in avoid:
-                    avoid.add(lid)
-                    return lid
-            return pool[0]
+            return BR.pick(self, pool, avoid, rng)
+
+        def _pair(avoid: set[str]) -> tuple[str, str]:
+            return BR.singles_pair(self, pool, avoid, rng)
 
         def _pick_tag_title_match(avoid: set[str], slot_i: int, lbl: str) -> BookedMatch:
             tag_belt = self.titles.get("tag")
@@ -1018,7 +1034,7 @@ class FederationState:
             # Monday Weekly Show: 3 matches (Opener, Featured Tag/Stip, Main Event)
             labels = ("OPENER", "FEATURED BOUT", "MAIN EVENT")
             # Slot 0: Singles showcase
-            a0, b0 = _pick(used), _pick(used)
+            a0, b0 = _pair(used)
             matches.append(BookedMatch(0, labels[0], "singles", a0, b0))
 
             # Slot 1: Tag Team or Specialty match
@@ -1041,7 +1057,7 @@ class FederationState:
                     matches.append(BookedMatch(1, labels[1], "tag", t1a, t2a, p1_partner=t1b, p2_partner=t2b))
             else:
                 stip = ("fca", "tables", "lms", "cage")[(self.month + self.week) % 4]
-                a1, b1 = _pick(used), _pick(used)
+                a1, b1 = _pair(used)
                 matches.append(BookedMatch(1, labels[1], stip, a1, b1))
 
             # Slot 2: Main Event — IC Title defense on Week 2, World Champion non-title/title preview otherwise
@@ -1078,7 +1094,7 @@ class FederationState:
                 matches.append(BookedMatch(2, "WORLD HEAVYWEIGHT TITLE", "singles", world_champ, w_chal, title_id="world"))
                 # Slot 3: 20-MAN ROYAL RUMBLE MAIN EVENT!
                 r_p1 = self.top_contender({world_champ}, rng)
-                r_p2 = next((x for x in _available_3d_roster() if x != r_p1), "macho")
+                r_p2 = next((x for x in self.roster_ids() if x != r_p1), "macho")
                 matches.append(BookedMatch(3, "20-MAN ROYAL RUMBLE", "rumble", r_p1, r_p2))
             elif m_idx == 3:
                 # Month 3: WRESTLEMANIA — Main Event = Royal Rumble Winner's World Heavyweight Title Shot!
@@ -1090,7 +1106,7 @@ class FederationState:
                 ic_chal = self.top_contender(used, rng, belt_id="ic")
                 used.add(ic_chal)
                 # Slot 0: Grudge Tables/FCA opener
-                a0, b0 = _pick(used), _pick(used)
+                a0, b0 = _pair(used)
                 matches.append(BookedMatch(0, "WRESTLEMANIA OPENER", "tables", a0, b0))
                 # Slot 1: Intercontinental Championship
                 matches.append(BookedMatch(1, "INTERCONTINENTAL TITLE", "singles", ic_champ, ic_chal, title_id="ic"))
@@ -1115,7 +1131,7 @@ class FederationState:
                 if theme_mode == "tag":
                     matches.append(_pick_tag_title_match(used, 0, "WORLD TAG TEAM TITLES"))
                 else:
-                    a0, b0 = _pick(used), _pick(used)
+                    a0, b0 = _pair(used)
                     matches.append(BookedMatch(0, labels[0], "singles", a0, b0))
 
                 # Slot 1: Intercontinental Championship
@@ -1127,7 +1143,7 @@ class FederationState:
                     matches.append(_pick_tag_title_match(used, 2, labels[2]))
                 else:
                     co_mode = theme_mode if theme_mode in SINGLES_TITLE_MODES else "tables"
-                    a2, b2 = _pick(used), _pick(used)
+                    a2, b2 = _pair(used)
                     matches.append(BookedMatch(2, labels[2], co_mode, a2, b2))
 
                 # Slot 3: World Heavyweight Championship Main Event!
@@ -1159,56 +1175,65 @@ class FederationState:
                 key=lambda r: (1 if (self.is_ppv and r.target_ppv_month == self.month) else 0, r.heat),
                 reverse=True,
             )
-            if cands:
-                top_r = cands[0]
-                slot_i = next((i for i, m in enumerate(self.card) if not m.played and not m.title_id and m.mode != "rumble"), None)
-                if slot_i is None and self.is_ppv and top_r.target_ppv_month == self.month:
-                    slot_i = next((i for i, m in enumerate(self.card) if not m.played and m.title_id != "world" and m.mode != "rumble"), None)
+            top_r, slot_i = None, None
+            for cand in cands:                    # WRC12.6: the first feud whose wrestlers are free elsewhere
+                s_i = next((i for i, m in enumerate(self.card) if not m.played and not m.title_id and m.mode != "rumble"), None)
+                if s_i is None and self.is_ppv and cand.target_ppv_month == self.month:
+                    s_i = next((i for i, m in enumerate(self.card) if not m.played and m.title_id != "world" and m.mode != "rumble"), None)
+                if s_i is None:
+                    continue
+                elsewhere = {x for j, m in enumerate(self.card) if j != s_i and m.mode != "rumble"
+                             for x in (m.p1, m.p2, m.p1_partner, m.p2_partner) if x}
+                if not (set(cand.side_a) | set(cand.side_b)) & elsewhere:
+                    top_r, slot_i = cand, s_i
+                    break
+            if top_r is not None:
                 if slot_i is not None:
                     self.book_rivalry_on_card(top_r.rivalry_id, slot_i)
                     if self.is_ppv and top_r.target_ppv_month == self.month:
                         self.card[slot_i].pre_angle = "callout"
                         self.card[slot_i].mode = "cage" if top_r.kind == "singles" else "tag"
+        self._dedupe_card(rng)
         return self.card
+
+    def _dedupe_card(self, rng: random.Random) -> None:
+        """WRC12.6 (the soak found 446 of 600 cards with someone booked twice): nobody works twice on a
+        show. Slots are kept from the most important (main event) down; a repeat lower on the card is
+        recast by the rules booker, and a title match that lost its champion becomes non-title."""
+        import booker_rules as BR
+        pool = list(self.roster_ids())
+        signed = set(pool)
+        used: set[str] = set()
+        for m in reversed(self.card):
+            if m.mode == "rumble" or m.played:
+                continue
+            for fld in ("p1", "p1_partner", "p2", "p2_partner"):
+                lid = getattr(m, fld)
+                if not lid:
+                    continue
+                if lid in used or lid not in signed:     # twice on the card, or no longer under contract
+                    setattr(m, fld, BR.pick(self, pool, used, rng))
+                    m.rivalry_id = None
+                else:
+                    used.add(lid)
+            self._validate_match_title(m)
+        self._link_card_rivalries()
 
     # ---- AAA-6: Living Universe 2.0 (GM Ratings War, Fatigue/Morale, MITB Cash-In & Season Progression) ----
     def enable_gm_mode(self, enabled: bool = True) -> None:
         self.gm_mode = bool(enabled)
         if self.gm_mode and not self.brand_map:
-            pool = list(_available_3d_roster())
+            pool = list(self.roster_ids())
             for i, lid in enumerate(pool):
                 self.brand_map[lid] = "RAW" if i % 2 == 0 else "NITRO"
             self._push_news("GM RATINGS WAR LAUNCHED! ROSTER DRAFTED ACROSS RAW & NITRO!")
 
     def evaluate_weekly_ratings(self) -> dict[str, Any]:
-        """Compute weekly TV Rating, rival brand rating & budget delta from Tonight's Show quality."""
-        avg_s = float(self.show_avg_stars()) if hasattr(self, "show_avg_stars") else 3.2
-        hot_bonus = 0.25 * sum(1 for m in self.card if m.rivalry_id)
-        title_bonus = 0.20 * sum(1 for m in self.card if m.title_id)
-        self.tv_rating = round(max(1.0, min(9.9, 1.4 + avg_s * 0.72 + hot_bonus + title_bonus)), 2)
-        rng = random.Random(self.year * 541 + self.month * 37 + self.week * 11)
-        self.rival_rating = round(max(1.2, min(9.5, 2.8 + rng.uniform(-0.6, 1.3))), 2)
-        won_night = self.tv_rating >= self.rival_rating
-        gate = int(self.tv_rating * (42000 if self.is_ppv else 18000)) - 32000
-        self.budget = max(0, int(self.budget) + gate)
-        # Update fatigue for booked wrestlers & recover rested talent
-        booked = set()
-        for m in self.card:
-            for lid in (m.p1, m.p2, m.p1_partner, m.p2_partner):
-                if lid:
-                    booked.add(lid)
-        for lid in _available_3d_roster():
-            f_cur = int(self.fatigue.get(lid, 0))
-            m_cur = int(self.morale.get(lid, 75))
-            if lid in booked:
-                self.fatigue[lid] = min(100, f_cur + (18 if self.is_ppv else 12))
-                self.morale[lid] = min(100, m_cur + 4)
-            else:
-                self.fatigue[lid] = max(0, f_cur - 15)
-                self.morale[lid] = max(20, m_cur - 2)
-        res = {"tv_rating": self.tv_rating, "rival_rating": self.rival_rating, "won_night": won_night, "budget": self.budget}
-        self._push_news(f"RATINGS WAR: OUR SHOW {self.tv_rating:.2f} vs RIVAL {self.rival_rating:.2f} ({'WIN!' if won_night else 'LOSS'})")
-        return res
+        """The last show's TV rating and money (WRC12.4: fed_depth.after_show rates each show as the
+        calendar advances; this reads the result rather than rating it twice)."""
+        last = self.ratings_history[-1] if self.ratings_history else {}
+        return {"tv_rating": self.tv_rating, "rival_rating": self.rival_rating,
+                "won_night": self.tv_rating >= self.rival_rating, "budget": self.budget, **last}
 
     def trigger_mitb_cashin(self, challenger_id: Optional[str] = None, title_id: str = "world") -> Optional[BookedMatch]:
         """AAA-6: Cash in the Money in the Bank contract for an immediate championship match!"""
@@ -1387,7 +1412,7 @@ class FederationState:
         if mode == "tag":
             if m.title_id != "tag":
                 m.title_id = None
-            pool = _available_3d_roster()
+            pool = self.roster_ids()
             used = {m.p1, m.p2}
             if not m.p1_partner or m.p1_partner in used:
                 m.p1_partner = next((x for x in pool if x not in used), m.p1)
@@ -1423,7 +1448,7 @@ class FederationState:
                     if opp is not None:
                         m.p2, m.p2_partner = opp
                     else:
-                        pool = [x for x in _available_3d_roster() if x not in (c1, c2)]
+                        pool = [x for x in self.roster_ids() if x not in (c1, c2)]
                         m.p2, m.p2_partner = pool[0], pool[1]
             self._link_card_rivalries()
             return
@@ -1437,7 +1462,7 @@ class FederationState:
             if holder not in (m.p1, m.p2):
                 m.p1 = holder
                 if m.p2 == holder:
-                    pool = _available_3d_roster()
+                    pool = self.roster_ids()
                     m.p2 = next((x for x in pool if x != holder), "macho")
         self._link_card_rivalries()
 
@@ -1446,7 +1471,7 @@ class FederationState:
         m = self.card[slot_idx]
         if m.played or field_name not in ("p1", "p2", "p1_partner", "p2_partner"):
             return False
-        pool = _available_3d_roster()
+        pool = self.roster_ids()
         if lid not in pool:
             return False
         # If wrestler is already in another slot of this match, swap them smoothly!
@@ -1525,7 +1550,7 @@ class FederationState:
         m = self.card[slot_idx]
         if m.played:
             return
-        pool = _available_3d_roster()
+        pool = self.roster_ids()
         cur_id = getattr(m, field_name, None) or pool[0]
         others = {
             getattr(m, fn)
@@ -1558,7 +1583,9 @@ class FederationState:
         m.played = True
         riv = self.find_rivalry_for_match(m)
         riv_bonus = riv.star_bonus() if riv is not None else 0.0
-        m.stars = round(max(0.5, min(5.0, float(stars) + riv_bonus)), 2)
+        import fed_depth
+        mor = fed_depth.morale_star_mod(self, (m.p1, m.p2, m.p1_partner, m.p2_partner))   # WRC12.4
+        m.stars = round(max(0.5, min(5.0, float(stars) + riv_bonus + mor)), 2)
         m.winner_id = winner_id
         m.winner_side = winner_side
         m.title_changed = False
@@ -1628,6 +1655,7 @@ class FederationState:
                         belt.holder = win_pair[0]
                         belt.holder_partner = win_pair[1]
                         belt.team_name = win_lbl
+                        _close_reign(belt)
                         belt.defenses = 0
                         belt.won_at = f"{self.show_name()} ({self.short_date()})"
                         belt.history.append({
@@ -1670,6 +1698,7 @@ class FederationState:
                 old_holder = belt.holder
                 if winner_id != old_holder:
                     belt.holder = winner_id
+                    _close_reign(belt)
                     belt.defenses = 0
                     belt.won_at = f"{self.show_name()} ({self.short_date()})"
                     belt.history.append({
@@ -1764,7 +1793,7 @@ class FederationState:
         self.seed_counter += 1
 
         if m.mode == "rumble":
-            pool = _available_3d_roster()
+            pool = self.roster_ids()
             from ratings import fed_sim_rating
             weights = []
             for lid in pool:
@@ -1804,7 +1833,10 @@ class FederationState:
             "date": self.short_date(),
             "avg_stars": self.show_avg_stars(),
             "results": [m.summary for m in self.card],
+            "workers": sorted({x for m in self.card for x in (m.p1, m.p2, m.p1_partner, m.p2_partner) if x}),
         }
+        import fed_depth
+        summary["ratings"] = fed_depth.after_show(self)        # WRC12.4: TV rating, money, morale, contracts
         self.show_history.append(summary)
         self.show_history = self.show_history[-36:]
 
@@ -1843,7 +1875,7 @@ class FederationState:
     # ---- Serialization ----
     def to_dict(self) -> dict[str, Any]:
         return {
-            "version": 4,
+            "version": 5,
             "year": int(self.year),
             "month": int(self.month),
             "week": int(self.week),
@@ -1884,10 +1916,15 @@ class FederationState:
             "mitb_holder": self.mitb_holder,
             "pending_promos": list(self.pending_promos[-12:]),
             "custom_commentary": list(self.custom_commentary[-16:]),
+            "contracts": {k: dict(v) for k, v in self.contracts.items()},
+            "free_agents": list(self.free_agents),
+            "ratings_history": list(self.ratings_history[-600:]),
         }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "FederationState":
+        import save_schema
+        d = save_schema.migrate("federation", d)        # WRC12.5
         pool = _available_3d_roster()
         titles_raw = d.get("titles") or {}
         titles: dict[str, TitleBelt] = {}
@@ -1962,6 +1999,10 @@ class FederationState:
             mitb_holder=d.get("mitb_holder"),
             pending_promos=[dict(x) for x in (d.get("pending_promos") or []) if isinstance(x, dict)],
             custom_commentary=[str(x) for x in (d.get("custom_commentary") or [])],
+            contracts={str(k): {"shows": int(v.get("shows", 0)), "salary": int(v.get("salary", 0))}
+                       for k, v in (d.get("contracts") or {}).items() if isinstance(v, dict)},
+            free_agents=[str(x) for x in (d.get("free_agents") or [])],
+            ratings_history=[dict(x) for x in (d.get("ratings_history") or []) if isinstance(x, dict)],
         )
         if not st.teams:
             st._seed_default_teams()

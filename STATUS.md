@@ -1,6 +1,6 @@
 # Status
 
-Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-11
+Version 1.9.0 · branch `3d-overhaul` · updated 2026-12-12
 
 The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
 
@@ -90,7 +90,32 @@ The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there i
 - Done (11.2): every menu takes the mouse. The results screen was the one without targets: its ENTER / ESC hints are now buttons, and the pointer shows on it and on the pause menu. The ring announcer's result call now sits above the result card instead of over its rating.
 - Done (11.3): pad rumble on hard hits (scaled by the damage), reversals, kick-outs and finishers (`rumble.py`).
 - Done (11.4): Settings: colour mode (Deuteranopia / Protanopia / Tritanopia, Okabe-Ito colours for the status bars and sides), text size (100-120 %), HUD scale (90-125 %), camera shake, flashes (on / reduced / off: impact starbursts, crowd flashbulbs and follow-spots) and rumble strength (`accessibility.py`).
-- Gate (74/74 gates): `test_wrc11_controls_gate` (remap conflicts, settings, palettes, shake / flash / rumble settings, mouse targets on every menu) and `test_wrc11_bots_gate`: `tools/playbot.py` scenarios `pad_match` (a virtual controller only: D-pad and A through the menus, stick and buttons in the match, B off the result) and `kbm_match` (menus and the result button by mouse, the match on held keys) each play from the title screen to a decided match with P1 landing offence, and back to a menu.
+- Gate (commit f883c50, 74/74 gates): `test_wrc11_controls_gate` (remap conflicts, settings, palettes, shake / flash / rumble settings, mouse targets on every menu) and `test_wrc11_bots_gate`: `tools/playbot.py` scenarios `pad_match` (a virtual controller only: D-pad and A through the menus, stick and buttons in the match, B off the result) and `kbm_match` (menus and the result button by mouse, the match on held keys) each play from the title screen to a decided match with P1 landing offence, and back to a menu.
+
+## Done: WRC12 — Career and Federation depth
+
+- Done (12.1): one shell. The browser desk (`web_app.py`, `web_ui/`, `start-browser.bat` and its gate) is in `archive/web_desk/`. Its README lists each desk feature next to where the game now has it. The one feature the game lacked, the money and ratings view, is the Federation OFFICE tab.
+- Done (12.2): the booker is rules-based by default (`booker_rules.py`). It books hot rivalries first, rests tired wrestlers, uses only signed wrestlers, and never books anyone twice on a card. The Claude booker is still offered when a local `claude` CLI is found.
+- Done (12.3): Career depth (`career_depth.py`, Career hub STORY tab).
+  - Five storylines (underdog, grudge, monster, redemption, gold) pay out overness, skill points, money, a rank or a title shot.
+  - Injuries come from wear and damage and cost attributes until they heal. Rehab halves them.
+  - Pay is per show. Contract talks arrive as a dilemma 2 weeks before a deal ends.
+  - A title path shows each step to the World title.
+- Done (12.4): Federation depth (`fed_depth.py`, Federation OFFICE tab).
+  - Every show gets a TV rating against a rival show, plus gate, production cost and profit.
+  - Morale moves with booking and feeds match quality.
+  - Contracts, salaries and expiries. Free agency: sign and release in the OFFICE tab; the AI re-signs and signs too.
+  - Each title's full lineage, with defences per reign.
+- Done (12.5): `save_schema.py` versions every save kind (Federation 5, Career 1, Title Ladder 1, match records 1). Migrations run one step at a time, and a save from a newer game is refused. `tests/fixtures/saves/` holds saves captured from the pre-WRC12 game.
+- Done (12.6): `tools/fed_soak.py --years 10` runs 600 shows and checks every card. It checks:
+  - no double booking, only signed workers, ratings in range, champions signed and the roster within bounds;
+  - each year's economy, and that the save round-trips.
+  - It found a bug older than WRC12: 446 of 600 cards had someone booked twice. Rivalry injection overwrote a slot without checking the rest of the card. Fixed: the booker now checks the rest of the card first, and a final pass removes any repeat.
+- Gate (74/74 gates): `test_wrc12_gate`.
+  - One shell; the rules booker, with the Claude booker optional; Career story, injury, contract and title shot, plus a 10-year career.
+  - Federation ratings, morale, sign/release and reign defences.
+  - Every fixture loads through the real loaders and plays on; a newer save is refused.
+  - The 10-year soak passes (budget $151k–$346k, the promotion wins 29–39 of 60 nights a year).
 
 ## The game today (survey of 2026-12-08)
 

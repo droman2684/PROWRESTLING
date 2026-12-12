@@ -1,0 +1,186 @@
+{
+ "year": 1,
+ "month": 2,
+ "week": 3,
+ "show_kind": "weekly",
+ "titles": {},
+ "records": {
+  "hogan": {
+   "w": 2,
+   "l": 3
+  },
+  "anvil": {
+   "w": 1,
+   "l": 3
+  },
+  "flair": {
+   "w": 1,
+   "l": 1
+  },
+  "tito": {
+   "w": 1,
+   "l": 0
+  },
+  "irs": {
+   "w": 0,
+   "l": 1
+  },
+  "smash": {
+   "w": 0,
+   "l": 1
+  },
+  "jake": {
+   "w": 6,
+   "l": 1
+  },
+  "tatanka": {
+   "w": 0,
+   "l": 1
+  },
+  "hbk": {
+   "w": 1,
+   "l": 0
+  },
+  "ax": {
+   "w": 0,
+   "l": 2
+  },
+  "rude": {
+   "w": 2,
+   "l": 1
+  },
+  "brutus": {
+   "w": 0,
+   "l": 1
+  },
+  "perfect": {
+   "w": 1,
+   "l": 3
+  },
+  "diesel": {
+   "w": 1,
+   "l": 0
+  },
+  "mountie": {
+   "w": 1,
+   "l": 0
+  },
+  "bundy": {
+   "w": 0,
+   "l": 1
+  },
+  "warrior": {
+   "w": 0,
+   "l": 1
+  },
+  "bret": {
+   "w": 1,
+   "l": 0
+  },
+  "animal": {
+   "w": 0,
+   "l": 2
+  },
+  "dibiase": {
+   "w": 1,
+   "l": 0
+  },
+  "bulldog": {
+   "w": 1,
+   "l": 1
+  },
+  "hawk": {
+   "w": 1,
+   "l": 0
+  },
+  "jannetty": {
+   "w": 1,
+   "l": 0
+  },
+  "razor": {
+   "w": 0,
+   "l": 1
+  },
+  "undertaker": {
+   "w": 2,
+   "l": 0
+  },
+  "honky": {
+   "w": 1,
+   "l": 0
+  },
+  "danroman": {
+   "w": 1,
+   "l": 0
+  },
+  "bambam": {
+   "w": 0,
+   "l": 1
+  }
+ },
+ "rivalries": [],
+ "card": [
+  {
+   "slot_idx": 0,
+   "label": "OPENER",
+   "mode": "singles",
+   "p1": "danroman",
+   "p2": "rude",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 1,
+   "label": "FEATURED BOUT",
+   "mode": "tag",
+   "p1": "ax",
+   "p2": "tatanka",
+   "p1_partner": "bret",
+   "p2_partner": "owen",
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  },
+  {
+   "slot_idx": 2,
+   "label": "MAIN EVENT",
+   "mode": "singles",
+   "p1": "hogan",
+   "p2": "jake",
+   "p1_partner": null,
+   "p2_partner": null,
+   "title_id": null,
+   "rivalry_id": null,
+   "pre_angle": "none",
+   "post_angle": "none",
+   "is_rumble_shot": false,
+   "played": false,
+   "winner_id": null,
+   "winner_side": null,
+   "stars": 0.0,
+   "summary": "",
+   "title_changed": false
+  }
+ ],
+ "fed_name": "EMPIRE SPORTS PRO WRESTLING",
+ "version": 2
+}
