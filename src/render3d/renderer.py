@@ -576,8 +576,29 @@ uniform float u_spot_r;      // arena spotlight radius around the ring (inches)
 uniform sampler2D u_tex_mat;
 uniform sampler2D u_tex_apron;
 uniform sampler2D u_tex_banner;
+uniform float u_cut_on;      // WRC8.1: 1 while drawing a cage: cut it away in front of the wrestlers
+uniform int u_ncut;
+uniform vec4 u_cuts[12];     // per wrestler: xyz his middle, w the cut radius across the view (inches)
 """ + _LIGHT_FN + """
+const float BAYER4[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
+                                   3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void main() {
+    if (u_cut_on > 0.5) {
+        // a cage bar on the camera's side of the action, within the cut radius of the line of
+        // sight through it, goes (ordered dither, so it thins to nothing toward the middle)
+        vec3 Vc = normalize(u_cam_dir);
+        float keep = 1.0;
+        for (int i = 0; i < u_ncut; i++) {
+            vec3 d = v_world - u_cuts[i].xyz;
+            float along = dot(d, Vc);
+            float r = length(d - along * Vc) / u_cuts[i].w;
+            if (along > 2.0) keep = min(keep, smoothstep(0.62, 1.0, r));
+        }
+        if (keep < 1.0) {
+            ivec2 pc = ivec2(gl_FragCoord.xy) & 3;
+            if (keep * 16.0 <= BAYER4[pc.y * 4 + pc.x] + 0.5) discard;
+        }
+    }
     vec3 N = normalize(v_norm);
     vec3 V = normalize(u_cam_dir);
     if (dot(N, V) < 0.0) N = -N;
@@ -1426,6 +1447,22 @@ class WrestlingRenderer:
                                 v0=(ua - u_bot) / span, v1=(ub - u_bot) / span)
         ctx.disable(moderngl.BLEND)
 
+    @staticmethod
+    def cage_cuts(cam: Camera, actors, live=None) -> list:
+        """WRC8.1: where to cut the cage away: one cylinder along the line of sight through each
+        wrestler (actors in the figure fallback, or live rig items whose foot point is world
+        inches), 100 in across, fully clear to 62 in. The camera target if there are none."""
+        pts = [(float(a.x), float(a.y), arena.MAT_H + float(a.z) + 34.0) for a in actors
+               if getattr(getattr(a, "look", None), "build", "") != "referee"]
+        for it in live or ():
+            if it.get("legend") != "referee" and it.get("foot") is not None:
+                fx, fy, fz = (float(v) for v in it["foot"][:3])
+                pts.append((fx, fy, fz + 34.0))
+        if not pts:
+            t = cam.target
+            pts = [(float(t[0]), float(t[1]), float(t[2]))]
+        return [(x, y, z, 100.0) for x, y, z in pts[:12]]
+
     def render(self, cam: Camera, actors: list[Actor], target=None, draw_world: bool = True,
                clear=None, cage: bool = False, props=None, sprites=None, live=None):
         """Draw a frame. target: a moderngl.Framebuffer (default: the resolved colour texture).
@@ -1510,10 +1547,13 @@ class WrestlingRenderer:
             self._ropes[0].render(moderngl.TRIANGLES)
             if n_props:
                 self._props[0].render(moderngl.TRIANGLES, vertices=n_props)
-            if cage == "hiac":
-                self._hiac[0].render(moderngl.TRIANGLES)
-            elif cage:
-                self._cage[0].render(moderngl.TRIANGLES)
+            if cage and getattr(self, "cage_in_view", True):
+                cuts = self.cage_cuts(cam, actors, live)
+                ps["u_ncut"].value = len(cuts)
+                ps["u_cuts"].write(np.array(cuts + [(0.0, 0.0, 0.0, 1.0)] * (12 - len(cuts)), dtype="f4").tobytes())
+                ps["u_cut_on"].value = 1.0
+                (self._hiac if cage == "hiac" else self._cage)[0].render(moderngl.TRIANGLES)
+                ps["u_cut_on"].value = 0.0
             if self._crowd is not None:
                 self._draw_crowd(cam, vp, to_cam)
 

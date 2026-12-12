@@ -1,0 +1,59 @@
+"""WRC8.1 gate: no cage wall between the camera and the wrestlers.
+
+tools/occlusion_audit.py plays every match type under the game's camera director and, every
+second, compares the frame drawn with the cage against the same frame with the cage casting its
+shadows but not drawn, over the wrestlers' pixels. The renderer cuts the cage away along the line
+of sight through each wrestler (an ordered dither that thins to nothing).
+
+  hidden          cage, Hell in a Cell, WarGames, Chamber: <= 0.5 % of wrestler pixels behind a bar,
+                  no frame over 3 %
+  still a cage    the cage still covers >= 2 % of the picture in those four (it is cut, not gone)
+  other types     no match type without a cage hides anything
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tools"))
+
+FAILS: list[str] = []
+CAGED = ("cage", "hiac", "wargames", "chamber")
+
+
+def check(cond: bool, msg: str) -> None:
+    print(("  PASS " if cond else "  FAIL ") + msg)
+    if not cond:
+        FAILS.append(msg)
+
+
+def main() -> int:
+    import match_harness
+    import occlusion_audit as OA
+    match_harness.setup()
+    r, ctx = OA.make_renderer()
+    modes = list(match_harness.EXHIBITION_MODES + match_harness.MULTI_MAN_MODES)
+    res = {}
+    for m in modes:
+        res[m] = OA.audit_mode(m, ticks=1800 if m in CAGED else 600, every=60, r=r, ctx=ctx)
+        x = res[m]
+        print(f"    {m:9s} frames {x['frames']:3d}  hidden {x['hidden'] * 100:5.2f} %  worst {x['worst'] * 100:4.1f} %  "
+              f"cage on screen {x['cage_px'] * 100:4.1f} %")
+    for m in CAGED:
+        x = res[m]
+        check(x["frames"] >= 15 and x["hidden"] <= 0.005 and x["worst"] <= 0.03,
+              f"{m}: {x['hidden'] * 100:.2f} % of wrestler pixels hidden (<= 0.5 %), worst frame {x['worst'] * 100:.1f} % (<= 3 %)")
+        check(x["cage_px"] >= 0.02, f"{m}: the cage still covers {x['cage_px'] * 100:.1f} % of the picture (>= 2 %)")
+    others = [m for m in modes if m not in CAGED and res[m]["hidden"] > 0.0]
+    check(not others, f"match types without a cage hide nothing ({', '.join(others) or 'none'})")
+    print(f"\nWRC8.1 OCCLUSION GATE: {'ALL CHECKS PASSED' if not FAILS else f'{len(FAILS)} FAILURE(S)'}")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
