@@ -57,6 +57,7 @@ GATES = (
     "test_wrc7_multiman_tactics_gate.py",    # WRC7.3
     "test_wrc7_pacing_gate.py",              # WRC7.4
     "test_wrc8_occlusion_gate.py",           # WRC8.1
+    "test_wrc8_ref_count_gate.py",           # WRC8.2
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
     "test_archetype_movesets_gate.py",

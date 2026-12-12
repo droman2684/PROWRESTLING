@@ -1115,6 +1115,16 @@ class Interaction:
                 return surf, self.anchor_x + shift, self.anchor_y
         return None, 0.0, 0.0
 
+    def ref_xy(self) -> tuple[float, float]:
+        """WRC8.2: where the referee goes, in world coordinates: the pinned or held man. The anchor
+        is in the pair frame (pair_frame.py) while a 3D interaction updates, and up to 215 px from
+        the bodies in world terms, so the ref walked to empty canvas and counted from there."""
+        xy = getattr(self, "_ref_world_xy", None)
+        if xy is not None:
+            return xy
+        v = self.victim
+        return (float(v.x), float(v.y)) if v is not None else (float(self.anchor_x), float(self.anchor_y))
+
     def update(self, dt: float, ring, ref, sfx, sparks, waves, dusts, callouts, trails, manager: "MatchManager", fx_factory, wrestlers: list | None = None, crowd_fx=None, controls_map: dict | None = None) -> tuple[float, float]:
         if self.done:
             return 0.0, 0.0
@@ -1279,7 +1289,7 @@ class Interaction:
                     self.ref_down_callout_shown = True
                     manager.flash_banner("NO REFEREE TO COUNT!!", 1.2)
                     callouts.append(FloatingCallout("REF IS DOWN!!", ref.x, ref.y - 108.0, (255, 118, 92)))
-            elif self.pin_count == 0 and ref is not None and math.hypot(ref.x - self.anchor_x, ref.y - self.anchor_y) > 160.0 and self.ref_arrival_delay < PIN_REF_MAX_DELAY:
+            elif self.pin_count == 0 and ref is not None and math.hypot(ref.x - self.ref_xy()[0], ref.y - self.ref_xy()[1]) > 115.0 and self.ref_arrival_delay < PIN_REF_MAX_DELAY:
                 self.ref_arrival_delay += dt
             else:
                 self.timer += dt

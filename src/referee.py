@@ -140,8 +140,23 @@ class Referee:
                 goal_y = anchor_y - 26.0
                 speed = 320.0
             else:
-                goal_x = anchor_x - 92.0 if anchor_x > 640 else anchor_x + 92.0
-                goal_y = max(ring.min_y + 10.0, anchor_y - 34.0)
+                # WRC8.2: kneel close beside the cover (95 px, about 35 in); the 2D-era spot 92 px to the side and 34 back was across the ring in 3D
+                vx, vy = self.x - anchor_x, self.y - anchor_y
+                dv = math.hypot(vx, vy)
+                if dv < 1.0:
+                    vx, vy, dv = (-1.0 if anchor_x > 640 else 1.0), 0.0, 1.0
+                ux, uy = vx / dv, vy / dv
+                # beside the pinned man's torso, square to his body (his facing runs along it in the
+                # 3D sim), on the side the ref is on: clear of the head and the legs
+                vic = min(wrestlers, key=lambda w: math.hypot(w.x - anchor_x, w.y - anchor_y), default=None)
+                if vic is not None and getattr(vic, "free_facing", False) and math.hypot(vic.x - anchor_x, vic.y - anchor_y) < 30.0:
+                    fa = float(getattr(vic, "facing_angle", 0.0))
+                    px, py = -math.sin(fa), math.cos(fa)
+                    if px * ux + py * uy < 0.0:
+                        px, py = -px, -py
+                    ux, uy = px, py
+                goal_x = anchor_x + ux * 95.0
+                goal_y = max(ring.min_y + 10.0, min(ring.max_y - 10.0, anchor_y + uy * 95.0))
                 speed = 290.0
             self.facing = "R" if anchor_x >= self.x else "L"
         elif ref_mode == "submission":

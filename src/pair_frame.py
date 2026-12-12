@@ -143,7 +143,10 @@ def install(Interaction, MatchManager) -> None:
     def update(self, dt, ring, *args, **kwargs):
         ws = self.participants()
         if not active(ws):
+            self._ref_world_xy = None
             return orig_update(self, dt, ring, *args, **kwargs)
+        v = getattr(self, "victim", None)          # WRC8.2: the ref works in world coordinates
+        self._ref_world_xy = (float(v.x), float(v.y)) if v is not None else None
         theta = frame_of(self)
         entered = enter(ws, theta)
         try:

@@ -828,13 +828,15 @@ def ref_pose(sim, ref):
     m = sim.match
     act = m.active_pin_or_sub() if hasattr(m, "active_pin_or_sub") else None
     if act is not None and act.kind == "pin":
+        # WRC8.2: the slap lands on the tick the count goes up (the HUD badge, the banner and the
+        # count call all fire on it): the hand starts down REF_SWING_S before it
         n = int(getattr(act, "pin_count", 0))
         slaps = (PIN_COUNT_1_TIME, PIN_COUNT_2_TIME, PIN_COUNT_3_TIME)
-        last = max([s for s in slaps if act.timer >= s], default=None)
-        if last is None:
-            nxt = slaps[0]
-            return poses.ref_count(max(0.0, 0.55 - (nxt - act.timer)), slapping=True)
-        return poses.ref_count(act.timer - last)
+        last = slaps[n - 1] if 1 <= n <= 3 else None
+        nxt = slaps[n] if n < 3 else None
+        t_since = (act.timer - last) if last is not None else 1.0 + act.timer
+        t_to = (nxt - act.timer) if nxt is not None and not getattr(sim.ref, "is_bumped", False) else None
+        return poses.ref_count(t_since, slapping=True, t_to_next=t_to)
     if act is not None and act.kind == "submission":
         return poses.ref_check(t)
     if _REF["v"] > 8.0:

@@ -1277,18 +1277,24 @@ def corner_slump(t: float, k: float = 0.5) -> Joints:
 # ---------------------------------------------------------------------------------------------
 # RC10 ring interaction: referee and apron
 # ---------------------------------------------------------------------------------------------
-def ref_count(t_since_slap: float, slapping: bool = True) -> Joints:
-    """Referee down on one knee beside the cover, counting: the arm rises and slaps the mat."""
-    base = pose(lean=38, legs=((88, 96), (-20, 100)), arms=((30, 30, 40), (150, 20, 10)), stance_w=7.0,
-                head_pitch=30.0)
+REF_SWING_S = 0.16      # WRC8.2: the hand's trip down to the mat, ending on the count
+
+
+def ref_count(t_since_slap: float, slapping: bool = True, t_to_next: float | None = None) -> Joints:
+    """Referee down on one knee beside the cover, counting. The hand comes down over REF_SWING_S
+    so it meets the mat on the count (t_to_next = seconds to the next count), then rises again
+    (t_since_slap = seconds since the last one); he leans into each slap."""
+    legs = ((95, 120), (-20, 100))
     if not slapping:
-        return base
-    k = max(0.0, min(1.0, t_since_slap / 0.55))
-    # arm comes down fast (slap at k=0), rises slowly for the next count
-    lift = 1.0 - math.exp(-k * 4.0)
-    arm = pose(lean=38, legs=((88, 96), (-20, 100)), arms=((30, 30, 40), (40 + 120 * lift, 20, 10 + 20 * (1 - lift))),
-               stance_w=7.0, head_pitch=30.0)
-    return arm
+        return pose(lean=38, legs=legs, arms=((30, 30, 40), (150, 20, 10)), stance_w=7.0, head_pitch=30.0)
+    k = max(0.0, t_since_slap - 0.06) / 0.55     # the palm stays on the mat a moment
+    d = math.exp(-k * 4.0)                       # 1 on the count, falling away as the arm rises
+    if t_to_next is not None and t_to_next < REF_SWING_S:
+        u = 1.0 - max(0.0, t_to_next) / REF_SWING_S
+        d = max(d, u * u)                        # accelerating down into the slap
+    return pose(lean=38 + 17 * d, legs=legs,
+                arms=((30, 30, 40), (10 + 150 * (1 - d), 20, 10 * (1 - d))),
+                stance_w=7.0, head_pitch=30.0 + 6 * d)
 
 
 def ref_check(t: float) -> Joints:

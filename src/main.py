@@ -5228,7 +5228,11 @@ class MatchSimulation:
             if self.match.is_victory:
                 ref_mode, rax, ray = "victory", (self.match.winner.x if self.match.winner else 640.0), (self.match.winner.y if self.match.winner else 350.0)
             elif pin_it is not None:
-                ref_mode, rax, ray = pin_it.kind, pin_it.anchor_x, pin_it.anchor_y
+                rax, ray = pin_it.anchor_x, pin_it.anchor_y
+                if hasattr(pin_it, "ref_xy"):        # WRC8.2: the held man, in world coordinates
+                    pin_it._ref_world_xy = None
+                    rax, ray = pin_it.ref_xy()
+                ref_mode = pin_it.kind
             elif self.match.ringout_count > 0:
                 out_w = next((w for w in self.wrestlers if w.outside_ring and w.role == "active"), None)
                 ref_mode = "count_out"
