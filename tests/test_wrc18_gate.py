@@ -151,7 +151,7 @@ def _check_closeup_and_ref_legs() -> None:
     ref_thigh = math.dist(ref["hipL"], ref["knL"])
     ref_shin = math.dist(ref["knL"], ref["anL"])
     max_err = 0.0
-    for fn in (P.run, P.ref_walk):
+    for fn in (P.ref_run, P.ref_walk):
         for ph in (0.0, 0.25, 0.5, 0.75):
             j = fn(ph)
             for s in ("L", "R"):

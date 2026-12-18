@@ -1399,6 +1399,8 @@ class Interaction:
                     self.cpu_kick_attempted_pass = True
                     dmg_f = self.victim.damage / 100.0
                     acc = max(0.14, 0.98 - (dmg_f ** 1.8) * CPU_KICKOUT_DMG_WEIGHT)
+                    if self.victim.damage >= 99.0:
+                        acc = min(acc, 0.22)
                     if float(getattr(manager, "elapsed_s", 0.0)) < 120.0 and self.victim.damage < 88.0 and self.victim.finisher_stun_timer <= 0.0:
                         acc = max(acc, 0.92)
                     if self.victim.finisher_stun_timer > 0.0:

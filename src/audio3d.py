@@ -188,8 +188,16 @@ _ARCHETYPE_CLUSTER: dict[str, tuple[str, ...]] = {
 
 
 def theme_for(roster_id: str, ai_style: str = "", *, avoid: str | None = None) -> str:
-    """Return the entrance theme stem for a legend or CAW, picking an alternate if it matches `avoid`."""
+    """Return the entrance theme stem for a legend or CAW, honoring WRC20.1 custom entrance_theme."""
     rid = str(roster_id or "").strip().lower()
+    try:
+        import roster
+        ent = roster.ROSTER_BY_ID.get(rid) or {}
+        custom = str(ent.get("entrance_theme") or "").strip()
+        if custom and custom in THEME_CLUSTERS:
+            return custom
+    except Exception:
+        pass
     from movesets import wrestler_archetype
     arch = wrestler_archetype(rid, str(ai_style or ""))
     primary = LEGEND_THEME_CLUSTER.get(rid)

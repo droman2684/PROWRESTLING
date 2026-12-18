@@ -12,6 +12,7 @@ ATTIRE = ((200, 32, 44), (232, 112, 24), (226, 190, 30), (40, 160, 70), (24, 170
           (110, 60, 210), (210, 50, 160), (236, 236, 236), (120, 124, 136), (30, 30, 34), (150, 90, 40))
 TEXT_FIELDS = ("name", "nickname", "finisher")
 LIST_ROWS = 15
+FIELD_ROWS = 15
 
 
 class RosterEditorScreen:
@@ -21,6 +22,7 @@ class RosterEditorScreen:
         self.list_cur = 2
         self.page = 0
         self.field_cur = 0
+        self.field_scroll = 0
         self.typing = None                  # field being typed into
         self.buf = ""
         self.message = ""
@@ -44,8 +46,19 @@ class RosterEditorScreen:
 
     def fields(self, wid: str) -> list[tuple[str, str]]:
         cur = RS.current(wid)
-        out = [("name", "NAME"), ("nickname", "NICKNAME"), ("alignment", "ALIGNMENT"), ("finisher", "FINISHER"),
-               ("finisher_type", "FINISHER TYPE"), ("attire_rgb", "ATTIRE")]
+        out = [
+            ("name", "NAME"),
+            ("nickname", "NICKNAME"),
+            ("alignment", "ALIGNMENT"),
+            ("attire_rgb", "PRIMARY GEAR"),
+            ("trim_rgb", "TRIM / BOOTS"),
+            ("moveset_style", "MOVESET STYLE"),
+            ("finisher_anim", "FINISHER MOVE"),
+            ("finisher", "FINISHER NAME"),
+            ("finisher_type", "FINISHER TYPE"),
+            ("entrance_pose", "ENTRANCE POSE"),
+            ("entrance_theme", "ENTRANCE THEME"),
+        ]
         out += [(f"r{i}", RS.RATING_LABELS[i]) for i in range(7)]
         out += [("_export", "EXPORT"), ("_delete", "DELETE WRESTLER") if cur["created"] else ("_reset", "RESET TO ORIGINAL")]
         return out
@@ -57,10 +70,27 @@ class RosterEditorScreen:
             RS.edit(wid, "alignment", "heel" if cur["alignment"] == "face" else "face")
         elif key == "finisher_type":
             RS.edit(wid, "finisher_type", "submission" if cur["finisher_type"] == "impact" else "impact")
-        elif key == "attire_rgb":
-            idx = min(range(len(ATTIRE)), key=lambda i: sum((a - b) ** 2 for a, b in zip(ATTIRE[i], cur["attire_rgb"])))
-            RS.edit(wid, "attire_rgb", list(ATTIRE[(idx + step) % len(ATTIRE)]))
-            self._heroes.pop(wid, None)
+        elif key in ("attire_rgb", "trim_rgb"):
+            idx = min(range(len(ATTIRE)), key=lambda i: sum((a - b) ** 2 for a, b in zip(ATTIRE[i], cur[key])))
+            RS.edit(wid, key, list(ATTIRE[(idx + step) % len(ATTIRE)]))
+            self._heroes = {k: v for k, v in self._heroes.items() if k[0] != wid}
+        elif key == "moveset_style":
+            styles = RS.MOVESET_STYLES
+            idx = styles.index(cur["moveset_style"]) if cur["moveset_style"] in styles else 0
+            RS.edit(wid, "moveset_style", styles[(idx + step) % len(styles)])
+        elif key == "finisher_anim":
+            lib = [fn for fn, _ft in RS.finisher_library()]
+            if lib:
+                idx = lib.index(cur["finisher_anim"]) if cur["finisher_anim"] in lib else 0
+                RS.edit(wid, "finisher_anim", lib[(idx + step) % len(lib)])
+        elif key == "entrance_pose":
+            poses = [p[0] for p in RS.ENTRANCE_POSES]
+            idx = poses.index(cur["entrance_pose"]) if cur["entrance_pose"] in poses else 0
+            RS.edit(wid, "entrance_pose", poses[(idx + step) % len(poses)])
+        elif key == "entrance_theme":
+            themes = [t[0] for t in RS.entrance_theme_choices()]
+            idx = themes.index(cur["entrance_theme"]) if cur["entrance_theme"] in themes else 0
+            RS.edit(wid, "entrance_theme", themes[(idx + step) % len(themes)])
         elif key.startswith("r"):
             vals = list(cur["ratings"])
             i = int(key[1:])
@@ -75,12 +105,13 @@ class RosterEditorScreen:
             self.message = f"EXPORTED TO {path.parent.name}\\{path.name}".upper()
         elif key == "_reset":
             RS.reset_legend(wid)
-            self._heroes.pop(wid, None)
+            self._heroes = {k: v for k, v in self._heroes.items() if k[0] != wid}
             self.message = "BACK TO THE ORIGINAL"
         elif key == "_delete":
             RS.delete_wrestler(wid)
             self.focus, self.message = "list", "WRESTLER DELETED"
-        elif key in ("alignment", "finisher_type", "attire_rgb"):
+        elif key in ("alignment", "finisher_type", "attire_rgb", "trim_rgb",
+                     "moveset_style", "finisher_anim", "entrance_pose", "entrance_theme"):
             self.change(wid, key, 1)
 
     def do_create(self) -> None:
@@ -245,13 +276,19 @@ class RosterEditorScreen:
 
     # --- drawing ------------------------------------------------------------------------------
     def _portrait(self, wid: str, base: str, h: int):
-        key = (wid, base, h, tuple(RS.current(wid)["attire_rgb"]) if wid else None)
+        cur = RS.current(wid) if wid else None
+        key = (wid, base, h, tuple(cur["attire_rgb"]) if cur else None, tuple(cur["trim_rgb"]) if cur else None)
         if key in self._heroes:
             return self._heroes[key]
         img = self.hero_fn(base, h) if self.hero_fn else None
-        if img is not None and wid and (RS.profile(wid) is not None or RS.load_overrides().get(wid, {}).get("attire_rgb")):
+        ov = RS.load_overrides().get(wid, {}) if wid else {}
+        has_recolor = bool(wid and (RS.profile(wid) is not None or ov.get("attire_rgb") or ov.get("trim_rgb")))
+        if img is not None and has_recolor and cur is not None:
             from render3d import attire
-            img = attire.recolor_surface(img.convert_alpha(), RS.current(wid)["attire_rgb"])
+            src = img.convert_alpha() if img.get_bitsize() == 32 and __import__("pygame").display.get_surface() else img
+            t_rgb = cur["trim_rgb"] if (RS.profile(wid) is not None or ov.get("trim_rgb")) else None
+            p_rgb = cur["attire_rgb"] if (RS.profile(wid) is not None or ov.get("attire_rgb")) else None
+            img = attire.recolor_surface(src, p_rgb, trim_rgb=t_rgb)
         self._heroes[key] = img
         return img
 
@@ -327,8 +364,17 @@ class RosterEditorScreen:
                     10, UI.MUTED, "Bold", anchor="center", shadow=False)
         x0, y0, rh = well.right + 16, rp.top + 16, 34
         fw = rp.right - 14 - x0
-        for i, (key, label) in enumerate(flds):
-            rr = pg.Rect(x0, y0 + i * rh, fw, rh - 5)
+        # Auto-scroll the 20-field editor cleanly so all CAW & ratings controls fit with zero overlap
+        if self.field_cur < self.field_scroll:
+            self.field_scroll = self.field_cur
+        elif self.field_cur >= self.field_scroll + FIELD_ROWS:
+            self.field_scroll = self.field_cur - FIELD_ROWS + 1
+        self.field_scroll = max(0, min(max(0, len(flds) - FIELD_ROWS), self.field_scroll))
+        pose_labels = dict(RS.ENTRANCE_POSES)
+        theme_labels = dict(RS.entrance_theme_choices())
+        visible = list(enumerate(flds))[self.field_scroll:self.field_scroll + FIELD_ROWS]
+        for row_i, (i, (key, label)) in enumerate(visible):
+            rr = pg.Rect(x0, y0 + row_i * rh, fw, rh - 5)
             sel = self.focus == "fields" and i == self.field_cur
             pg.draw.rect(surf, (60, 30, 40) if sel else (22, 28, 46), rr, border_radius=6)
             if sel:
@@ -339,21 +385,32 @@ class RosterEditorScreen:
                 self._hits.append((rr, "field", i))
                 continue
             UI.text(surf, rr.left + 12, rr.centery, label, 12, UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
-            vx = rr.left + 170
+            vx = rr.left + 162
             if key in TEXT_FIELDS:
                 val = (self.buf + ("_" if int(pg.time.get_ticks() / 400) % 2 else "")) if self.typing == key and sel else cur[key]
-                UI.text(surf, vx, rr.centery, val or "-", 14, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
-            elif key == "attire_rgb":
+                UI.text(surf, vx, rr.centery, UI.fit(val or "-", 14, "ExtraBold", fw - 178), 14, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+            elif key in ("attire_rgb", "trim_rgb"):
                 for j, c in enumerate(ATTIRE):
                     sw = pg.Rect(vx + j * 21, rr.top + 5, 18, rr.h - 10)
                     pg.draw.rect(surf, c, sw, border_radius=4)
-                    if tuple(c) == tuple(cur["attire_rgb"]):
+                    if tuple(c) == tuple(cur[key]):
                         pg.draw.rect(surf, UI.WHITE, sw, 2, border_radius=4)
+            elif key == "entrance_pose":
+                disp = pose_labels.get(cur[key], str(cur[key]).replace("_", " ").upper())
+                UI.text(surf, vx, rr.centery, UI.fit(disp, 13, "ExtraBold", fw - 236), 13, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+            elif key == "entrance_theme":
+                disp = theme_labels.get(cur[key], str(cur[key]).replace("theme_", "").replace("_", " ").upper())
+                UI.text(surf, vx, rr.centery, UI.fit(disp, 13, "ExtraBold", fw - 236), 13, UI.GOLD, "ExtraBold", anchor="midleft", shadow=False)
+            elif key == "moveset_style":
+                disp = str(cur[key]).replace("_", " ").upper()
+                UI.text(surf, vx, rr.centery, UI.fit(disp, 13, "ExtraBold", fw - 236), 13, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+            elif key == "finisher_anim":
+                UI.text(surf, vx, rr.centery, UI.fit(str(cur[key]).upper(), 13, "ExtraBold", fw - 236), 13, UI.GOLD, "ExtraBold", anchor="midleft", shadow=False)
             elif key.startswith("r"):
                 v = cur["ratings"][int(key[1:])]
-                UI.pill_bar(surf, pg.Rect(vx, rr.centery - 6, 200, 12), (v - 40) / 59.0,
+                UI.pill_bar(surf, pg.Rect(vx, rr.centery - 6, 196, 12), (v - 40) / 59.0,
                             UI.GOLD if v >= 90 else (UI.GREEN if v >= 75 else UI.RED))
-                UI.text(surf, vx + 212, rr.centery, str(v), 14, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
+                UI.text(surf, vx + 206, rr.centery, str(v), 14, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
             else:
                 UI.text(surf, vx, rr.centery, str(cur[key]).upper(), 14, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
             if key not in TEXT_FIELDS:
@@ -363,6 +420,11 @@ class RosterEditorScreen:
                     UI.text(surf, b.centerx, b.centery, sym, 15, UI.WHITE, "ExtraBold", anchor="center", shadow=False)
                     self._hits.append((b, "adj", (i, step)))
             self._hits.insert(0, (rr, "field", i))
+        if len(flds) > FIELD_ROWS:
+            end_row = min(len(flds), self.field_scroll + FIELD_ROWS)
+            UI.text(surf, x0 + fw // 2, rp.bottom - 12,
+                    f"FIELDS {self.field_scroll + 1}-{end_row} OF {len(flds)}  (UP/DOWN TO SCROLL)",
+                    10, UI.MUTED, "Bold", anchor="center", shadow=False)
 
     def _draw_create(self, surf, rp, UI, pg, mouse_pos):
         import roster

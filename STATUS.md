@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC19 complete; next up: WRC20)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC16–WRC20 Post-2.0 RC roadmap complete)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
 
@@ -263,6 +263,12 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done (19.2): Added a wide-screen backlit Titantron video header with flanking stage light towers (`build_entrance_set()`), overhead suspended lighting truss (`build_lighting_truss()`), soft additive volumetric spotlight cones (`build_volumetric_beams()`), muted 1990s arena crowd apparel tones (`crowd.py` + `CROWD_FRAG`), and 55 animated waving fan signs (`SIGN_VERT`/`SIGN_FRAG`). Also calibrated `feel.py` crowd-pop impact threshold for CLASSIC pacing.
 - Done (19.3): Rendered all 5 hireable Career managers (`ELIZABETH`, `JIMMY_HART`, `HEENAN`, `MR_FUJI`, `PAUL_BEARER`) as live 3D ringside actors (`sim_bridge.py`, `career3d.py`) reacting to pins, finishers, and victories (plus Jimmy Hart's megaphone and Paul Bearer's golden urn props); expanded `CAREER_DILEMMAS` from 5 to 16; added choice-driven mid-arc storyline crossroads (`STORY_DILEMMAS` / `story_dilemma()` / `apply_story_choice()`) to `src/career_depth.py`.
 - Gate: `tests/test_wrc19_gate.py` (registered in `run_all_gates.py`) + 8/8 regression gates green (including `test_wrc8_occlusion_gate` Chamber `0.29% <= 0.5%`, `test_wrc8_crowd_gate`, `test_wrc8_visual_baselines_gate`, `test_wrc12_gate`, `test_career3d_gate`); 1080p HIGH 60 fps budget held (`singles` p95 `9.52 ms`, `chamber` p95 `13.16 ms`); visual sign-off in `screenshots/wrc19/` and 34 refreshed baselines (`0 regressed`).
+
+## Done: WRC20 — Creator Suite & Architecture Health
+
+- Done (20.1): Upgraded `src/render3d/attire.py` (disjoint `trim_mask()` + tightened tanned-shadow `skin_mask()` + two-tone `recolor_array`/`recolor_surface`), `src/caw3d.py`, `src/roster_store.py`, `src/render3d/entrance3d.py`, `src/audio3d.py`, `src/render3d/live_rig.py`, and `src/ui3d/roster_editor.py` to support **two-tone gear colors** (`PRIMARY GEAR` + `TRIM / BOOTS`), **custom moveset style**, **35-move finisher animation picker**, and **12 entrance poses + 14 baked entrance themes**, all round-tripping through `.wrestler.json` export/import with live two-tone 3D rig & portrait previews.
+- Done (20.2): Extracted `src/ui3d/title_screen.py` (658 lines), `src/ui3d/match_setup.py` (817 lines), and `src/ui3d/match_loop.py` (72 lines) cleanly from `src/exhibition3d.py` (down to 4,794 lines with full backwards-compatible re-exports); optimized the leg-realism hot path & vectorized Z-only grounding in `src/render3d/live_rig.py` (`bone_mats = 0.377 ms/body`) plus cached `renderer._props_vao()` when unchanged; updated `EmpireProWrestling.spec` hiddenimports (`dojo3d`, `roster_store`, etc.).
+- Gate: `tests/test_wrc20_gate.py` (registered in `run_all_gates.py`), `test_wrc14_perf_gate.py` (1080p HIGH 60 fps held across `singles` 163.6 fps, `tag` 128.2 fps, `fatal4` p95 16.18 ms, `survivor` p95 12.39 ms, live window & load budgets), `test_wrc13_roster_gate.py`, `test_leg_realism_gate.py`, `test_wrc6_foot_lock_gate.py`, `test_wrc5_rules_gate.py`, `test_wrc5_balance_gate.py`, and `test_wrc15_release_gate.py` all green; visual sign-off in `screenshots/wrc20/wrc20_caw_editor.png`.
 
 ## Known gaps
 

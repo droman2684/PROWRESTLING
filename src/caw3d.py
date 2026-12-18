@@ -39,8 +39,13 @@ class CAWProfile:
     finisher: str = "EMPIRE SLAM"
     finisher_type: str = "impact"       # "impact" | "submission"
     attire_rgb: tuple[int, int, int] = (210, 40, 48)
+    trim_rgb: tuple[int, int, int] = (226, 190, 30)     # WRC20.1: two-tone secondary trim/boots colour
     pyro_rgb: tuple[int, int, int] = (255, 204, 52)
     walk_style: str = "walk"            # "walk" | "strut" | "sprint"
+    moveset_style: str = ""             # WRC20.1: custom archetype moveset override
+    finisher_anim: str = ""             # WRC20.1: picked finisher animation from the 36-move library
+    entrance_pose: str = ""             # WRC20.1: picked signature entrance pose
+    entrance_theme: str = ""            # WRC20.1: picked entrance theme cluster stem
     # 7 attributes (55..99)
     strength: int = 86
     grappling: int = 84
@@ -64,29 +69,38 @@ class CAWProfile:
             base = dict(src)
         except Exception:
             base = {}
+        eff_style = self.moveset_style or self.archetype
+        eff_fin = (self.finisher_anim or self.finisher).upper()
         base.update({
             "id": self.caw_id,
             "name": self.name.upper(),
             "nickname": self.nickname.upper(),
             "alignment": self.alignment.lower(),
             "weight_class": self.weight_class,
-            "ai_style": self.archetype,
-            "finisher": self.finisher.upper(),
+            "ai_style": eff_style,
+            "moveset_style": self.moveset_style,
+            "finisher": eff_fin,
+            "finisher_anim": self.finisher_anim,
             "finisher_type": self.finisher_type,
             "power": round(0.85 + (self.strength - 70) / 100.0, 2),
             "speed": round(0.85 + (self.speed - 70) / 100.0, 2),
             "color": tuple(int(c) for c in self.attire_rgb[:3]),
-            "accent": tuple(int(c) for c in self.pyro_rgb[:3]),
+            "accent": tuple(int(c) for c in self.trim_rgb[:3]),
             "is_caw": True,
             "base_legend": self.base_legend,
             "attire_rgb": list(self.attire_rgb),
+            "trim_rgb": list(self.trim_rgb),
             "pyro_rgb": list(self.pyro_rgb),
+            "walk_style": self.walk_style,
+            "entrance_pose": self.entrance_pose,
+            "entrance_theme": self.entrance_theme,
         })
         return base
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["attire_rgb"] = list(self.attire_rgb)
+        d["trim_rgb"] = list(self.trim_rgb)
         d["pyro_rgb"] = list(self.pyro_rgb)
         d["ratings"] = list(self.ratings)
         return d
@@ -94,6 +108,7 @@ class CAWProfile:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "CAWProfile":
         att = tuple(int(x) for x in (d.get("attire_rgb") or (210, 40, 48))[:3])
+        trm = tuple(int(x) for x in (d.get("trim_rgb") or (226, 190, 30))[:3])
         pyr = tuple(int(x) for x in (d.get("pyro_rgb") or (255, 204, 52))[:3])
         return cls(
             caw_id=str(d.get("caw_id") or _slugify(d.get("name", "caw"))),
@@ -106,8 +121,13 @@ class CAWProfile:
             finisher=str(d.get("finisher", "EMPIRE SLAM"))[:24],
             finisher_type=str(d.get("finisher_type", "impact")),
             attire_rgb=att,
+            trim_rgb=trm,
             pyro_rgb=pyr,
             walk_style=str(d.get("walk_style", "walk")),
+            moveset_style=str(d.get("moveset_style", "")),
+            finisher_anim=str(d.get("finisher_anim", "")),
+            entrance_pose=str(d.get("entrance_pose", "")),
+            entrance_theme=str(d.get("entrance_theme", "")),
             strength=int(d.get("strength", 86)),
             grappling=int(d.get("grappling", 84)),
             striking=int(d.get("striking", 84)),

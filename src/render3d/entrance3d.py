@@ -173,9 +173,35 @@ ENTRANCE_PROFILES: Dict[str, EntranceProfile] = {
 
 def get_profile(legend_id: str) -> EntranceProfile:
     lid = str(legend_id or "hogan").lower()
-    if lid in ENTRANCE_PROFILES:
-        return ENTRANCE_PROFILES[lid]
-    return EntranceProfile(lid, "walk", "face", "arms_wide", (245, 198, 36), "245 LBS", "THE ARENA")
+    base = ENTRANCE_PROFILES.get(lid)
+    try:
+        import roster
+        ent = roster.ROSTER_BY_ID.get(lid) or {}
+    except Exception:
+        ent = {}
+    if base is None:
+        base_id = str(ent.get("base_legend", "")).lower()
+        base = ENTRANCE_PROFILES.get(base_id) or EntranceProfile(
+            lid, "walk", "face", "arms_wide", (245, 198, 36), "245 LBS", "THE ARENA"
+        )
+    # WRC20.1: Honor custom CAW / edited-legend entrance pose, walk style, alignment & accent color
+    pose_ov = str(ent.get("entrance_pose") or "").strip()
+    walk_ov = str(ent.get("walk_style") or "").strip()
+    align_ov = str(ent.get("alignment") or "").strip().lower()
+    accent_ov = ent.get("attire_rgb") or ent.get("accent")
+    if pose_ov or walk_ov or (align_ov in ("face", "heel") and align_ov != base.alignment) or ent.get("is_caw"):
+        rgb = tuple(int(c) for c in accent_ov[:3]) if isinstance(accent_ov, (list, tuple)) and len(accent_ov) >= 3 else base.accent_rgb
+        return EntranceProfile(
+            lid,
+            walk_ov or base.walk_style,
+            align_ov if align_ov in ("face", "heel") else base.alignment,
+            pose_ov or base.pose_style,
+            rgb,
+            base.billed_weight,
+            base.billed_from,
+            base.rope_entry_style,
+        )
+    return base
 
 
 def _smoothstep(t: float) -> float:

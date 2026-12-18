@@ -74,6 +74,7 @@ GATES = (
     "test_wrc17_gate.py",             # WRC17: silent-booth ticker (no TTS), 5x commentary & psychology, 14 themes
     "test_wrc18_gate.py",             # WRC18: timing lock-up, 6-drill Dojo, close-up move/pin fixes & ref legs
     "test_wrc19_gate.py",             # WRC19: Elimination Chamber dome/pods, Titantron/truss/signs, 3D managers & Career beats
+    "test_wrc20_gate.py",             # WRC20: Deepened CAW (two-tone, moveset, finisher, pose, theme), modular ui3d & perf
     "test_active_roster_gate.py",     # WRC13.1: rewritten for the one roster source
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",

@@ -19,9 +19,47 @@ from typing import Any, Optional
 
 RATING_KEYS = ("pwr", "spd", "tec", "tou", "sub", "stm", "cha")
 RATING_LABELS = ("POWER", "SPEED", "TECHNIQUE", "TOUGHNESS", "SUBMISSION", "STAMINA", "CHARISMA")
-EDIT_FIELDS = ("name", "nickname", "alignment", "finisher", "finisher_type", "attire_rgb", "ratings")
+EDIT_FIELDS = (
+    "name", "nickname", "alignment", "finisher", "finisher_type", "attire_rgb", "trim_rgb",
+    "moveset_style", "finisher_anim", "entrance_pose", "entrance_theme", "ratings",
+)
+MOVESET_STYLES: tuple[str, ...] = ("powerhouse", "technician", "showstopper", "brawler", "dirty_heel")
+ENTRANCE_POSES: tuple[tuple[str, str], ...] = (
+    ("cup_ear_flex", "ICON FLEX"),
+    ("arms_wide", "ARMS WIDE"),
+    ("arms_sky_roar", "WARRIOR ROAR"),
+    ("finger_sky", "MACHO POINT"),
+    ("deadman_raise", "DEADMAN RAISE"),
+    ("showstopper_flex", "SHOWSTOPPER"),
+    ("vader_time", "VADER TIME"),
+    ("hands_hips_sneer", "COCKY SNEER"),
+    ("arms_out_cocky", "MILLION DOLLAR"),
+    ("five_count", "FIVE COUNT"),
+    ("usa_salute", "HERO SALUTE"),
+    ("lod_rush", "POWER RUSH"),
+)
 EXPORT_FORMAT = "empire-wrestler"
 EXPORT_VERSION = 1
+
+
+def finisher_library() -> list[tuple[str, str]]:
+    """WRC20.1: Deduplicated [(FINISHER_NAME, finisher_type), ...] across all 36 live legends."""
+    import roster
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for rid in roster.three_d_ids():
+        ent = roster.ROSTER_BY_ID.get(rid) or {}
+        fn = str(ent.get("finisher", "")).upper().strip()
+        if fn and fn not in seen:
+            seen.add(fn)
+            out.append((fn, str(ent.get("finisher_type", "impact"))))
+    return out
+
+
+def entrance_theme_choices() -> list[tuple[str, str]]:
+    """WRC20.1: All 14 baked entrance theme clusters as [(stem, display_label), ...]."""
+    import audio3d
+    return [(stem, stem.replace("theme_", "").replace("_", " ").upper()) for stem in audio3d.THEME_CLUSTERS]
 _ROOT = Path(__file__).resolve().parents[1]
 _PATHS: dict[str, Path] = {}            # tests point these at a temp folder
 
@@ -204,8 +242,13 @@ def _apply_one(lid: str, ov: dict) -> None:
     if ent is None:
         return
     if lid not in _ORIGINAL:
-        _ORIGINAL[lid] = {"entry": {k: ent.get(k) for k in ("name", "nickname", "alignment", "finisher", "finisher_type", "color")},
-                          "ratings": ratings._PRESETS.get(lid)}
+        _ORIGINAL[lid] = {
+            "entry": {k: ent.get(k) for k in (
+                "name", "nickname", "alignment", "finisher", "finisher_type", "color", "ai_style",
+                "moveset_style", "finisher_anim", "entrance_pose", "entrance_theme",
+            )},
+            "ratings": ratings._PRESETS.get(lid),
+        }
     for k in ("name", "nickname", "finisher"):
         if ov.get(k):
             ent[k] = str(ov[k]).upper()
@@ -215,6 +258,18 @@ def _apply_one(lid: str, ov: dict) -> None:
         ent["finisher_type"] = ov["finisher_type"]
     if isinstance(ov.get("attire_rgb"), (list, tuple)) and len(ov["attire_rgb"]) >= 3:
         ent["attire_rgb"] = [int(c) for c in ov["attire_rgb"][:3]]
+    if isinstance(ov.get("trim_rgb"), (list, tuple)) and len(ov["trim_rgb"]) >= 3:
+        ent["trim_rgb"] = [int(c) for c in ov["trim_rgb"][:3]]
+    if ov.get("moveset_style") in MOVESET_STYLES:
+        ent["moveset_style"] = str(ov["moveset_style"])
+        ent["ai_style"] = str(ov["moveset_style"])
+    if ov.get("finisher_anim"):
+        ent["finisher_anim"] = str(ov["finisher_anim"]).upper()
+        ent["finisher"] = str(ov["finisher_anim"]).upper()
+    if ov.get("entrance_pose"):
+        ent["entrance_pose"] = str(ov["entrance_pose"])
+    if ov.get("entrance_theme"):
+        ent["entrance_theme"] = str(ov["entrance_theme"])
     if isinstance(ov.get("ratings"), (list, tuple)) and len(ov["ratings"]) == 7:
         ratings._PRESETS[lid] = tuple(max(40, min(99, int(v))) for v in ov["ratings"])
         ratings._CACHE.pop(lid, None)
@@ -229,15 +284,39 @@ def current(lid: str) -> dict[str, Any]:
     """What the editor shows for a wrestler: the fields it can change."""
     import roster
     import ratings
+    import audio3d
+    from render3d import entrance3d
     ent = roster.ROSTER_BY_ID.get(lid, {})
     r = ratings.get_ratings(lid)
     p = profile(lid)
     rgb = list(p.attire_rgb) if p is not None else list(ent.get("attire_rgb") or ent.get("color") or (200, 40, 48))
-    return {"id": lid, "name": str(ent.get("name", lid)).upper(), "nickname": str(ent.get("nickname", "")).upper(),
-            "alignment": str(ent.get("alignment", "face")).lower(), "finisher": str(ent.get("finisher", "")).upper(),
-            "finisher_type": str(ent.get("finisher_type", "impact")), "attire_rgb": [int(c) for c in rgb[:3]],
-            "ratings": [int(getattr(r, k)) for k in RATING_KEYS], "created": p is not None,
-            "base_legend": p.base_legend if p is not None else lid}
+    trm = list(p.trim_rgb) if p is not None else list(ent.get("trim_rgb") or ent.get("accent") or (226, 190, 30))
+    from movesets import wrestler_archetype
+    m_style = (p.moveset_style if p is not None and p.moveset_style else
+               str(ent.get("moveset_style") or wrestler_archetype(lid, str(ent.get("ai_style", "")))))
+    f_anim = (p.finisher_anim if p is not None and p.finisher_anim else
+              str(ent.get("finisher_anim") or ent.get("finisher", "")).upper())
+    e_pose = (p.entrance_pose if p is not None and p.entrance_pose else
+              str(ent.get("entrance_pose") or entrance3d.get_profile(p.base_legend if p is not None else lid).pose_style))
+    e_theme = (p.entrance_theme if p is not None and p.entrance_theme else
+               str(ent.get("entrance_theme") or audio3d.theme_for(lid, m_style)))
+    return {
+        "id": lid,
+        "name": str(ent.get("name", lid)).upper(),
+        "nickname": str(ent.get("nickname", "")).upper(),
+        "alignment": str(ent.get("alignment", "face")).lower(),
+        "finisher": str(ent.get("finisher", "")).upper(),
+        "finisher_type": str(ent.get("finisher_type", "impact")),
+        "attire_rgb": [int(c) for c in rgb[:3]],
+        "trim_rgb": [int(c) for c in trm[:3]],
+        "moveset_style": m_style,
+        "finisher_anim": f_anim,
+        "entrance_pose": e_pose,
+        "entrance_theme": e_theme,
+        "ratings": [int(getattr(r, k)) for k in RATING_KEYS],
+        "created": p is not None,
+        "base_legend": p.base_legend if p is not None else lid,
+    }
 
 
 def edit(lid: str, field: str, value) -> None:
@@ -250,16 +329,37 @@ def edit(lid: str, field: str, value) -> None:
             _profile_set_ratings(p, value)
         elif field == "alignment":
             p.alignment = str(value).upper()
-        elif field == "attire_rgb":
-            p.attire_rgb = tuple(int(c) for c in value[:3])
+        elif field in ("attire_rgb", "trim_rgb"):
+            setattr(p, field, tuple(int(c) for c in value[:3]))
+        elif field == "moveset_style":
+            p.moveset_style = str(value).lower()
+            p.archetype = str(value).lower()
+        elif field == "finisher_anim":
+            fn = str(value).upper()
+            p.finisher_anim = fn
+            p.finisher = fn
+            for name_, ftype_ in finisher_library():
+                if name_ == fn:
+                    p.finisher_type = ftype_
+                    break
+        elif field in ("entrance_pose", "entrance_theme", "finisher_type"):
+            setattr(p, field, str(value))
         else:
-            setattr(p, field, str(value).upper() if field != "finisher_type" else str(value))
+            setattr(p, field, str(value).upper())
         store().save()
         register_created(p)
         return
     ov = load_overrides()
     o = ov.setdefault(lid, {})
     o[field] = list(value) if isinstance(value, (list, tuple)) else value
+    if field == "finisher_anim":
+        fn = str(value).upper()
+        o["finisher_anim"] = fn
+        o["finisher"] = fn
+        for name_, ftype_ in finisher_library():
+            if name_ == fn:
+                o["finisher_type"] = ftype_
+                break
     _save_overrides(ov)
     _apply_one(lid, o)
 
@@ -279,6 +379,7 @@ def reset_legend(lid: str) -> None:
             else:
                 ent[k] = v
         ent.pop("attire_rgb", None)
+        ent.pop("trim_rgb", None)
         if orig["ratings"] is None:
             ratings._PRESETS.pop(lid, None)
         else:

@@ -1350,6 +1350,8 @@ class WrestlingRenderer:
         self._vol_beams = self._trans_vao(arena.build_volumetric_beams().arrays_tex())
         self._props_vbo_cap = 0
         self._props = None
+        self._props_key = None
+        self._props_n = 0
         self._ropes_dirty = False
         # Crowd + animated fan signs
         self.crowd_meta = crowd.load_meta(MODELS_DIR)
@@ -1551,9 +1553,14 @@ class WrestlingRenderer:
         self.time += dt
 
     def _props_vao(self, props):
-        """Dynamic triangle buffer for ladders / belts this frame."""
+        """Dynamic triangle buffer for ladders / belts / announce desk / weapons this frame (cached when unchanged)."""
         if not props:
+            self._props_key = None
+            self._props_n = 0
             return 0
+        key = tuple(props)
+        if key == self._props_key and self._props is not None:
+            return self._props_n
         parts = []
         for pr in props:
             kind = pr[0]
@@ -1568,6 +1575,8 @@ class WrestlingRenderer:
             elif kind == "weapon":
                 parts.append(arena.build_weapon(pr[1], pr[2:5], pr[5:8], pr[8:11]).arrays())
         if not parts:
+            self._props_key = key
+            self._props_n = 0
             return 0
         arrs = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
         data = self._static_data(arrs)
@@ -1579,7 +1588,9 @@ class WrestlingRenderer:
             svao = self.ctx.vertex_array(self.prog_static_sh, [(vbo, "3f 12x 12x 8x 4x", "in_pos")])
             self._props = (vao, svao, vbo)
         self._props[2].write(data.tobytes())
-        return len(data)
+        self._props_key = key
+        self._props_n = len(data)
+        return self._props_n
 
     def _tex_for(self, surf):
         """GL texture for a pygame surface (cached; sprite frames are long-lived cached surfaces)."""

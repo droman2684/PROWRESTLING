@@ -78,9 +78,10 @@
 
 *Deepen Create-a-Wrestler replayability and pay down technical debt before v3.0.*
 
-- [ ] **WRC20.1 — Deepened CAW Suite:** Upgrade `src/ui3d/roster_editor.py` and `src/render3d/attire.py` to support **two-tone gear colors** (primary + trim/boots), **custom moveset & finisher animation picker** (from the 36-move library), and **entrance pose + theme picker**, round-tripping through `.wrestler.json` import/export.
-- [ ] **WRC20.2 — Modularize `exhibition3d.py` & Restore Perf Budget:** Split the 6,169-line monolith (`src/exhibition3d.py`) into focused screen/loop modules (`ui3d/title_screen.py`, `ui3d/match_setup.py`, `ui3d/match_loop.py`) and optimize the leg-realism hot path in `src/render3d/live_rig.py` to reclaim the ~0.14 ms/body regression.
+- [x] **WRC20.1 — Deepened CAW Suite:** Upgrade `src/ui3d/roster_editor.py` and `src/render3d/attire.py` to support **two-tone gear colors** (primary + trim/boots), **custom moveset & finisher animation picker** (from the 36-move library), and **entrance pose + theme picker**, round-tripping through `.wrestler.json` import/export.
+- [x] **WRC20.2 — Modularize `exhibition3d.py` & Restore Perf Budget:** Split the 6,169-line monolith (`src/exhibition3d.py`) into focused screen/loop modules (`ui3d/title_screen.py`, `ui3d/match_setup.py`, `ui3d/match_loop.py`) and optimize the leg-realism hot path in `src/render3d/live_rig.py` to reclaim the ~0.14 ms/body regression.
 - **Gate:** Full gate suite 100% green (`tests/run_all_gates.py`, including `test_wrc14_perf_gate`); CAW custom moveset + two-tone export/import round-trip gate passes across all modes.
+  - **Done (2026-12-17):** `test_wrc20_gate.py`, `test_wrc14_perf_gate.py` (1080p HIGH `singles` p95 `7.17 ms` / `163.6 fps`, `tag` p95 `9.67 ms` / `128.2 fps`, `fatal4` p95 `16.18 ms`, `survivor` p95 `12.39 ms`, live window & load budgets green), `test_wrc13_roster_gate.py` (all 14 match types + Career + Fed + Playbot), `test_leg_realism_gate.py`, `test_wrc6_foot_lock_gate.py`, `test_wrc5_rules_gate.py`, `test_wrc5_balance_gate.py`, `test_wrc15_release_gate.py`, and `test_wrc16`–`test_wrc19` all green; visual sign-off on `screenshots/wrc20/wrc20_caw_editor.png`. **All Post-2.0 RCs (`WRC16`–`WRC20`) complete!**
 
 ---
 

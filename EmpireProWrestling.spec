@@ -124,6 +124,17 @@ hiddenimports = (
         "career_mode",
         "custom_legends",
         "present3d",
+        "dojo3d",
+        "roster_store",
+        "career_depth",
+        "fed_depth",
+        "settings3d",
+        "controls3d",
+        "accessibility",
+        "graphics_preset",
+        "audio_mix",
+        "present_voice",
+        "voice_bank",
         "version",
     ]
 )

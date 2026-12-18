@@ -684,6 +684,9 @@ def _retarget_legs(out: dict) -> dict:
         an_new = [kn_new[i] + (an[i] - kn[i]) * shin_l / d2 for i in range(3)]
         out["kn" + side] = kn_new
         out["an" + side] = an_new
+        if ("to" + side) in out:
+            to = out["to" + side]
+            out["to" + side] = [to[i] + (an_new[i] - an[i]) for i in range(3)]
     min_z = min(out["anL"][2], out["anR"][2])
     if abs(min_z) > 1e-4:
         for k in list(out.keys()):
@@ -732,9 +735,14 @@ def run(phase: float) -> Joints:  # noqa: F811
                 d2 = math.hypot(*fore) or 1.0
                 out["el" + side] = el
                 out["ha" + side] = [el[i] + fore[i] * _ARM_LEN[1] / d2 for i in range(3)]
-            return _retarget_legs(out)
+            return out
     base = _mc.sample("run", phase) if _mc.available("run") else _proc_run(phase)
-    return _retarget_legs(_athletic_arm_swing(base, is_run=True))
+    return _athletic_arm_swing(base, is_run=True)
+
+
+def ref_run(phase: float) -> Joints:
+    """WRC18.3: Referee run cycle with thigh/shin retargeted to full figure leg length."""
+    return _retarget_legs({k: list(v) for k, v in run(phase).items()})
 
 
 # WRC6.3: selling walks by the body part the last big move hit (sim_grapple.SELL_ZONE); a man
