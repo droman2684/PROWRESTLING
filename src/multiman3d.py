@@ -64,9 +64,11 @@ class MultiManController:
                 if i < 2:
                     w.role = "active"
                     w.is_legal = True
+                    w.pod_index = -1
                 else:
                     w.role = "pod"
                     w.is_legal = False
+                    w.pod_index = (i - 2) % 4      # WRC19.1: fixed corner plexiglass pod slot (0..3)
             self.pods_queue = ws[2:]
             self.timer = self.pod_interval_s
             self.match_beyond = True
@@ -181,8 +183,16 @@ class MultiManController:
                 entrant.role = "active"
                 entrant.is_legal = True
                 entrant.outside_ring = False
-                entrant.x = 640.0 + (-110.0 if len(self.pods_queue) % 2 == 0 else 110.0)
-                entrant.y = 360.0 + (-90.0 if len(self.pods_queue) < 2 else 90.0)
+                pidx = int(getattr(entrant, "pod_index", -1))
+                if self.mode == "ELIMINATION CHAMBER" and 0 <= pidx < 4:
+                    # WRC19.1: emerge from the wrestler's assigned corner pod into the ring
+                    corners = ((-115.0, -95.0), (115.0, -95.0), (-115.0, 95.0), (115.0, 95.0))
+                    ox, oy = corners[pidx]
+                    entrant.x = 640.0 + ox
+                    entrant.y = 360.0 + oy
+                else:
+                    entrant.x = 640.0 + (-110.0 if len(self.pods_queue) % 2 == 0 else 110.0)
+                    entrant.y = 360.0 + (-90.0 if len(self.pods_queue) < 2 else 90.0)
                 self.timer = self.pod_interval_s
                 try:
                     if sfx is not None:

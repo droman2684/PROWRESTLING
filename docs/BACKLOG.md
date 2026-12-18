@@ -66,10 +66,11 @@
 
 *Give signature stipulations iconic geometry and bring ringside atmosphere and Career Mode to life.*
 
-- [ ] **WRC19.1 — Authentic Elimination Chamber:** Build an octagonal/circular chain-link dome with 4 corner translucent plexiglass pods (`src/render3d/arena.py`, `src/render3d/renderer.py`) with waiting entrants visibly idling inside until their pod timer opens.
-- [ ] **WRC19.2 — Arena Atmosphere & Crowd Refresh:** Add a backlit Titantron / stage header behind the entrance curtain, overhead lighting truss + volumetric spot beams, realistic muted crowd shirt palettes, and animated fan signs.
-- [ ] **WRC19.3 — 3D Ringside Managers & Deeper Career Beats:** Render hired Career managers (Miss Elizabeth, Bobby Heenan, Mr. Fuji, Paul Bearer, Jimmy Hart) at ringside reacting to pins and big spots; expand `CAREER_DILEMMAS` (`src/career3d.py`) from 5 to 15+ and add choice-driven beats to `src/career_depth.py`.
+- [x] **WRC19.1 — Authentic Elimination Chamber:** Build an octagonal/circular chain-link dome with 4 corner translucent plexiglass pods (`src/render3d/arena.py`, `src/render3d/renderer.py`) with waiting entrants visibly idling inside until their pod timer opens.
+- [x] **WRC19.2 — Arena Atmosphere & Crowd Refresh:** Add a backlit Titantron / stage header behind the entrance curtain, overhead lighting truss + volumetric spot beams, realistic muted crowd shirt palettes, and animated fan signs.
+- [x] **WRC19.3 — 3D Ringside Managers & Deeper Career Beats:** Render hired Career managers (Miss Elizabeth, Bobby Heenan, Mr. Fuji, Paul Bearer, Jimmy Hart) at ringside reacting to pins and big spots; expand `CAREER_DILEMMAS` (`src/career3d.py`) from 5 to 15+ and add choice-driven beats to `src/career_depth.py`.
 - **Gate:** Visual regression baselines updated and reviewed for Chamber pods, Titantron/crowd signs, and ringside managers; 60 fps p95 frame budget held on HIGH preset.
+  - **Done (2026-12-17):** `test_wrc19_gate.py` passed + 8/8 regression gates green (`test_wrc8_occlusion_gate` Chamber `0.29% <= 0.5%`, `test_wrc8_crowd_gate`, `test_wrc8_visual_baselines_gate`, `test_wrc12_gate`, `test_career3d_gate`, `test_render3d_rc12_gate`, `test_aaa5_multiman_coop_ux_gate`). 1080p HIGH 60 fps budget held (`singles` p95 `9.52 ms` / `120.9 fps`, `chamber` p95 `13.16 ms` / `84.2 fps`). Visual sign-off completed for `screenshots/wrc19/` and refreshed `assets/ui3d/tile_elimination_chamber.png` + 34 visual baselines (`0 regressed`).
 
 ---
 

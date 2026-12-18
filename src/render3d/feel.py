@@ -133,8 +133,8 @@ def update(sim) -> None:
         if size > 0.45:
             st.zoom = (tick, ZOOM_KICK * min(1.0, size))
         st.excite = min(1.0, st.excite + 0.25 + 0.5 * size)
-        if (d1 - d0) / 5.0 >= 0.75 and str(getattr(w, "state", "")) not in ("hit", "block"):
-            st.pop = (tick, (vx, vy), size)      # a slam, a dive, a finisher: not every strike
+        if (d1 - d0) / 5.0 >= 0.50 and str(getattr(w, "state", "")) not in ("hit", "block"):
+            st.pop = (tick, (vx, vy), max(0.65, size))  # a slam, a dive, a finisher: not every strike
         if _VFX is not None:
             from render3d import ring_spec as _RS
             floor_z = 0.0 if getattr(w, "outside_ring", False) else _RS.MAT_H

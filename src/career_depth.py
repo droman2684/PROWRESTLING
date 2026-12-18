@@ -62,6 +62,70 @@ STORYLINES = (
 STORY_BY_ID = {s["id"]: s for s in STORYLINES}
 PATIENCE = 5                         # matches a beat may stay open
 
+# WRC19.3: Choice-driven mid-arc storyline beats surfaced when beat 1 completes
+STORY_DILEMMAS: dict[str, dict[str, Any]] = {
+    "underdog": {
+        "title": "STORYLINE CROSSROADS: THE UNDERDOG'S NEXT MOVE",
+        "body": "The crowd is buzzing behind {me}'s surprise run! A Hall of Fame veteran offers to corner you — or you can stand completely alone.",
+        "choices": [
+            {"label": "ACCEPT VETERAN MENTORSHIP (+3 SP, +10 FACE, +6 OVERNESS)", "story_choice": "mentor",
+             "sp": 3, "align": 10, "overness": 6,
+             "headline": "THE LOCKER ROOM RALLIES BEHIND {me} AS A LEGEND STEPS INTO THEIR CORNER!"},
+            {"label": "WALK ALONE & CALL OUT THE TOP DOG (+$2,000, +10 OVERNESS, +15 HEAT)", "story_choice": "lone_wolf",
+             "cash": 2000, "overness": 10, "heat": 15, "align": -4,
+             "headline": "{me} DECLARES THEY NEED NOBODY — CALLING OUT THE ENTIRE ROSTER!"},
+        ],
+    },
+    "grudge": {
+        "title": "STORYLINE CROSSROADS: ESCALATE THE BLOOD FEUD",
+        "body": "{me} vs {rival} is the hottest angle on television! Management wants to know how you want to turn up the heat before the PPV blowoff.",
+        "choices": [
+            {"label": "DEMAND NO DQ STREET FIGHT (+$3,000, +10 OVERNESS, +20 HEAT, NO DQ)", "story_choice": "extreme",
+             "cash": 3000, "overness": 10, "heat": 20, "force_mode": "nodq", "align": -8,
+             "headline": "NO RULES! {me} DEMANDS A STREET FIGHT AGAINST {rival}!!"},
+            {"label": "CHALLENGE INSIDE STEEL CAGE (+$3,500, +8 FACE, +18 HEAT, CAGE)", "story_choice": "cage",
+             "cash": 3500, "overness": 8, "heat": 18, "force_mode": "cage", "align": 8,
+             "headline": "NOWHERE TO RUN! {me} CHALLENGES {rival} INSIDE THE STEEL CAGE!"},
+        ],
+    },
+    "monster": {
+        "title": "STORYLINE CROSSROADS: UNLEASH THE MONSTER",
+        "body": "Backstage interviewers are terrified of {me}'s destructive streak. Do you smash through the locker room or hold the championship committee hostage?",
+        "choices": [
+            {"label": "ISSUE AN OPEN DESTRUCTION CHALLENGE (+4 SP, +10 OVERNESS, -12 HEEL)", "story_choice": "destroyer",
+             "sp": 4, "overness": 10, "align": -12, "heat": 16,
+             "headline": "{me} TEARS UP THE BACKSTAGE AREA — DEMANDING FRESH VICTIMS!"},
+            {"label": "DEMAND CHAMPIONSHIP CONTENDERSHIP (+$2,500, +2 RANK PUSH, +6 OVERNESS)", "story_choice": "contender",
+             "cash": 2500, "overness": 6, "rank_delta": 2,
+             "headline": "THE COMMITTEE BOWS TO {me}'S DOMINANCE — SURGING UP THE RANKINGS!"},
+        ],
+    },
+    "redemption": {
+        "title": "STORYLINE CROSSROADS: THE COMEBACK TRAIL",
+        "body": "{me} finally broke the slump! Now the fans are watching closely to see if the old fire is truly back.",
+        "choices": [
+            {"label": "GRIND IN THE GYM — PURE WRESTLING (+4 SP, +14 FACE, -10 FATIGUE)", "story_choice": "pure",
+             "sp": 4, "align": 14, "fatigue": -10, "overness": 6,
+             "headline": "INSPIRED! {me} DEDICATES THE COMEBACK RUN TO THE FANS!"},
+            {"label": "TAKE SHORTCUTS TO WIN AT ANY COST (+$3,200, -18 HEEL, +10 OVERNESS)", "story_choice": "ruthless",
+             "cash": 3200, "align": -18, "overness": 10, "heat": 14,
+             "headline": "A NEW MEAN STREAK! {me} VOWS NEVER TO LOSE AGAIN — BY ANY MEANS!"},
+        ],
+    },
+    "gold": {
+        "title": "STORYLINE CROSSROADS: CLAIMING THE #1 SPOT",
+        "body": "Championship gold is within reach for {me}! The promoter offers two ways to prove you deserve the next title shot.",
+        "choices": [
+            {"label": "LADDER SHOWCASE FOR THE SPOTLIGHT (+$3,500, +10 OVERNESS, LADDER)", "story_choice": "ladder",
+             "cash": 3500, "overness": 10, "force_mode": "ladder", "sp": 2,
+             "headline": "HIGH STAKES! {me} CLIMBS THE LADDER TO PROVE CHAMPIONSHIP WORTH!"},
+            {"label": "SIGN A CHAMPIONSHIP BONUS CLAUSE (+$4,500, +2 RANK PUSH, +5 OVERNESS)", "story_choice": "clause",
+             "cash": 4500, "overness": 5, "rank_delta": 2,
+             "headline": "{me} LOCKS IN A CHAMPIONSHIP CONTENDER CLAUSE WITH MANAGEMENT!"},
+        ],
+    },
+}
+
 
 def depth(st) -> dict[str, Any]:
     d = getattr(st, "depth", None)
@@ -71,9 +135,10 @@ def depth(st) -> dict[str, Any]:
     d.setdefault("injury", None)          # {"area","name","weeks","mods"}
     d.setdefault("injury_log", [])
     d.setdefault("contract", None)        # {"weeks","pay","brand"}
-    d.setdefault("story", None)           # {"id","beat","open","count","rival"}
+    d.setdefault("story", None)           # {"id","beat","open","count","rival","branch"}
     d.setdefault("stories_done", [])
     d.setdefault("title_shot", False)
+    d.setdefault("pending_story_dilemma", None)
     return d
 
 
@@ -195,8 +260,15 @@ def _story_step(st, won: bool, is_ppv: bool, opp_id: str) -> list[str]:
         out.append(_fmt(st, line))
         sto["beat"] += 1
         sto["open"] = sto["count"] = 0
+        # WRC19.3: Trigger choice-driven storyline crossroads after completing Beat 1
+        if sto["beat"] == 1 and not sto.get("branch") and sto["id"] in STORY_DILEMMAS:
+            d["pending_story_dilemma"] = sto["id"]
         if sto["beat"] >= len(s["beats"]):
-            rw = s["reward"]
+            rw = dict(s["reward"])
+            if sto.get("branch"):
+                # Branching choice bonus on storyline climax!
+                rw["overness"] = int(rw.get("overness", 0)) + 3
+                rw["cash"] = int(rw.get("cash", 0)) + 1200
             st.overness = min(100, st.overness + int(rw.get("overness", 0)))
             st.sp += int(rw.get("sp", 0))
             st.cash += int(rw.get("cash", 0))
@@ -210,11 +282,41 @@ def _story_step(st, won: bool, is_ppv: bool, opp_id: str) -> list[str]:
             out.append(f"STORYLINE COMPLETE: {s['title']}")
             d["stories_done"] = (d["stories_done"] + [s["id"]])[-8:]
             d["story"] = None
+            d["pending_story_dilemma"] = None
     elif sto["open"] >= PATIENCE:
         out.append(_fmt(st, s["fail"]))
         d["stories_done"] = (d["stories_done"] + [s["id"]])[-8:]
         d["story"] = None
+        d["pending_story_dilemma"] = None
     return out
+
+
+def story_dilemma(st) -> dict | None:
+    """WRC19.3: Build the choice-driven mid-arc storyline dilemma if one is pending."""
+    d = depth(st)
+    sid = d.get("pending_story_dilemma")
+    if not sid or sid not in STORY_DILEMMAS:
+        return None
+    tpl = STORY_DILEMMAS[sid]
+    d["pending_story_dilemma"] = None
+    return {
+        "id": f"story_{sid}",
+        "kind": "story",
+        "title": tpl["title"],
+        "body": _fmt(st, tpl["body"]),
+        "choices": [dict(c) for c in tpl["choices"]],
+    }
+
+
+def apply_story_choice(st, choice: dict) -> None:
+    """WRC19.3: Persist the player's branching storyline choice on the active arc."""
+    branch = choice.get("story_choice")
+    if not branch:
+        return
+    d = depth(st)
+    sto = d.get("story")
+    if isinstance(sto, dict):
+        sto["branch"] = str(branch)
 
 
 def story_view(st) -> dict | None:
@@ -290,6 +392,8 @@ def weekly(st, rng: random.Random) -> tuple[list[str], dict | None]:
         line = _start_story(st, rng)
         if line:
             out.append(line)
+    if dilemma is None and d.get("pending_story_dilemma"):
+        dilemma = story_dilemma(st)
     return out, dilemma
 
 

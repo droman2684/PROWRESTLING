@@ -40,10 +40,11 @@ def standing_cheer():
 
 FAN_POSES = (("sit", lambda: seated(0.0)), ("clap", lambda: seated(1.0)), ("cheer", standing_cheer))
 
-SHIRTS = [(0.78, 0.14, 0.14), (0.14, 0.24, 0.62), (0.92, 0.92, 0.92), (0.10, 0.10, 0.11),
-          (0.18, 0.50, 0.24), (0.88, 0.70, 0.18), (0.52, 0.24, 0.56), (0.34, 0.56, 0.78),
-          (0.92, 0.46, 0.18), (0.46, 0.46, 0.50), (0.70, 0.12, 0.40), (0.20, 0.40, 0.42),
-          (0.95, 0.85, 0.60), (0.30, 0.20, 0.14), (0.12, 0.32, 0.20), (0.62, 0.66, 0.74)]
+# WRC19.2: Realistic muted 1990s arena apparel palette (charcoal, denim, faded crimson, slate, heather)
+SHIRTS = [(0.52, 0.16, 0.17), (0.16, 0.22, 0.42), (0.76, 0.75, 0.72), (0.11, 0.11, 0.13),
+          (0.18, 0.34, 0.22), (0.64, 0.52, 0.22), (0.36, 0.22, 0.38), (0.28, 0.39, 0.52),
+          (0.62, 0.35, 0.20), (0.38, 0.39, 0.42), (0.48, 0.16, 0.28), (0.18, 0.30, 0.32),
+          (0.72, 0.66, 0.52), (0.26, 0.20, 0.16), (0.14, 0.24, 0.18), (0.46, 0.48, 0.54)]
 PANTS = [(0.16, 0.24, 0.42), (0.10, 0.10, 0.11), (0.60, 0.52, 0.38), (0.30, 0.32, 0.36)]
 SKINS = [(0.93, 0.76, 0.62), (0.82, 0.62, 0.47), (0.62, 0.43, 0.30), (0.40, 0.27, 0.18)]
 HAIRS = [(0.06, 0.05, 0.04), (0.30, 0.19, 0.09), (0.55, 0.42, 0.22), (0.50, 0.50, 0.50)]
@@ -99,3 +100,42 @@ def instances(seed: int = 5, n_variants: int = len(SHIRTS)) -> np.ndarray:
 
 def _wrap(a: float) -> float:
     return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+# WRC19.2: Classic wrestling arena fan posterboard signs held up in the crowd risers
+SIGN_COLORS: tuple[tuple[float, float, float], ...] = (
+    (0.94, 0.88, 0.32),   # classic poster yellow
+    (0.92, 0.92, 0.90),   # white posterboard
+    (0.86, 0.24, 0.22),   # crimson poster
+    (0.30, 0.72, 0.92),   # neon cyan poster
+    (0.92, 0.54, 0.18),   # bright orange poster
+    (0.46, 0.84, 0.36),   # lime green poster
+)
+
+
+def sign_instances(seed: int = 19) -> np.ndarray:
+    """(N, 9) float32 rows: x, y, z, r, g, b, phase, width_in, height_in for animated fan signs."""
+    rng = random.Random(seed)
+    rows = []
+    for side in range(4):
+        ang = side * math.pi / 2.0
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Keep rows 1..5 lively with signs while leaving front row 0 unobstructed for ringside action
+        for row in range(1, min(6, RS.CROWD_ROWS)):
+            d = RS.CROWD_FIRST + row * RS.CROWD_ROW_DEPTH + RS.CROWD_ROW_DEPTH * 0.42
+            z = row * RS.CROWD_ROW_RISE + 56.0 + rng.uniform(-2.0, 4.0)
+            span = d + RS.CROWD_ROW_DEPTH * 0.4
+            n = max(1, int(2 * span // (SEAT_SPACING * 3.0)))
+            for k in range(n):
+                if rng.random() > (0.38 if row < 4 else 0.24):
+                    continue
+                s = -span + (k + 0.5) * (2 * span / n) + rng.uniform(-14.0, 14.0)
+                lx, ly = s, -d
+                x, y = lx * ca - ly * sa, lx * sa + ly * ca
+                if x < -RS.BARRICADE_DIST and abs(y) < 62.0:
+                    continue
+                r, g, b = rng.choice(SIGN_COLORS)
+                w = rng.uniform(17.0, 24.0)
+                h = rng.uniform(11.0, 16.0)
+                rows.append((x, y, z, r, g, b, rng.random() * 12.0, w, h))
+    return np.asarray(rows, dtype=np.float32) if rows else np.zeros((0, 9), dtype=np.float32)

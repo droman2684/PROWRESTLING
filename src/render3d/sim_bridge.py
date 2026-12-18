@@ -20,6 +20,35 @@ from sim_style import PX_PER_IN, to_3d_facing, to_inches, wear_of
 REF_LOOK = Look(build="referee", skin=SKIN_TONES[2], shirt=(0.95, 0.95, 0.95), trunks=(0.06, 0.06, 0.07),
                 boots=(0.04, 0.04, 0.04), sole=(0.04, 0.04, 0.04), hair=(0.05, 0.04, 0.03))
 
+# WRC19.3: 3D Ringside Manager looks for all 5 hireable Career Mode managers
+MANAGER_LOOKS: dict[str, Look] = {
+    "ELIZABETH": Look(
+        build="referee", skin=SKIN_TONES[1], shirt=(0.86, 0.66, 0.16), trunks=(0.76, 0.14, 0.22),
+        boots=(0.86, 0.70, 0.24), sole=(0.25, 0.20, 0.16), hair=(0.14, 0.08, 0.05),
+        stripes=False, scale=0.89, tape=False,
+    ),
+    "JIMMY_HART": Look(
+        build="referee", skin=SKIN_TONES[2], shirt=(0.88, 0.14, 0.18), trunks=(0.12, 0.12, 0.16),
+        boots=(0.92, 0.92, 0.94), sole=(0.16, 0.16, 0.18), hair=(0.08, 0.07, 0.06),
+        stripes=False, scale=0.91, tape=False,
+    ),
+    "HEENAN": Look(
+        build="referee", skin=SKIN_TONES[1], shirt=(0.56, 0.60, 0.68), trunks=(0.14, 0.16, 0.24),
+        boots=(0.06, 0.06, 0.07), sole=(0.05, 0.05, 0.05), hair=(0.78, 0.66, 0.34),
+        stripes=False, scale=0.96, tape=False,
+    ),
+    "MR_FUJI": Look(
+        build="referee", skin=SKIN_TONES[3], shirt=(0.09, 0.09, 0.11), trunks=(0.07, 0.07, 0.09),
+        boots=(0.05, 0.05, 0.06), sole=(0.04, 0.04, 0.04), hair=(0.05, 0.05, 0.06),
+        stripes=False, scale=0.93, tape=False,
+    ),
+    "PAUL_BEARER": Look(
+        build="referee", skin=(0.95, 0.90, 0.88), shirt=(0.24, 0.13, 0.28), trunks=(0.08, 0.08, 0.10),
+        boots=(0.04, 0.04, 0.05), sole=(0.04, 0.04, 0.04), hair=(0.04, 0.04, 0.05),
+        stripes=False, scale=0.95, tape=False,
+    ),
+}
+
 _LOOK_CACHE: dict[str, Look] = {}
 
 
@@ -767,6 +796,12 @@ def actors_for(sim) -> list[Actor]:
     paired = _throw_pairs(sim)
     for w in sim.wrestlers:
         falling_out = w.role == "eliminated" and w.state in ("fall", "down", "getup") and w.outside_ring
+        in_chamber_pod = (w.role == "pod" and str(getattr(sim, "match_mode", "")) == "ELIMINATION CHAMBER")
+        if in_chamber_pod:
+            px, py, pz, pf = _chamber_pod_xf(w, sim)
+            pj = _chamber_pod_pose(w, sim)
+            out.append(Actor(look_for(w), pj, px, py, pz - RS.MAT_H, pf, extra={"sweat": 0.10}))
+            continue
         if w.role not in ("active", "apron", "entering") and not falling_out:
             continue
         if id(w) in paired:
@@ -792,7 +827,142 @@ def actors_for(sim) -> list[Actor]:
     ra = ref_actor(sim)
     if ra is not None:
         out.append(ra)
+    ma = manager_actor(sim)
+    if ma is not None:
+        out.append(ma)
     return out
+
+
+def _chamber_pod_xf(w, sim) -> tuple[float, float, float, float]:
+    """WRC19.1: World (x, y, z_floor, facing) for a waiting wrestler inside an Elimination Chamber corner pod."""
+    from render3d import arena as _arena
+    pidx = int(getattr(w, "pod_index", -1))
+    if pidx < 0:
+        pods = [q for q in getattr(sim, "wrestlers", ()) if getattr(q, "role", "") == "pod"]
+        pidx = pods.index(w) if w in pods else 0
+    px, py = _arena.CHAMBER_POD_POSITIONS[pidx % len(_arena.CHAMBER_POD_POSITIONS)]
+    t = float(getattr(sim, "match_elapsed", 0.0))
+    seed = _seed_of(w)
+    # Subtle side-to-side restless sway inside the plexiglass booth
+    ang = math.atan2(-py, -px)
+    rx, ry = -math.sin(ang), math.cos(ang)
+    sway = math.sin(t * 1.45 + seed * 0.37) * 4.5
+    return px + rx * sway, py + ry * sway, float(_arena.CHAMBER_FLOOR_Z), ang
+
+
+def _chamber_pod_pose(w, sim):
+    """WRC19.1: Restless waiting / glass-pounding taunt pose for an entrant locked in a Chamber pod."""
+    t = float(getattr(sim, "match_elapsed", 0.0))
+    seed = _seed_of(w)
+    cycle = (t + (seed % 7) * 0.85) % 6.0
+    if cycle > 4.2:
+        # Pounding / fist-pumping eager to break out of the pod
+        pump = math.sin((cycle - 4.2) * 8.5)
+        return poses.pose(
+            lean=10.0,
+            legs=((10.0, 18.0), (-6.0, 14.0)),
+            arms=((126.0 + 24.0 * pump, 22.0, 32.0), (118.0 - 20.0 * pump, 26.0, 36.0)),
+            stance_w=7.5,
+            head_pitch=-8.0,
+        )
+    # Alert athletic waiting stance looking straight into the ring
+    bob = math.sin(t * 2.4 + seed) * 5.0
+    return poses.pose(
+        lean=6.0,
+        legs=((8.0, 16.0), (-5.0, 12.0)),
+        arms=((46.0 + bob, 18.0, 62.0), (42.0 - bob, 18.0, 64.0)),
+        stance_w=6.5,
+        head_pitch=-4.0,
+    )
+
+
+def manager_position(sim) -> tuple[float, float, float, float]:
+    """WRC19.3: Unobstructed camera-side ringside position & facing (toward ring action) for P1's Career Manager."""
+    t = float(getattr(sim, "match_elapsed", 0.0))
+    mode = str(getattr(sim, "match_mode", ""))
+    if mode == "ELIMINATION CHAMBER":
+        base_x = -124.0 + math.sin(t * 0.65) * 8.0
+        base_y = -260.0
+    else:
+        base_x = -106.0 + math.sin(t * 0.65) * 8.0
+        base_y = -176.0
+    act = [w for w in getattr(sim, "wrestlers", ()) if getattr(w, "role", "") == "active"]
+    if act:
+        tx = sum(to_inches(w.x, w.y)[0] for w in act) / len(act)
+        ty = sum(to_inches(w.x, w.y)[1] for w in act) / len(act)
+    else:
+        tx, ty = 0.0, 0.0
+    facing = math.atan2(ty - base_y, tx - base_x)
+    return base_x, base_y, -float(RS.MAT_H), facing
+
+
+def manager_pose(sim, mgr_id: str):
+    """WRC19.3: Reactive 3D ringside manager pose (pin urgency, finisher shock, victory celebration, idle)."""
+    t = float(getattr(sim, "match_elapsed", 0.0))
+    m = getattr(sim, "match", None)
+    # 1. Match victory celebration
+    if m is not None and getattr(m, "is_victory", False):
+        pump = math.sin(t * 5.5) * 12.0
+        return poses.pose(
+            lean=-4.0, legs=((5.0, 10.0), (-4.0, 8.0)),
+            arms=((162.0 + pump, 28.0, 18.0), (158.0 - pump, 28.0, 18.0)),
+            stance_w=6.5, head_pitch=-12.0,
+        )
+    # 2. Active pinfall or submission: urgent cheering / apron-slapping reaction!
+    pin_or_sub = m.active_pin_or_sub() if (m is not None and hasattr(m, "active_pin_or_sub")) else None
+    if pin_or_sub is not None:
+        beat = math.sin(t * 11.0)
+        return poses.pose(
+            lean=18.0, legs=((14.0, 26.0), (-8.0, 18.0)),
+            arms=((105.0 + 32.0 * beat, 20.0, 42.0), (105.0 - 32.0 * beat, 20.0, 42.0)),
+            stance_w=7.5, head_pitch=-10.0,
+        )
+    # 3. Big spot / knockdown / high crowd heat reaction
+    heat = float(getattr(getattr(m, "atmosphere", None), "heat", 0.0) or 0.0)
+    big_spot = heat >= 62.0 or any(
+        str(getattr(w, "state", "")) in ("fall", "throw_vic", "down") and float(getattr(w, "state_time", 9.0)) < 1.2
+        for w in getattr(sim, "wrestlers", ()) if getattr(w, "role", "") == "active"
+    )
+    if mgr_id == "PAUL_BEARER":
+        # Raises the gleaming golden Urn high during big moments!
+        lift = 132.0 if big_spot else 76.0 + math.sin(t * 1.8) * 6.0
+        return poses.pose(
+            lean=2.0, legs=((4.0, 8.0), (-4.0, 8.0)),
+            arms=((lift, 12.0, 40.0), (lift, 12.0, 40.0)),
+            stance_w=5.5, head_pitch=-8.0 if big_spot else -2.0,
+        )
+    if mgr_id == "JIMMY_HART":
+        # Shouting through the megaphone toward the ring!
+        shout = 116.0 + math.sin(t * 6.0) * (14.0 if big_spot else 6.0)
+        return poses.pose(
+            lean=10.0 if big_spot else 5.0, legs=((8.0, 14.0), (-5.0, 10.0)),
+            arms=((shout, 16.0, 56.0), (54.0 + math.sin(t * 4.0) * 18.0, 24.0, 48.0)),
+            stance_w=6.0, head_pitch=-6.0,
+        )
+    if big_spot:
+        wave = math.sin(t * 7.5) * 18.0
+        return poses.pose(
+            lean=8.0, legs=((8.0, 16.0), (-6.0, 12.0)),
+            arms=((142.0 + wave, 26.0, 28.0), (138.0 - wave, 26.0, 28.0)),
+            stance_w=6.5, head_pitch=-10.0,
+        )
+    # 4. Ringside idle: subtle encouragement & coaching gestures
+    gest = math.sin(t * 2.8) * 14.0
+    return poses.pose(
+        lean=4.0, legs=((4.0, 9.0), (-4.0, 8.0)),
+        arms=((52.0 + gest, 18.0, 66.0), (46.0 - gest * 0.7, 18.0, 68.0)),
+        stance_w=5.5, head_pitch=-4.0,
+    )
+
+
+def manager_actor(sim) -> Actor | None:
+    """WRC19.3: 3D ringside manager actor when the Career player has hired a manager."""
+    mgr_id = str(getattr(sim, "career_manager", "NONE") or "NONE").upper()
+    look = MANAGER_LOOKS.get(mgr_id)
+    if look is None:
+        return None
+    mx, my, mz, facing = manager_position(sim)
+    return Actor(look, manager_pose(sim, mgr_id), mx, my, mz, facing, extra={"sweat": 0.04, "role": "manager"})
 
 
 def ref_actor(sim):
@@ -1116,10 +1286,13 @@ def draw_result_overlay(surface, sim) -> bool:
     return True
 
 
-def scene_props(sim) -> tuple[bool, list]:
-    """(cage, props) for the renderer: the steel cage in cage matches, the ladder and belt in
-    ladder matches. Positions come straight from the sim's props."""
-    if getattr(sim, "match_mode", "") == "HELL IN A CELL" or getattr(sim, "hell_in_a_cell", False):
+def scene_props(sim) -> tuple[bool | str, list]:
+    """(cage, props) for the renderer: steel cage / HIAC / Elimination Chamber, ladder, belt, tables,
+    broadcast announce desk, held weapons, and ringside manager props."""
+    mode = str(getattr(sim, "match_mode", ""))
+    if mode == "ELIMINATION CHAMBER":
+        cage = "chamber"
+    elif mode == "HELL IN A CELL" or getattr(sim, "hell_in_a_cell", False):
         cage = "hiac"
     else:
         cage = bool(getattr(sim.ring, "steel_cage", False))
@@ -1150,9 +1323,24 @@ def scene_props(sim) -> tuple[bool, list]:
             tx, ty, _ = to_inches(tb.x, tb.y)
             tz = (0.0 if tb.outside_ring else RS.MAT_H) + (38.0 if tb.state == "carried" else 0.0)
             props.append(("table", tx, ty, tz, to_3d_facing(tb.yaw), tb.state == "broken"))
-    # WRC16.1: Ringside Broadcast Announce Desk (unobstructed right-side ringside aisle)
+    # WRC16.1: Ringside Broadcast Announce Desk (shifts cleanly outside the Chamber dome when active)
     ring_obj = getattr(sim, "ring", None)
-    props.append(("announce_desk", 178.0, 32.0, 0.0, math.pi * 0.5, bool(getattr(ring_obj, "table_broken", False))))
+    desk_x = 268.0 if cage == "chamber" else 178.0
+    props.append(("announce_desk", desk_x, 32.0, 0.0, math.pi * 0.5, bool(getattr(ring_obj, "table_broken", False))))
+    # WRC19.3: Signature handheld props for ringside Career managers (Jimmy Hart megaphone, Paul Bearer urn)
+    mgr_id = str(getattr(sim, "career_manager", "NONE") or "NONE").upper()
+    if mgr_id in ("JIMMY_HART", "PAUL_BEARER"):
+        mx, my, _mz, mf = manager_position(sim)
+        cf, sf = math.cos(mf), math.sin(mf)
+        if mgr_id == "JIMMY_HART":
+            props.append(("weapon", "megaphone", mx + cf * 11.0 + sf * 5.0, my + sf * 11.0 - cf * 5.0, 52.0,
+                          cf, sf, 0.18, 0.0, 0.0, 1.0))
+        else:
+            m_obj = getattr(sim, "match", None)
+            heat = float(getattr(getattr(m_obj, "atmosphere", None), "heat", 0.0) or 0.0)
+            urn_z = 64.0 if heat >= 62.0 else 44.0
+            props.append(("weapon", "urn", mx + cf * 12.0, my + sf * 12.0, urn_z,
+                          cf, sf, 0.0, 0.0, 0.0, 1.0))
     # WRC16.1: 3D Held Weapon Props attached to the wrestler's live right hand bone
     for w in getattr(sim, "wrestlers", ()):
         if getattr(w, "role", "active") != "active":
@@ -1252,6 +1440,16 @@ def sprites_for(sim, cam: Camera) -> list:
         if id(w) in hidden:
             continue
         falling_out = w.role == "eliminated" and w.state in ("fall", "down", "getup") and w.outside_ring
+        # WRC19.1: Waiting entrants visibly idle inside the 4 Elimination Chamber plexiglass corner pods
+        if w.role == "pod" and str(getattr(sim, "match_mode", "")) == "ELIMINATION CHAMBER":
+            px, py, pz, pf = _chamber_pod_xf(w, sim)
+            pj = _chamber_pod_pose(w, sim)
+            if str(getattr(w, "roster_id", "")) in LIVE_LEGENDS:
+                sp = _live_item(w.roster_id, "stance", 0.0, True, pf, (px, py, pz), pz,
+                                who=None, override={"joints": pj, "ground": True})
+                if sp is not None:
+                    out.append(sp)
+            continue
         if w.role not in ("active", "apron", "entering") and not falling_out:
             continue
         rs = rig_sprite(w, cam)
@@ -1369,14 +1567,20 @@ def scene(sim, cam: Camera):
     )
     if PRESENTATION == "sprites" and (getattr(sim, "ref_anims", None) is not None or has_live):
         spr = sprites_for(sim, cam)
+        extra_actors = []
+        ma = manager_actor(sim)
+        if ma is not None:
+            extra_actors.append(ma)
         if LIVE_LEGENDS and LIVE_REF_3D:
             live_ref = _live_ref_item(sim)
             if live_ref is not None:
                 spr.append(live_ref)
-                return [], spr
+                return extra_actors, spr
             ra = ref_actor(sim)                     # fallback: procedural 3D referee
-            return ([ra] if ra is not None else []), spr
-        return [], spr
+            if ra is not None:
+                extra_actors.append(ra)
+            return extra_actors, spr
+        return extra_actors, spr
     return actors_for(sim), []
 
 

@@ -36,17 +36,24 @@ class MeshBuilder:
         self.pos: list = []
         self.norm: list = []
         self.col: list = []
+        self.uv: list = []
+        self.tex: list = []
+        self._has_tex: bool = False
 
-    def tri(self, a, b, c, col, n=None):
+    def tri(self, a, b, c, col, n=None, uvs=((0.0, 0.0), (0.0, 0.0), (0.0, 0.0)), tex_id: float = 0.0):
         a, b, c = np.asarray(a, float), np.asarray(b, float), np.asarray(c, float)
         if n is None:
             n = np.cross(b - a, c - a)
             ln = np.linalg.norm(n) or 1.0
             n = n / ln
-        for p in (a, b, c):
+        if tex_id != 0.0:
+            self._has_tex = True
+        for p, uv in zip((a, b, c), uvs):
             self.pos.append(p)
             self.norm.append(n)
             self.col.append(col)
+            self.uv.append(uv)
+            self.tex.append(tex_id)
 
     def quad(self, a, b, c, d, col, n=None):
         if n is None:
@@ -57,6 +64,15 @@ class MeshBuilder:
                 n = -n   # flat ground/mat quads always face up
         self.tri(a, b, c, col, n)
         self.tri(a, c, d, col, n)
+
+    def quad_tex(self, a, b, c, d, col, uvs, tex_id: float, n=None):
+        """Textured quad with explicit UVs and static-shader texture channel id (e.g. 3.0 = banner)."""
+        if n is None:
+            a_, b_, c_ = np.asarray(a, float), np.asarray(b, float), np.asarray(c, float)
+            n = np.cross(b_ - a_, c_ - a_)
+            n = n / (np.linalg.norm(n) or 1.0)
+        self.tri(a, b, c, col, n, uvs=(uvs[0], uvs[1], uvs[2]), tex_id=tex_id)
+        self.tri(a, c, d, col, n, uvs=(uvs[0], uvs[2], uvs[3]), tex_id=tex_id)
 
     def box(self, center, size, col, top_col=None):
         cx, cy, cz = center
@@ -96,6 +112,8 @@ class MeshBuilder:
                 self.pos.append(p)
                 self.norm.append(n)
                 self.col.append(col)
+                self.uv.append((0.0, 0.0))
+                self.tex.append(0.0)
             if caps:
                 self.tri(b, b0, b1, col, d)
                 self.tri(a, a1, a0, col, -d)
@@ -103,6 +121,11 @@ class MeshBuilder:
     def arrays(self):
         return (np.asarray(self.pos, np.float32), np.asarray(self.norm, np.float32),
                 np.asarray(self.col, np.float32))
+
+    def arrays_tex(self):
+        return (np.asarray(self.pos, np.float32), np.asarray(self.norm, np.float32),
+                np.asarray(self.col, np.float32), np.asarray(self.uv, np.float32),
+                np.asarray(self.tex, np.float32))
 
 
 def _rope_points(p0, p1, sag, n=10):
@@ -360,6 +383,175 @@ def build_hell_in_a_cell() -> MeshBuilder:
     return mb
 
 
+# WRC19.1: Authentic Elimination Chamber (16-sided chain-link dome + 4 corner plexiglass pods)
+CHAMBER_RADIUS = 242.0
+CHAMBER_FLOOR_Z = MAT_H - 1.5
+CHAMBER_POD_POSITIONS: tuple[tuple[float, float], ...] = (
+    (-150.0, 150.0),   # Pod 0: far-left corner (north-west)
+    (150.0, 150.0),    # Pod 1: far-right corner (north-east)
+    (-150.0, -150.0),  # Pod 2: near-left corner (south-west)
+    (150.0, -150.0),   # Pod 3: near-right corner (south-east)
+)
+CHAMBER_POD_HALF = 19.0
+CHAMBER_POD_H = 94.0
+
+
+def _pod_frame(px: float, py: float):
+    """Local orthonormal frame for a corner pod facing ring center (0, 0)."""
+    ang = math.atan2(-py, -px)
+    fy = np.array((math.cos(ang), math.sin(ang), 0.0), float)     # faces ring center
+    uz = np.array((0.0, 0.0, 1.0), float)
+    rx = np.array((-fy[1], fy[0], 0.0), float)                    # pod right
+    return np.array((px, py, CHAMBER_FLOOR_Z), float), rx, fy, uz
+
+
+def build_elimination_chamber() -> MeshBuilder:
+    """WRC19.1: Iconic circular/16-sided Elimination Chamber steel chain-link dome, grated steel
+    ringside deck, heavy arched structural ribs, and 4 corner steel-framed pod booths."""
+    from render3d import ring_spec as RS
+    mb = MeshBuilder()
+    steel_dark = (0.20, 0.22, 0.26)
+    steel_rib = (0.30, 0.33, 0.38)
+    chain_col = (0.42, 0.45, 0.50)
+    grate_col = (0.17, 0.19, 0.22)
+    pod_frame = (0.22, 0.24, 0.29)
+    pod_trim = (0.78, 0.16, 0.16)
+    beacon_col = (0.95, 0.62, 0.16)
+
+    R = CHAMBER_RADIUS
+    N = 16
+    z_floor = CHAMBER_FLOOR_Z
+    # Dome tiers: (radius, z) from arena floor up to overhead steel crown ring
+    tiers = (
+        (R, 0.0),
+        (R, z_floor),
+        (R, z_floor + 64.0),
+        (R, z_floor + 128.0),
+        (R * 0.88, z_floor + 160.0),
+        (R * 0.66, z_floor + 184.0),
+        (R * 0.36, z_floor + 196.0),
+    )
+    angles = [2.0 * math.pi * i / N + math.pi / N for i in range(N)]
+
+    # 1. Steel grating deck spanning outside the ring apron out to the circular chamber perimeter
+    A = RS.RING_HALF + RS.APRON_OUT + 1.0
+    for i in range(N):
+        a0, a1 = angles[i], angles[(i + 1) % N]
+        ox0, oy0 = R * math.cos(a0), R * math.sin(a0)
+        ox1, oy1 = R * math.cos(a1), R * math.sin(a1)
+        # Project inner edge onto the square apron boundary so deck fits flush with zero overlap
+        def _apron_pt(ca: float, sa: float):
+            m = max(abs(ca), abs(sa), 1e-4)
+            return (A * ca / m, A * sa / m)
+        ix0, iy0 = _apron_pt(math.cos(a0), math.sin(a0))
+        ix1, iy1 = _apron_pt(math.cos(a1), math.sin(a1))
+        mb.quad((ix0, iy0, z_floor), (ox0, oy0, z_floor), (ox1, oy1, z_floor), (ix1, iy1, z_floor),
+                grate_col, n=np.array((0.0, 0.0, 1.0)))
+        # Solid steel outer foundation skirt from arena floor up to grating height
+        nx, ny = math.cos((a0 + a1) * 0.5), math.sin((a0 + a1) * 0.5)
+        mb.quad((ox0, oy0, 0.0), (ox1, oy1, 0.0), (ox1, oy1, z_floor), (ox0, oy0, z_floor),
+                steel_dark, n=np.array((nx, ny, 0.0)))
+
+    # 2. Structural dome ribs, horizontal compression rings & diamond chain-link mesh
+    for i in range(N):
+        a0, a1 = angles[i], angles[(i + 1) % N]
+        c0, s0 = math.cos(a0), math.sin(a0)
+        c1, s1 = math.cos(a1), math.sin(a1)
+        mid_a = (a0 + a1) * 0.5
+        # Camera sits around azimuth -62 deg (+x, -y); thin front-facing chain links for clean sightlines
+        front_arc = (math.cos(mid_a) > 0.15 and math.sin(mid_a) < 0.25)
+        link_r = 0.34 if front_arc else 0.52
+
+        # Heavy arched vertical rib along angle a0
+        for ti in range(len(tiers) - 1):
+            r_a, z_a = tiers[ti]
+            r_b, z_b = tiers[ti + 1]
+            rib_r = 2.6 if ti < 3 else 2.1
+            mb.cylinder((r_a * c0, r_a * s0, z_a), (r_b * c0, r_b * s0, z_b), rib_r, steel_rib, segs=5)
+
+        # Horizontal compression rings at each tier
+        for ti, (r_t, z_t) in enumerate(tiers[1:], start=1):
+            ring_r = 2.4 if ti in (1, 3, 6) else 1.5
+            col_r = pod_trim if ti == 6 else steel_dark
+            mb.cylinder((r_t * c0, r_t * s0, z_t), (r_t * c1, r_t * s1, z_t), ring_r, col_r, segs=5)
+
+        # Criss-cross diamond chain-link bars on the vertical wall bays (tiers 1..3) and lower dome (3..5)
+        for ti in (1, 2, 3, 4):
+            r_a, z_a = tiers[ti]
+            r_b, z_b = tiers[ti + 1]
+            p00 = np.array((r_a * c0, r_a * s0, z_a))
+            p10 = np.array((r_a * c1, r_a * s1, z_a))
+            p01 = np.array((r_b * c0, r_b * s0, z_b))
+            p11 = np.array((r_b * c1, r_b * s1, z_b))
+            # Subdivide bay into 2x2 diamond link bays (or 1x1 on camera-front arc for clarity)
+            sub = 1 if (front_arc or ti >= 3) else 2
+            for u in range(sub):
+                u0, u1 = u / sub, (u + 1) / sub
+                b0 = p00 + (p10 - p00) * u0
+                b1 = p00 + (p10 - p00) * u1
+                t0 = p01 + (p11 - p01) * u0
+                t1 = p01 + (p11 - p01) * u1
+                mb.cylinder(b0, t1, link_r, chain_col, segs=3)
+                mb.cylinder(b1, t0, link_r, chain_col, segs=3)
+
+    # 3. Four Corner Plexiglass Pod Steel Booth Frames (glass panes drawn separately in translucent pass)
+    hw = CHAMBER_POD_HALF
+    ph = CHAMBER_POD_H
+    for px, py in CHAMBER_POD_POSITIONS:
+        origin, rx, fy, uz = _pod_frame(px, py)
+        # Heavy steel base plinth flush UNDER CHAMBER_FLOOR_Z so waiting wrestlers stand cleanly on top
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 0.0, -1.5), (hw * 2.0 + 3.0, hw * 2.0 + 3.0, 3.0), steel_dark)
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 0.0, ph + 2.0), (hw * 2.0 + 4.0, hw * 2.0 + 4.0, 4.5), pod_frame)
+        # Glowing red/gold roof trim band & top status beacon pod
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, hw + 1.8, ph + 2.2), (hw * 1.8, 1.6, 2.2), pod_trim)
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 0.0, ph + 5.8), (12.0, 12.0, 3.2), beacon_col)
+        # 4 vertical corner steel mullions
+        for sx in (-1.0, 1.0):
+            for sy in (-1.0, 1.0):
+                p_bot = origin + rx * (sx * hw) + fy * (sy * hw) + uz * 0.0
+                p_top = origin + rx * (sx * hw) + fy * (sy * hw) + uz * ph
+                mb.cylinder(p_bot, p_top, 1.6, pod_frame, segs=6, caps=True)
+        # Solid steel back-wall cross braces behind the waiting wrestler
+        for bz in (24.0, 56.0, 84.0):
+            mb.cylinder(origin + rx * (-hw) + fy * (-hw) + uz * bz,
+                        origin + rx * hw + fy * (-hw) + uz * bz, 1.25, steel_rib, segs=5)
+        # Mid-height side steel rails framing the plexiglass
+        for sx in (-1.0, 1.0):
+            mb.cylinder(origin + rx * (sx * hw) + fy * (-hw) + uz * (ph * 0.5),
+                        origin + rx * (sx * hw) + fy * hw + uz * (ph * 0.5), 0.9, steel_rib, segs=5)
+    return mb
+
+
+def build_elimination_chamber_glass() -> MeshBuilder:
+    """WRC19.1: Translucent bulletproof plexiglass walls for the 4 Elimination Chamber corner pods."""
+    mb = MeshBuilder()
+    glass_front = (0.64, 0.84, 0.96)
+    glass_side = (0.52, 0.72, 0.88)
+    hw = CHAMBER_POD_HALF - 0.8
+    ph = CHAMBER_POD_H - 1.5
+    z0 = 3.0
+    for px, py in CHAMBER_POD_POSITIONS:
+        origin, rx, fy, uz = _pod_frame(px, py)
+        # Front door glass pane (facing ring center)
+        mb.quad(
+            origin + rx * (-hw) + fy * hw + uz * z0,
+            origin + rx * hw + fy * hw + uz * z0,
+            origin + rx * hw + fy * hw + uz * ph,
+            origin + rx * (-hw) + fy * hw + uz * ph,
+            glass_front, n=fy,
+        )
+        # Left & right plexiglass panes
+        for sx in (-1.0, 1.0):
+            mb.quad(
+                origin + rx * (sx * hw) + fy * (-hw) + uz * z0,
+                origin + rx * (sx * hw) + fy * hw + uz * z0,
+                origin + rx * (sx * hw) + fy * hw + uz * ph,
+                origin + rx * (sx * hw) + fy * (-hw) + uz * ph,
+                glass_side, n=rx * sx,
+            )
+    return mb
+
+
 def build_ladder(x: float, y: float, z: float, yaw: float, tilt: float = 0.0, height: float = 120.0) -> MeshBuilder:
     """A steel ladder standing at (x, y, z). tilt 0 = upright, 90 = lying flat along yaw."""
     mb = MeshBuilder()
@@ -590,6 +782,36 @@ def build_entrance_set() -> MeshBuilder:
     # Dark entrance curtain backing behind the arch
     mb.box((stage_x - 14.0, 0.0, az + 54.0), (4.0, aisle_hw * 2.0 + 4.0, 108.0), (0.04, 0.05, 0.09))
 
+    # WRC19.2: Backlit Titantron / Stage Video Header mounted prominently above the entrance archway
+    tron_x = stage_x - 4.0
+    tron_hw = 92.0
+    tron_z0 = az + 128.0
+    tron_z1 = az + 220.0
+    tron_cz = (tron_z0 + tron_z1) * 0.5
+    # Heavy steel housing cabinet & gold broadcast bezel
+    mb.box((tron_x - 6.0, 0.0, tron_cz), (12.0, tron_hw * 2.0 + 16.0, (tron_z1 - tron_z0) + 14.0), (0.09, 0.11, 0.16))
+    mb.box((tron_x + 0.6, 0.0, tron_z1 + 5.0), (3.2, tron_hw * 2.0 + 18.0, 5.0), trim_col)
+    mb.box((tron_x + 0.6, 0.0, tron_z0 - 5.0), (3.2, tron_hw * 2.0 + 18.0, 5.0), trim_col)
+    for sy in (-1.0, 1.0):
+        # Flanking side truss towers supporting the Titantron + vertical LED accent strips
+        ty = sy * (tron_hw + 12.0)
+        mb.box((tron_x - 4.0, ty, az + 114.0), (14.0, 12.0, 228.0), dark_steel)
+        mb.box((tron_x + 3.5, ty, az + 118.0), (2.2, 4.0, 206.0), (0.38, 0.68, 0.98))
+        # Stage light bank pods perched on top of the truss towers
+        mb.box((tron_x + 2.0, ty, tron_z1 + 14.0), (10.0, 18.0, 9.0), (0.16, 0.18, 0.22))
+        mb.box((tron_x + 7.2, ty, tron_z1 + 14.0), (1.4, 14.0, 5.0), (1.0, 0.94, 0.78))
+    # Backlit wide-screen Titantron quad using static-shader channel 2 (wide horizontal promotion logo banner + backlit glow!)
+    mb.quad_tex(
+        (tron_x + 1.4, -tron_hw, tron_z0),
+        (tron_x + 1.4, tron_hw, tron_z0),
+        (tron_x + 1.4, tron_hw, tron_z1),
+        (tron_x + 1.4, -tron_hw, tron_z1),
+        (1.0, 1.0, 1.0),
+        uvs=((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)),
+        tex_id=2.0,
+        n=np.array((1.0, 0.0, 0.0)),
+    )
+
     # 3-tier heavy steel ring steps leading cleanly from floor (z=0) up to ring apron (MAT_H=44)
     step_w = 42.0
     step_d = 12.0
@@ -600,6 +822,82 @@ def build_entrance_set() -> MeshBuilder:
         # Dark steel anti-slip tread ribs across top of each step
         for tr in (-3.2, 0.0, 3.2):
             mb.box((sx + tr, 0.0, sh + 0.18), (1.1, step_w - 4.0, 0.35), (0.34, 0.37, 0.42))
+    return mb
+
+
+def build_lighting_truss() -> MeshBuilder:
+    """WRC19.2: Overhead suspended steel lighting truss rig above the ring + stage spotlight bank."""
+    mb = MeshBuilder()
+    truss_col = (0.28, 0.31, 0.36)
+    housing = (0.12, 0.14, 0.18)
+    lamp_warm = (1.0, 0.94, 0.78)
+    lamp_cool = (0.72, 0.86, 1.0)
+    R = 162.0
+    z_rig = 328.0
+    z_top = z_rig + 16.0
+    corners = [(-R, -R), (R, -R), (R, R), (-R, R)]
+    for i in range(4):
+        (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
+        # Top & bottom box-truss rails
+        mb.cylinder((x0, y0, z_rig), (x1, y1, z_rig), 2.2, truss_col, segs=6)
+        mb.cylinder((x0, y0, z_top), (x1, y1, z_top), 2.2, truss_col, segs=6)
+        # Diagonal web struts + 4 downward spotlight fixtures per side
+        for k in range(6):
+            t0, t1 = k / 6.0, (k + 1) / 6.0
+            ax, ay = x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0
+            bx, by = x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1
+            mb.cylinder((ax, ay, z_rig), (bx, by, z_top), 0.9, truss_col, segs=4)
+        for k in range(4):
+            u = (k + 0.5) / 4.0
+            lx, ly = x0 + (x1 - x0) * u, y0 + (y1 - y0) * u
+            mb.box((lx, ly, z_rig - 5.5), (10.0, 10.0, 8.0), housing)
+            mb.box((lx, ly, z_rig - 9.8), (7.5, 7.5, 1.2), lamp_warm if k % 2 == 0 else lamp_cool)
+        # Suspension cables up into the rafters
+        mb.cylinder((x0, y0, z_top), (x0, y0, z_top + 180.0), 1.1, (0.18, 0.20, 0.24), segs=4)
+    # Cross-beams tying the truss together
+    mb.cylinder((-R, 0.0, z_top), (R, 0.0, z_top), 1.8, truss_col, segs=5)
+    mb.cylinder((0.0, -R, z_top), (0.0, R, z_top), 1.8, truss_col, segs=5)
+    return mb
+
+
+def build_volumetric_beams() -> MeshBuilder:
+    """WRC19.2: Soft volumetric arena spotlight cones descending from the overhead rig & Titantron."""
+    mb = MeshBuilder()
+
+    def _cone(top_p, bot_p, r_top: float, r_bot: float, col, segs: int = 10):
+        a = np.asarray(top_p, float)
+        b = np.asarray(bot_p, float)
+        d = b - a
+        L = float(np.linalg.norm(d)) or 1.0
+        d = d / L
+        ref = np.array((1.0, 0.0, 0.0)) if abs(d[2]) > 0.9 else np.array((0.0, 0.0, 1.0))
+        u = np.cross(d, ref)
+        u /= float(np.linalg.norm(u)) or 1.0
+        v = np.cross(d, u)
+        for i in range(segs):
+            t0 = 2.0 * math.pi * i / segs
+            t1 = 2.0 * math.pi * (i + 1) / segs
+            n0 = u * math.cos(t0) + v * math.sin(t0)
+            n1 = u * math.cos(t1) + v * math.sin(t1)
+            a0, a1 = a + n0 * r_top, a + n1 * r_top
+            b0, b1 = b + n0 * r_bot, b + n1 * r_bot
+            # Encode vertical fade in uv.y (1 at lamp top -> 0 at floor) for soft volumetric shader
+            mb.quad_tex(a0, b0, b1, a1, col,
+                        uvs=((0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 1.0)),
+                        tex_id=1.0, n=(n0 + n1) * 0.5)
+
+    # Four subtle warm/cool arena corner beams from the overhead rig toward ring apron corners
+    beam_specs = (
+        ((-156.0, 156.0, 318.0), (-75.0, 75.0, MAT_H + 10.0), 8.0, 62.0, (0.76, 0.86, 1.0)),
+        ((156.0, 156.0, 318.0), (75.0, 75.0, MAT_H + 10.0), 8.0, 62.0, (1.0, 0.90, 0.72)),
+        ((-156.0, -156.0, 318.0), (-75.0, -75.0, MAT_H + 10.0), 8.0, 58.0, (1.0, 0.90, 0.72)),
+        ((156.0, -156.0, 318.0), (75.0, -75.0, MAT_H + 10.0), 8.0, 58.0, (0.76, 0.86, 1.0)),
+        # Twin stage spotlights sweeping down from the Titantron towers onto the entrance ramp
+        ((RAMP_STAGE_X + 4.0, -104.0, RAMP_STAGE_Z + 226.0), (-260.0, -18.0, 18.0), 7.0, 52.0, (0.64, 0.82, 1.0)),
+        ((RAMP_STAGE_X + 4.0, 104.0, RAMP_STAGE_Z + 226.0), (-260.0, 18.0, 18.0), 7.0, 52.0, (1.0, 0.86, 0.56)),
+    )
+    for top_p, bot_p, rt, rb, col in beam_specs:
+        _cone(top_p, bot_p, rt, rb, col, segs=10)
     return mb
 
 
@@ -796,6 +1094,23 @@ def build_weapon(kind: str, pos, forward, up=(0.0, 0.0, 1.0)) -> MeshBuilder:
         mb.cylinder(_pt(0.0, 0.8, -3.5), _pt(0.0, 0.8, 3.5), 0.7, rim, segs=6, caps=True)
         mb.cylinder(_pt(0.0, 0.8, -3.5), _pt(0.0, 3.2, -3.5), 0.6, rim, segs=6)
         mb.cylinder(_pt(0.0, 0.8, 3.5), _pt(0.0, 3.2, 3.5), 0.6, rim, segs=6)
+    elif "megaphone" in k:
+        # WRC19.3: Jimmy Hart's signature red & white megaphone
+        red = (0.86, 0.14, 0.16)
+        white = (0.94, 0.94, 0.96)
+        dark = (0.16, 0.16, 0.20)
+        mb.cylinder(_pt(0.0, 0.0, -5.0), _pt(0.0, 0.0, 1.0), 0.9, dark, segs=8, caps=True)
+        mb.cylinder(_pt(0.0, -2.0, 1.5), _pt(0.0, 4.0, 1.5), 2.1, red, segs=10, caps=True)
+        mb.cylinder(_pt(0.0, 4.0, 1.5), _pt(0.0, 10.5, 1.5), 3.6, white, segs=12, caps=True)
+        mb.cylinder(_pt(0.0, 10.0, 1.5), _pt(0.0, 11.2, 1.5), 4.1, red, segs=12)
+    elif "urn" in k:
+        # WRC19.3: Paul Bearer's gleaming golden Urn
+        gold = (0.94, 0.76, 0.22)
+        gold_d = (0.72, 0.56, 0.14)
+        mb.cylinder(_pt(0.0, 1.0, -4.0), _pt(0.0, 1.0, -1.5), 3.2, gold_d, segs=10, caps=True)
+        mb.cylinder(_pt(0.0, 1.0, -1.5), _pt(0.0, 1.0, 7.5), 4.4, gold, segs=12, caps=True)
+        mb.cylinder(_pt(0.0, 1.0, 7.5), _pt(0.0, 1.0, 10.5), 2.8, gold_d, segs=10, caps=True)
+        mb.cylinder(_pt(0.0, 1.0, 10.5), _pt(0.0, 1.0, 12.2), 1.4, gold, segs=8, caps=True)
     elif "bell" in k or "hammer" in k:
         # Wooden mallet handle + heavy brass/steel ring-bell hammer head
         wood = (0.48, 0.28, 0.14)

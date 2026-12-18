@@ -166,6 +166,106 @@ CAREER_DILEMMAS: tuple[dict[str, Any], ...] = (
             {"label": "STEAL THE SHOW WITH A WRESTLING CLINIC (+4 SP, +6 OVERNESS)", "cash": 1200, "align": 8, "overness": 6, "sp": 4, "headline": "{me} VOWS A 5-STAR WRESTLING CLASSIC TO WIN THE RATINGS!"},
         ],
     },
+    # WRC19.3: Expanded Golden-Era Backstage Dilemmas (16 total)
+    {
+        "id": "manager_interference_gambit",
+        "title": "RINGSIDE SCHEMING: LOADED FOREIGN OBJECT",
+        "body": "Backstage before the bell against {opp}, someone slips a roll of quarters near your gear bag. Do you play dirty or toss it?",
+        "choices": [
+            {"label": "HIDE IT IN THE TIGHTS (+$2,200, -18 HEEL, +12 HEAT)", "cash": 2200, "align": -18, "overness": 6, "sp": 2, "heat": 12, "headline": "CONTROVERSY! {me} ACCUSED OF BENDING EVERY RULE AGAINST {opp}!!"},
+            {"label": "THROW IT BACK & FIGHT CLEAN (+16 FACE, +8 OVERNESS, +3 SP)", "cash": 800, "align": 16, "overness": 8, "sp": 3, "headline": "PURE CLASS! {me} REFUSES SHORTCUTS AND VOWS TO BEAT {opp} FAIR!"},
+        ],
+    },
+    {
+        "id": "charity_media_gala",
+        "title": "PRIMETIME TALK SHOW & CHARITY GALA",
+        "body": "A national morning show wants {me} live on air tomorrow, right before your clash with {opp}. Great publicity, tough travel.",
+        "choices": [
+            {"label": "WORK THE GALA & SIGN AUTOGRAPHS (+$3,200, +14 FACE, +9 OVERNESS)", "cash": 3200, "align": 14, "overness": 9, "fatigue": 7, "headline": "{me} WINS OVER AMERICA ON NATIONAL TELEVISION!!"},
+            {"label": "SKIP PRESS & STAY LOCKED IN THE GYM (+4 SP, -10 FATIGUE)", "cash": 0, "align": -2, "overness": 2, "sp": 4, "fatigue": -10, "headline": "ALL BUSINESS: {me} LOCKS INTO CHAMPIONSHIP TRAINING CAMP."},
+        ],
+    },
+    {
+        "id": "ladder_spotlight_gamble",
+        "title": "PROMOTER GAMBLE: LADDER MATCH SHOWCASE",
+        "body": "The arena cameras are rolling for a special broadcast. Management offers a fat check if you put your body on the line in a Ladder Match against {opp}.",
+        "choices": [
+            {"label": "SIGN THE LADDER CONTRACT (+$4,000, +12 OVERNESS, LADDER)", "cash": 4000, "align": 6, "overness": 12, "sp": 2, "heat": 16, "force_mode": "ladder", "headline": "HIGH RISK! {me} & {opp} TO COLLIDE IN A LADDER MATCH TONIGHT!!"},
+            {"label": "PROTECT YOUR BODY FOR THE PPV (-12 FATIGUE, +2 SP)", "cash": 600, "align": 0, "overness": 2, "sp": 2, "fatigue": -12, "headline": "{me} PLAYS IT SMART AND SAVES THE BIG STUNTS FOR PAY-PER-VIEW."},
+        ],
+    },
+    {
+        "id": "legend_mentor_session",
+        "title": "OLD-SCHOOL LEGEND VISITS THE LOCKER ROOM",
+        "body": "A grizzled territory Hall of Famer pulls {me} aside to teach ring psychology and counter-grappling before you face {opp}.",
+        "choices": [
+            {"label": "PAY FOR PRIVATE RING CLINIC (-$1,000, +6 SP, +4 OVERNESS)", "cash": -1000, "align": 6, "overness": 4, "sp": 6, "headline": "{me} SHARPENS OLD-SCHOOL RING CRAFT WITH A WRESTLING LEGEND!"},
+            {"label": "BRUSH HIM OFF ON CAMERA (-14 HEEL, +9 OVERNESS, +$1,500)", "cash": 1500, "align": -14, "overness": 9, "sp": 1, "heat": 10, "headline": "DISRESPECT! {me} TELLS A HALL OF FAMER THE FUTURE IS NOW!!"},
+        ],
+    },
+    {
+        "id": "locker_room_court",
+        "title": "WRESTLER'S COURT: LOCKER ROOM DISPUTE",
+        "body": "Rookies in the back are arguing over locker room etiquette and travel tabs. The veterans look to {me} to set the tone.",
+        "choices": [
+            {"label": "PICK UP THE DINNER TAB (-$1,200, +14 FACE, +7 OVERNESS, +2 SP)", "cash": -1200, "align": 14, "overness": 7, "sp": 2, "headline": "LOCKER ROOM LEADER: {me} EARNS THE RESPECT OF THE ENTIRE ROSTER!"},
+            {"label": "DEMAND FIRST-CLASS TREATMENT (+$2,500, -16 HEEL, +6 OVERNESS)", "cash": 2500, "align": -16, "overness": 6, "headline": "{me} DECLARES THEMSELVES ABOVE LOCKER ROOM POLITICS!"},
+        ],
+    },
+    {
+        "id": "merch_royalty_clash",
+        "title": "MERCHANDISE STAND: T-SHIRT ROYALTY SPLIT",
+        "body": "Your shirts are flying off the arena racks! The front office wants to push a flashy new catchphrase design right away.",
+        "choices": [
+            {"label": "NEGOTIATE MAXIMUM CASH ROYALTY (+$4,500, +4 OVERNESS)", "cash": 4500, "align": -6, "overness": 4, "headline": "BIG PAYDAY! {me}'S MERCHANDISE SETS ARENA SALES RECORDS!"},
+            {"label": "GIVE SHIRTS TO FRONT-ROW FANS (+$1,200, +16 FACE, +11 OVERNESS)", "cash": 1200, "align": 16, "overness": 11, "headline": "THE CROWD GOES WILD AS {me} TOSSES GEAR TO THE FRONT ROW!!"},
+        ],
+    },
+    {
+        "id": "falls_count_anywhere_brawl",
+        "title": "PARKING LOT CONFRONTATION WITH {opp}",
+        "body": "{opp} nearly ran into your rental car outside the arena! Security barely pulled you apart — officials ask how to settle it.",
+        "choices": [
+            {"label": "MAKE IT FALLS COUNT ANYWHERE (+$2,800, +10 OVERNESS, +18 HEAT)", "cash": 2800, "align": 4, "overness": 10, "sp": 2, "heat": 18, "force_mode": "fca", "headline": "UNSANCTIONED CHAOS! {me} VS {opp} IS NOW FALLS COUNT ANYWHERE!!"},
+            {"label": "FINE {opp} & KEEP YOUR COMPOSURE (+$1,800, +3 SP, -6 FATIGUE)", "cash": 1800, "align": 8, "overness": 4, "sp": 3, "fatigue": -6, "headline": "{me} KEEPS COOL HEAD AS {opp} IS FINED BY CHAMPIONSHIP OFFICIALS."},
+        ],
+    },
+    {
+        "id": "open_challenge_spotlight",
+        "title": "CHAMPIONSHIP COMMITTEE: RANKINGS AUDIT",
+        "body": "The broadcast desk is debating whether {me} deserves a jump in the top-10 rankings. They offer you live microphone time tonight.",
+        "choices": [
+            {"label": "CUT A FIERY TITLE-SHOT PROMO (+2 RANK PUSH, +8 OVERNESS, +12 HEAT)", "cash": 1000, "align": 6, "overness": 8, "heat": 12, "rank_delta": 2, "headline": "{me} STEALS THE MIC AND SURGES UP THE CHAMPIONSHIP RANKINGS!!"},
+            {"label": "LET YOUR RING WORK DO THE TALKING (+4 SP, +6 FACE, +5 OVERNESS)", "cash": 1500, "align": 6, "overness": 5, "sp": 4, "headline": "{me} ANSWERS THE CRITICS WITH RELENTLESS IN-RING INTENSITY!"},
+        ],
+    },
+    {
+        "id": "last_man_standing_dare",
+        "title": "BACKSTAGE DARE: LAST MAN STANDING",
+        "body": "{opp} mocked your stamina in a taped vignette, claiming you cannot survive a ten-count war. Do you take the bait?",
+        "choices": [
+            {"label": "ACCEPT LAST MAN STANDING (+$3,600, +11 OVERNESS, +20 HEAT, LMS)", "cash": 3600, "align": 8, "overness": 11, "sp": 3, "heat": 20, "force_mode": "lms", "headline": "BRUTAL STIPULATION! {me} ACCEPTS {opp}'S LAST MAN STANDING DARE!!"},
+            {"label": "LAUGH IT OFF & CONSERVE ENERGY (+2 SP, -15 FATIGUE, -10 WEAR)", "cash": 800, "align": -4, "overness": 3, "sp": 2, "fatigue": -15, "wear": -10, "headline": "{me} REFUSES TO PLAY {opp}'S MIND GAMES BEFORE THE BIG SHOW."},
+        ],
+    },
+    {
+        "id": "foreign_tour_offer",
+        "title": "OVERSEAS SUPER-SHOW INVITATION",
+        "body": "A sister promotion in Tokyo wants {me} for a grueling weekend exhibition card — massive purse and technical seasoning, heavy jet lag.",
+        "choices": [
+            {"label": "FLY TO TOKYO FOR THE SUPER-SHOW (+$4,200, +5 SP, +12 FATIGUE)", "cash": 4200, "align": 4, "overness": 8, "sp": 5, "fatigue": 12, "headline": "INTERNATIONAL STAR! {me} TEARS THE HOUSE DOWN ON THE TOKYO TOUR!!"},
+            {"label": "REST AT HOME & PREP FOR MONDAY (-20 FATIGUE, -16 WEAR)", "cash": 500, "align": 0, "overness": 1, "fatigue": -20, "wear": -16, "headline": "{me} STAYS FRESH ON HOME SOIL AHEAD OF MONDAY NIGHT WRESTLING."},
+        ],
+    },
+    {
+        "id": "sponsor_energy_drink",
+        "title": "CORPORATE SPONSORSHIP: PRIME-TIME COMMERCIAL",
+        "body": "A mega-brand wants to sponsor your ring entrance — huge check, though die-hard fans might call you a corporate sellout.",
+        "choices": [
+            {"label": "SIGN THE CORPORATE DEAL (+$5,000, -14 HEEL, +6 OVERNESS)", "cash": 5000, "align": -14, "overness": 6, "headline": "BIG MONEY! {me} INKS A BLOCKBUSTER CORPORATE ENDORSEMENT!!"},
+            {"label": "STAY TRUE TO THE FANS (+18 FACE, +9 OVERNESS, +2 SP)", "cash": 1000, "align": 18, "overness": 9, "sp": 2, "headline": "NO SELLOUT! {me} TURNS DOWN BIG MONEY TO STAY LOYAL TO THE FANS!!"},
+        ],
+    },
 )
 
 
@@ -643,8 +743,10 @@ def apply_career_modifiers_to_sim(st: CareerState, sim, player_w, opp_w=None) ->
     if "dirty_strategist" in st.equipped_perks and opp_w is not None:
         opp_w.damage = min(99.0, float(getattr(opp_w, "damage", 0.0)) + 8.0)
 
-    # 3. Ringside Manager Perks
-    mgr = st.manager_id
+    # 3. Ringside Manager Perks & WRC19.3 3D Ringside Manager attachment
+    mgr = str(st.manager_id or "NONE").upper()
+    if sim is not None:
+        sim.career_manager = mgr if mgr != "NONE" else "NONE"
     if mgr == "ELIZABETH":
         player_w.add_momentum(15.0)
     elif mgr == "JIMMY_HART" and opp_w is not None:
@@ -1195,10 +1297,16 @@ def resolve_dilemma(st: CareerState, choice_idx: int) -> str:
     if ch.get("contract"):
         import career_depth                      # WRC12.3: contract talks
         career_depth.apply_contract_choice(st, ch)
+    if ch.get("story_choice"):
+        import career_depth                      # WRC19.3: branching storyline choice
+        career_depth.apply_story_choice(st, ch)
     st.cash = max(0, st.cash + int(ch.get("cash", 0)))
     st.alignment = max(-100, min(100, st.alignment + int(ch.get("align", 0))))
     st.overness = max(0, min(100, st.overness + int(ch.get("overness", 0))))
     st.sp += int(ch.get("sp", 0))
+    if ch.get("rank_delta"):
+        div = "world" if (st.overness >= 45 or st.holds_title("ic") or st.rank_in("world") <= 10) else "ic"
+        _promote_ranking(st, div, int(ch["rank_delta"]))
     st.fatigue = max(0.0, min(100.0, st.fatigue + float(ch.get("fatigue", 0.0))))
     wear_d = float(ch.get("wear", 0.0))
     if wear_d != 0.0:
@@ -1230,7 +1338,10 @@ def resolve_dilemma(st: CareerState, choice_idx: int) -> str:
 
     opp_nm = _name_of(st.next_match.opponent_id if st.next_match else "hogan")
     part_nm = _name_of(st.tag_partner_id)
-    hl = str(ch.get("headline", "{me} MAKES A BOLD BACKSTAGE MOVE!")).format(me=st.player_name, opp=opp_nm, partner=part_nm)
+    rival_nm = _name_of(st.rivalry.rival_id) if st.rivalry is not None else opp_nm
+    hl = str(ch.get("headline", "{me} MAKES A BOLD BACKSTAGE MOVE!")).format(
+        me=st.player_name, opp=opp_nm, partner=part_nm, rival=rival_nm
+    )
     st.add_news(hl)
     st.pending_dilemma = None
     return hl
@@ -1497,10 +1608,14 @@ def record_career_match_result(
     if contract_talks is not None:
         st.pending_dilemma = contract_talks
     elif not st.is_ppv and st.total_weeks % 3 == 0:
-        dil = dict(rng.choice(CAREER_DILEMMAS))
+        tpl = rng.choice(CAREER_DILEMMAS)
         opp_n = _name_of(st.next_match.opponent_id)
         part_n = _name_of(st.tag_partner_id)
-        dil["body"] = dil["body"].format(me=st.player_name, opp=opp_n, partner=part_n)
+        fmt = {"me": st.player_name, "opp": opp_n, "partner": part_n}
+        dil = dict(tpl)
+        dil["title"] = str(tpl["title"]).format(**fmt)
+        dil["body"] = str(tpl["body"]).format(**fmt)
+        dil["choices"] = [{**c, "label": str(c["label"]).format(**fmt)} for c in tpl["choices"]]
         st.pending_dilemma = dil
     else:
         st.pending_dilemma = None

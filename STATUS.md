@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC18 complete; next up: WRC19)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC19 complete; next up: WRC20)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
 
@@ -256,6 +256,13 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done (18.2): Built the interactive 6-drill Wrestling Dojo (`src/dojo3d.py`: strike combo, lock-up win, guard reversal, Guard+Stick evade, crawling cover, pin kick-out needle) reachable from the Title Screen (`DOJO` tile with rendered 3D `assets/ui3d/tile_dojo.png`), complete with live HUD progress checklist and `TAB` skip.
 - Done (18.3): Fixed close-up clipping/alignment on `Stone Cold Stunner` (`src/render3d/choreo.py`: victim cleanly behind shoulder facing same direction), `Pin Cover` (`src/render3d/move_poses.py` + `tools/visual_regression.py`: perpendicular lateral chest press), and `Sharpshooter` (both hands clamped onto crossed ankles); added `_retarget_legs()` in `src/render3d/poses.py` fixing the referee's ~10%-short run/walk legs (`0.000%` error); swapped uniform menu boxing stances for legend-specific signature entrance poses in `render_heroes()` and refreshed `assets/ui3d/tile_roster.png`.
 - Gate: `tests/test_wrc18_gate.py` (registered in `run_all_gates.py`), 34 refreshed visual baselines (`0 regressed`), RC12/controls/2K UI gates green, and visual screenshot sign-off in `screenshots/wrc18/` & `screenshots/3d/regression/`.
+
+## Done: WRC19 — Arena Spectacle & Living Career
+
+- Done (19.1): Built the circular 16-sided steel Elimination Chamber dome, grated ringside deck, and 4 translucent corner plexiglass pods (`src/render3d/arena.py`, `src/render3d/renderer.py` translucent pass with line-of-sight cutaway), wired `cage="chamber"` and live waiting pod entrants in `src/render3d/sim_bridge.py` + `src/multiman3d.py` (`pod_index` release), and re-rendered `assets/ui3d/tile_elimination_chamber.png`.
+- Done (19.2): Added a wide-screen backlit Titantron video header with flanking stage light towers (`build_entrance_set()`), overhead suspended lighting truss (`build_lighting_truss()`), soft additive volumetric spotlight cones (`build_volumetric_beams()`), muted 1990s arena crowd apparel tones (`crowd.py` + `CROWD_FRAG`), and 55 animated waving fan signs (`SIGN_VERT`/`SIGN_FRAG`). Also calibrated `feel.py` crowd-pop impact threshold for CLASSIC pacing.
+- Done (19.3): Rendered all 5 hireable Career managers (`ELIZABETH`, `JIMMY_HART`, `HEENAN`, `MR_FUJI`, `PAUL_BEARER`) as live 3D ringside actors (`sim_bridge.py`, `career3d.py`) reacting to pins, finishers, and victories (plus Jimmy Hart's megaphone and Paul Bearer's golden urn props); expanded `CAREER_DILEMMAS` from 5 to 16; added choice-driven mid-arc storyline crossroads (`STORY_DILEMMAS` / `story_dilemma()` / `apply_story_choice()`) to `src/career_depth.py`.
+- Gate: `tests/test_wrc19_gate.py` (registered in `run_all_gates.py`) + 8/8 regression gates green (including `test_wrc8_occlusion_gate` Chamber `0.29% <= 0.5%`, `test_wrc8_crowd_gate`, `test_wrc8_visual_baselines_gate`, `test_wrc12_gate`, `test_career3d_gate`); 1080p HIGH 60 fps budget held (`singles` p95 `9.52 ms`, `chamber` p95 `13.16 ms`); visual sign-off in `screenshots/wrc19/` and 34 refreshed baselines (`0 regressed`).
 
 ## Known gaps
 

@@ -592,7 +592,7 @@ void main() {
             vec3 d = v_world - u_cuts[i].xyz;
             float along = dot(d, Vc);
             float r = length(d - along * Vc) / u_cuts[i].w;
-            if (along > 2.0) keep = min(keep, smoothstep(0.62, 1.0, r));
+            if (along > 0.5) keep = min(keep, smoothstep(0.66, 1.0, r));
         }
         if (keep < 1.0) {
             ivec2 pc = ivec2(gl_FragCoord.xy) & 3;
@@ -619,15 +619,24 @@ void main() {
         f0 = 0.018;
         spec_k = 0.22;
     } else if (t == 2) {
-        // Draped fabric/vinyl apron skirt: subtle vertical pleat normal wave + matte sheen
-        base *= texture(u_tex_apron, v_uv).rgb;
-        float along = (abs(N.x) > 0.5) ? v_world.y : v_world.x;
-        float pleat = cos(along * 0.24) * 0.065;
-        vec3 tang = (abs(N.x) > 0.5) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-        N = normalize(N + tang * pleat);
-        rough = 0.78;
-        f0 = 0.03;
-        spec_k = 0.30;
+        if (v_world.z > 120.0) {
+            // WRC19.2: Backlit wide-screen Titantron video header (crisp unpleated glowing display)
+            base *= texture(u_tex_apron, v_uv).rgb;
+            glow = 0.62;
+            rough = 0.28;
+            f0 = 0.06;
+            spec_k = 0.25;
+        } else {
+            // Draped fabric/vinyl apron skirt: subtle vertical pleat normal wave + matte sheen
+            base *= texture(u_tex_apron, v_uv).rgb;
+            float along = (abs(N.x) > 0.5) ? v_world.y : v_world.x;
+            float pleat = cos(along * 0.24) * 0.065;
+            vec3 tang = (abs(N.x) > 0.5) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            N = normalize(N + tang * pleat);
+            rough = 0.78;
+            f0 = 0.03;
+            spec_k = 0.30;
+        }
     } else if (t == 3) {
         base *= texture(u_tex_banner, v_uv).rgb;
         glow = 0.48;
@@ -875,13 +884,142 @@ uniform float u_flashes;     // WRC11.4: Settings > FLASHES (1 on, 0.35 reduced,
 void main() {
     vec4 c = texture(u_atlas, v_uv);
     if (c.a < 0.5) discard;
-    vec3 outc = c.rgb * (u_house * v_lit + v_sweep * u_flashes);
+    // WRC19.2: Mute overly bright baked crowd shirts into realistic 1990s arena broadcast tones
+    float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 muted = mix(vec3(luma), c.rgb, 0.68) * 0.92;
+    vec3 outc = muted * (u_house * v_lit + v_sweep * u_flashes);
     if (v_flash > 0.05 && u_flashes > 0.0) {
         float d = length((v_local - vec2(0.5, 0.68)) * vec2(1.0, 1.4));
         float bulb = exp(-d * d * 26.0) * v_flash * u_flashes;
         outc += vec3(1.65, 1.62, 1.55) * bulb;
     }
     frag = vec4(outc, 1.0);
+}
+"""
+
+# WRC19.2: Instanced animated wrestling fan posterboard signs in the crowd risers
+SIGN_VERT = """
+#version 330
+in vec2 in_corner;
+in vec3 in_base; in vec3 in_col; in float in_phase; in vec2 in_size;
+out vec2 v_uv; out vec3 v_col; out float v_phase; out float v_lit;
+uniform mat4 u_vp; uniform vec3 u_right; uniform vec3 u_up;
+uniform float u_time; uniform float u_excite;
+void main() {
+    float wave = sin(u_time * (2.6 + fract(in_phase) * 1.4) + in_phase);
+    float tilt = wave * (0.09 + 0.10 * u_excite);
+    float lift = abs(wave) * (2.2 + 5.0 * u_excite);
+    vec2 lc = (in_corner - vec2(0.5, 0.0)) * in_size;
+    float ct = cos(tilt), st = sin(tilt);
+    vec2 rc = vec2(lc.x * ct - lc.y * st, lc.x * st + lc.y * ct);
+    vec3 p = in_base + vec3(0.0, 0.0, lift) + u_right * rc.x + u_up * rc.y;
+    float ring_d = max(abs(in_base.x), abs(in_base.y));
+    v_lit = 0.58 + 0.55 * exp(-max(0.0, ring_d - 250.0) / 310.0);
+    v_uv = in_corner;
+    v_col = in_col;
+    v_phase = in_phase;
+    gl_Position = u_vp * vec4(p, 1.0);
+}
+"""
+
+SIGN_FRAG = """
+#version 330
+in vec2 v_uv; in vec3 v_col; in float v_phase; in float v_lit;
+out vec4 frag;
+uniform float u_house;
+void main() {
+    vec2 uv = v_uv;
+    float border = max(max(step(uv.x, 0.055), step(0.945, uv.x)), max(step(uv.y, 0.08), step(0.92, uv.y)));
+    int style = int(mod(floor(v_phase * 5.0), 4.0));
+    float graphic = 0.0;
+    if (style == 0) {
+        // Classic bold hand-scrawled wrestling slogan + underline bar
+        float top_band = step(0.55, uv.y) * step(uv.y, 0.79) * step(0.12, uv.x) * step(uv.x, 0.88);
+        float letters = step(0.32, fract(uv.x * 6.5 + floor(uv.y * 2.0) * 0.3 + v_phase));
+        float slash = step(0.24, uv.y) * step(uv.y, 0.36) * step(0.16, uv.x) * step(uv.x, 0.84);
+        graphic = max(top_band * letters, slash);
+    } else if (style == 1) {
+        // Starburst / emblem circle in center + twin accent stripes
+        vec2 d = (uv - vec2(0.5, 0.52)) * vec2(1.45, 1.0);
+        float r = length(d);
+        float ring = step(0.22, r) * step(r, 0.34);
+        float dotc = step(r, 0.11);
+        float wing = step(0.46, uv.y) * step(uv.y, 0.58) * step(0.10, uv.x) * step(uv.x, 0.90) * step(0.34, r);
+        graphic = max(max(ring, dotc), wing);
+    } else if (style == 2) {
+        // Bold diagonal sash + giant block numeral / shout shape
+        float diag = abs((uv.y - 0.5) - (uv.x - 0.5) * 0.42);
+        float sash = step(diag, 0.13) * step(0.10, uv.x) * step(uv.x, 0.90);
+        float accent = step(0.70, uv.y) * step(uv.y, 0.82) * step(0.14, uv.x) * step(uv.x, 0.52);
+        graphic = max(sash, accent);
+    } else {
+        // Championship double-stripe chevron sign
+        float chev = abs((uv.y - 0.52) + abs(uv.x - 0.5) * 0.55);
+        float bar1 = step(chev, 0.10) * step(0.12, uv.x) * step(uv.x, 0.88);
+        float bar2 = step(0.18, uv.y) * step(uv.y, 0.28) * step(0.22, uv.x) * step(uv.x, 0.78);
+        graphic = max(bar1, bar2);
+    }
+    float ink = clamp(border * 0.88 + graphic * 0.90, 0.0, 1.0);
+    vec3 ink_col = (dot(v_col, vec3(0.333)) > 0.52) ? vec3(0.08, 0.09, 0.12) : vec3(0.96, 0.95, 0.90);
+    vec3 col = mix(v_col, ink_col, ink) * (u_house * v_lit * 0.88);
+    frag = vec4(col, 1.0);
+}
+"""
+
+# WRC19.1 & WRC19.2: Translucent glass (Elimination Chamber pods) & soft volumetric spotlight cones
+TRANS_VERT = """
+#version 330
+in vec3 in_pos; in vec3 in_norm; in vec3 in_col; in vec2 in_uv;
+out vec3 v_world; out vec3 v_norm; out vec3 v_col; out vec2 v_uv;
+uniform mat4 u_vp;
+void main() {
+    v_world = in_pos;
+    v_norm = in_norm;
+    v_col = in_col;
+    v_uv = in_uv;
+    gl_Position = u_vp * vec4(in_pos, 1.0);
+}
+"""
+
+TRANS_FRAG = """
+#version 330
+in vec3 v_world; in vec3 v_norm; in vec3 v_col; in vec2 v_uv;
+out vec4 frag;
+uniform vec3 u_cam_dir;
+uniform float u_alpha;
+uniform float u_beam;        // 0 = Chamber bulletproof plexiglass, 1 = soft volumetric spotlight cone
+uniform float u_cut_on;      // WRC8.1/WRC19.1: cut plexiglass along line-of-sight through wrestlers
+uniform int u_ncut;
+uniform vec4 u_cuts[12];
+void main() {
+    vec3 N = normalize(v_norm);
+    vec3 V = normalize(u_cam_dir);
+    float ndv = abs(dot(N, V));
+    if (u_beam > 0.5) {
+        // Soft volumetric spotlight cone: brightest near lamp, softly feathered on silhouette edges
+        float edge = pow(ndv, 1.35);
+        float vertical = smoothstep(0.0, 0.35, v_uv.y) * (0.45 + 0.55 * v_uv.y);
+        float a = u_alpha * edge * vertical;
+        if (a < 0.002) discard;
+        frag = vec4(v_col, a);
+    } else {
+        float cut_k = 1.0;
+        if (u_cut_on > 0.5) {
+            for (int i = 0; i < u_ncut; i++) {
+                vec3 d = v_world - u_cuts[i].xyz;
+                float along = dot(d, V);
+                float r = length(d - along * V) / u_cuts[i].w;
+                if (along > -8.0) cut_k = min(cut_k, smoothstep(0.66, 0.98, r));
+            }
+            if (cut_k <= 0.01) discard;
+        }
+        // Elimination Chamber plexiglass: see-through center with crisp Fresnel specular glass rim
+        float fres = pow(1.0 - ndv, 2.2);
+        float streak = 0.08 * pow(max(0.0, sin((v_world.x + v_world.y) * 0.09 + v_world.z * 0.04)), 6.0);
+        vec3 col = v_col * (0.78 + 0.45 * fres) + vec3(0.38, 0.48, 0.58) * (fres * 0.65 + streak);
+        float a = clamp(u_alpha + fres * 0.24 + streak * 0.35, 0.08, 0.56) * cut_k;
+        frag = vec4(col, a);
+    }
 }
 """
 
@@ -1087,6 +1225,8 @@ class WrestlingRenderer:
         self.builds.get_or_load("referee")
 
         self.prog_crowd = ctx.program(vertex_shader=CROWD_VERT, fragment_shader=CROWD_FRAG)
+        self.prog_signs = ctx.program(vertex_shader=SIGN_VERT, fragment_shader=SIGN_FRAG)
+        self.prog_trans = ctx.program(vertex_shader=TRANS_VERT, fragment_shader=TRANS_FRAG)
         self.prog_vfx = ctx.program(vertex_shader=VFX_VERT, fragment_shader=VFX_FRAG)
         self.prog_overlay = ctx.program(vertex_shader=OVERLAY_VERT, fragment_shader=OVERLAY_FRAG)
         self.prog_post = ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
@@ -1172,6 +1312,13 @@ class WrestlingRenderer:
             tex.anisotropy = 8.0
         return tex
 
+    def _trans_vao(self, arrays):
+        data = self._static_data(arrays)
+        vbo = self.ctx.buffer(data.tobytes())
+        vao = self.ctx.vertex_array(self.prog_trans, [(vbo, "3f 3f 3f 2f 4x", "in_pos", "in_norm", "in_col",
+                                                       "in_uv")])
+        return vao, vbo
+
     def _init_world(self):
         ctx = self.ctx
         arena_npz = MODELS_DIR / "arena_classic.npz"
@@ -1192,18 +1339,24 @@ class WrestlingRenderer:
         self.ropes = Ropes()
         self.set_ring_theme("wwf")
         self._ropes = self._static_vao(self.ropes.triangles(colors=self._rope_colors), dynamic=True)
-        # Match-type props (cage / hell in a cell / ladder / belt / table) + classic entrance aisle & ring hardware
+        # Match-type props (cage / hell in a cell / chamber / ladder / belt / table) + classic entrance aisle & ring hardware
         self._cage = self._static_vao(arena.build_cage().arrays())
         self._hiac = self._static_vao(arena.build_hell_in_a_cell().arrays())
-        self._entrance_set = self._static_vao(arena.build_entrance_set().arrays())
+        self._chamber = self._static_vao(arena.build_elimination_chamber().arrays())
+        self._chamber_glass = self._trans_vao(arena.build_elimination_chamber_glass().arrays())
+        self._entrance_set = self._static_vao(arena.build_entrance_set().arrays_tex())
         self._ring_hardware = self._static_vao(arena.build_ring_hardware().arrays())
+        self._lighting_truss = self._static_vao(arena.build_lighting_truss().arrays())
+        self._vol_beams = self._trans_vao(arena.build_volumetric_beams().arrays_tex())
         self._props_vbo_cap = 0
         self._props = None
         self._ropes_dirty = False
-        # Crowd
+        # Crowd + animated fan signs
         self.crowd_meta = crowd.load_meta(MODELS_DIR)
         self._crowd = None
         self.crowd_count = 0
+        self._signs = None
+        self.sign_count = 0
         if self.crowd_meta:
             self.crowd_atlas = self._load_tex(crowd.ATLAS_PNG, flip=False)
             inst = crowd.instances(n_variants=self.crowd_meta["variants"])
@@ -1216,6 +1369,14 @@ class WrestlingRenderer:
                 (ibo, "3f 1f 1f 1f 1f 1f/i", "in_base", "in_facing", "in_variant", "in_phase", "in_scale",
                  "in_mode"),
             ])
+            s_inst = crowd.sign_instances()
+            self.sign_count = len(s_inst)
+            if self.sign_count > 0:
+                sibo = ctx.buffer(s_inst.astype("f4").tobytes())
+                self._signs = ctx.vertex_array(self.prog_signs, [
+                    (cbo, "2f", "in_corner"),
+                    (sibo, "3f 3f 1f 2f/i", "in_base", "in_col", "in_phase", "in_size"),
+                ])
         self.time = 0.0
         self.excite = 0.35
 
@@ -1602,6 +1763,8 @@ class WrestlingRenderer:
                 self._props[1].render(moderngl.TRIANGLES, vertices=n_props)
             if cage == "hiac":
                 self._hiac[1].render(moderngl.TRIANGLES)
+            elif cage == "chamber":
+                self._chamber[1].render(moderngl.TRIANGLES)
             elif cage:
                 self._cage[1].render(moderngl.TRIANGLES)
         if live:
@@ -1644,6 +1807,7 @@ class WrestlingRenderer:
             self._world[0].render(moderngl.TRIANGLES)
             self._ring_hardware[0].render(moderngl.TRIANGLES)
             self._entrance_set[0].render(moderngl.TRIANGLES)
+            self._lighting_truss[0].render(moderngl.TRIANGLES)
             self._ropes[0].render(moderngl.TRIANGLES)
             if n_props:
                 self._props[0].render(moderngl.TRIANGLES, vertices=n_props)
@@ -1652,10 +1816,17 @@ class WrestlingRenderer:
                 ps["u_ncut"].value = len(cuts)
                 ps["u_cuts"].write(np.array(cuts + [(0.0, 0.0, 0.0, 1.0)] * (12 - len(cuts)), dtype="f4").tobytes())
                 ps["u_cut_on"].value = 1.0
-                (self._hiac if cage == "hiac" else self._cage)[0].render(moderngl.TRIANGLES)
+                if cage == "hiac":
+                    self._hiac[0].render(moderngl.TRIANGLES)
+                elif cage == "chamber":
+                    self._chamber[0].render(moderngl.TRIANGLES)
+                else:
+                    self._cage[0].render(moderngl.TRIANGLES)
                 ps["u_cut_on"].value = 0.0
             if self._crowd is not None:
                 self._draw_crowd(cam, vp, to_cam)
+            if self._signs is not None and self.sign_count > 0:
+                self._draw_signs(cam, vp, to_cam)
 
         pa = self.prog_actor
         pa["u_skin_detail"].value = 1
@@ -1732,6 +1903,10 @@ class WrestlingRenderer:
             self._draw_sprites(cam, vp, sprites)
         if draw_world:
             self._draw_vfx(cam, vp, to_cam)
+            if cage == "chamber" and getattr(self, "cage_in_view", True):
+                cuts_gl = self.cage_cuts(cam, actors, live)
+                self._draw_trans(self._chamber_glass[0], vp, to_cam, alpha=0.22, beam=False, cuts=cuts_gl)
+            self._draw_trans(self._vol_beams[0], vp, to_cam, alpha=0.055, beam=True)
 
         # 2b. Ink outlines (inverted hull): back faces pushed out along the normals, drawn dark.
         if self.outline_in > 0.0 and solved:
@@ -1839,6 +2014,47 @@ class WrestlingRenderer:
         self.crowd_atlas.use(location=5)
         pc["u_atlas"].value = 5
         self._crowd.render(moderngl.TRIANGLES, instances=self.crowd_count)
+
+    def _draw_signs(self, cam, vp, to_cam) -> None:
+        """WRC19.2: Draw animated fan posterboard signs waving in the crowd risers."""
+        ps = self.prog_signs
+        f = -np.asarray(to_cam, float)
+        right = np.cross(f, (0.0, 0.0, 1.0))
+        rn = float(np.linalg.norm(right)) or 1.0
+        right /= rn
+        up = np.cross(right, f)
+        ps["u_vp"].write(_gl(vp))
+        ps["u_right"].value = tuple(float(v) for v in right)
+        ps["u_up"].value = tuple(float(v) for v in up)
+        ps["u_time"].value = float(self.time)
+        ps["u_excite"].value = float(self.excite)
+        ps["u_house"].value = float(getattr(self, "house_light", 0.80))
+        self._signs.render(moderngl.TRIANGLES, instances=self.sign_count)
+
+    def _draw_trans(self, vao, vp, to_cam, *, alpha: float, beam: bool, cuts=None) -> None:
+        """WRC19.1/WRC19.2: Draw translucent geometry (Chamber plexiglass pods or volumetric beams)."""
+        pt = self.prog_trans
+        pt["u_vp"].write(_gl(vp))
+        pt["u_cam_dir"].value = tuple(float(v) for v in to_cam)
+        pt["u_alpha"].value = float(alpha)
+        pt["u_beam"].value = 1.0 if beam else 0.0
+        if cuts and not beam:
+            pt["u_ncut"].value = len(cuts)
+            pt["u_cuts"].write(np.array(cuts + [(0.0, 0.0, 0.0, 1.0)] * (12 - len(cuts)), dtype="f4").tobytes())
+            pt["u_cut_on"].value = 1.0
+        else:
+            pt["u_cut_on"].value = 0.0
+        ctx = self.ctx
+        ctx.enable(moderngl.DEPTH_TEST)
+        ctx.enable(moderngl.BLEND)
+        if beam:
+            ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE
+        else:
+            ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        ctx.depth_mask = False
+        vao.render(moderngl.TRIANGLES)
+        ctx.depth_mask = True
+        ctx.disable(moderngl.BLEND)
 
     def draw_overlay(self, surface, target=None) -> None:
         """Alpha-blend a pygame RGBA surface (same size as the frame) over the finished frame:
