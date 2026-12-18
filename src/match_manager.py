@@ -575,22 +575,30 @@ class Interaction:
         self.victim.z = 14.0
         self.victim.vz = 185.0 if (spirit or self.pin_count >= 2) else 148.0
         self.victim.vx = fdir * 52.0
+        was_fin_pin = float(getattr(self.victim, "finisher_stun_timer", 0.0)) > 0.0
+        if was_fin_pin and not was_sub:
+            self.victim._fin_kickouts = int(getattr(self.victim, "_fin_kickouts", 0)) + 1
         self.victim.finisher_stun_timer = 0.0
         self.victim.add_momentum(22.0 if spirit else (18.0 if perfect else 11.0))
         if manager.telemetry is not None and not was_sub:
             manager.telemetry.pin_kickouts += 1
+            repeat_fin_ko = (
+                int(getattr(self.victim, "_fin_kickouts", 0)) >= 2
+                or (was_fin_pin and int(getattr(manager.telemetry, "finishers_hit", 0)) >= 2)
+            )
+            nf_ev = "second_finisher_kickout" if repeat_fin_ko else "near_fall_29"
             if spirit:
                 manager.telemetry.near_falls_29 += 1
                 manager.telemetry.record_moment(f"2.9!! {self.victim.name} FIGHTING SPIRIT KICK-OUT!", 82)
                 if getattr(manager, "commentary", None) is not None:
-                    manager.commentary.trigger("near_fall_29", a=self.actor.name, b=self.victim.name, priority=86)
+                    manager.commentary.trigger(nf_ev, a=self.actor.name, b=self.victim.name, priority=86)
                 if getattr(manager, "atmosphere", None) is not None:
                     manager.atmosphere.add_heat(20.0)
             elif self.pin_count >= 2:
                 manager.telemetry.near_falls_29 += 1
                 manager.telemetry.record_moment(f"2.9 NEAR-FALL!! {self.victim.name} BARELY KICKS OUT!", 68)
                 if getattr(manager, "commentary", None) is not None:
-                    manager.commentary.trigger("near_fall_29", a=self.actor.name, b=self.victim.name, priority=78)
+                    manager.commentary.trigger(nf_ev, a=self.actor.name, b=self.victim.name, priority=78)
                 if getattr(manager, "atmosphere", None) is not None:
                     manager.atmosphere.add_heat(15.0)
         if callouts is not None:
@@ -2077,6 +2085,13 @@ class Interaction:
                                 v.finisher_stun_timer = max(getattr(v, "finisher_stun_timer", 0.0), crit_stun)
                             if is_signature_finisher:
                                 pass  # Never refund attacker momentum right after spending 100% on a signature finisher!
+                            elif not is_critical_finisher and not is_foul and getattr(manager, "commentary", None) is not None:
+                                manager.commentary.trigger_throw(
+                                    self.move_name, a=w.name, b=v.name,
+                                    a_align=getattr(w, "alignment", "face"), crowd_fx=crowd_fx,
+                                )
+                            if is_signature_finisher:
+                                pass
                             elif self.move_name == "ARM DRAG":
                                 ad_mom = 9.0 if (self.is_running_counter and getattr(w, "alignment", "face") == "face") else 6.0
                                 w.add_momentum(ad_mom)
@@ -2569,6 +2584,11 @@ class Interaction:
                             lw_f = v.limb_wear_for(f_z) if hasattr(v, "limb_wear_for") else 0.0
                             v.finisher_stun_timer = 8.0 + limb_finisher_stun_bonus(lw_f)
                         w.add_momentum(0.0 if is_fin else (5.0 if mdef.get("tier") == "heavy" else 4.0))
+                        if not is_fin and not is_foul and getattr(manager, "commentary", None) is not None:
+                            manager.commentary.trigger_throw(
+                                self.move_name, a=w.name, b=v.name,
+                                a_align=getattr(w, "alignment", "face"), crowd_fx=crowd_fx,
+                            )
                     if vic_kd and v.outside_ring and ring.try_break_table(imp_x, imp_y):
                         sfx.play("table_break", x=imp_x)
                         sfx.play("crowd_ooh")
@@ -2646,6 +2666,11 @@ class Interaction:
                             lw_f = v.limb_wear_for(f_z) if hasattr(v, "limb_wear_for") else 0.0
                             v.finisher_stun_timer = 8.0 + limb_finisher_stun_bonus(lw_f)
                         w.add_momentum(0.0 if is_fin else (5.0 if mdef.get("tier") == "heavy" else 4.0))
+                        if not is_fin and not is_foul and getattr(manager, "commentary", None) is not None:
+                            manager.commentary.trigger_throw(
+                                self.move_name, a=w.name, b=v.name,
+                                a_align=getattr(w, "alignment", "face"), crowd_fx=crowd_fx,
+                            )
                     # Keep exact height-scaled clamped landing coordinates from final keyframe (0.0px exit snap!)
                     mf_end = evaluate_move_frame(self.move_name, 1.0, atk_h_scale=w.standing_h, vic_h_scale=v.standing_h)
                     self._apply_move_state(w, v, mf_end, ring=ring, blend=1.0)

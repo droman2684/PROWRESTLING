@@ -96,8 +96,9 @@ def _mix(parts):
 
 # 1 ------------------------------------------------------------------------------------------------
 def test_music_files():
+    import audio3d
     names = [f"theme_{a}" for a in ("powerhouse", "technician", "showstopper", "brawler", "dirty_heel")] + \
-        ["title", "menu", "victory"]
+        list(audio3d.THEME_CLUSTERS) + ["title", "menu", "victory"]
     for nm in names:
         f = ROOT / "assets" / "music" / f"{nm}.wav"
         assert f.exists(), f"missing {f.name}: run tools/bake_music.py"
@@ -288,13 +289,11 @@ def test_no_clipping_full_mix():
         sb.play(cue, x=640)
     parts = [_arr(f.snd, f.v) for f in beds if f.snd is not None]
     parts += [_arr(f.snd, f.v) for _g, f in fakes if f.snd is not None]
-    # a commentary line on the booth channel, as the voice player sets it
+    # WRC17.1: silent-booth mode plays no baked TTS voices (only optional human overrides)
     import voice_bank as VB
     vb = VB.bank()
     line = vb.line("pbp", VB.pieces("{a} CONNECTS WITH {move}!!", {"a": "HULK HOGAN", "move": "ATOMIC LEG DROP"}))
-    snd = VB.to_sound(line)
-    vol = VB.VoicePlayer(sb)._volume()
-    parts.append(_arr(snd, (vol, vol)))
+    assert line is None, "silent-booth mode must not return baked TTS audio"
     # the victory music (louder of the two styles), as audio3d.music sets it
     for style in AM.STYLES:
         AM.save({"music_style": style})

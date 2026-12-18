@@ -94,26 +94,20 @@ def _match(seed: int, present: bool):
         st = PV.state(sim)
         out["said"] = list(st.announcer.said)
         out["voiced"] = list(st.player.spoken)
+        comm = getattr(sim, "commentary", None)
+        out["ticker"] = list(getattr(comm, "history", ())) if comm is not None else []
     return out
 
 
-def test_voice_bank_covers_scripts():
-    import bake_voices
+def test_silent_booth_no_tts():
+    """WRC17.1: default VoiceBank never loads or plays baked SAPI/AI TTS voices."""
     import voice_bank as VB
+    assert VB.USE_BAKED_TTS is False, "baked TTS must stay disabled"
     vb = VB.VoiceBank()
-    assert len(vb) > 500, "voice bank missing: run tools/bake_voices.py"
-    want = bake_voices.collect()
-    missing = [(v, t) for v, ts in want.items() for t in ts if not vb.has(v, t)]
-    assert not missing, f"{len(missing)} pieces not baked, e.g. {missing[:5]}"
     parts = VB.pieces("OH MY GOODNESS!! {a} CONNECTS WITH {move}!!", {"a": "HULK HOGAN", "move": "ATOMIC LEG DROP"})
     assert [k for k, _ in parts] == ["t", "s", "t", "s"]
-    x = vb.line("pbp", parts)
-    assert x is not None and 1.0 < len(x) / VB.RATE < 8.0
-    # colour man is higher and quicker than play-by-play; ring announcer slower, with echo
-    a, b = vb.clip("pbp", "HULK HOGAN"), vb.clip("color", "HULK HOGAN")
-    c = vb.clip("ring", "HULK HOGAN")
-    assert len(b) < len(a) < len(c)
-    print(f"voices OK: {len(vb)} clips")
+    assert vb.line("pbp", parts) is None, "silent-booth mode must not voice baked TTS clips"
+    print("silent booth OK: zero TTS clips loaded")
 
 
 def test_override_folder(tmp_path=None):
@@ -139,8 +133,6 @@ def test_announcer_lines():
     match_harness.setup()
     import play3d
     import ring_announcer as RA
-    import voice_bank as VB
-    vb = VB.VoiceBank()
     for mode in ("singles", "tag", "cage", "rumble", "triple"):
         try:
             sim, _ = play3d.make_match("hogan", "undertaker", 3, headless=True, mode=mode, cpu_only=True)
@@ -149,7 +141,7 @@ def test_announcer_lines():
         calls = RA.intro_calls(sim, title=True)
         assert calls and calls[0].text.startswith("LADIES AND GENTLEMEN")
         for c in calls:
-            assert vb.line("ring", c.parts) is not None, f"unvoiced: {c.text}"
+            assert c.text.strip() and c.duration >= 1.8, f"invalid announcer call: {c}"
     print("announcer OK")
 
 
@@ -215,9 +207,10 @@ def test_presentation_on_off_same_match():
     said = on["said"]
     assert said and said[0].startswith("LADIES AND GENTLEMEN"), said[:2]
     assert any(s.startswith("HERE IS YOUR WINNER") for s in said), said[-3:]
-    assert len(on["voiced"]) >= 15, f"only {len(on['voiced'])} lines voiced"
+    assert len(on["voiced"]) == 0, f"expected silent booth (0 TTS lines), got {len(on['voiced'])}"
+    assert len(on["ticker"]) >= 8, f"expected rich lower-third commentary ticker, got {len(on['ticker'])}"
     print(f"on/off OK: winner {on['winner']} at {on['ticks']} ticks; on {on['wall']:.1f}s off {off['wall']:.1f}s; "
-          f"{len(on['voiced'])} voiced, {on['replays']} replays, {on['near_falls']} near-falls")
+          f"{len(on['ticker'])} ticker lines, 0 TTS voices, {on['replays']} replays, {on['near_falls']} near-falls")
 
 
 def test_skipped_entrance_drops_intros():
@@ -263,7 +256,7 @@ def test_near_fall_replay():
 
 
 if __name__ == "__main__":
-    test_voice_bank_covers_scripts()
+    test_silent_booth_no_tts()
     test_override_folder()
     test_announcer_lines()
     test_entrance_themes()

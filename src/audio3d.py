@@ -116,21 +116,105 @@ def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
     return "title" if state == "main" else "menu"
 
 
-# WRC9.3: each wrestler walks out to his archetype's own theme (tools/bake_music.py, assets/music)
+# WRC9.3 / WRC17.3: 14 distinct entrance theme clusters with anti-repeat guard (tools/bake_music.py)
 _entrance_theme: str | None = None
-_theme_gen = 0                 # bumps each walk-out, so the same theme restarts for the second man
+_last_entrance_theme: str | None = None
+_theme_gen = 0                 # bumps each walk-out, so the same theme restarts when needed
 THEME_GAIN = 0.40
 
+THEME_CLUSTERS: tuple[str, ...] = (
+    "theme_patriotic_rock",
+    "theme_gothic_bell",
+    "theme_monster_industrial",
+    "theme_hart_rock",
+    "theme_regal_brass",
+    "theme_neon_glam",
+    "theme_warrior_thrash",
+    "theme_heavy_metal",
+    "theme_sleaze_strut",
+    "theme_southern_brawl",
+    "theme_sinister_stalk",
+    "theme_honky_rockabilly",
+    "theme_tribal_drums",
+    "theme_latin_hero",
+)
 
-def theme_for(roster_id: str, ai_style: str = "") -> str:
+LEGEND_THEME_CLUSTER: dict[str, str] = {
+    "hogan": "theme_patriotic_rock",
+    "duggan": "theme_patriotic_rock",
+    "bulldog": "theme_patriotic_rock",
+    "undertaker": "theme_gothic_bell",
+    "vader": "theme_monster_industrial",
+    "bambam": "theme_monster_industrial",
+    "bundy": "theme_monster_industrial",
+    "earthquake": "theme_monster_industrial",
+    "sid": "theme_monster_industrial",
+    "bret": "theme_hart_rock",
+    "owen": "theme_hart_rock",
+    "anvil": "theme_hart_rock",
+    "flair": "theme_regal_brass",
+    "dibiase": "theme_regal_brass",
+    "irs": "theme_regal_brass",
+    "hbk": "theme_neon_glam",
+    "jannetty": "theme_neon_glam",
+    "brutus": "theme_neon_glam",
+    "macho": "theme_neon_glam",
+    "warrior": "theme_warrior_thrash",
+    "hawk": "theme_warrior_thrash",
+    "animal": "theme_warrior_thrash",
+    "ax": "theme_heavy_metal",
+    "smash": "theme_heavy_metal",
+    "rude": "theme_sleaze_strut",
+    "razor": "theme_sleaze_strut",
+    "perfect": "theme_sleaze_strut",
+    "bossman": "theme_southern_brawl",
+    "diesel": "theme_southern_brawl",
+    "danroman": "theme_southern_brawl",
+    "jake": "theme_sinister_stalk",
+    "mountie": "theme_sinister_stalk",
+    "honky": "theme_honky_rockabilly",
+    "tatanka": "theme_tribal_drums",
+    "tito": "theme_latin_hero",
+    "sting": "theme_latin_hero",
+}
+
+_ARCHETYPE_CLUSTER: dict[str, tuple[str, ...]] = {
+    "powerhouse": ("theme_patriotic_rock", "theme_monster_industrial", "theme_southern_brawl"),
+    "technician": ("theme_hart_rock", "theme_regal_brass", "theme_latin_hero"),
+    "showstopper": ("theme_neon_glam", "theme_latin_hero", "theme_warrior_thrash"),
+    "brawler": ("theme_southern_brawl", "theme_heavy_metal", "theme_warrior_thrash"),
+    "dirty_heel": ("theme_sleaze_strut", "theme_sinister_stalk", "theme_regal_brass"),
+}
+
+
+def theme_for(roster_id: str, ai_style: str = "", *, avoid: str | None = None) -> str:
+    """Return the entrance theme stem for a legend or CAW, picking an alternate if it matches `avoid`."""
+    rid = str(roster_id or "").strip().lower()
     from movesets import wrestler_archetype
-    return f"theme_{wrestler_archetype(str(roster_id or ''), str(ai_style or ''))}"
+    arch = wrestler_archetype(rid, str(ai_style or ""))
+    primary = LEGEND_THEME_CLUSTER.get(rid)
+    if primary is None:
+        pool = _ARCHETYPE_CLUSTER.get(arch, THEME_CLUSTERS)
+        idx = sum(ord(c) for c in rid) % len(pool) if rid else 0
+        primary = pool[idx]
+    if avoid and primary == avoid:
+        alts = list(_ARCHETYPE_CLUSTER.get(arch, ())) + [f"theme_{arch}"] + list(THEME_CLUSTERS)
+        for cand in alts:
+            if cand != avoid:
+                return cand
+    return primary
 
 
 def set_entrance_theme(roster_id: str | None, ai_style: str = "") -> str | None:
-    """The theme under the entrance from now on (None = the pack's generic entrance loop)."""
-    global _entrance_theme, _theme_gen
-    _entrance_theme = theme_for(roster_id, ai_style) if roster_id else None
+    """The theme under the entrance from now on (anti-repeat guard prevents back-to-back duplicates)."""
+    global _entrance_theme, _last_entrance_theme, _theme_gen
+    if not roster_id:
+        _entrance_theme = None
+        _last_entrance_theme = None
+    else:
+        picked = theme_for(roster_id, ai_style, avoid=_last_entrance_theme)
+        _entrance_theme = picked
+        _last_entrance_theme = picked
     _theme_gen += 1
     return _entrance_theme
 

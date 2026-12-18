@@ -1,18 +1,9 @@
-"""WRC9.1 / 9.2: voiced commentary and ring announcer from clips baked at build time.
+"""WRC9.1 / 9.2 / WRC17.1: Silent-booth broadcast audio with optional human voice overrides.
 
-tools/bake_voices.py speaks every fixed piece of the commentary and announcer scripts, and every
-name, nickname, move and arena that can fill a slot, with the Windows speech voices, and packs
-them into assets/voice/voices.npz (16 kHz mono int16, one array per clip, key "<voice>/<hash>").
-
-A line is said by joining its clips in order: the template "{a} CONNECTS WITH {move}!!" filled for
-Hogan becomes [clip("HULK HOGAN"), clip("CONNECTS WITH"), clip("ATOMIC LEG DROP")]. A slot with no
-clip is skipped, and a line whose fixed text has no clip is not voiced (the ticker still shows it).
-
-Override (decision 5): a WAV in <user data>/voice_override/<voice>/<spoken text>.wav replaces that
-clip, e.g. voice_override/pbp/hulk hogan.wav (any rate, mono or stereo, 16-bit).
-
-Voices: "pbp" the play-by-play man, "color" the colour man (the same voice, faster and higher),
-"ring" the ring announcer (slower, deeper, with an arena echo).
+By default (USE_BAKED_TTS = False), commentary and ring announcements run as crisp silent-booth
+lower-third broadcast tickers with zero AI/TTS speech. Any human-recorded WAV placed in
+<user data>/voice_override/<voice>/<spoken text>.wav (e.g. voice_override/pbp/hulk hogan.wav)
+is automatically loaded and played on the broadcast channel.
 """
 from __future__ import annotations
 
@@ -27,6 +18,7 @@ try:
 except Exception:
     ROOT = Path(__file__).resolve().parents[1]
 BANK_PATH = ROOT / "assets" / "voice" / "voices.npz"
+USE_BAKED_TTS = False            # WRC17.1: silent-booth mode (no AI/SAPI TTS voices; human overrides only)
 RATE = 16000
 GAP_S = 0.07                     # between the pieces of a line
 SPEAKER_VOICE = {"GORILLA": "pbp", "BRAIN": "color", "ANNOUNCER": "ring"}
@@ -69,16 +61,17 @@ def pieces(template: str, fmt: dict) -> list[tuple[str, str]]:
 
 
 class VoiceBank:
-    """The baked clips (lazy; empty when the bank is missing, so the game runs without it)."""
+    """Broadcast clip bank (WRC17.1: human overrides only by default; no baked SAPI/AI TTS)."""
 
-    def __init__(self, path: Path = BANK_PATH):
+    def __init__(self, path: Path = BANK_PATH, *, allow_baked: bool | None = None):
         self.path = Path(path)
+        self.allow_baked = USE_BAKED_TTS if allow_baked is None else bool(allow_baked)
         self._data = None
 
     def _load(self):
         if self._data is None:
             self._data = {}
-            if self.path.exists():
+            if self.allow_baked and self.path.exists():
                 import numpy as np
                 with np.load(self.path) as z:
                     self._data = {k: z[k] for k in z.files}

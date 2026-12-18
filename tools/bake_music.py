@@ -27,17 +27,33 @@ MIXO = (0, 2, 4, 5, 7, 9, 10)
 PHRYG = (0, 1, 3, 5, 7, 8, 10)
 
 # name: bpm, root midi, scale, progression (semitones from root, one chord per bar), groove, lead wave,
-#       bars, seed, swing, drum density
+#       bars, seed, swing, drum density, optional extra timbre ("bell" | "brass" | "toms" | "organ")
 TRACKS = {
-    "theme_powerhouse":  dict(bpm=88, root=40, scale=MINOR, prog=(0, 0, -2, -4), groove="heavy", lead="saw", bars=16, seed=11, swing=0.0, dens=0.6),
-    "theme_technician":  dict(bpm=128, root=45, scale=MIXO, prog=(0, 5, 7, 5), groove="drive", lead="square", bars=16, seed=23, swing=0.0, dens=0.9),
-    "theme_showstopper": dict(bpm=140, root=47, scale=MAJOR, prog=(0, 7, 9, 5), groove="anthem", lead="saw", bars=16, seed=37, swing=0.0, dens=1.0),
-    "theme_brawler":     dict(bpm=156, root=43, scale=MINOR, prog=(0, 5, 3, 5), groove="punk", lead="square", bars=16, seed=41, swing=0.0, dens=1.0),
-    "theme_dirty_heel":  dict(bpm=100, root=38, scale=PHRYG, prog=(0, 1, 0, -2), groove="shuffle", lead="saw", bars=16, seed=53, swing=0.33, dens=0.7),
+    # Legacy 5 archetype themes (retained for fallback & CAW defaults)
+    "theme_powerhouse":       dict(bpm=88,  root=40, scale=MINOR, prog=(0, 0, -2, -4),  groove="heavy",   lead="saw",    bars=16, seed=11,  swing=0.0,  dens=0.6),
+    "theme_technician":       dict(bpm=128, root=45, scale=MIXO,  prog=(0, 5, 7, 5),    groove="drive",   lead="square", bars=16, seed=23,  swing=0.0,  dens=0.9),
+    "theme_showstopper":      dict(bpm=140, root=47, scale=MAJOR, prog=(0, 7, 9, 5),    groove="anthem",  lead="saw",    bars=16, seed=37,  swing=0.0,  dens=1.0),
+    "theme_brawler":          dict(bpm=156, root=43, scale=MINOR, prog=(0, 5, 3, 5),    groove="punk",    lead="square", bars=16, seed=41,  swing=0.0,  dens=1.0),
+    "theme_dirty_heel":       dict(bpm=100, root=38, scale=PHRYG, prog=(0, 1, 0, -2),   groove="shuffle", lead="saw",    bars=16, seed=53,  swing=0.33, dens=0.7),
+    # WRC17.3: 14 distinct entrance theme clusters across the 36 legends
+    "theme_patriotic_rock":   dict(bpm=126, root=45, scale=MAJOR, prog=(0, 5, 7, 0),    groove="anthem",  lead="saw",    bars=16, seed=101, swing=0.0,  dens=0.95, fx="brass"),
+    "theme_gothic_bell":      dict(bpm=74,  root=36, scale=MINOR, prog=(0, 0, -4, -5),  groove="heavy",   lead="tri",    bars=12, seed=107, swing=0.0,  dens=0.45, fx="bell"),
+    "theme_monster_industrial": dict(bpm=84, root=35, scale=PHRYG, prog=(0, 1, 0, -2),  groove="heavy",   lead="saw",    bars=14, seed=113, swing=0.0,  dens=0.80),
+    "theme_hart_rock":        dict(bpm=134, root=43, scale=MINOR, prog=(0, 3, 5, 7),    groove="drive",   lead="saw",    bars=16, seed=127, swing=0.0,  dens=0.95),
+    "theme_regal_brass":      dict(bpm=112, root=48, scale=MAJOR, prog=(0, 7, 5, 7),    groove="fanfare", lead="tri",    bars=14, seed=131, swing=0.0,  dens=0.65, fx="brass"),
+    "theme_neon_glam":        dict(bpm=138, root=49, scale=MAJOR, prog=(0, 9, 5, 7),    groove="anthem",  lead="square", bars=16, seed=137, swing=0.0,  dens=1.0),
+    "theme_warrior_thrash":   dict(bpm=164, root=41, scale=MINOR, prog=(0, 3, 5, 3),    groove="punk",    lead="saw",    bars=20, seed=149, swing=0.0,  dens=1.0),
+    "theme_heavy_metal":      dict(bpm=122, root=38, scale=MINOR, prog=(0, -2, -4, -2), groove="drive",   lead="saw",    bars=16, seed=157, swing=0.0,  dens=0.95),
+    "theme_sleaze_strut":     dict(bpm=104, root=42, scale=MIXO,  prog=(0, 5, 0, 7),    groove="shuffle", lead="tri",    bars=14, seed=163, swing=0.35, dens=0.75),
+    "theme_southern_brawl":   dict(bpm=118, root=40, scale=MIXO,  prog=(0, 0, 5, 7),    groove="drive",   lead="square", bars=16, seed=173, swing=0.18, dens=0.85),
+    "theme_sinister_stalk":   dict(bpm=94,  root=37, scale=PHRYG, prog=(0, 1, 3, 1),    groove="shuffle", lead="tri",    bars=14, seed=179, swing=0.15, dens=0.60, fx="organ"),
+    "theme_honky_rockabilly": dict(bpm=148, root=45, scale=MAJOR, prog=(0, 0, 5, 7),    groove="shuffle", lead="square", bars=18, seed=191, swing=0.32, dens=0.90),
+    "theme_tribal_drums":     dict(bpm=136, root=41, scale=MINOR, prog=(0, 0, -2, 0),   groove="drive",   lead="tri",    bars=16, seed=197, swing=0.0,  dens=1.0,  fx="toms"),
+    "theme_latin_hero":       dict(bpm=132, root=47, scale=MIXO,  prog=(0, 5, 7, 5),    groove="anthem",  lead="saw",    bars=16, seed=211, swing=0.12, dens=0.95, fx="brass"),
     # WRC10.1: original title, menu and victory music (MENU MUSIC: ORIGINAL in Settings)
-    "title":             dict(bpm=132, root=40, scale=MINOR, prog=(0, -4, -2, -7), groove="anthem", lead="saw", bars=16, seed=61, swing=0.0, dens=1.0),
-    "menu":              dict(bpm=108, root=45, scale=MINOR, prog=(0, -4, -2, -5), groove="light", lead="square", bars=16, seed=71, swing=0.0, dens=0.5),
-    "victory":           dict(bpm=120, root=48, scale=MAJOR, prog=(0, 5, 7, 0), groove="fanfare", lead="saw", bars=6, seed=83, swing=0.0, dens=0.8),
+    "title":                  dict(bpm=132, root=40, scale=MINOR, prog=(0, -4, -2, -7), groove="anthem",  lead="saw",    bars=16, seed=61,  swing=0.0,  dens=1.0),
+    "menu":                   dict(bpm=108, root=45, scale=MINOR, prog=(0, -4, -2, -5), groove="light",   lead="square", bars=16, seed=71,  swing=0.0,  dens=0.5),
+    "victory":                dict(bpm=120, root=48, scale=MAJOR, prog=(0, 5, 7, 0),    groove="fanfare", lead="saw",    bars=6,  seed=83,  swing=0.0,  dens=0.8),
 }
 
 
@@ -156,6 +172,28 @@ def build(name: str, spec: dict) -> np.ndarray:
         intro = b < 2 and name != "victory"
         if b % 4 == 0 and b >= 2:
             add(drums, S(b0), crash(rng), 0.9)
+        fx_kind = spec.get("fx")
+        if fx_kind == "bell" and b % 4 == 0:
+            bn = int(2.4 * SR)
+            bt = np.arange(bn) / SR
+            f0 = hz(chord + 12)
+            bell = (np.sin(2 * np.pi * f0 * bt) * np.exp(-bt / 1.1)
+                    + 0.55 * np.sin(2 * np.pi * f0 * 2.0 * bt) * np.exp(-bt / 0.7)
+                    + 0.30 * np.sin(2 * np.pi * f0 * 2.76 * bt) * np.exp(-bt / 0.4))
+            add(pad, S(b0), bell, 0.55)
+        elif fx_kind in ("brass", "organ") and b >= 1:
+            pn = S(bar * 0.92)
+            for iv in (0, 7, 12, 16 if (fx_kind == "brass" and 4 in sc) else 15):
+                wkind = "saw" if fx_kind == "brass" else "tri"
+                t_p = lp_fast(osc(wkind, hz(chord + 12 + iv), pn), 1800 if fx_kind == "brass" else 1100, 1)
+                add(pad, S(b0), t_p * env(pn, 0.06, 1.2, 0.55), 0.14)
+        elif fx_kind == "toms":
+            for k in (0, 2, 3, 5, 6):
+                tn = int(0.18 * SR)
+                tt = np.arange(tn) / SR
+                tf = (118 if k in (0, 3) else 86) + 45 * np.exp(-tt / 0.03)
+                tom = np.sin(2 * np.pi * np.cumsum(tf) / SR) * np.exp(-tt / 0.09)
+                add(drums, S(eighth_t(b0, k)), tom, 0.65)
         # drums
         for k in range(8):
             t = eighth_t(b0, k)

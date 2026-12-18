@@ -5504,6 +5504,8 @@ class MatchSimulation:
             self.ring.update(dt)
             self.crowd_fx.update(dt, reduced_motion=self.reduced_motion)
             self.commentary.update(dt)
+            if hasattr(self.commentary, "tick_psychology"):
+                self.commentary.tick_psychology(self, dt)
             self.atmosphere.update(dt)
             self.sparks = [sp for sp in self.sparks if sp.update(dt)]
             self.waves = [wv for wv in self.waves if wv.update(dt)]

@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC16 complete; next up: WRC17)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC17 complete; next up: WRC18)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
 
@@ -242,6 +242,13 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done (16.3): Tuned `CLASSIC` damage scaling (`feel_profile.py`), 3-act pin resilience & 2-count kick-out timing (`match_manager.py`), and played match star ratings (`match_rating.py`). 30-seed balance gate (`test_wrc5_balance_gate.py`): 4.29 game min avg, 4.37 near-falls, 3.83 finishers, 6.30 reversals, 17.8 distinct moves.
 - Done (16.4): Added disk-cached portraits to Federation Calendar rivalry tiles and raised `"MONDAY NIGHT WRESTLING"` Titantron header clear of wrestler heads (`exhibition3d.py`, `studio_ui.py`); completed `MATCH_NAMES` and added a compact 4–6 wrestler HUD strip for Elimination Chamber & multi-man modes (`hud3d.py`); rendered 3D `assets/ui3d/tile_settings.png` (`tools/make_menu_tiles.py`); scrubbed stale `Tables` copy (`career3d.py`, `career_depth.py`); updated single-ring WarGames subtitle.
 - Gate: `tests/test_wrc16_gate.py` (registered in `run_all_gates.py`), updated `test_wrc5_balance_gate.py`, 34 refreshed visual baselines (`0 regressed`), and visual screenshot sign-off in `screenshots/wrc16/`.
+
+## Done: WRC17 — Broadcast Audio Overhaul
+
+- Done (17.1): Silent-booth broadcast mode (`voice_bank.USE_BAKED_TTS = False`) disables baked Windows SAPI/AI speech so commentary and ring announcements display cleanly as lower-third broadcast tickers (while preserving optional human-recorded `voice_override/` WAV support). Updated `test_wrc9_broadcast_gate.py` and `test_wrc10_audio_gate.py`.
+- Done (17.2): Expanded all 34 commentary events in `src/commentary.py` to 6–8 non-repeating variations each (including alignment-aware heel/face color follow-ups), added common throw calls (`throw_suplex`, `throw_slam`, `throw_ddt`, `throw_strike_big`) wired in `match_manager.py`, and added situational psychology calls (`clock_milestone`, `second_finisher_kickout`, `gassed_warning`) wired in `main.py` & `match_manager.py`.
+- Done (17.3): Baked 14 distinct entrance theme clusters (`theme_patriotic_rock`, `theme_gothic_bell`, `theme_monster_industrial`, `theme_hart_rock`, `theme_regal_brass`, `theme_neon_glam`, `theme_warrior_thrash`, `theme_heavy_metal`, `theme_sleaze_strut`, `theme_southern_brawl`, `theme_sinister_stalk`, `theme_honky_rockabilly`, `theme_tribal_drums`, `theme_latin_hero`) in `tools/bake_music.py`, mapped all 36 legends in `src/audio3d.py`, and added an anti-repeat guard for same-cluster matchups.
+- Gate: `tests/test_wrc17_gate.py` (registered in `run_all_gates.py`), `test_wrc10_audio_gate.py` (peak mix 0.820 CLASSIC / 0.922 ORIGINAL), and `test_wrc9_broadcast_gate.py` all green (0 TTS voices, 3.1% commentary duplicate rate over 32 live match lines).
 
 ## Known gaps
 

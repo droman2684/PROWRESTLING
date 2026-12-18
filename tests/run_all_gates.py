@@ -71,6 +71,7 @@ GATES = (
     "test_wrc14_perf_gate.py",        # WRC14: frame and load budgets (in SERIAL: runs alone)
     "test_wrc15_release_gate.py",     # WRC15: rules at many seeds, long runs, old saves, playtests, release
     "test_wrc16_gate.py",             # WRC16: 3D weapons & desk, real GASSED, rating calibration, UI & copy honesty
+    "test_wrc17_gate.py",             # WRC17: silent-booth ticker (no TTS), 5x commentary & psychology, 14 themes
     "test_active_roster_gate.py",     # WRC13.1: rewritten for the one roster source
     "test_ratings_impact_gate.py",
     "test_chain_wrestling_gate.py",
