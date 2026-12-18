@@ -10,6 +10,7 @@
 
 - **The game is the 3D version:** `src/exhibition3d.py` is the entry point (`launch_exhibition_3d.bat`). Do not extend the archived 2D, HD-2D, or WrestleFest-arcade variants.
 - **Personal use:** Real wrestler names and existing audio stay; do not spend effort on IP clean-up.
+- **No AI/TTS voices:** Never add AI or synthesized TTS voice commentary/announcing; use clean silent-booth broadcast lower-third tickers (plus optional human-recorded WAVs in `voice_override/`).
 - **Python runtime:** Use `.venv\Scripts\python.exe` (Python 3.13, pygame-ce 2.5.8, moderngl 5.13).
 - **Version:** `src/version.py` is the single source of truth for the version string.
 - **Docs hygiene:** `docs/archive/` holds retired plans and reports; never treat archived docs as current.

@@ -13,7 +13,7 @@
 | RC | Theme | Priority | Target | Status | Focus |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | **Done** | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
-| **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | Planned | Neural TTS voices, 5x commentary lines & throw calls, 12–15 entrance themes |
+| **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | Planned | No TTS/AI voices (clean lower-third broadcast ticker), 5x commentary & throw calls, 12–15 entrance themes |
 | **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | Planned | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig |
 | **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | Planned | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
 | **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | Planned | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
@@ -40,12 +40,12 @@
 
 ## WRC17 — Broadcast Audio Overhaul *(P0 — Target v2.1.0)*
 
-*Replace robotic stitched SAPI speech and repetitive audio loops with a lively, broadcast-grade soundscape.*
+*Drop robotic TTS/AI speech completely in favor of a classic WrestleFest/No Mercy silent-booth broadcast ticker, deeper play-by-play writing, and a rich entrance-music roster.*
 
-- [ ] **WRC17.1 — Neural TTS Booth Replacement:** Replace Windows SAPI (*Microsoft David*) in `tools/bake_voices.py` with an offline neural TTS engine (e.g., Kokoro-82M or Piper) using three distinct vocal identities (Play-by-Play, Heel Color, Ring Announcer). Add fallback spoken slot tokens (`"THE CHALLENGER"`, `"THE SUPERSTAR"`) in `src/voice_bank.py` so custom CAW names never create silent mid-sentence gaps.
-- [ ] **WRC17.2 — 5x Commentary Variety & Match Psychology:** Expand every 1–2 line event in `src/commentary.py` to **6–10 variations**, add play-by-play calls for common throws (suplexes, DDTs, bodyslams, clotheslines), and add situational calls (match clock milestones, 2nd finisher kick-out, targeted limb wear, title/feud stakes).
+- [ ] **WRC17.1 — Remove TTS/AI Voices (Clean Broadcast Ticker):** Disable baked SAPI/TTS voice playback (`src/voice_bank.py`, `src/present_voice.py`, `src/settings3d.py`) so commentary and ring announcements run cleanly as broadcast lower-third graphics with crisp arena crowd/SFX (preserving `voice_override/` only for optional human-recorded WAVs, never AI/TTS speech). Update `tests/test_wrc9_broadcast_gate.py` and `tests/test_wrc10_audio_gate.py` to verify silent-booth mode.
+- [ ] **WRC17.2 — 5x Commentary Ticker Variety & Match Psychology:** Expand every 1–2 line event in `src/commentary.py` to **6–10 variations**, add play-by-play ticker calls for common throws (suplexes, DDTs, bodyslams, clotheslines), and add situational calls (match clock milestones, 2nd finisher kick-out, targeted limb wear, title/feud stakes).
 - [ ] **WRC17.3 — 12–15 Entrance Theme Clusters:** Expand `tools/bake_music.py` and `src/audio3d.py` beyond the 5 archetype loops to ~14 distinct musical styles (patriotic rock, gothic organ/bell, neon glam, regal brass, monster industrial, smooth heel jazz, etc.) with an anti-repeat guard when two wrestlers share a cluster.
-- **Gate:** `tests/test_wrc10_audio_gate.py` passes with peak mix headroom (< 0.95); CAW commentary voice test confirms zero skipped spoken slots; 5-minute match audit measures < 15% duplicate commentary lines.
+- **Gate:** `tests/test_wrc10_audio_gate.py` and `tests/test_wrc9_broadcast_gate.py` pass with zero TTS/AI voices playing and peak mix headroom (< 0.95); 5-minute match audit measures < 15% duplicate commentary ticker lines; all 14 theme clusters load and play cleanly without back-to-back repeats.
 
 ---
 
