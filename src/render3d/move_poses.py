@@ -194,8 +194,10 @@ def attacker_pose(cls: str, t: float, victim_high: bool):
         return P.tilt(P.pose(lean=-60, legs=((-30, 90), (-30, 90)), arms=((180, 20, 20), (180, 20, 20)),
                              stance_w=8.0, ground=False), -40.0)
     if cls == "atk_cover":
-        return P.tilt(P.pose(lean=0, legs=((40, 80), (20, 60)), arms=((80, 20, 30), (80, 20, 30)), stance_w=8.0,
-                             ground=False), 80.0)
+        # WRC18.3: Clean lateral chest press resting on knees above the pinned opponent (no leg/torso overlap)
+        j = P.tilt(P.pose(lean=14, legs=((68, 108), (54, 96)), arms=((62, 16, 46), (56, 22, 42)),
+                          stance_w=10.0, head_pitch=16.0, ground=False), 62.0)
+        return {k: (v[0], v[1], v[2] + 9.5) for k, v in j.items()}
     if cls == "atk_kneel":
         return P.getup(0.62)
     if cls == "atk_sit":
@@ -365,11 +367,11 @@ def hold_poses(move_name: str, t: float):
                            head_pitch=-10.0 + wobble * 3.0, ground=False), -78.0)
         return vj, aj, pts, off
     if vk == "sharp":
-        # face down, legs crossed and folded back; attacker stands astride, sitting back hard
+        # WRC18.3: face down, legs crossed & folded back; attacker sits back gripping BOTH crossed ankles cleanly
         vj = P.tilt(P.pose(lean=-14, legs=((-50, 80), (-60, 70)), arms=((150, 40, 30), (150, 40, 30)),
                            stance_w=1.0, head_pitch=-34.0 + 6.0 * math.sin(t * 3.0), ground=False), 90.0)
-        aj = P.pose(lean=-24 + wobble, legs=((44, 76), (30, 64)), arms=((50, 6, 30), (50, 6, 30)), stance_w=12.0,
-                    head_pitch=-16.0)
+        aj = P.pose(lean=-22 + wobble, legs=((42, 74), (32, 66)), arms=((44, -8, 66), (44, -8, 66)), stance_w=11.0,
+                    head_pitch=-14.0)
         return vj, aj, pts, off
     if vk == "prone" and ak == "crab":
         # legs folded up behind the back, ankles held at the attacker's waist

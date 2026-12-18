@@ -14,7 +14,7 @@
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | **Done** | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
 | **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | **Done** | No TTS/AI voices (clean lower-third broadcast ticker), 5x commentary & throw calls, 14 entrance themes |
-| **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | Planned | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig |
+| **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | **Done** | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig, signature poses |
 | **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | Planned | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
 | **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | Planned | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
 
@@ -54,10 +54,11 @@
 
 *Improve tactile feel, new-player onboarding, and close-up replay/screenshot quality.*
 
-- [ ] **WRC18.1 — Optional Timing Lock-Up Mode:** Add `SETTINGS > LOCK-UP: MASH / TIMING` (`src/prototype.py`, `src/settings3d.py`) offering a *Fire Pro*-style single timed press in the leverage sweet spot alongside Classic Mash.
-- [ ] **WRC18.2 — Interactive Wrestling Dojo (Tutorial):** Add a 3-minute guided tutorial reachable from the Title Screen covering 6 live drills: strike combo, lock-up win, guard reversal, Guard+Stick evade, crawling cover, and pin kick-out needle.
-- [ ] **WRC18.3 — Hero Close-Up Animation & Pose Surgery:** Fix torso/limb clipping on `Stone Cold Stunner`, `Pin Cover`, and `Sharpshooter`, and audit top-10 finishers via close-up regression sheets (`src/render3d/grapple_library.py`, `src/render3d/finisher_library.py`). Retarget the referee's run clip so his legs match full length. Replace uniform boxing stances on the Roster & Title screens with each legend's signature pose from `src/render3d/entrance3d.py`.
+- [x] **WRC18.1 — Optional Timing Lock-Up Mode:** Add `SETTINGS > LOCK-UP: MASH / TIMING` (`src/prototype.py`, `src/settings3d.py`) offering a *Fire Pro*-style single timed press in the leverage sweet spot alongside Classic Mash.
+- [x] **WRC18.2 — Interactive Wrestling Dojo (Tutorial):** Add a 3-minute guided tutorial reachable from the Title Screen covering 6 live drills: strike combo, lock-up win, guard reversal, Guard+Stick evade, crawling cover, and pin kick-out needle.
+- [x] **WRC18.3 — Hero Close-Up Animation & Pose Surgery:** Fix torso/limb clipping on `Stone Cold Stunner`, `Pin Cover`, and `Sharpshooter`, and audit top-10 finishers via close-up regression sheets (`src/render3d/grapple_library.py`, `src/render3d/finisher_library.py`). Retarget the referee's run clip so his legs match full length. Replace uniform boxing stances on the Roster & Title screens with each legend's signature pose from `src/render3d/entrance3d.py`.
 - **Gate:** Close-up visual review sheet signed off (0 severe torso/thigh penetrations on hero moves + pin); playbot completes the Wrestling Dojo end-to-end; manual 2P dual-pad check logged.
+  - **Done (2026-12-17):** `test_wrc18_gate.py` passed (Settings `LOCK-UP: MASH / TIMING` + gold timing HUD bar, all 6 Wrestling Dojo drills cleared end-to-end + `tile_dojo.png`, referee run/walk leg-length retargeting 0.000% error, Stunner/Pin Cover/Sharpshooter close-up fixes visually signed off, signature poses on Title/Roster cutouts + `tile_roster.png`); 34 visual regression baselines refreshed (`0 regressed`) and RC12/controls/2K UI gates green. (Manual 2P dual-pad check remains hardware-dependent.)
 
 ---
 

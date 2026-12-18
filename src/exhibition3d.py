@@ -55,6 +55,7 @@ TITLE_TILES = (
     ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
     ("ROSTER", "Edit, create, import & export", "roster"),          # WRC13.2-13.4
     ("SETTINGS", "Audio mixer, controls, display", "settings"),     # WRC10.4 / WRC11
+    ("DOJO", "6-drill combat tutorial", "dojo"),                    # WRC18.2
     ("QUIT", "Back to the desktop", "quit"),
 )
 MATCH_TYPES = (
@@ -3259,7 +3260,7 @@ def render_heroes(ctx, legends, size=(380, 560), renderer=None, on_progress=None
     missing = []
     for e in legends:
         lid = e["id"]
-        sig = _legend_source_sig(lid, size)
+        sig = list(_legend_source_sig(lid, size)) + ["sigpose_v2"]
         hpath = cdir / f"hero_{lid}.png"
         if use_cache and hpath.exists() and (is_frozen_bundle() or heroes_meta.get(lid) == sig):
             try:
@@ -3284,10 +3285,19 @@ def render_heroes(ctx, legends, size=(380, 560), renderer=None, on_progress=None
         if on_progress is not None:
             on_progress(idx / max(1, len(missing)), f"Rendering portrait: {e.get('name', lid)}")
         rig = get_live_rig(lid)
-        base, bfeet = FW._base_feet(rig)
-        skin = rig.skin_mats(base, feet=bfeet)
-        item = {"legend": lid, "skin": skin, "foot": (0.0, 0.0, F), "facing": math.radians(az) + 0.5,
-                "fist": (1.0, 1.0)}
+        # WRC18.3: Pose each legend in their signature entrance pose instead of uniform boxing stance
+        try:
+            from render3d import entrance3d as _E3
+            prof = _E3.get_profile(lid)
+            p_joints = _E3._signature_pose_joints(prof.pose_style, 0.35)
+            skin = rig.skin_mats(p_joints, ground=True)
+            fist_pair = (0.25, 0.25) if prof.pose_style in ("cup_ear_flex", "arms_wide", "deadman_raise", "arms_out_cocky") else (0.85, 0.85)
+        except Exception:
+            base, bfeet = FW._base_feet(rig)
+            skin = rig.skin_mats(base, feet=bfeet)
+            fist_pair = (1.0, 1.0)
+        item = {"legend": lid, "skin": skin, "foot": (0.0, 0.0, F), "facing": math.radians(az) + 0.45,
+                "fist": fist_pair}
         cam = Camera(target=(0.0, 0.0, F + rig.height * 0.5), azimuth_deg=az, elevation_deg=6.0,
                      half_height=rig.height * 0.56)
         rr.render(cam, [], live=[item], draw_world=False, clear=(0.0, 0.0, 0.0, 0.0))
@@ -3997,6 +4007,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     settings_screen.sfx = sfx
                     settings_screen.cursor = 0
                     state = "settings"
+                elif picked == "DOJO":
+                    import dojo3d as _DJ
+                    new_match("bret", "hbk", mode="singles", ai_difficulty="EASY",
+                              with_entrance=False, ring_id="wwf")
+                    if sim is not None:
+                        sim.dojo = _DJ.DojoSession(sim)
+                    state = "match"
                 else:
                     return "quit"
             elif kind == "back":
@@ -5824,7 +5841,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         and not sim.rumble.player_entered and not sim.rumble.spectating:
                     sim.fast_forward_to_player_entry(sfx)
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB:
-                    sim.push_edge("P1", "TARGET", mx, my)
+                    _dj_tab = getattr(sim, "dojo", None)
+                    if _dj_tab is not None:
+                        _dj_tab.skip_drill(sim)
+                    else:
+                        sim.push_edge("P1", "TARGET", mx, my)
                 elif ev.type == pygame.KEYDOWN:
                     p2_act = mp_hub.p2_action_for_key(ev.key) if any(getattr(w, "control", "") == "P2" for w in sim.wrestlers) else None
                     if p2_act:
@@ -6017,7 +6038,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                              title=bool(active_banner and active_banner[2]))
                     _rumbler.pad = pad                 # WRC11.3: impacts, reversals, kick-outs, finishers
                     _rumbler.update(sim)
+                    _dj = getattr(sim, "dojo", None)
+                    if _dj is not None:
+                        _dj.step(sim, dt, sfx)
                 _PV.draw(overlay, sim)
+                _dj_draw = getattr(sim, "dojo", None)
+                if _dj_draw is not None:
+                    _dj_draw.draw(overlay, now)
                 if toast_txt and now < toast_until:
                     tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
                     UI.panel(overlay, tr, alpha=220, radius=8, edge=UI.GOLD, top_rule=UI.GOLD)

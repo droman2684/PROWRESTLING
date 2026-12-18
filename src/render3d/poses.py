@@ -663,6 +663,35 @@ def walk(phase: float, speed: float = 1.0) -> Joints:  # noqa: F811
     return _athletic_arm_swing(_amplify_walk_stride(_mc.sample("walk", phase), sk), is_run=False)
 
 
+_LEG_LEN: tuple[float, float] | None = None
+
+
+def _retarget_legs(out: dict) -> dict:
+    """WRC18.3: Retarget mocap thigh/shin segment lengths to the figure skeleton so the referee's
+    run/walk legs never read ~10% short."""
+    global _LEG_LEN
+    if _LEG_LEN is None:
+        ref = pose()
+        _LEG_LEN = (math.dist(ref["hipL"], ref["knL"]), math.dist(ref["knL"], ref["anL"]))
+    thigh_l, shin_l = _LEG_LEN
+    for side in ("L", "R"):
+        hip = out["hip" + side]
+        kn = out["kn" + side]
+        an = out["an" + side]
+        d1 = math.dist(hip, kn) or 1.0
+        kn_new = [hip[i] + (kn[i] - hip[i]) * thigh_l / d1 for i in range(3)]
+        d2 = math.dist(kn, an) or 1.0
+        an_new = [kn_new[i] + (an[i] - kn[i]) * shin_l / d2 for i in range(3)]
+        out["kn" + side] = kn_new
+        out["an" + side] = an_new
+    min_z = min(out["anL"][2], out["anR"][2])
+    if abs(min_z) > 1e-4:
+        for k in list(out.keys()):
+            v = out[k]
+            out[k] = [v[0], v[1], v[2] - min_z]
+    return out
+
+
 def run(phase: float) -> Joints:  # noqa: F811
     if _mc.available("run"):
         meta = _mc._load().get("run", {}).get("meta", {})
@@ -703,9 +732,9 @@ def run(phase: float) -> Joints:  # noqa: F811
                 d2 = math.hypot(*fore) or 1.0
                 out["el" + side] = el
                 out["ha" + side] = [el[i] + fore[i] * _ARM_LEN[1] / d2 for i in range(3)]
-            return out
+            return _retarget_legs(out)
     base = _mc.sample("run", phase) if _mc.available("run") else _proc_run(phase)
-    return _athletic_arm_swing(base, is_run=True)
+    return _retarget_legs(_athletic_arm_swing(base, is_run=True))
 
 
 # WRC6.3: selling walks by the body part the last big move hit (sim_grapple.SELL_ZONE); a man
@@ -1306,7 +1335,7 @@ def ref_check(t: float) -> Joints:
 
 def ref_walk(phase: float) -> Joints:
     j = walk(phase, speed=0.8)
-    return j
+    return _retarget_legs({k: list(v) for k, v in j.items()})
 
 
 def apron_hold(t: float, reach: float = 0.0) -> Joints:

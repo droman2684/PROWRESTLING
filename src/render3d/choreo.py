@@ -340,10 +340,12 @@ def spinebuster():
 
 
 def stunner():
+    # WRC18.3: Attacker drops into a sit-out while victim stands behind the shoulder facing the
+    # same direction, jaw snapped down onto the shoulder with zero leg/torso interpenetration.
     return [K(0.0, "ready", "bent", (0, 20, 34), (40, 0, 180), grip="facelock"),
-            K(0.4, "turn", "limp", (0, 6, None), (-6, 0, 180), grip="facelock"),
-            K(1.0, "sit", "limp", (0, 8, 34), (-20, 0, 180), apos=(0, 0, 0), grip="facelock", ease="snap", aground=True),
-            K(1.35, "sit", "flat", (0, 24, 0), (-90, 0, 180), grip=None, ease="in", vground=True, aground=True)]
+            K(0.4, "turn", "bent", (0, -12, 34), (34, 0, 0), grip="facelock"),
+            K(1.0, "sit", "bent", (0, -16, 29), (50, 0, 0), apos=(0, 0, 0), grip="facelock", ease="snap", aground=True),
+            K(1.35, "sit", "flat", (0, -30, 0), (-90, 0, 0), grip=None, ease="in", vground=True, aground=True)]
 
 
 def bulldog():

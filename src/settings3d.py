@@ -37,6 +37,12 @@ class SettingsScreen:
         """Rows added by later RCs (controls, accessibility, graphics)."""
         out = []
         try:
+            import prototype as PR                # WRC18.1: Classic Mash / Fire Pro Timing lock-up
+            out.append({"key": "lockup_mode", "label": "LOCK-UP", "kind": "choice",
+                        "value": PR.load_lockup_mode(), "choices": list(PR.LOCKUP_MODES)})
+        except Exception:
+            pass
+        try:
             import graphics_preset as GP          # WRC14.3
             cur = GP.saved() or GP.started_with()
             out.append({"key": "graphics_preset", "label": "GRAPHICS", "kind": "choice", "value": cur,
@@ -85,6 +91,10 @@ class SettingsScreen:
             pass
 
     def _extra_set(self, row: dict, value) -> None:
+        if row["key"] == "lockup_mode":
+            import prototype as PR
+            PR.save_lockup_mode(str(value))
+            return
         if row["key"] == "graphics_preset":
             import graphics_preset as GP
             GP.save(value)

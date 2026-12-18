@@ -41,6 +41,7 @@ _TILE_FILES = {
     # after 2.0: rendered in the game's own engine (tools/make_menu_tiles.py)
     "roster": "tile_roster.png",
     "settings": "tile_settings.png",
+    "dojo": "tile_dojo.png",
     "chamber": "tile_elimination_chamber.png",
     "triple": "tile_triple_threat.png",
     "fatal4": "tile_fatal_4way.png",

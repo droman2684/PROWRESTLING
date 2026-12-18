@@ -393,20 +393,42 @@ def _lockup(surf, sim, it, t):
             ring.center = (r.centerx, r.top + int(19 * u))
             pygame.draw.ellipse(surf, UI.GOLD, ring.inflate(int(150 * u), 0), max(2, int(3 * u)))
     else:
-        UI.tag(surf, r.centerx, r.top + int(19 * u), "MASH!", tuple(int(c * (0.7 + 0.3 * pulse)) for c in UI.RED),
-               int(16 * u), anchor="center")
+        timing_on = (PR.active_lockup_mode() == "TIMING"
+                     and any(getattr(w, "control", "CPU") in ("P1", "P2") for w in (it.p1, it.p2)))
+        if timing_on:
+            t_res = str(getattr(it, "proto_timing_result", "") or "")
+            lbl = t_res if t_res else "TIMING — PRESS IN GOLD!"
+            col = UI.GREEN if t_res == "PERFECT!" else (UI.GOLD if not t_res else UI.AMBER)
+            UI.tag(surf, r.centerx, r.top + int(19 * u), lbl, col, int(15 * u), anchor="center")
+        else:
+            UI.tag(surf, r.centerx, r.top + int(19 * u), "MASH!", tuple(int(c * (0.7 + 0.3 * pulse)) for c in UI.RED),
+                   int(16 * u), anchor="center")
     bar = pygame.Rect(r.left + pad, r.top + int(42 * u), r.w - 2 * pad, int(18 * u))
     pygame.draw.rect(surf, (10, 14, 30), bar, border_radius=bar.h // 2)
-    mid = bar.centerx
-    pos = int(mid + max(-1.0, min(1.0, m)) * bar.w / 2)
-    if pos > mid:
-        pygame.draw.rect(surf, lc, (mid, bar.top, pos - mid, bar.h), border_radius=bar.h // 2)
-    elif pos < mid:
-        pygame.draw.rect(surf, rc, (pos, bar.top, mid - pos, bar.h), border_radius=bar.h // 2)
-    pygame.draw.rect(surf, (70, 92, 150), bar, 1, border_radius=bar.h // 2)
-    pygame.draw.line(surf, UI.WHITE, (mid, bar.top - int(4 * u)), (mid, bar.bottom + int(3 * u)), max(2, int(2 * u)))
-    pygame.draw.circle(surf, UI.GOLD, (pos, bar.centery), int(bar.h * 0.62))
-    pygame.draw.circle(surf, (20, 16, 8), (pos, bar.centery), int(bar.h * 0.62), max(1, int(2 * u)))
+    timing_bar = (hold is None and PR.active_lockup_mode() == "TIMING"
+                  and any(getattr(w, "control", "CPU") in ("P1", "P2") for w in (it.p1, it.p2)))
+    if timing_bar:
+        span = max(1.0, float(getattr(PR, "MASH_TIMEOUT", 1.3)))
+        lo, hi = PR.TIMING_SWEET_WINDOW
+        gx0 = bar.left + int(bar.w * max(0.0, min(1.0, lo / span)))
+        gx1 = bar.left + int(bar.w * max(0.0, min(1.0, hi / span)))
+        pygame.draw.rect(surf, UI.GOLD, (gx0, bar.top, max(6, gx1 - gx0), bar.h), border_radius=bar.h // 2)
+        cur_f = max(0.0, min(1.0, float(getattr(it, "sim_tie_t", 0.0)) / span))
+        cx = bar.left + int(bar.w * cur_f)
+        pygame.draw.rect(surf, (70, 92, 150), bar, 1, border_radius=bar.h // 2)
+        pygame.draw.line(surf, UI.WHITE, (cx, bar.top - int(5 * u)), (cx, bar.bottom + int(5 * u)), max(3, int(3 * u)))
+        pygame.draw.circle(surf, UI.WHITE, (cx, bar.centery), int(bar.h * 0.56))
+    else:
+        mid = bar.centerx
+        pos = int(mid + max(-1.0, min(1.0, m)) * bar.w / 2)
+        if pos > mid:
+            pygame.draw.rect(surf, lc, (mid, bar.top, pos - mid, bar.h), border_radius=bar.h // 2)
+        elif pos < mid:
+            pygame.draw.rect(surf, rc, (pos, bar.top, mid - pos, bar.h), border_radius=bar.h // 2)
+        pygame.draw.rect(surf, (70, 92, 150), bar, 1, border_radius=bar.h // 2)
+        pygame.draw.line(surf, UI.WHITE, (mid, bar.top - int(4 * u)), (mid, bar.bottom + int(3 * u)), max(2, int(2 * u)))
+        pygame.draw.circle(surf, UI.GOLD, (pos, bar.centery), int(bar.h * 0.62))
+        pygame.draw.circle(surf, (20, 16, 8), (pos, bar.centery), int(bar.h * 0.62), max(1, int(2 * u)))
     human = [w for w in (it.p1, it.p2) if w.control in ("P1", "P2")]
     if human:
         w = human[0]

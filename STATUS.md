@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC17 complete; next up: WRC18)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC18 complete; next up: WRC19)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
 
@@ -249,6 +249,13 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done (17.2): Expanded all 34 commentary events in `src/commentary.py` to 6–8 non-repeating variations each (including alignment-aware heel/face color follow-ups), added common throw calls (`throw_suplex`, `throw_slam`, `throw_ddt`, `throw_strike_big`) wired in `match_manager.py`, and added situational psychology calls (`clock_milestone`, `second_finisher_kickout`, `gassed_warning`) wired in `main.py` & `match_manager.py`.
 - Done (17.3): Baked 14 distinct entrance theme clusters (`theme_patriotic_rock`, `theme_gothic_bell`, `theme_monster_industrial`, `theme_hart_rock`, `theme_regal_brass`, `theme_neon_glam`, `theme_warrior_thrash`, `theme_heavy_metal`, `theme_sleaze_strut`, `theme_southern_brawl`, `theme_sinister_stalk`, `theme_honky_rockabilly`, `theme_tribal_drums`, `theme_latin_hero`) in `tools/bake_music.py`, mapped all 36 legends in `src/audio3d.py`, and added an anti-repeat guard for same-cluster matchups.
 - Gate: `tests/test_wrc17_gate.py` (registered in `run_all_gates.py`), `test_wrc10_audio_gate.py` (peak mix 0.820 CLASSIC / 0.922 ORIGINAL), and `test_wrc9_broadcast_gate.py` all green (0 TTS voices, 3.1% commentary duplicate rate over 32 live match lines).
+
+## Done: WRC18 — Combat Feel, Dojo & Close-Up Polish
+
+- Done (18.1): Added `SETTINGS > LOCK-UP: MASH / TIMING` (`src/settings3d.py`, `src/prototype.py`) offering a *Fire Pro*-style single timed press in the gold leverage sweet spot (`0.48–0.78 s`) alongside Classic Mash, with a dedicated sweeping gold timing bar in `src/render3d/hud3d.py`.
+- Done (18.2): Built the interactive 6-drill Wrestling Dojo (`src/dojo3d.py`: strike combo, lock-up win, guard reversal, Guard+Stick evade, crawling cover, pin kick-out needle) reachable from the Title Screen (`DOJO` tile with rendered 3D `assets/ui3d/tile_dojo.png`), complete with live HUD progress checklist and `TAB` skip.
+- Done (18.3): Fixed close-up clipping/alignment on `Stone Cold Stunner` (`src/render3d/choreo.py`: victim cleanly behind shoulder facing same direction), `Pin Cover` (`src/render3d/move_poses.py` + `tools/visual_regression.py`: perpendicular lateral chest press), and `Sharpshooter` (both hands clamped onto crossed ankles); added `_retarget_legs()` in `src/render3d/poses.py` fixing the referee's ~10%-short run/walk legs (`0.000%` error); swapped uniform menu boxing stances for legend-specific signature entrance poses in `render_heroes()` and refreshed `assets/ui3d/tile_roster.png`.
+- Gate: `tests/test_wrc18_gate.py` (registered in `run_all_gates.py`), 34 refreshed visual baselines (`0 regressed`), RC12/controls/2K UI gates green, and visual screenshot sign-off in `screenshots/wrc18/` & `screenshots/3d/regression/`.
 
 ## Known gaps
 

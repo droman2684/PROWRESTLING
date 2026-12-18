@@ -247,6 +247,46 @@ MASH_PER_PRESS = 0.24                 # meter per credited press (a full meter i
 MASH_HUMAN_MAX_HZ = 5.0               # cap credited human mash cadence (5 presses/sec = 0.20s min gap)
 MASH_LEVERAGE_WINDOW = (0.60, 0.80)   # 200ms timed leverage cue awarding 1.75x surge once per lock-up
 MASH_LEVERAGE_MULT = 1.75
+LOCKUP_MODES: tuple[str, ...] = ("MASH", "TIMING")
+LOCKUP_SETTINGS_KEY = "lockup_mode"
+TIMING_SWEET_WINDOW = (0.48, 0.78)    # WRC18.1: Fire Pro-style single-press sweet spot (300 ms)
+TIMING_NEAR_WINDOW = (0.28, 1.02)
+_LOCKUP_CACHE: list = [-1.0, "MASH"]
+
+
+def load_lockup_mode() -> str:
+    """WRC18.1: saved lock-up input mode ('MASH' | 'TIMING') from game_settings.json."""
+    import json
+    try:
+        from audio3d import _settings_path
+        v = str(json.loads(_settings_path().read_text(encoding="utf-8")).get(LOCKUP_SETTINGS_KEY, "")).upper()
+        return v if v in LOCKUP_MODES else "MASH"
+    except Exception:
+        return "MASH"
+
+
+def save_lockup_mode(mode: str) -> str:
+    import json
+    m = str(mode or "").strip().upper()
+    m = m if m in LOCKUP_MODES else "MASH"
+    try:
+        from audio3d import _settings_path
+        p = _settings_path()
+        data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        data[LOCKUP_SETTINGS_KEY] = m
+        p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    _LOCKUP_CACHE[:] = [-1.0, m]
+    return m
+
+
+def active_lockup_mode() -> str:
+    import time
+    now = time.perf_counter()
+    if now - _LOCKUP_CACHE[0] > 0.5:
+        _LOCKUP_CACHE[:] = [now, load_lockup_mode()]
+    return str(_LOCKUP_CACHE[1])
 REVERSAL_DEPTH_MAX = 2                # C3: a reversal can be reversed back once (then it lands)
 REVERSAL_DEPTH_SHRINK = 0.70          # ... inside a window this much shorter each time
 REVERSAL_MOVES = ("ARM DRAG", "HIP TOSS", "BACK DROP")
@@ -880,6 +920,25 @@ def mash_press(it, who, btn, sx, sy) -> None:
         it.proto_last[id(who)] = ("T" + btn) if (btn in ("A", "B", "X") and _toward(it, who, sx, sy)) else btn
         it.proto_human_pressed = True
     it.__dict__.setdefault("proto_stick", {})[id(who)] = (sx, sy)
+    # WRC18.1: Optional Timing Lock-Up mode (single timed button press in the gold leverage sweet spot)
+    if getattr(who, "control", "CPU") != "CPU" and active_lockup_mode() == "TIMING":
+        tried = it.__dict__.setdefault("proto_timing_tried", set())
+        wid = id(who)
+        if wid in tried:
+            return
+        tried.add(wid)
+        sign = 1.0 if who is it.p1 else -1.0
+        t_now = float(it.sim_tie_t)
+        if TIMING_SWEET_WINDOW[0] <= t_now <= TIMING_SWEET_WINDOW[1]:
+            it.proto_timing_result = "PERFECT!"
+            it.proto_mash = sign * 1.0
+        elif TIMING_NEAR_WINDOW[0] <= t_now <= TIMING_NEAR_WINDOW[1]:
+            it.proto_timing_result = "EARLY" if t_now < TIMING_SWEET_WINDOW[0] else "LATE"
+            it.proto_mash = max(-1.0, min(1.0, it.proto_mash + sign * 0.52 * mash_strength(who)))
+        else:
+            it.proto_timing_result = "WHIFF"
+            it.proto_mash = max(-1.0, min(1.0, it.proto_mash - sign * 0.25))
+        return
     if it.sim_tie_t < MASH_GRACE:
         return
     # Token-bucket rate limiter capped at MASH_HUMAN_MAX_HZ: prevents macro spam while ensuring
@@ -994,6 +1053,8 @@ def mash_update(it, dt, sfx, manager, callouts, sg) -> None:
                     # pushing (unless the human already began pressing).
                     diff = str(getattr(manager, "ai_difficulty", "NORMAL")).upper()
                     react = _CPU_MASH_REACT.get(diff, 0.25)
+                    if active_lockup_mode() == "TIMING" and id(other) not in it.__dict__.get("proto_timing_tried", ()) and it.sim_tie_t < TIMING_SWEET_WINDOW[1] + 0.08:
+                        continue
                     if not getattr(it, "proto_human_pressed", False) and it.sim_tie_t < MASH_GRACE + react:
                         continue
                     import difficulty3d

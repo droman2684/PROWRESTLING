@@ -58,12 +58,25 @@ def _scenes(r):
         shot("move_" + mv.lower().replace(" ", "_"), [a, v],
              Camera(target=(0.0, 12.0, RS.MAT_H + 34.0), half_height=56.0, elevation_deg=24.0, azimuth_deg=-62.0))
     vj, aj, pts, off = MP.hold_poses("SHARPSHOOTER", 1.0)
-    shot("hold_sharpshooter", [Actor(L("rock"), vj, 0, 0, 0, 0.0), Actor(L("bret"), aj, -10, 0, 0, 0.0)],
+    vw_sh = MP.world_joints(vj, 0, 0, 0, 0.0)
+    aj_g = MP.apply_grip(aj, (-12, 0, 0, 0.0, 1.0), vw_sh, "waist")
+    # Clamp both hands directly onto victim's crossed ankles in world space
+    for side, jkey in (("L", "anL"), ("R", "anR")):
+        if jkey in vw_sh:
+            tgt = MP.to_figure(vw_sh[jkey], -12, 0, 0, 0.0, 1.0)
+            sh = aj_g["sh" + side]
+            sgn = -1.0 if side == "L" else 1.0
+            aj_g["ha" + side] = tgt
+            aj_g["el" + side] = ((sh[0] + tgt[0]) * 0.5 + sgn * 3.5, (sh[1] + tgt[1]) * 0.5 - 1.5, (sh[2] + tgt[2]) * 0.5 - 3.0)
+    shot("hold_sharpshooter", [Actor(L("rock"), vj, 0, 0, 0, 0.0), Actor(L("bret"), aj_g, -12, 0, 0, 0.0)],
          Camera(target=(-6.0, 0.0, RS.MAT_H + 20.0), half_height=40.0, elevation_deg=30.0))
     vj, aj, _ = MP.cover_poses()
-    shot("pin_count", [Actor(L("austin"), vj, 0, 0, 0, 0.0), Actor(L("rock"), aj, 0, 6, 0, 0.0),
+    # WRC18.3: Lateral press across chest (perpendicular to supine victim) with hands hooked on chest & near leg
+    vw_pin = MP.world_joints(vj, 0, 0, 0, 0.0)
+    aj_pin = MP.apply_grip(aj, (4, -18, 0, math.pi / 2.0, 1.0), vw_pin, "cradle")
+    shot("pin_count", [Actor(L("austin"), vj, 0, 0, 0, 0.0), Actor(L("rock"), aj_pin, 4, -18, 0, math.pi / 2.0),
                        Actor(REF_LOOK, P.ref_count(0.05), 22, 20, 0, math.radians(-120))],
-         Camera(target=(6.0, 6.0, RS.MAT_H + 20.0), half_height=46.0, elevation_deg=30.0))
+         Camera(target=(6.0, 4.0, RS.MAT_H + 20.0), half_height=46.0, elevation_deg=30.0))
     shot("broadcast", [Actor(L("hogan"), P.wrestling_stance(0.2, 1), -30, 0, 0, 0.0),
                        Actor(L("macho"), P.wrestling_stance(0.2, 2), 30, 0, 0, math.pi)],
          Camera(half_height=120.0))

@@ -255,20 +255,62 @@ def make_settings():
     return path
 
 
+def make_dojo():
+    """WRC18.2: 3D sparring ring training tile for main menu DOJO."""
+    import moderngl
+    import pygame
+    import match_harness
+    match_harness.setup()
+    import play3d
+    from render3d import sim_bridge as SB
+    from render3d.renderer import Camera, WrestlingRenderer
+    from render3d.camera import CameraDirector
+    from render3d import ring_spec as RS
+
+    pygame.init()
+    sim, sfx = play3d.make_match("bret", "hbk", 18, headless=True, mode="singles", cpu_only=True)
+    for w in sim.wrestlers:
+        w.control = "CPU"
+    ctx = moderngl.create_standalone_context(require=330)
+    r = WrestlingRenderer(ctx, size=RENDER)
+    r.set_ring_theme("wwf")
+    director = CameraDirector(aspect=RENDER[0] / RENDER[1])
+    director.snap(SB.focus_points(sim))
+    for _ in range(90):
+        sim.step_fixed_tick(sim.clock.tick + 1, (0.0, 0.0, False), (0.0, 0.0, False), sfx)
+        sim.clock.tick += 1
+        bcam = director.update(play3d.DT, SB.focus_points(sim))
+        SB.scene(sim, bcam)
+        SB.take_live()
+    cam = Camera(projection="perspective", fov_deg=30.0, azimuth_deg=-42.0, elevation_deg=12.0,
+                 target=(bcam.target[0], bcam.target[1], RS.MAT_H + 34.0), half_height=bcam.half_height * 0.58)
+    acts, spr = SB.scene(sim, bcam)
+    cage, props = SB.scene_props(sim)
+    r.render(cam, acts, cage=cage, props=props, sprites=spr, live=SB.take_live())
+    bg = pygame.transform.flip(pygame.image.frombytes(r.read_pixels(), RENDER, "RGB"), False, True)
+    tile = _finish(bg)
+    path = OUT_DIR / "tile_dojo.png"
+    pygame.image.save(tile, str(path))
+    return path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=("roster", "settings", *MODE_TILES))
+    ap.add_argument("--only", choices=("roster", "settings", "dojo", *MODE_TILES))
     ap.add_argument("--probe", help="a match tile: write camera probe shots to this folder instead")
     a = ap.parse_args()
     if a.only == "roster":
         print("wrote", make_roster())
     elif a.only == "settings":
         print("wrote", make_settings())
+    elif a.only == "dojo":
+        print("wrote", make_dojo())
     elif a.only:
         print("wrote", make_mode_tile(a.only, a.probe) or a.probe)
     else:                                   # one process per match (a fresh GL context and sim each time)
         print("wrote", make_roster())
         print("wrote", make_settings())
+        print("wrote", make_dojo())
         for m in MODE_TILES:
             subprocess.run([sys.executable, __file__, "--only", m], check=True)
     return 0
