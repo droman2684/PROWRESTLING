@@ -15,8 +15,9 @@
 | **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | **Done** | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
 | **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | **Done** | No TTS/AI voices (clean lower-third broadcast ticker), 5x commentary & throw calls, 14 entrance themes |
 | **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | **Done** | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig, signature poses |
-| **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | Planned | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
-| **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | Planned | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
+| **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | **Done** | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
+| **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | **Done** | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
+| **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
 
@@ -82,6 +83,27 @@
 - [x] **WRC20.2 — Modularize `exhibition3d.py` & Restore Perf Budget:** Split the 6,169-line monolith (`src/exhibition3d.py`) into focused screen/loop modules (`ui3d/title_screen.py`, `ui3d/match_setup.py`, `ui3d/match_loop.py`) and optimize the leg-realism hot path in `src/render3d/live_rig.py` to reclaim the ~0.14 ms/body regression.
 - **Gate:** Full gate suite 100% green (`tests/run_all_gates.py`, including `test_wrc14_perf_gate`); CAW custom moveset + two-tone export/import round-trip gate passes across all modes.
   - **Done (2026-12-17):** `test_wrc20_gate.py`, `test_wrc14_perf_gate.py` (1080p HIGH `singles` p95 `7.17 ms` / `163.6 fps`, `tag` p95 `9.67 ms` / `128.2 fps`, `fatal4` p95 `16.18 ms`, `survivor` p95 `12.39 ms`, live window & load budgets green), `test_wrc13_roster_gate.py` (all 14 match types + Career + Fed + Playbot), `test_leg_realism_gate.py`, `test_wrc6_foot_lock_gate.py`, `test_wrc5_rules_gate.py`, `test_wrc5_balance_gate.py`, `test_wrc15_release_gate.py`, and `test_wrc16`–`test_wrc19` all green; visual sign-off on `screenshots/wrc20/wrc20_caw_editor.png`. **All Post-2.0 RCs (`WRC16`–`WRC20`) complete!**
+
+---
+
+## WRC21 — Movement & Animation Realism Overhaul *(P1 — Target v2.3.5)*
+
+*Upgrade locomotion foot mechanics, weight-class inertia, load-bearing grapples, anatomical upper-body coupling, and momentum-carrying landings so every step, lift, strike, and bump feels genuinely human.*
+
+- [x] **WRC21.1 — Weight-Class Locomotion, Foot Roll, Braking & Smooth Diagonal Gait:**
+  - Add distinct weight-class cadence profiles (`cruiser` / `heavy` / `super_heavy`) in `src/render3d/style.py` (`turn_tau`, `step_dur`, `bank_gain`, `brake_gain`) and couple stance pivot catch-up steps (`STEP_TRIGGER_RAD = 20°`, weight-scaled `step_dur`) in `src/render3d/footwork.py` and `src/render3d/sim_bridge.py`.
+  - Add biomechanical heel-strike → flat-plant → ball push-off foot roll in `footwork.lock_feet()` and subtle roll-in on `footwork.sidestep()` while keeping ankle pitch inside anatomical `leg_audit` limits.
+  - Replace the hard walk/sidestep diagonal cutoff (`abs(lat) > 1.20 * abs(fwd)`) with smooth hysteresis & hierarchical cross-blending (`0.80..1.45` lateral ratio) so angled circling never pops foot locks.
+  - Enhance athletic ball-of-foot backpedaling (lower center of gravity, brisker cadence, heel-up reach), bent-knee braking stride compression under deceleration (`sm < -25`), and weight-scaled lateral torso banking when turning at speed.
+- [x] **WRC21.2 — Load-Bearing Grapples, Tighter Grip Contact & Active Bracing Feet:**
+  - Upgrade `evaluate_grapple_pair()` (`src/render3d/grapple_library.py`) with load-bearing lift compression (knees bend/brace wider, hips drop `2.2–3.4 in`, organic exertion sway under heavy overhead/high lifts) and subtle victim gravity sag & mid-air limb struggle.
+  - Tighten surface-socket grip seating and strengthen active mat-bracing feet/stances on submissions (`evaluate_submission_pair` Sharpshooter / Boston Crab / Sleeper) and lateral pin covers (`_live_pin` in `src/render3d/sim_bridge.py`).
+- [x] **WRC21.3 — Clavicle Elevation, Spine/Pelvis Dynamics, Roll-Out Landings & Fatigue Breathing:**
+  - Add natural clavicle/shoulder elevation in `LiveRig._bone_mats` (`src/render3d/live_rig.py`) when arms rise overhead during lifts, slams, and chops.
+  - Add single-leg kick pelvic obliquity / support-knee compression and strike spine-twist follow-through in `src/render3d/feel.py` + `src/render3d/sim_bridge.py`.
+  - Add momentum-carrying knockdown skid / shoulder-roll landings in `src/render3d/recovery.py` + `src/render3d/sim_bridge.py` and deeper fatigue-scaled chest breathing heave in `src/render3d/alive.py`.
+- **Gate:** `tests/test_wrc21_gate.py` green across all 3 sub-tasks; `test_leg_realism_gate.py`, `test_wrc6_foot_lock_gate.py`, `test_wrc6_walk_gait_gate.py`, `test_wrc6_blend_gate.py`, `test_wrc6_contact_gate.py`, and 1080p HIGH `test_wrc14_perf_gate.py` all green; close-up rendered screenshots visually signed off.
+  - **Done (2026-12-18):** `test_wrc21_gate.py` passed + full animation/movement/perf regression suite green (`test_leg_realism_gate` 28,656 leg-frames 0.00 knee/hip/tibia/ankle faults, `test_wrc6_foot_lock_gate` hbk `0.74 in` / bret `0.75 in` / vader `1.90 in`, `test_wrc6_walk_gait_gate`, `test_wrc6_blend_gate` `17.9 pops/1k` / `1.46 big/1k`, `test_wrc6_contact_gate` `980/980 <= 3 cm`, `test_wrc6_hand_shape_gate`, `test_human_movement_audit_gate` 7/7 scenarios, `test_p0_movement_realism_gate` 10/10, `test_wrc8_visual_baselines_gate`, and 1080p HIGH `test_wrc14_perf_gate` `singles` 151.1 fps / p95 `10.00 ms`, `tag` 105.8 fps, `fatal4` p95 `15.85 ms`, `survivor` p95 `13.81 ms`). Visual close-up sign-off completed on `screenshots/wrc21/` (Gorilla Press, Sharpshooter, Pin Cover, Foot-Roll Walk).
 
 ---
 

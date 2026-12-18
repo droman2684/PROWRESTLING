@@ -18,6 +18,7 @@ from render3d import poses as P
 
 STAGED_FROM = 1.35               # get-ups at least this long (seconds) are staged
 STUMBLE_TIME = 0.75
+LAND_ROLL_TIME = 0.45            # WRC21.3: momentum-carrying knockdown shoulder-roll settle duration
 
 _CACHE: dict = {}
 
@@ -90,6 +91,33 @@ def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = Fa
         if u <= ub:
             return P.lerp_pose(_pose(a), _pose(b), _ease((u - ua) / (ub - ua)))
     return _pose("standing")
+
+
+def knockdown_roll(j: dict, since: float, speed_in_s: float, dir_sign: float = 1.0) -> dict:
+    """WRC21.3: Momentum-carrying knockdown skid / shoulder-roll over the first 0.45 s on the mat.
+    Rolls the torso/shoulders smoothly along the impact velocity direction and tucks the trailing
+    knee before settling naturally into ground selling."""
+    if since < 0.0 or since >= LAND_ROLL_TIME or speed_in_s < 24.0 or "pelvis" not in j:
+        return j
+    u = since / LAND_ROLL_TIME
+    env = math.sin(math.pi * u) * (1.0 - u)
+    mag = min(1.0, (speed_in_s - 24.0) / 110.0)
+    ang = math.radians(34.0) * mag * env * (1.0 if dir_sign >= 0.0 else -1.0)
+    c, s = math.cos(ang), math.sin(ang)
+    px, pz = float(j["pelvis"][0]), float(j["pelvis"][2])
+    out = {n: list(v) for n, v in j.items()}
+    # Roll torso, shoulders, arms & head around the long spine axis (figure Y)
+    for n in ("belly", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+        if n in out:
+            x, y, z = out[n]
+            dx, dz = x - px, z - pz
+            out[n] = [px + dx * c + dz * s, y, pz - dx * s + dz * c]
+    # Subtle trailing knee tuck as momentum arrests on the canvas
+    tuck = 2.6 * mag * env
+    t_side = "L" if dir_sign >= 0.0 else "R"
+    if "kn" + t_side in out:
+        out["kn" + t_side][2] += tuck
+    return out
 
 
 def stumble(j: dict, since: float, wear: float) -> dict:

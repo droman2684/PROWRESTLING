@@ -274,6 +274,47 @@ def live_recoil(w, joints: dict, facing: float) -> dict:
         if name in out:
             p = out[name]
             out[name] = (p[0] + fx * k * share, p[1] + fy * k * share, p[2] - abs(k) * 0.18 * share)
+    # WRC21.3: Lateral strike spine-twist follow-through (whips shoulders/chest around on chops & hooks)
+    if abs(fx) > 0.12 and "pelvis" in out:
+        tw = max(-0.26, min(0.26, fx * k * 0.045))
+        if abs(tw) > 0.005:
+            ct, st_ = math.cos(tw), math.sin(tw)
+            px, py = out["pelvis"][0], out["pelvis"][1]
+            for name in ("chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+                if name in out:
+                    x, y, z = out[name]
+                    dx, dy = x - px, y - py
+                    out[name] = (px + dx * ct - dy * st_, py + dx * st_ + dy * ct, z)
+    return out
+
+
+def pelvic_kick_dynamics(joints: dict) -> dict:
+    """WRC21.3: Natural pelvic obliquity & support-knee compression during single-leg kicks.
+    When one boot is chambered/extended high while the support boot stays planted, lift the kicking
+    hip slightly, compress the support knee, and counter-lean the upper torso for realistic balance."""
+    if not joints or "anL" not in joints or "anR" not in joints or "pelvis" not in joints:
+        return joints
+    zL, zR = float(joints["anL"][2]), float(joints["anR"][2])
+    if min(zL, zR) > 9.0:
+        return joints                     # airborne (e.g. dropkick): no support foot on mat
+    diff = zL - zR
+    if abs(diff) < 8.0:
+        return joints
+    lift_k = max(0.0, min(1.0, (abs(diff) - 8.0) / 28.0))
+    kick_side = "L" if diff > 0.0 else "R"
+    sup_side = "R" if kick_side == "L" else "L"
+    sgn = 1.0 if kick_side == "L" else -1.0   # counter-lean away from kicking leg (+X if L kick, -X if R kick)
+    out = {n: list(v) for n, v in joints.items()}
+    # Pelvic tilt: lift kicking hip & leg cleanly (preserving segment lengths), seat support hip, compress support knee
+    for kj in ("hip", "kn", "an", "to"):
+        out[kj + kick_side][2] += 1.05 * lift_k
+    out["hip" + sup_side][2] -= 0.55 * lift_k
+    out["kn" + sup_side][1] += 1.05 * lift_k
+    out["kn" + sup_side][2] -= 0.55 * lift_k
+    # Counter-balance torso roll away from the raised leg
+    for n, w in (("chest", 0.7), ("neck", 0.9), ("head", 1.0), ("shL", 0.75), ("shR", 0.75)):
+        if n in out:
+            out[n][0] += sgn * 1.45 * lift_k * w
     return out
 
 

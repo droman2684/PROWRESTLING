@@ -32,8 +32,12 @@ SIDESTEP_IN = 34.0               # body travel per full side-step cycle (calm ci
 STEP_DUR = 0.17                  # seconds for a catch-up step
 STEP_LIFT = 2.2                  # inches
 STEP_TRIGGER_IN = 4.0            # a planted foot this far from where the pose wants it -> step
-STEP_TRIGGER_RAD = math.radians(28.0)
+STEP_TRIGGER_RAD = math.radians(20.0)   # WRC21.1: tighter foot-initiated pivot trigger (was 28 deg)
 MOVE_EPS = 6.0                   # inches / second: slower than this counts as standing
+DIAG_LOW_RATIO = 0.80            # WRC21.1: diagonal walk -> sidestep cross-blend start (|lat|/|fwd|)
+DIAG_HIGH_RATIO = 1.45           # WRC21.1: pure sidestep threshold
+FOOT_ROLL_HEEL_MAX_IN = 0.50     # WRC21.1: max additional heel elevation on terminal-stance ball push-off (in)
+FOOT_ROLL_TOE_MAX_IN = 0.70      # WRC21.1: max toe elevation on forward heel-strike (in)
 
 
 def _wrap(a: float) -> float:
@@ -180,15 +184,26 @@ GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
 RUN_FROM_IN, RUN_FULL_IN = 86.0, 128.0   # inches / second: walk -> run blend
 
 
+def _roll_about(j: dict, names, pivot, ang: float) -> None:
+    """WRC21.1: Rotate joints laterally around the pelvis +Y forward axis (negative = bank left, positive = bank right)."""
+    c, s = math.cos(ang), math.sin(ang)
+    px, pz = float(pivot[0]), float(pivot[2])
+    for n in names:
+        x, y, z = j[n]
+        dx, dz = x - px, z - pz
+        j[n] = [px + dx * c + dz * s, y, pz - dx * s + dz * c]
+
+
 def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, guard: float = 0.0,
                wear: float = 0.0, run_cycle_in: float = 0.0, running: bool = False,
                sell_zone: str | None = None, seed: int = 0):
-    """(mode, joints, feet) while walking: forward walk, backpedal or circling side-step, distance driven.
+    """(mode, joints, feet) while walking: forward walk, backpedal, circling side-step, or smooth
+    diagonal blend, distance driven with weight-class turn banking and bent-knee braking.
 
     Every cycle advances at true travel distance / cycle_in so feet never skate, while arm swing
     and upper-body weight remain alive across forward walking, backpedaling, and lateral circling.
     """
-    from render3d import poses as P
+    from render3d import poses as P, style
     from render3d.alive import UPPER, _pitch_about
     a = -(facing - math.pi / 2.0)
     c, s_ = math.cos(a), math.sin(a)
@@ -196,17 +211,49 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     lat, fwd = c * vx - s_ * vy, s_ * vx + c * vy           # figure frame: x right, y forward
     st.s_fwd += fwd * dt
     st.s_lat += lat * dt
-    if not running and abs(lat) > 1.20 * abs(fwd) and abs(lat) > MOVE_EPS:
+    speed = math.hypot(vx, vy)
+
+    # Reset locomotion derivatives cleanly whenever entering locomotion after a pause or non-loco state
+    fresh_loco = (st.t - float(st.__dict__.get("loco_t", -99.0))) > 0.08
+    st.loco_t = st.t
+
+    # WRC21.1: Smooth diagonal gait blend between walk/backpedal and sidestep (no hard 1.20x cliff)
+    if not running and abs(lat) > MOVE_EPS:
+        lat_ratio = abs(lat) / max(abs(fwd), 1.0)
+        side_tgt = max(0.0, min(1.0, (lat_ratio - DIAG_LOW_RATIO) / (DIAG_HIGH_RATIO - DIAG_LOW_RATIO)))
+    else:
+        side_tgt = 0.0
+    sb = side_tgt if fresh_loco else float(st.__dict__.get("side_blend", side_tgt))
+    if dt > 0.0 and not fresh_loco:
+        sb += (side_tgt - sb) * min(1.0, dt / 0.09)
+    st.side_blend = sb
+    st.loco_fwd = fwd
+
+    # Track smoothed angular turn velocity for weight-class lateral banking (clamped against state jumps)
+    if fresh_loco:
+        st.loco_prev_facing = facing
+        yr_s = 0.0
+    else:
+        prev_f = st.__dict__.get("loco_prev_facing", facing)
+        yaw_rate = max(-4.5, min(4.5, (_wrap(facing - prev_f) / max(1e-3, dt)) if dt > 1e-4 else 0.0))
+        st.loco_prev_facing = facing
+        yr_s = float(st.__dict__.get("yaw_rate_s", 0.0))
+        if dt > 0.0:
+            yr_s += (yaw_rate - yr_s) * min(1.0, dt / 0.14)
+    st.yaw_rate_s = yr_s
+
+    if not running and sb >= 0.96 and abs(lat) > MOVE_EPS:
         _seed_start(st)
         ph_s = (st.s_lat / SIDESTEP_IN) % 1.0
         joints, feet = sidestep(rig, ph_s, guard=guard, t=st.t, dir_sign=(1.0 if lat >= 0.0 else -1.0))
-        # the planted foot is pinned to the mat: circling turns the body and adds forward drift, which
-        # the figure-space shuffle alone let slide under him
+        bank_deg = max(-7.5, min(7.5, -yr_s * 2.4 * min(1.0, speed / 70.0) * style.get(rig.legend, "bank_gain")))
+        if abs(bank_deg) > 0.2:
+            _roll_about(joints, UPPER, joints["pelvis"], math.radians(bank_deg))
         feet = lock_feet(st, rig, joints, facing, mf=feet,
-                         contact={"R": ph_s >= 0.5, "L": (ph_s + 0.5) % 1.0 >= 0.5})
+                         contact={"R": ph_s >= 0.5, "L": (ph_s + 0.5) % 1.0 >= 0.5},
+                         is_back=False)
         return "sidestep", joints, feet
-    speed = math.hypot(vx, vy)
-    from render3d import style
+
     import sim_style as _SS
     # Calibrate reference walk speed to active feel profile (CLASSIC 74.5 in/s vs METHODICAL 54.5 in/s)
     # so walking in CLASSIC doesn't peg stride at max cap and buzz-step!
@@ -240,16 +287,16 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     st.walk_ph = ph
     u = ph % 1.0
     is_back = (not running) and (fwd < -MOVE_EPS)
-    walk_spd = amp * (0.78 if is_back else 1.0)
+    walk_spd = amp * (0.72 if is_back else 1.0)
     walkj = P.walk(u, speed=walk_spd)
     if wear > 0.45 and not running:
         walkj = P.hurt_walk(u, (wear - 0.45) / 0.55, st.t, zone=sell_zone, seed=seed)
     else:
         # WRC6.3: the archetype's captured carriage (fades out as he tires and starts to sell)
-        style = rig.__dict__.get("_walk_style")
-        if style is None:
-            style = rig._walk_style = P.walk_style_for(rig.legend)
-        walkj = P.styled_walk(walkj, u, style, P.WALK_STYLE_WEIGHT * (1.0 - min(1.0, wear / 0.45)) * (1.0 - guard * 0.5))
+        wstyle = rig.__dict__.get("_walk_style")
+        if wstyle is None:
+            wstyle = rig._walk_style = P.walk_style_for(rig.legend)
+        walkj = P.styled_walk(walkj, u, wstyle, P.WALK_STYLE_WEIGHT * (1.0 - min(1.0, wear / 0.45)) * (1.0 - guard * 0.5))
     base = _base_feet(rig)[0]
     j = {n: list(walkj[n]) for n in walkj}
     if run_k > 0.0:
@@ -260,26 +307,26 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
         j = blend_pose_hierarchy(j, runj, run_k)
         guard = guard * ((1.0 - run_k) ** 2)
     if is_back:
-        # Athletic backpedal: keep eyes on opponent, athletic knee bend, true backpedal foot pitch
-        # (reach back softly onto the ball, plant flat on weight transfer — never reversed heel-strike)
+        # WRC21.1: Athletic ball-of-foot backpedal — lowered center of gravity, coiled knees,
+        # soft ball-of-foot reach back (never rewound heel-strike)
         py_bp = j["pelvis"][1]
         fl_bp = min(j["anL"][2], j["anR"][2])
         for side in ("L", "R"):
             an = j["an" + side]
             rel_y = an[1] - py_bp
             lift = max(0.0, an[2] - fl_bp)
-            if rel_y < -3.5 and lift > 0.6:
-                pitch = -18.5
+            if rel_y < -3.0 and lift > 0.5:
+                pitch = -20.0
             elif rel_y > 4.5 and lift > 0.8:
-                pitch = -11.0
+                pitch = -11.5
             else:
-                pitch = -14.0
-            P._set_fig_foot_pitch(j, side, pitch, toe_out_deg=8.5)
+                pitch = -14.5
+            P._set_fig_foot_pitch(j, side, pitch, toe_out_deg=9.0)
         for kn_k in ("knL", "knR"):
-            j[kn_k][1] += 1.0
-            j[kn_k][2] -= 0.5
-        for hip_k in ("pelvis", "belly", "chest", "neck", "head", "shL", "shR"):
-            j[hip_k][2] -= 0.6
+            j[kn_k][1] += 1.45
+            j[kn_k][2] -= 0.80
+        for hip_k in ("pelvis", "belly", "hipL", "hipR", "chest", "neck", "head", "shL", "shR"):
+            j[hip_k][2] -= 1.25
         g_back = 0.58 if guard <= 0.1 else max(0.58, min(0.72, 0.62 * guard))
         j = blend_pose_hierarchy(j, base, g_back, subset=set(GUARD_JOINTS))
         # Subtle counter-balance shoulder/elbow sway synced to backpedal steps (length-preserving!)
@@ -309,25 +356,57 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
                 j[kn_k][1] += 0.95 * crouch_k
                 j[kn_k][2] -= 0.45 * crouch_k
     # lean with the change of speed (+ athletic wrestling lean when stalking close)
-    prev = st.__dict__.get("prev_fwd", fwd)
-    acc = (fwd - prev) / max(1e-3, dt) if dt > 0 else 0.0
+    prev = fwd if fresh_loco else st.__dict__.get("prev_fwd", fwd)
+    acc = max(-350.0, min(350.0, (fwd - prev) / max(1e-3, dt) if dt > 0 else 0.0))
     st.prev_fwd = fwd
-    sm = st.__dict__.get("acc_s", 0.0)
+    sm = 0.0 if fresh_loco else st.__dict__.get("acc_s", 0.0)
     sm += (acc - sm) * min(1.0, dt / 0.12)
     st.acc_s = sm
+    # WRC21.1: Bent-knee braking stride compression under deceleration (smoothly faded by speed)
+    spd_brake_k = max(0.0, min(1.0, (speed - 6.0) / 14.0))
+    brake_tgt = (min(1.0, (-sm - 22.0) / 140.0) * style.get(rig.legend, "brake_gain") * spd_brake_k
+                 if (not is_back and sm < -22.0) else 0.0)
+    brake = 0.0 if fresh_loco else float(st.__dict__.get("brake_s", 0.0))
+    brake += (brake_tgt - brake) * min(1.0, dt / 0.09) if dt > 0.0 else (brake_tgt - brake)
+    st.brake_s = brake
+    if brake > 0.03:
+        for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
+            j[n][2] -= 1.85 * brake
+        for kn_k in ("knL", "knR"):
+            j[kn_k][1] += 1.40 * brake
+            j[kn_k][2] -= 0.85 * brake
     stalk_lean = 3.5 * guard * (1.0 - run_k) if (not is_back and guard > 0.0) else 0.0
-    lean = max(-10.0, min(12.0, sm * 0.05)) + 9.0 * run_k + stalk_lean + (-4.0 if is_back else 0.0)
+    lean = max(-10.0, min(12.0, sm * 0.05)) + 9.0 * run_k + stalk_lean + (-4.0 if is_back else 0.0) - 4.2 * brake
     if abs(lean) > 0.2:
         _pitch_about(j, UPPER, j["pelvis"], math.radians(lean))
-    mode = "backpedal" if is_back else ("run" if run_k > 0.5 else "walk")
-    from render3d import style
-    stride_lock = (amp * stride) + (1.0 - amp * stride) * run_k
-    # Widen step base subtly when stalking/squared up so feet feel planted & athletic, not on a tightrope
+    # WRC21.1: Weight-class lateral torso banking into turns at speed (smooth speed ramp)
+    spd_bank_k = max(0.0, min(1.0, (speed - 14.0) / 60.0))
+    bank_deg = max(-8.0, min(8.0, -yr_s * 2.8 * spd_bank_k * style.get(rig.legend, "bank_gain")))
+    if abs(bank_deg) > 0.2:
+        _roll_about(j, UPPER, j["pelvis"], math.radians(bank_deg))
+    # WRC21.1: Smooth diagonal blend with sidestep in the transitional 0.80..1.45 lateral band
     base_w = style.get(rig.legend, "walk_w")
     eff_w = (base_w + 0.042 * guard * (1.0 - run_k)) * rig.height * (1.0 - 0.3 * run_k)
+    diag_mf = None
+    if not running and 0.03 < sb < 0.96 and run_k < 0.25:
+        ph_s = (st.s_lat / SIDESTEP_IN) % 1.0
+        j_side, f_side = sidestep(rig, ph_s, guard=guard, t=st.t, dir_sign=(1.0 if lat >= 0.0 else -1.0))
+        bw = sb * (1.0 - run_k * 4.0)
+        j = blend_pose_hierarchy(j, j_side, bw)
+        mf_w = set_width(rig.model_feet(j), eff_w)
+        diag_mf = {
+            s__: (
+                np.asarray(mf_w[s__][0], float) * (1.0 - bw) + np.asarray(f_side[s__][0], float) * bw,
+                np.asarray(mf_w[s__][1], float) * (1.0 - bw) + np.asarray(f_side[s__][1], float) * bw,
+            )
+            for s__ in ("L", "R")
+        }
+    mode = "backpedal" if is_back else ("run" if run_k > 0.5 else "walk")
+    stride_lock = (amp * stride) + (1.0 - amp * stride) * run_k
     return mode, j, lock_feet(st, rig, j, facing, "run" if run_k > 0.5 else "walk",
-                              eff_w,
-                              stride_lock)
+                              None if diag_mf is not None else eff_w,
+                              stride_lock, mf=diag_mf, is_back=is_back,
+                              foot_roll=(not running and run_k < 0.25 and diag_mf is None))
 
 
 LOCO_MODES = ("walk", "backpedal", "run", "sidestep")
@@ -381,7 +460,8 @@ def _release_dur(gap_in: float) -> float:
 
 
 def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", width: float | None = None,
-              stride: float = 1.0, mf: dict | None = None, contact: dict | None = None):
+              stride: float = 1.0, mf: dict | None = None, contact: dict | None = None,
+              is_back: bool = False, foot_roll: bool = True):
     """Foot locking for the walk cycle: a foot on the ground stays pinned where it landed (leg IK
     absorbs the cycle's uneven sweep); when it lifts, turns sharply, or nears model leg reach it
     eases cleanly back onto the cycle's path without dragging."""
@@ -424,6 +504,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
     max_hip_xy = (0.64 * (leg_info["L"]["l1"] + leg_info["L"]["l2"]) * arm_sc) if leg_info else (0.28 * rig.height)
     max_cycle_err = 0.25 * rig.height
     pelvis_w = R @ (np.asarray(joints["pelvis"], float) * getattr(rig, "_hip_s", 1.0)) + f
+    fwd_xy = R[:2, 1]
     feet = {}
     for s_ in ("L", "R"):
         wa, wt = R @ mf[s_][0] + f, R @ mf[s_][1] + f
@@ -455,9 +536,27 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
                         locks[s_] = (np.array((sa[0], sa[1], wa[2])), np.array((sto[0], sto[1], wt[2])))
                 rel.pop(s_, None)
             la, lt = locks[s_]
-            # keep the cycle's height (heel-toe roll), pin the ground position
-            an = np.array((la[0], la[1], wa[2]))
-            to = np.array((lt[0], lt[1], wt[2]))
+            # WRC21.1: Biomechanical heel-strike -> flat-plant -> ball push-off foot roll
+            # Keeps XY pinned to the mat while rolling ankle/toe Z smoothly through stance.
+            heel_lift = 0.0
+            toe_lift = 0.0
+            if foot_roll and given is None and gait == "walk":
+                rel_y = float((la[:2] - pelvis_w[:2]) @ fwd_xy)
+                if not is_back:
+                    if rel_y < -5.5:
+                        # Terminal-stance push-off (heel peels smoothly off mat once opposite foot takes load;
+                        # full mid-stance -5.5..+5.5 in stays 100% flat & grounded!)
+                        heel_lift = min(FOOT_ROLL_HEEL_MAX_IN, (-rel_y - 5.5) * 0.16)
+                        toe_lift = 0.45 * heel_lift
+                    elif rel_y > 5.5:
+                        # Forward heel-strike touchdown (toe lowers smoothly onto canvas)
+                        toe_lift = min(FOOT_ROLL_TOE_MAX_IN, (rel_y - 5.5) * 0.13)
+                elif rel_y > 4.5:
+                    # Backpedal ball-of-foot push-off off front foot
+                    heel_lift = min(0.75, (rel_y - 4.5) * 0.14)
+                    toe_lift = 0.45 * heel_lift
+            an = np.array((la[0], la[1], wa[2] + heel_lift))
+            to = np.array((lt[0], lt[1], wt[2] + toe_lift))
         else:
             if s_ in locks:
                 rel[s_] = (locks.pop(s_), t)
@@ -533,9 +632,14 @@ def sidestep(rig, ph: float, guard: float = 0.0, t: float = 0.0, dir_sign: float
             sw = p / 0.5
             sm = sw * sw * (3.0 - 2.0 * sw)
             dx, dz = -q + 2.0 * q * sm, STEP_LIFT * math.sin(math.pi * sw)
-        else:                                               # planted: +q -> -q with the body, sole flat
+        else:                                               # planted: +q -> -q with the body, roll onto ball near push-off
             pl = (p - 0.5) / 0.5
-            dx, dz = q - 2.0 * q * pl, 0.0
+            dx = q - 2.0 * q * pl
+            dz = 0.0
+            an, to = bfeet[side]
+            heel_up = 0.75 * max(0.0, (pl - 0.60) / 0.40)   # WRC21.1: athletic ball push-off on trailing circle step
+            feet[side] = (an + (dx, 0.0, heel_up), to + (dx, 0.0, 0.0))
+            continue
         an, to = bfeet[side]
         feet[side] = (an + (dx, 0.0, dz), to + (dx, 0.0, dz))
     j = {k: list(v) for k, v in base.items()}
@@ -578,10 +682,13 @@ def _foot_dir(an, to):
     return math.atan2(d[1], d[0])
 
 
-def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step_dur: float = STEP_DUR,
+def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step_dur: float | None = None,
                trigger_in: float = STEP_TRIGGER_IN, width: float | None = None, lift: float = STEP_LIFT) -> dict:
     """Model foot targets that keep the stance feet planted in the world; a foot that falls too far
     behind where the pose wants it takes a quick lifted step to catch up (one foot at a time)."""
+    if step_dur is None:
+        from render3d import style as _style
+        step_dur = float(_style.get(rig.legend, "step_dur"))
     R, f = _rot(facing), np.asarray(foot, float)
     Rt = R.T
     mf = rig.model_feet(joints)

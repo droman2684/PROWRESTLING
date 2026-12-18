@@ -2224,8 +2224,17 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
             if prev == "fall" and clip == "down":
                 st.bounce_t0 = _LIVE_T
                 camera_kick(CAMERA_KICK["knockdown"])
+                # WRC21.3: Capture incoming horizontal velocity for momentum-carrying knockdown shoulder-roll
+                spd_land = float(math.hypot(float(st.vel[0]), float(st.vel[1])))
+                if spd_land >= 24.0:
+                    a_l = -(facing3d - math.pi / 2.0)
+                    lat_l = math.cos(a_l) * float(st.vel[0]) - math.sin(a_l) * float(st.vel[1])
+                    st.land_roll = (_LIVE_T, spd_land, 1.0 if lat_l >= 0.0 else -1.0)
             if clip == "down" and joints is not None and "bounce_t0" in st.__dict__:
                 joints = _mat_bounce(joints, _LIVE_T - st.bounce_t0)
+            if clip == "down" and joints is not None and "land_roll" in st.__dict__:
+                rt0, rspd, rsgn = st.land_roll
+                joints = recovery.knockdown_roll(joints, _LIVE_T - rt0, rspd, rsgn)
             st.last_clip = clip
             if clip == "stance" and "stumble_t0" in st.__dict__:
                 base = joints if joints is not None else rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
@@ -2252,6 +2261,9 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         from sim_style import wear_of
         joints = alive.apply(joints, clip, _LIVE_T, getattr(who, "roster_id", id(who)), wear_of(who), _winded(who),
                              _calm(who), _guard_up(who) if who.state == "idle" else 0.0)
+    if solo and who is not None and clip == "kick" and joints is not None:
+        from render3d import feel as _feel
+        joints = _feel.pelvic_kick_dynamics(joints)
     if solo and who is not None and str(getattr(who, "state", "")) in ("hit", "block", "dizzy", "corner_stun", "idle", "walk"):
         from render3d import feel as _feel
         joints = _feel.live_recoil(who, joints, facing3d)      # the blow snaps the upper body away
@@ -2954,7 +2966,31 @@ def _live_pin(it):
 
     # 1. Pose victim supine on the mat with exact mesh-floor clamping (no hover/sink)
     t_now = float(getattr(it, "timer", 0.0))
-    vj = P.down_face_up(breath=t_now * 0.45)
+    vj = {n: list(v) for n, v in P.down_face_up(breath=t_now * 0.45).items()}
+    # Determine approach side early so victim's hooked near knee visibly lifts into the pinner's leg-hook!
+    side = getattr(it, "_pin_side", None)
+    if side is None:
+        vskin0 = vrig.skin_mats(vj, ground=False, limit=False)
+        Mv0 = np.eye(4)
+        Mv0[:3, :3] = FW._rot(vface)
+        Mv0[:3, 3] = (vf[0], vf[1], floor)
+        vh0 = np.asarray(vrig.bone_world("Hips", vskin0, Mv0), float)
+        vs0 = np.asarray(vrig.bone_world("Spine2", vskin0, Mv0), float)
+        sp0 = vs0[:2] - vh0[:2]
+        n0 = float(math.hypot(float(sp0[0]), float(sp0[1])))
+        ux0, uy0 = (float(sp0[0]) / n0, float(sp0[1]) / n0) if n0 > 1e-4 else (-math.cos(vface), -math.sin(vface))
+        sx0, sy0 = -uy0, ux0
+        af0, _ = _foot_world(att.x, att.y, 0.0, att.outside_ring)
+        side = 1.0 if ((af0[0] - float(vs0[0])) * sx0 + (af0[1] - float(vs0[1])) * sy0) >= 0.0 else -1.0
+        it._pin_side = side
+    # WRC21.2: Raise victim's hooked near leg naturally into a tucked hook-the-leg pin!
+    hook_leg = "R" if side > 0 else "L"
+    vj["kn" + hook_leg][2] += 7.5
+    vj["kn" + hook_leg][1] -= 3.0
+    vj["an" + hook_leg][2] += 2.2
+    vj["an" + hook_leg][1] -= 5.0
+    vj["to" + hook_leg][2] += 1.6
+    vj["to" + hook_leg][1] -= 5.0
     vskin = vrig.skin_mats(vj, ground=False, limit=False)
     v_min_z = GL._mesh_min_z_world(vrig, vskin, (vf[0], vf[1], floor), vface)
     vfoot = (vf[0], vf[1], floor + (floor - v_min_z))
@@ -2973,24 +3009,16 @@ def _live_pin(it):
     else:
         ux, uy = -math.cos(vface), -math.sin(vface)
     sx, sy = -uy, ux  # perpendicular left side of victim spine
-
-    # Keep approach side deterministic & stable for the entire pin count
-    side = getattr(it, "_pin_side", None)
-    if side is None:
-        af0, _ = _foot_world(att.x, att.y, 0.0, att.outside_ring)
-        dot_s = (af0[0] - float(v_sp2[0])) * sx + (af0[1] - float(v_sp2[1])) * sy
-        side = 1.0 if dot_s >= 0.0 else -1.0
-        it._pin_side = side
     px, py = side * sx, side * sy
     aface = math.atan2(-py, -px)  # facing straight ACROSS victim's chest (exact +/-90 deg!)
 
-    # 2. Pinner lateral press pose: knees/legs stretched low behind, chest sprawled ACROSS sternum ON TOP
+    # 2. WRC21.2: Pinner lateral press pose with wide active mat-bracing legs & tight chest weight
     sway = 1.5 * math.sin(t_now * 3.8)
     aj = P.pose(
         lean=84.0,
-        legs=((-58.0, 22.0), (-38.0, 54.0)),
-        arms=((74.0, 24.0, 52.0, 0.35), (74.0, 24.0, 52.0, 0.35)),
-        stance_w=8.5,
+        legs=((-54.0, 34.0), (-40.0, 62.0)),
+        arms=((74.0, 22.0, 54.0, 0.35), (74.0, 22.0, 54.0, 0.35)),
+        stance_w=13.5,
         twist=-(6.0 + sway) if side > 0 else (6.0 + sway),
         head_pitch=-18.0,
         ground=False,
@@ -3006,8 +3034,8 @@ def _live_pin(it):
     Ma[:3, :3] = FW._rot(aface)
     Ma[:3, 3] = (base_xy[0], base_xy[1], az_floor)
     a_sp2 = np.asarray(arig.bone_world("Spine2", askin, Ma), float)
-    # Keep pinner's sprawled chest pressing onto victim's sternum (~+5.0 in over victim Spine2 center)
-    min_top_z = float(v_sp2[2]) + 5.0
+    # Keep pinner's sprawled chest pressing snugly onto victim's sternum (~+4.5 in over victim Spine2 center)
+    min_top_z = float(v_sp2[2]) + 4.5
     top_lift = max(0.0, min_top_z - float(a_sp2[2]))
     afoot = (base_xy[0], base_xy[1], az_floor + top_lift)
 
@@ -3016,8 +3044,8 @@ def _live_pin(it):
     af_arr = np.asarray(afoot, float)
     head_hand = "L" if side > 0 else "R"
     leg_hand = "R" if side > 0 else "L"
-    far_sh_tgt = np.asarray(vw["shL" if side > 0 else "shR"], float) + np.array([ux * 1.5, uy * 1.5, 2.0])
-    near_kn_tgt = np.asarray(vw["knR" if side > 0 else "knL"], float) + np.array([-px * 1.0, -py * 1.0, 2.5])
+    far_sh_tgt = np.asarray(vw["shL" if side > 0 else "shR"], float) + np.array([ux * 1.2, uy * 1.2, 1.8])
+    near_kn_tgt = np.asarray(vw["kn" + hook_leg], float) + np.array([-px * 0.8, -py * 0.8, -1.0])
     hands = {
         head_hand: Rt_a @ (far_sh_tgt - af_arr),
         leg_hand: Rt_a @ (near_kn_tgt - af_arr),

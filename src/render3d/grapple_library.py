@@ -235,8 +235,8 @@ _POSES_FN = {
     "atk_elbow_land":      lambda: _mk_pose(lean=10, legs=((64, 88), (48, 72)), arms=((52, 42, 46), (86, 14, 116)), stance_w=8, ground=False),
     "atk_crouch_ready":    lambda: _mk_pose(lean=34, legs=((72, 92), (48, 86)), arms=((64, 24, 62), (56, 36, 84)), stance_w=10),
     "atk_warrior_snarl":   lambda: _mk_pose(lean=16, legs=((34, 52), (34, 52)), arms=((78, 62, 74), (78, 62, 74)), stance_w=13, head_pitch=-16),
-    "atk_press_pump_lo":   lambda: _mk_pose(lean=-6, legs=((26, 42), (12, 32)), arms=((122, 32, 72), (122, 32, 72)), stance_w=12),
-    "atk_press_overhead":  lambda: _mk_pose(lean=-10, legs=((12, 18), (-2, 14)), arms=((172, 20, 10), (172, 20, 10)), stance_w=11),
+    "atk_press_pump_lo":   lambda: _mk_pose(lean=-6, legs=((28, 46), (16, 38)), arms=((122, 32, 72), (122, 32, 72)), stance_w=13),
+    "atk_press_overhead":  lambda: _mk_pose(lean=-10, legs=((20, 34), (10, 26)), arms=((172, 20, 10), (172, 20, 10)), stance_w=13),
     "atk_splash_air":      lambda: _mk_pose(lean=4, legs=((-16, 28), (-16, 28)), arms=((84, 76, 18), (84, 76, 18)), stance_w=9, ground=False),
     "atk_splash_land":     lambda: _mk_pose(lean=4, legs=((-10, 18), (-10, 18)), arms=((76, 62, 22), (76, 62, 22)), stance_w=9, ground=False),
     "atk_band_crouch":     lambda: _mk_pose(lean=32, legs=((44, 68), (28, 56)), arms=((56, 34, 48), (56, 34, 48)), stance_w=11),
@@ -1359,15 +1359,54 @@ def evaluate_grapple_pair(
         vpos_z_raw * sc_v_z,
     )
 
-    # Weight-bearing counterbalance: when victim is hoisted high close to attacker, attacker loads heels & knees
+    # WRC21.2: Load-bearing lift physics — when hoisting an opponent high, attacker's knees bend & brace
+    # wider, hips drop into the load with subtle muscular exertion sway, and the airborne victim exhibits
+    # natural gravity sag & subtle limb struggle instead of hanging like a rigid plank.
     aground_w = (1.0 if a.aground else 0.0) * (1.0 - k) + (1.0 if b.aground else 0.0) * k
     # WRC6.6 review: the attacker's standing is a weight too (the pitch and the keys' flags switched
     # the planted boots on and off: 5-23 in boot pops)
     stand_a = _seg_flag_w(a.aground, b.aground, k) * max(0.0, min(1.0, (28.0 - abs(arot[0])) / 6.0))
     atk_standing = stand_a >= 0.5
-    if stand_a > 0.0 and vpos[2] > 42.0 * sc_a:
-        load = stand_a * max(0.0, min(1.0, (vpos[2] - 42.0 * sc_a) / (26.0 * sc_a)))
-        aj_raw = P._upper_shift(aj_raw, dy=-2.6 * load, dz=-1.8 * load)
+    lift_load = 0.0
+    if stand_a > 0.0 and vpos[2] > 40.0 * sc_a:
+        lift_load = stand_a * max(0.0, min(1.0, (vpos[2] - 40.0 * sc_a) / (26.0 * sc_a)))
+        aj_raw = P._upper_shift(aj_raw, dy=-2.6 * lift_load, dz=-1.6 * lift_load)
+        aj_raw = {n: list(v) for n, v in aj_raw.items()}
+        # Compress hips into athletic load-bearing squat (lower apos Z so pelvis drops in world space
+        # while planted feet stay anchored on the mat!) + organic muscular exertion sway
+        hip_drop = 2.4 * lift_load
+        apos = (apos[0], apos[1], apos[2] - hip_drop * sc_a)
+        sway_x = 0.55 * lift_load * math.sin(t_clock * 7.5 + p * 6.0)
+        sway_z = 0.22 * lift_load * math.cos(t_clock * 11.0 + p * 4.0)
+        for n in ("belly", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+            aj_raw[n][0] += sway_x
+            aj_raw[n][2] += sway_z
+        # Keep ankles near mat relative to dropped pelvis & bend/brace knees outward under load
+        for ft_k in ("anL", "anR", "toL", "toR"):
+            aj_raw[ft_k][2] += hip_drop
+        aj_raw["knL"][0] -= 0.65 * lift_load
+        aj_raw["knR"][0] += 0.65 * lift_load
+        for kn_k in ("knL", "knR"):
+            aj_raw[kn_k][1] += 1.55 * lift_load
+            aj_raw[kn_k][2] += 0.35 * hip_drop
+
+    vground_preview = (1.0 if a.vground else 0.0) * (1.0 - k) + (1.0 if b.vground else 0.0) * k
+    vstand_preview = (1.0 if a.vic_standing else 0.0) * (1.0 - k) + (1.0 if b.vic_standing else 0.0) * k
+    if vground_preview < 0.25 and vstand_preview < 0.25 and vpos[2] > 42.0 * sc_v:
+        air_w = (1.0 - vground_preview * 4.0) * (1.0 - vstand_preview * 4.0) * max(
+            0.0, min(1.0, (vpos[2] - 42.0 * sc_v) / (18.0 * sc_v))
+        )
+        if air_w > 0.05:
+            vj_raw = {n: list(v) for n, v in vj_raw.items()}
+            strug = math.sin(t_clock * 8.5 + p * 7.5)
+            strug2 = math.cos(t_clock * 6.2 + p * 5.0)
+            # Subtle alive arm flail & knee gravity sag while suspended (length-safe offsets)
+            for sgn, s_ in ((-1.0, "L"), (1.0, "R")):
+                vj_raw["ha" + s_][0] += sgn * 0.9 * air_w * strug
+                vj_raw["ha" + s_][2] += 1.1 * air_w * (strug if sgn < 0 else -strug)
+                vj_raw["el" + s_][2] += 0.55 * air_w * (strug if sgn < 0 else -strug)
+                vj_raw["kn" + s_][1] += 0.85 * air_w * (0.5 + 0.5 * (strug2 if sgn < 0 else -strug2))
+                vj_raw["an" + s_][1] -= 0.65 * air_w * (0.5 + 0.5 * (strug2 if sgn < 0 else -strug2))
 
     aj_pel = _rot_fig_about_pelvis(aj_raw, arot[0], arot[1])
     vj_pel = _rot_fig_about_pelvis(vj_raw, vrot[0], vrot[1])
@@ -1458,9 +1497,9 @@ def evaluate_grapple_pair(
     atk_ground_flag = plant_w >= 1.0
     if plant_w > 1e-3:
         _, abf = FW._base_feet(atk_rig)
-        # Slightly wider athletic base during heavy lifts/slams (blended across the segment)
-        wide = ("atk_squat", "atk_slam")
-        wid_scale = 1.0 + 0.15 * _lerp(1.0 if a.atk in wide else 0.0, 1.0 if b.atk in wide else 0.0, k)
+        # Slightly wider athletic base during heavy lifts/slams (blended smoothly with lift_load!)
+        wide = ("atk_squat", "atk_slam", "atk_press_overhead", "atk_press_pump_lo")
+        wid_scale = 1.0 + 0.15 * _lerp(1.0 if a.atk in wide else 0.0, 1.0 if b.atk in wide else 0.0, k) + 0.14 * lift_load
         aL, tL = abf["L"][0].copy(), abf["L"][1].copy()
         aR, tR = abf["R"][0].copy(), abf["R"][1].copy()
         aL[0] *= wid_scale
@@ -1835,10 +1874,15 @@ def evaluate_submission_pair(
         afoot = (float(pel_w[0] + aux * 24.0), float(pel_w[1] + auy * 24.0), floor_z)
         base_a, bf_a = FW._base_feet(atk_rig)
         aj = {n: list(v) for n, v in base_a.items()}
-        _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(20.0 + 10.0 * crank))
+        # WRC21.2: Deeper athletic leverage squat & braced wide stance on Boston Crab
+        _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(24.0 + 10.0 * crank))
         for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
-            aj[n][2] -= 5.0 + 2.5 * crank
-        afeet = FW.set_width(bf_a, 16.0)
+            aj[n][2] -= 6.8 + 2.8 * crank
+        afeet = FW.set_width(bf_a, 19.0, toe_out_deg=20.0)
+        afeet = {
+            "L": (afeet["L"][0] + np.array((0.0, 2.5, 0.0)), afeet["L"][1] + np.array((0.0, 2.5, 0.0)), None),
+            "R": (afeet["R"][0] + np.array((0.0, -2.5, 0.0)), afeet["R"][1] + np.array((0.0, -2.5, 0.0)), None),
+        }
         atk_rig.skin_mats(aj, ground=True, feet=afeet)
         ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "ankles", "ankles", 0.0, 1.0,
                                          vic_rig, vskin, vfoot, vic_facing,
@@ -2075,11 +2119,21 @@ def evaluate_submission_pair(
     pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
     afoot = (float(pel_w[0] + aux * 8.0), float(pel_w[1] + auy * 8.0), floor_z)
     aj = {n: list(v) for n, v in base_a.items()}
-    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(24.0 + 11.0 * crank * k3))
+    # WRC21.2: Authentic Bret Hart Sharpshooter — deep rooted squat, staggered wide bracing feet,
+    # toes turned out for mat traction, and strong back-arch torque wrench!
+    _pitch_about(aj, UPPER, list(aj["pelvis"]), -math.radians(28.0 + 11.0 * crank * k3))
     for n in ("pelvis", "belly", "hipL", "hipR") + UPPER:
-        aj[n][2] -= 6.5 + 3.5 * crank * k3
-        aj[n][1] -= 3.2
-    afeet = FW.set_width(bf_a, 18.5)
+        aj[n][2] -= 8.4 + 3.6 * crank * k3
+        aj[n][1] -= 3.6
+    afeet_w = FW.set_width(bf_a, 20.5, toe_out_deg=22.0)
+    # Keep a strong, natural athletic stagger (~14-16 in total, never over-stretched!)
+    cur_y = 0.5 * (float(afeet_w["L"][0][1]) + float(afeet_w["R"][0][1]))
+    dL_y = (cur_y + 7.5) - float(afeet_w["L"][0][1])
+    dR_y = (cur_y - 7.5) - float(afeet_w["R"][0][1])
+    afeet = {
+        "L": (afeet_w["L"][0] + np.array((0.0, dL_y, 0.0)), afeet_w["L"][1] + np.array((0.0, dL_y, 0.0)), None),
+        "R": (afeet_w["R"][0] + np.array((0.0, dR_y, 0.0)), afeet_w["R"][1] + np.array((0.0, dR_y, 0.0)), None),
+    }
     atk_rig.skin_mats(aj, ground=True, feet=afeet)
     ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, aface, "ankles", "ankles", 0.0, 1.0,
                                      vic_rig, vskin, vfoot, vic_facing,

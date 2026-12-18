@@ -635,7 +635,8 @@ class LiveRig:
                 leg = ("Leg" in n) or ("Foot" in n) or ("Toe" in n)
                 plan.append(("L", b, p, n, local, R0, (jn[LIMB[n][0]], jn[LIMB[n][1]], leg)))
             elif n in SHOULDERS:
-                plan.append(("S", b, p, n, local, R0, (jn[SHOULDERS[n]], jn["shL"], jn["shR"])))
+                el_j = jn["elL" if n == "LeftShoulder" else "elR"]
+                plan.append(("S", b, p, n, local, R0, (jn[SHOULDERS[n]], jn["shL"], jn["shR"], el_j)))
             else:
                 plan.append(("F", b, p, n, local, R0, None))
         self._plan = plan
@@ -913,9 +914,18 @@ class LiveRig:
                 if leg and n in ik and dirv is not None:
                     Rd = self._leg_twist(n, Rd, dirv, ik)
             else:
-                sh, l, r = ref
+                sh, l, r, el_j = ref
                 R1 = base.get("Spine2", eye3) @ C
-                Rd = _rot_between(R1[:, 1], Ja[sh] - (Ja[l] + Ja[r]) * 0.5) @ R1
+                clav_v = Ja[sh] - (Ja[l] + Ja[r]) * 0.5
+                # WRC21.3: Anatomical scapulohumeral rhythm — elevate clavicle upward when upper arm rises overhead
+                arm_v = Ja[el_j] - Ja[sh]
+                arm_n = _norm(arm_v)
+                if arm_n > 1e-6 and p >= 0:
+                    sp_up = posed[p][:3, 1]
+                    elev = max(0.0, min(1.0, float(np.dot(arm_v, sp_up)) / arm_n + 0.15))
+                    if elev > 0.02:
+                        clav_v = clav_v + sp_up * (0.34 * elev * _norm(clav_v))
+                Rd = _rot_between(R1[:, 1], clav_v) @ R1
             pb = posed[b]                         # WRC14.1: written in place (no 4x4 identity per bone)
             pb[:3, :3] = Rd
             pb[:3, 3] = hip_head if n == "Hips" else follow[:3, 3]

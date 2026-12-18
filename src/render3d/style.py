@@ -15,7 +15,24 @@ a 79 in heavyweight both look right.
 from __future__ import annotations
 
 DEFAULT = {"foot_len": 1.0, "foot_h": 1.0, "stance_w": 0.24, "walk_w": 0.10, "toe_out": 12.0, "bounce": 1.0, "bounce_hz": 2.1,
-           "turn_tau": 0.075, "stride": 1.0, "kick_high": False, "chamber": 1.0}
+           "turn_tau": 0.075, "stride": 1.0, "kick_high": False, "chamber": 1.0,
+           "step_dur": 0.175, "bank_gain": 0.95, "brake_gain": 1.0}
+
+# WRC21.1: Weight-class locomotion cadence profiles (snappy cruiserweights -> planted heavyweights -> 400+ lb super-heavies)
+WEIGHT_CLASS_PROFILES = {
+    "cruiser":     {"turn_tau": 0.052, "step_dur": 0.135, "bank_gain": 1.25, "brake_gain": 1.15},
+    "heavy":       {"turn_tau": 0.075, "step_dur": 0.175, "bank_gain": 0.95, "brake_gain": 1.00},
+    "super_heavy": {"turn_tau": 0.115, "step_dur": 0.225, "bank_gain": 0.62, "brake_gain": 1.35},
+}
+
+_CRUISER_IDS = frozenset({
+    "owen", "hbk", "jannetty", "tito", "bret", "rey", "eddie", "jericho", "malenko", "bryan", "lita",
+})
+_SUPER_HEAVY_IDS = frozenset({
+    "vader", "bundy", "undertaker", "bambam", "bossman", "animal", "andre", "yokozuna",
+    "earthquake", "sid", "diesel", "kane", "bigshow", "markhenry", "viscera",
+})
+_WEIGHT_CLASS_CACHE: dict[str, str] = {}
 
 STYLES = {
     # Owen Hart: a light, springy technician-kicker - bouncy on his toes, quick short steps, snaps
@@ -51,16 +68,16 @@ STYLES = {
               "turn_tau": 0.058, "stride": 0.96, "kick_high": False, "chamber": 1.04},
     # The Undertaker: towering 6'10" Phenom - dead-calm, stalking heavy stride, minimal bounce, menacing turns
     "undertaker": {"stance_w": 0.255, "walk_w": 0.105, "toe_out": 14.0, "bounce": 0.35, "bounce_hz": 1.5,
-                   "turn_tau": 0.095, "stride": 1.08, "kick_high": False, "chamber": 0.94},
+                   "turn_tau": 0.108, "stride": 1.08, "kick_high": False, "chamber": 0.94},
     # Big Boss Man: massive 6'6" Cobb County powerhouse - wide planted base, surprisingly brisk heavy brawler
     "bossman": {"stance_w": 0.255, "walk_w": 0.105, "toe_out": 14.0, "bounce": 0.70, "bounce_hz": 2.0,
-                "turn_tau": 0.078, "stride": 1.02, "kick_high": False, "chamber": 0.96},
+                "turn_tau": 0.095, "stride": 1.02, "kick_high": False, "chamber": 0.96},
     # Vader: 450 lb Mastodon super-heavyweight - extra-wide planted base, thunderous heavy strides
     "vader": {"stance_w": 0.27, "walk_w": 0.115, "toe_out": 16.0, "bounce": 0.45, "bounce_hz": 1.65,
-              "turn_tau": 0.092, "stride": 1.04, "kick_high": False, "chamber": 0.88},
+              "turn_tau": 0.118, "stride": 1.04, "kick_high": False, "chamber": 0.88},
     # King Kong Bundy: 458 lb Walking Condominium - immovable wide base, slow menacing turns & heavy stomps
     "bundy": {"stance_w": 0.275, "walk_w": 0.12, "toe_out": 16.0, "bounce": 0.35, "bounce_hz": 1.5,
-              "turn_tau": 0.096, "stride": 1.02, "kick_high": False, "chamber": 0.85},
+              "turn_tau": 0.125, "stride": 1.02, "kick_high": False, "chamber": 0.85},
     # Honky Tonk Man: cocky Elvis-swagger heel - rhythmic hip-bounce, strutting steps, sly quick turns
     "honky": {"stance_w": 0.24, "walk_w": 0.098, "toe_out": 13.0, "bounce": 1.15, "bounce_hz": 2.3,
               "turn_tau": 0.068, "stride": 0.96, "kick_high": False, "chamber": 0.98},
@@ -78,7 +95,7 @@ STYLES = {
              "turn_tau": 0.068, "stride": 1.02, "kick_high": False, "chamber": 0.96},
     # Road Warrior Animal: sheer brute-force tank - extra-wide planted power base & thunderous heavy strides
     "animal": {"stance_w": 0.268, "walk_w": 0.114, "toe_out": 15.5, "bounce": 0.72, "bounce_hz": 1.95,
-               "turn_tau": 0.078, "stride": 1.04, "kick_high": False, "chamber": 0.92},
+               "turn_tau": 0.098, "stride": 1.04, "kick_high": False, "chamber": 0.92},
     # Demolition Ax: menacing heavy-metal brawler - broad ominous prowl & clubbing forward weight
     "ax": {"stance_w": 0.264, "walk_w": 0.112, "toe_out": 15.0, "bounce": 0.78, "bounce_hz": 1.95,
            "turn_tau": 0.078, "stride": 1.03, "kick_high": False, "chamber": 0.93},
@@ -103,6 +120,38 @@ STYLES = {
 }
 
 
+def weight_class(legend) -> str:
+    """Return 'cruiser', 'heavy', or 'super_heavy' for a legend or CAW id (cached)."""
+    k = str(legend or "").strip().lower()
+    if k in _WEIGHT_CLASS_CACHE:
+        return _WEIGHT_CLASS_CACHE[k]
+    if k in _SUPER_HEAVY_IDS:
+        wc = "super_heavy"
+    elif k in _CRUISER_IDS:
+        wc = "cruiser"
+    else:
+        wc = "heavy"
+        try:
+            import roster as _roster
+            w = _roster.by_id(k) if hasattr(_roster, "by_id") else None
+            if w is not None:
+                lbs = float(getattr(w, "weight_lbs", getattr(w, "weight", 250)) or 250)
+                if lbs >= 315.0:
+                    wc = "super_heavy"
+                elif lbs <= 235.0:
+                    wc = "cruiser"
+        except Exception:
+            pass
+    _WEIGHT_CLASS_CACHE[k] = wc
+    return wc
+
+
 def get(legend, key: str):
-    st = STYLES.get(str(legend), {})
-    return st.get(key, DEFAULT[key])
+    k = str(legend or "")
+    st = STYLES.get(k, {})
+    if key in st:
+        return st[key]
+    wc_prof = WEIGHT_CLASS_PROFILES.get(weight_class(k), {})
+    if key in wc_prof:
+        return wc_prof[key]
+    return DEFAULT[key]

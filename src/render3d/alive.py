@@ -110,26 +110,27 @@ def apply(joints: dict, clip: str, t: float, key, wear: float = 0.0, winded: flo
             _add(j, n, dy=-1.5)
     sd = _seed(key)
     f = max(0.0, min(1.0, wear))
-    # ---- breathing --------------------------------------------------------------------------------
-    rate = (0.26 + 0.05 * sd) + 0.42 * f                    # breaths per second
-    amp = (0.8 + 1.2 * f) * kb                              # inches
+    # ---- breathing (WRC21.3: deeper, visibly heavier chest & shoulder heave when fatigued/gassed) ---
+    gassed_k = max(0.0, (f - 0.58) / 0.42)
+    rate = (0.26 + 0.05 * sd) + 0.54 * f                    # breaths per second
+    amp = (0.85 + 1.45 * f + 0.65 * gassed_k) * kb          # inches
     ph = 2.0 * math.pi * (rate * t + sd)
     b = 0.5 - 0.5 * math.cos(ph)                            # 0 exhale .. 1 full breath
     lag = 0.5 - 0.5 * math.cos(ph - 0.9)
     if clip == "down" or clip == "cover":
         # lying on the back: the chest rises toward the sky
         for n in ("chest", "belly"):
-            _add(j, n, dz=amp * (0.9 if n == "chest" else 0.5) * b)
-        _add(j, "head", dz=amp * 0.25 * lag)
+            _add(j, n, dz=amp * (1.05 if n == "chest" else 0.55) * b)
+        _add(j, "head", dz=amp * (0.28 + 0.14 * gassed_k) * lag)
     else:
-        _add(j, "chest", dy=0.35 * amp * b, dz=0.45 * amp * b)
-        _add(j, "belly", dy=-0.15 * amp * b)
+        _add(j, "chest", dy=(0.40 + 0.15 * gassed_k) * amp * b, dz=(0.50 + 0.22 * gassed_k) * amp * b)
+        _add(j, "belly", dy=-0.18 * amp * b)
         for n in ARMS:
-            _add(j, n, dz=0.6 * amp * b)
-        _add(j, "shL", dx=-0.25 * amp * b)
-        _add(j, "shR", dx=0.25 * amp * b)
-        _add(j, "neck", dz=0.5 * amp * b)
-        _add(j, "head", dy=0.10 * amp * (lag - b), dz=0.5 * amp * b)
+            _add(j, n, dz=(0.60 + 0.22 * gassed_k) * amp * b)
+        _add(j, "shL", dx=-(0.28 + 0.12 * gassed_k) * amp * b, dz=0.25 * gassed_k * amp * b)
+        _add(j, "shR", dx=(0.28 + 0.12 * gassed_k) * amp * b, dz=0.25 * gassed_k * amp * b)
+        _add(j, "neck", dz=(0.50 + 0.18 * gassed_k) * amp * b)
+        _add(j, "head", dy=0.14 * amp * (lag - b), dz=(0.50 + 0.16 * gassed_k) * amp * b)
     # ---- weight shift (feet planted) ----------------------------------------------------------------
     if kw > 0.0:
         sw2 = _seed(f"{key}/shift")
