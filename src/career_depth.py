@@ -19,7 +19,7 @@ INJURIES = {            # body area -> (names, weeks range, attribute hits)
     "torso": (("CRACKED RIBS", "TORN PEC", "HERNIATED DISC"), (2, 6), {"strength": -7, "grappling": -5}),
     "legs": (("SPRAINED ANKLE", "TORN MENISCUS", "BAD KNEE"), (2, 6), {"speed": -8, "aerial": -6}),
 }
-HARD_MODES = {"tables", "lms", "fca", "cage", "hiac", "ladder", "hardcore"}
+HARD_MODES = {"nodq", "lms", "fca", "cage", "hiac", "ladder", "hardcore"}
 
 # --- contracts ----------------------------------------------------------------------------------
 CONTRACT_WEEKS = (26, 52)          # a deal runs 26-52 weeks

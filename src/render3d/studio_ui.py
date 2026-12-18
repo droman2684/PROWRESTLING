@@ -40,6 +40,7 @@ _TILE_FILES = {
     "hiac": "tile_hell_in_a_cell.png",
     # after 2.0: rendered in the game's own engine (tools/make_menu_tiles.py)
     "roster": "tile_roster.png",
+    "settings": "tile_settings.png",
     "chamber": "tile_elimination_chamber.png",
     "triple": "tile_triple_threat.png",
     "fatal4": "tile_fatal_4way.png",
@@ -295,23 +296,23 @@ def stage_backdrop(surf, show_title: str = "", brand_logo=None, accent=CRIMSON, 
         _CACHE[key] = bg
     surf.blit(bg, (0, 0))
 
-    # Giant centered backlit show / PPV logo on the Titantron
-    cx, cy = W // 2, int(H * 0.24)
+    # WRC16.4: Backlit show / PPV logo positioned in upper Titantron header clear of wrestler heads
+    cx, cy = W // 2, int(H * 0.125)
     if brand_logo is not None:
         lr = brand_logo.get_rect(center=(cx, cy))
         surf.blit(brand_logo, lr)
     elif show_title:
         txt = str(show_title).upper()
-        px = 82
-        while px > 36 and text_w(txt, px, "ExtraBold") > int(W * 0.54):
-            px -= 4
+        px = 46
+        while px > 28 and text_w(txt, px, "ExtraBold") > int(W * 0.52):
+            px -= 2
         tw = text_w(txt, px, "ExtraBold")
-        bar_y = cy + int(px * 0.36)
+        bar_y = cy + int(px * 0.40)
         pts = [
-            (cx - tw // 2 - 22, bar_y),
-            (cx + tw // 2 + 28, bar_y - 6),
-            (cx + tw // 2 + 16, bar_y + 12),
-            (cx - tw // 2 - 34, bar_y + 16),
+            (cx - tw // 2 - 20, bar_y),
+            (cx + tw // 2 + 24, bar_y - 4),
+            (cx + tw // 2 + 14, bar_y + 8),
+            (cx - tw // 2 - 28, bar_y + 10),
         ]
         bar_s = pygame.Surface((W, H), pygame.SRCALPHA)
         pygame.draw.polygon(bar_s, (*accent[:3], 228), pts)

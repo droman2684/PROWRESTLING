@@ -42,10 +42,14 @@ MATCH_NAMES = {
     "STEEL CAGE": "STEEL CAGE MATCH",
     "LAST MAN STANDING": "LAST MAN STANDING",
     "FALLS COUNT ANYWHERE": "FALLS COUNT ANYWHERE",
-    "TABLES MATCH": "TABLES MATCH",
     "LADDER": "LADDER MATCH",
     "NO DQ": "NO DQ / EXTREME",
     "HELL IN A CELL": "HELL IN A CELL",
+    "TRIPLE THREAT": "TRIPLE THREAT",
+    "FATAL 4-WAY": "FATAL 4-WAY",
+    "ELIMINATION CHAMBER": "ELIMINATION CHAMBER",
+    "SURVIVOR SERIES": "SURVIVOR SERIES",
+    "WARGAMES": "WARGAMES",
 }
 
 
@@ -506,6 +510,43 @@ def _partner_bar(surf, partner, left: bool) -> None:
         UI.pill_bar(surf, bar, dmg / 100.0, pcol, right_to_left=True)
 
 
+def _multiman_strip(surf, extras: list, t: float) -> None:
+    """WRC16.4: Compact 4-6 wrestler HUD strip for Elimination Chamber & multi-man matches."""
+    if not extras:
+        return
+    u = UI.scale(surf)
+    W = surf.get_width()
+    n = min(6, len(extras))
+    gap = int(8 * u)
+    cw = min(int(210 * u), (W - int(36 * u) - gap * (n - 1)) // max(1, n))
+    ch = int(34 * u)
+    total = n * cw + (n - 1) * gap
+    x0 = (W - total) // 2
+    y0 = int(174 * u)
+    for i, w in enumerate(extras[:n]):
+        r = UI.panel(surf, (x0 + i * (cw + gap), y0, cw, ch), alpha=196, radius=int(6 * u))
+        role = str(getattr(w, "role", "active"))
+        elim = (role == "eliminated") or bool(getattr(w, "eliminated", False))
+        waiting = role not in ("active", "eliminated") and not elim
+        dmg = float(getattr(w, "damage", 0.0))
+        _pname, pcol = _phase(dmg)
+        if elim:
+            badge, bcol = "OUT", (110, 114, 126)
+        elif waiting:
+            badge, bcol = "POD", (86, 120, 188)
+        else:
+            badge, bcol = _side(w), SIDE_COL.get(_side(w), UI.RED)
+        tr = UI.tag(surf, r.left + int(6 * u), r.centery, badge, bcol, int(9 * u), anchor="midleft")
+        bar_w = int(52 * u)
+        nm_max = max(24, cw - (tr.right - r.left) - bar_w - int(18 * u))
+        nm = UI.fit(str(getattr(w, "name", "")).upper(), int(11 * u), "ExtraBold", nm_max)
+        UI.text(surf, tr.right + int(6 * u), r.centery, nm, int(11 * u),
+                UI.MUTED if elim else UI.INK, "ExtraBold", anchor="midleft", shadow=False)
+        bar = pygame.Rect(r.right - bar_w - int(7 * u), r.centery - int(4 * u), bar_w, int(8 * u))
+        hp_frac = 0.0 if elim else max(0.0, min(1.0, (100.0 - dmg) / 100.0))
+        UI.pill_bar(surf, bar, hp_frac, (72, 76, 86) if elim else pcol, right_to_left=False)
+
+
 def draw(surface, sim, t: float, ladder_banner=None) -> None:
     """The whole HUD."""
     if str(getattr(sim, "match_mode", "")) == "ROYAL RUMBLE":
@@ -513,6 +554,7 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
         _draw_wrestlefest_overlays(surface, sim, t)
         return
     is_tag = str(getattr(sim, "match_mode", "")) == "TAG TEAM" and len(sim.wrestlers) >= 4
+    extras = []
     if is_tag:
         t0 = [w for w in sim.wrestlers if getattr(w, "team_id", 0) == 0]
         t1 = [w for w in sim.wrestlers if getattr(w, "team_id", 1) == 1]
@@ -524,16 +566,22 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
         p0 = next((w for w in t0 if w is not l0), None)
         p1 = next((w for w in t1 if w is not l1), None)
     else:
-        ws = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"][:2]
+        act = [w for w in sim.wrestlers if getattr(w, "role", "active") == "active"]
+        ws = act[:2]
         if len(ws) < 2:
             return
         p0 = p1 = None
+        if len(sim.wrestlers) > 2:
+            shown = {id(ws[0]), id(ws[1])}
+            extras = [w for w in sim.wrestlers if id(w) not in shown]
     _nameplate(surface, ws[0], True, t)
     _nameplate(surface, ws[1], False, t)
     if p0 is not None:
         _partner_bar(surface, p0, True)
     if p1 is not None:
         _partner_bar(surface, p1, False)
+    if extras:
+        _multiman_strip(surface, extras, t)
     _match_chip(surface, sim, ladder_banner=ladder_banner)
     if getattr(sim.match, "is_victory", False):
         return

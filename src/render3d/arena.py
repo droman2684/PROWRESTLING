@@ -680,3 +680,141 @@ def build_ring_hardware() -> MeshBuilder:
         mb.box((161.0, sy_face, 21.0), (10.0, 0.5, 2.4), gunmetal)
         mb.box((161.0, sy_face, 8.0), (12.0, 0.5, 2.4), gunmetal)
     return mb
+
+
+def _oriented_box(mb: MeshBuilder, origin, rx, fy, uz, center, size, col, top_col=None):
+    """Add a box defined in local (rx, fy, uz) frame coordinates to `mb`."""
+    cx, cy, cz = center
+    hx, hy, hz = size[0] * 0.5, size[1] * 0.5, size[2] * 0.5
+    p = [
+        origin + rx * (cx + sx * hx) + fy * (cy + sy * hy) + uz * (cz + sz * hz)
+        for sx in (-1.0, 1.0) for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)
+    ]
+    faces = (
+        ((0, 2, 3, 1), col, -rx),
+        ((4, 5, 7, 6), col, rx),
+        ((0, 1, 5, 4), col, -fy),
+        ((2, 6, 7, 3), col, fy),
+        ((0, 4, 6, 2), col, -uz),
+        ((1, 3, 7, 5), top_col or col, uz),
+    )
+    for (i0, i1, i2, i3), c, n in faces:
+        mb.quad(p[i0], p[i1], p[i2], p[i3], c, n)
+
+
+def build_announce_desk(x: float, y: float, z: float = 0.0, yaw: float = 0.0, broken: bool = False) -> MeshBuilder:
+    """WRC16.1: Ringside broadcast announce desk with gold/crimson fascia, twin monitors & mics."""
+    mb = MeshBuilder()
+    c, s = math.cos(yaw), math.sin(yaw)
+    origin = np.array((float(x), float(y), float(z)), float)
+    rx = np.array((c, s, 0.0), float)       # width axis along desk
+    fy = np.array((-s, c, 0.0), float)      # depth axis facing the ring
+    uz = np.array((0.0, 0.0, 1.0), float)
+
+    skirt = (0.07, 0.08, 0.12)
+    top_slate = (0.14, 0.16, 0.21)
+    gold = (0.86, 0.68, 0.18)
+    crimson = (0.76, 0.15, 0.18)
+    mon_body = (0.08, 0.09, 0.12)
+    mon_screen = (0.20, 0.44, 0.72)
+    chrome = (0.76, 0.79, 0.84)
+
+    if not broken:
+        # Draped desk base & beveled broadcast tabletop (88 in wide x 30 in deep x 33 in tall)
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 0.0, 15.5), (84.0, 26.0, 31.0), skirt)
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 0.0, 32.2), (88.0, 30.0, 2.8), top_slate, top_col=(0.18, 0.20, 0.26))
+        # Front & back gold/crimson broadcast fascia bands (visible from hard-cam & reverse angles)
+        for s_face in (-1.0, 1.0):
+            _oriented_box(mb, origin, rx, fy, uz, (0.0, s_face * 13.4, 24.5), (82.0, 1.0, 4.2), gold)
+            _oriented_box(mb, origin, rx, fy, uz, (0.0, s_face * 13.3, 18.0), (80.0, 0.8, 3.0), crimson)
+            _oriented_box(mb, origin, rx, fy, uz, (0.0, s_face * 13.4, 7.0), (82.0, 1.0, 2.2), gold)
+        # Twin recessed broadcast monitors + glowing CRT screens
+        for mx in (-22.0, 22.0):
+            _oriented_box(mb, origin, rx, fy, uz, (mx, -2.5, 38.0), (16.0, 10.0, 9.0), mon_body)
+            _oriented_box(mb, origin, rx, fy, uz, (mx, -7.7, 38.2), (13.0, 0.8, 6.8), mon_screen)
+        # Two gooseneck announcer microphones on the desk
+        for mx in (-10.0, 10.0):
+            p0 = origin + rx * mx + fy * 4.0 + uz * 33.6
+            p1 = origin + rx * mx + fy * 1.5 + uz * 40.5
+            mb.cylinder(p0, p1, 0.45, chrome, segs=6, caps=True)
+            _oriented_box(mb, origin, rx, fy, uz, (mx, 1.2, 41.2), (1.8, 2.4, 1.8), (0.12, 0.13, 0.15))
+    else:
+        # Smashed broadcast desk: collapsed half-panels, splintered trim & knocked-over monitor
+        for side in (-1.0, 1.0):
+            tilt_r = rx * 0.94 + uz * (side * 0.34)
+            tilt_u = np.cross(tilt_r, fy)
+            tilt_u /= np.linalg.norm(tilt_u) or 1.0
+            _oriented_box(mb, origin + rx * (side * 22.0) + uz * 7.5, tilt_r, fy, tilt_u,
+                          (0.0, 0.0, 0.0), (42.0, 29.0, 3.0), top_slate)
+            _oriented_box(mb, origin + rx * (side * 20.0) + uz * 3.0, rx, fy, uz,
+                          (0.0, 0.0, 0.0), (36.0, 24.0, 6.0), skirt)
+        _oriented_box(mb, origin, rx, fy, uz, (8.0, 14.0, 1.5), (34.0, 3.0, 2.0), gold)
+        _oriented_box(mb, origin, rx, fy, uz, (-18.0, 10.0, 4.5), (14.0, 10.0, 8.0), mon_body)
+    return mb
+
+
+def build_weapon(kind: str, pos, forward, up=(0.0, 0.0, 1.0)) -> MeshBuilder:
+    """WRC16.1: Low-poly 3D ringside weapon mesh oriented in the wrestler's hand frame."""
+    mb = MeshBuilder()
+    k = str(kind or "").lower()
+    origin = np.asarray(pos, float)
+    fy = np.asarray(forward, float)
+    fn = float(np.linalg.norm(fy))
+    fy = fy / fn if fn > 1e-5 else np.array((1.0, 0.0, 0.0), float)
+    uz = np.asarray(up, float)
+    un = float(np.linalg.norm(uz))
+    uz = uz / un if un > 1e-5 else np.array((0.0, 0.0, 1.0), float)
+    if abs(float(np.dot(fy, uz))) > 0.96:
+        uz = np.array((0.0, 0.0, 1.0), float) if abs(fy[2]) < 0.9 else np.array((1.0, 0.0, 0.0), float)
+    rx = np.cross(fy, uz)
+    rx /= float(np.linalg.norm(rx)) or 1.0
+    uz = np.cross(rx, fy)
+    uz /= float(np.linalg.norm(uz)) or 1.0
+
+    def _pt(lx: float, ly: float, lz: float):
+        return origin + rx * lx + fy * ly + uz * lz
+
+    if "kendo" in k:
+        # 42-inch bamboo kendo stick with dark wrapped handle and black tie bands
+        grip = (0.14, 0.12, 0.11)
+        bamboo = (0.82, 0.68, 0.38)
+        band = (0.18, 0.14, 0.10)
+        mb.cylinder(_pt(0.0, -5.0, 0.0), _pt(0.0, 6.0, 0.0), 1.15, grip, segs=8, caps=True)
+        mb.cylinder(_pt(0.0, 6.0, 0.0), _pt(0.0, 38.0, 0.0), 0.95, bamboo, segs=8, caps=True)
+        for by in (14.0, 26.0, 36.5):
+            mb.cylinder(_pt(0.0, by - 0.8, 0.0), _pt(0.0, by + 0.8, 0.0), 1.06, band, segs=8)
+    elif "trash" in k or "can" in k:
+        # Corrugated galvanized steel trash can held by its side handle
+        galv = (0.68, 0.72, 0.77)
+        rim = (0.82, 0.85, 0.90)
+        dark = (0.20, 0.22, 0.26)
+        mb.cylinder(_pt(0.0, 10.0, -11.0), _pt(0.0, 10.0, 11.0), 7.4, galv, segs=12, caps=True)
+        for rz in (-7.0, 0.0, 7.0, 10.6):
+            mb.cylinder(_pt(0.0, 10.0, rz - 0.55), _pt(0.0, 10.0, rz + 0.55), 7.85, rim, segs=12)
+        mb.cylinder(_pt(0.0, 10.0, 10.8), _pt(0.0, 10.0, 11.2), 6.6, dark, segs=12, caps=True)
+        # Side grip handle right at the hand origin
+        mb.cylinder(_pt(0.0, 0.8, -3.5), _pt(0.0, 0.8, 3.5), 0.7, rim, segs=6, caps=True)
+        mb.cylinder(_pt(0.0, 0.8, -3.5), _pt(0.0, 3.2, -3.5), 0.6, rim, segs=6)
+        mb.cylinder(_pt(0.0, 0.8, 3.5), _pt(0.0, 3.2, 3.5), 0.6, rim, segs=6)
+    elif "bell" in k or "hammer" in k:
+        # Wooden mallet handle + heavy brass/steel ring-bell hammer head
+        wood = (0.48, 0.28, 0.14)
+        brass = (0.86, 0.70, 0.24)
+        mb.cylinder(_pt(0.0, -4.0, 0.0), _pt(0.0, 16.0, 0.0), 0.85, wood, segs=8, caps=True)
+        mb.cylinder(_pt(-4.8, 16.0, 0.0), _pt(4.8, 16.0, 0.0), 2.3, brass, segs=10, caps=True)
+    else:
+        # Classic folded steel chair (default): twin rails, backrest plate, folded seat pan & braces
+        steel = (0.24, 0.27, 0.32)
+        rail = (0.64, 0.68, 0.74)
+        seat = (0.16, 0.18, 0.23)
+        # Left & right tubular frame rails extending forward from grip
+        for sx in (-8.5, 8.5):
+            mb.cylinder(_pt(sx, -2.0, 0.0), _pt(sx, 31.0, 0.0), 0.85, rail, segs=6, caps=True)
+        # Top curved grip bar, middle hinge bar & bottom foot bar
+        mb.cylinder(_pt(-8.5, -2.0, 0.0), _pt(8.5, -2.0, 0.0), 0.85, rail, segs=6)
+        mb.cylinder(_pt(-8.5, 13.0, 0.0), _pt(8.5, 13.0, 0.0), 0.75, rail, segs=6)
+        mb.cylinder(_pt(-8.5, 29.0, 0.0), _pt(8.5, 29.0, 0.0), 0.70, rail, segs=6)
+        # Backrest panel & folded steel seat pan
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 4.5, 0.0), (16.2, 8.0, 1.5), steel, top_col=(0.30, 0.34, 0.40))
+        _oriented_box(mb, origin, rx, fy, uz, (0.0, 19.5, 0.3), (15.8, 13.5, 1.6), seat, top_col=steel)
+    return mb

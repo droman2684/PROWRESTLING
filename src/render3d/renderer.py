@@ -1402,6 +1402,10 @@ class WrestlingRenderer:
                 parts.append(arena.build_belt(*pr[1:]).arrays())
             elif kind == "table":
                 parts.append(arena.build_table(*pr[1:]).arrays())
+            elif kind == "announce_desk":
+                parts.append(arena.build_announce_desk(*pr[1:]).arrays())
+            elif kind == "weapon":
+                parts.append(arena.build_weapon(pr[1], pr[2:5], pr[5:8], pr[8:11]).arrays())
         if not parts:
             return 0
         arrs = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))

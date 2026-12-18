@@ -1150,6 +1150,33 @@ def scene_props(sim) -> tuple[bool, list]:
             tx, ty, _ = to_inches(tb.x, tb.y)
             tz = (0.0 if tb.outside_ring else RS.MAT_H) + (38.0 if tb.state == "carried" else 0.0)
             props.append(("table", tx, ty, tz, to_3d_facing(tb.yaw), tb.state == "broken"))
+    # WRC16.1: Ringside Broadcast Announce Desk (unobstructed right-side ringside aisle)
+    ring_obj = getattr(sim, "ring", None)
+    props.append(("announce_desk", 178.0, 32.0, 0.0, math.pi * 0.5, bool(getattr(ring_obj, "table_broken", False))))
+    # WRC16.1: 3D Held Weapon Props attached to the wrestler's live right hand bone
+    for w in getattr(sim, "wrestlers", ()):
+        if getattr(w, "role", "active") != "active":
+            continue
+        wpn = str(getattr(w, "held_weapon", "") or "")
+        if not wpn:
+            continue
+        pose_rec = _WEAPON_HAND.get(id(w))
+        if pose_rec is not None:
+            hand_p, arm_dir, f3d = pose_rec
+            fx, fy, fz = float(arm_dir[0]), float(arm_dir[1]), float(arm_dir[2])
+            if math.hypot(fx, fy) + abs(fz) < 1e-4:
+                fx, fy, fz = math.cos(f3d), math.sin(f3d), 0.15
+            props.append(("weapon", wpn, float(hand_p[0]), float(hand_p[1]), float(hand_p[2]),
+                          fx, fy, fz, 0.0, 0.0, 1.0))
+        else:
+            wx, wy, wz = to_inches(w.x, w.y, getattr(w, "z", 0.0))
+            fl = 0.0 if getattr(w, "outside_ring", False) else RS.MAT_H
+            f3d = to_3d_facing(getattr(w, "facing_angle", 0.0))
+            cf, sf = math.cos(f3d), math.sin(f3d)
+            hx = wx + cf * 15.0 + sf * 9.0
+            hy = wy + sf * 15.0 - cf * 9.0
+            hz = fl + wz + 39.0
+            props.append(("weapon", wpn, hx, hy, hz, cf, sf, 0.25, 0.0, 0.0, 1.0))
     return cage, props
 
 
@@ -1306,7 +1333,7 @@ def reset_match_caches() -> None:
     could be given a finished match's addresses and pick up its smoothing, foot plants, blends
     and impact state, so frames differed run to run (and a new match's first frames blended from
     another man's pose)."""
-    for d in (_LOCO, _FEET, _SEEDS, _SMOOTH, _LAST_GROUP, _ENTERED, _POP, _MOVE_P, _CALM, _WINDED, _LIVE_FW):
+    for d in (_LOCO, _FEET, _SEEDS, _SMOOTH, _LAST_GROUP, _ENTERED, _POP, _MOVE_P, _CALM, _WINDED, _LIVE_FW, _WEAPON_HAND):
         d.clear()
     _REF.update({"x": None, "y": None, "dist": 0.0, "v": 0.0})
     _SEED_SEQ[0] = 0
@@ -1453,6 +1480,7 @@ LIVE_REF_3D = True            # with live wrestlers, draw the referee as the 3D 
 LIVE_LEGENDS: set = set()     # legends drawn as live skinned models (render3d.live_rig) instead of sprites
 LIVE_SMOOTH = True            # live: blend between key poses instead of stepping frame to frame
 _LIVE_ITEMS: list = []
+_WEAPON_HAND: dict[int, tuple] = {}
 _LIVE_RIGS: dict = {}
 _LIVE_ALIASES: dict = {}      # CAW id -> base live 3D legend id (e.g. "caw_s1_titan" -> "hogan")
 
@@ -2137,6 +2165,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         cur_r = want_pair[1] if abs(want_pair[1] - cur[1]) <= step else cur[1] + math.copysign(step, want_pair[1] - cur[1])
         st.fist_pair = (cur_l, cur_r)
         want_pair = st.fist_pair
+    if who is not None and getattr(who, "held_weapon", ""):
+        want_pair = (want_pair[0], max(float(want_pair[1]), 0.85))
     item["fist"] = (float(want_pair[0]), float(want_pair[1]))
     if st is not None:
         FW.remember_feet(st, rig, foot_used, facing3d)
@@ -2149,6 +2179,13 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         item["dangle"] = (FW.hair_spring(st, rig.head_world(skin, M), hdt),
                           FW.hair_spring(st, rig.bone_world("LeftForeArm", skin, M), hdt, "armL", FW.TASSEL),
                           FW.hair_spring(st, rig.bone_world("RightForeArm", skin, M), hdt, "armR", FW.TASSEL))
+        if who is not None:
+            if getattr(who, "held_weapon", ""):
+                rh = rig.bone_world("RightHand", skin, M)
+                rfa = rig.bone_world("RightForeArm", skin, M)
+                _WEAPON_HAND[id(who)] = (rh, rh - rfa, float(facing3d))
+            else:
+                _WEAPON_HAND.pop(id(who), None)
     if who is not None and POP_ABSORB:
         item["foot"] = _absorb_pop(who, rig, skin, foot_used, facing3d)
     _LIVE_ITEMS.append(item)

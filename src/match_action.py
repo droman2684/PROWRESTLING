@@ -67,13 +67,21 @@ class ReversalController:
             if st.lockout_t > 0.0:
                 st.lockout_t = max(0.0, st.lockout_t - dt)
 
-    def open_window(self, defender, has_threat: bool) -> bool:
+    def open_window(self, defender, has_threat: bool, attacker=None) -> bool:
         """Attempt to open the 140 ms reversal window. Returns True if opened, False if locked out."""
         st = self._get(defender)
         if st.lockout_t > 0.0:
             return False
         if has_threat:
-            st.window_t = reversal_window_s(defender)
+            win = reversal_window_s(defender)
+            foe = attacker if attacker is not None else getattr(defender, "target", None)
+            try:
+                import prototype as _P
+                if foe is not None and _P.is_gassed(foe):
+                    win *= _P.GASSED_REV_WINDOW_MULT
+            except Exception:
+                pass
+            st.window_t = win
             return True
         # Mistimed press with no incoming threat incurs anti-spam lockout
         st.lockout_t = REVERSAL_LOCKOUT_S

@@ -520,9 +520,15 @@ def try_evade_dodge(actor, stick_x: float, stick_y: float, ring, sfx=None) -> bo
     return True
 
 
+GASSED_THRESHOLD = 22.0            # matches hud3d GASSED! warning (<= 22% stamina)
+GASSED_SPEED_MULT = 0.78           # WRC16.2: visibly slower footwork & no sprint when gassed
+GASSED_MASH_MULT = 0.76            # WRC16.2: weaker lock-up tug-of-war push when gassed
+GASSED_REV_WINDOW_MULT = 1.35      # WRC16.2: wider opponent reversal window against a gassed attacker
+
+
 def is_gassed(w) -> bool:
-    """AAA-2: Winded state below 12% stamina applies visible fatigue & speed dip."""
-    return float(getattr(w, "stamina", 100.0)) < 12.0
+    """WRC16.2: Winded state at <= 22% stamina (matches HUD GASSED! badge)."""
+    return float(getattr(w, "stamina", 100.0)) <= GASSED_THRESHOLD
 
 
 def try_ringside_weapon_pull(sim, actor, sfx) -> str:
@@ -553,6 +559,12 @@ def try_weapon_swing(sim, actor, target, sfx) -> bool:
         return False
     if _m.hypot(target.x - actor.x, target.y - actor.y) > 128.0:
         return False
+    # WRC16.1: Visually swing the held weapon using a crisp strike animation
+    try:
+        actor.facing_angle = _m.atan2(target.y - actor.y, target.x - actor.x)
+        actor.start_state("punch")
+    except Exception:
+        pass
     dmg = 12.5 * float(getattr(target, "sim_dmg_scale", 1.0))
     target.damage = min(100.0, float(target.damage) + dmg)
     target.start_state("down")
@@ -726,7 +738,10 @@ def sprint_speed(sim) -> None:
             opp = min((o for o in ws if o is not w), key=lambda o: (o.x - w.x) ** 2 + (o.y - w.y) ** 2, default=None)
             if opp is not None and ((opp.x - w.x) ** 2 + (opp.y - w.y) ** 2) ** 0.5 / PX_PER_IN > CPU_SPRINT_FROM_IN:
                 sprint = True
-        w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
+        if is_gassed(w):
+            w.speed_mult = base * GASSED_SPEED_MULT
+        else:
+            w.speed_mult = base * (SPRINT_MULT if (sprint and str(w.state) == "walk") else 1.0)
 
 
 # CPU fighting style overrides for the prototype. Mr. Perfect's "technical" style makes the CPU lock
@@ -839,7 +854,8 @@ def mash_strength(w) -> float:
     except Exception:
         g_adv = 1.0
     pm = (0.55 + 0.45 * float(getattr(w, "power_mult", 1.0))) * g_adv
-    return pm * (1.0 - 0.45 * wear(w)) * (0.75 + 0.25 * float(getattr(w, "stamina", 100.0)) / 100.0)
+    gassed_k = GASSED_MASH_MULT if is_gassed(w) else 1.0
+    return pm * (1.0 - 0.45 * wear(w)) * (0.75 + 0.25 * float(getattr(w, "stamina", 100.0)) / 100.0) * gassed_k
 
 
 def _toward(it, who, sx, sy) -> bool:
@@ -910,6 +926,8 @@ def try_lift_reversal(it, defender, sfx, manager=None) -> bool:
         # difficulty: a finisher can be reversed only on HARD / LEGEND (tighter there), both ways
         win = float(getattr(defender, "diff_fin_window", LIFT_REVERSAL_WINDOW_S))
     win *= REVERSAL_DEPTH_SHRINK ** depth
+    if is_gassed(it.winner):
+        win *= GASSED_REV_WINDOW_MULT
     if not (0.04 <= el <= win):
         return False
     # Clean lift reversal: authentic paired counter escape (or Shock Roll-Up on a Finisher reversal!)
@@ -1668,6 +1686,8 @@ def cpu_throw_reversals(sim, sfx) -> None:
         if plan is None:
             is_fin = str(it.move_name) == str(getattr(atk, "finisher_name", ""))
             p = float(getattr(vic, "diff_fin_rev" if is_fin else "diff_throw_rev", 0.0))
+            if p > 0.0 and is_gassed(atk):
+                p = min(0.90, p + 0.12)
             rng = sim.match.rng
             plan = it.proto_cpu_rev = (rng.random() < p, CPU_REV_AT[0] + (CPU_REV_AT[1] - CPU_REV_AT[0]) * rng.random())
         go, at = plan

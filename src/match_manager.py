@@ -1383,14 +1383,18 @@ class Interaction:
                 self._kickout(sfx, manager, was_sub=False, callouts=callouts, spirit=True)
                 return 0.14, 6.5
 
-            min_cpu_wait = 0.70 if self.victim.damage < 45.0 else (1.60 if self.victim.damage < 78.0 else 2.65)
+            # WRC16.3: 3-act kick-out pacing — worn wrestlers hold until after the 2-count for true 2.9 near-falls,
+            # and early-match pins (< 90 s without finisher stun) show natural babyface/heel resilience.
+            min_cpu_wait = 1.25 if self.victim.damage < 40.0 else (2.58 if self.victim.damage < 65.0 else 2.95)
             if not self.is_human(self.victim) and self.pin_lockout <= 0.0 and self.timer >= min_cpu_wait:
                 if not self.cpu_kick_attempted_pass and (self.pin_zone_lo - 0.07 <= self.pin_cursor <= self.pin_zone_hi + 0.07):
                     self.cpu_kick_attempted_pass = True
                     dmg_f = self.victim.damage / 100.0
-                    acc = max(0.12, 0.98 - (dmg_f ** 1.8) * CPU_KICKOUT_DMG_WEIGHT)
+                    acc = max(0.14, 0.98 - (dmg_f ** 1.8) * CPU_KICKOUT_DMG_WEIGHT)
+                    if float(getattr(manager, "elapsed_s", 0.0)) < 120.0 and self.victim.damage < 88.0 and self.victim.finisher_stun_timer <= 0.0:
+                        acc = max(acc, 0.92)
                     if self.victim.finisher_stun_timer > 0.0:
-                        acc *= 0.35
+                        acc *= 0.38
                     if self.rng.random() < acc:
                         self.pin_cursor = max(self.pin_zone_lo + 0.01, min(self.pin_zone_hi - 0.01, self.pin_cursor))
                     else:

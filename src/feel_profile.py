@@ -39,7 +39,7 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "SIM3D_ACCEL_RATE": 26.0,                  # brisk athletic first step without instant snap
         "SIM3D_BRAKE_TAU": 0.058,                  # crisp ~0.12 s catch-step stop (not a 4-frame brick wall)
         "SIM3D_TIME_SCALE": 1.0,
-        "SIM3D_DAMAGE_MULT": 0.85,
+        "SIM3D_DAMAGE_MULT": 0.35,                 # WRC16.3: 3-act 4-5.5 min match pacing
         "SIM3D_DOWN_MULT": 1.15,
         "SIM3D_GETUP_FRESH": 0.55,                 # classic 0.46-0.58 s
         "SIM3D_GETUP_SPENT": 1.10,
@@ -62,7 +62,7 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "GROUND_2D": True,                         # pull-up, knee / fist drops, wear-down holds
     },
     "match_manager": {
-        "CPU_KICKOUT_DMG_WEIGHT": 0.82,            # the 2D game's CPU kick-out odds
+        "CPU_KICKOUT_DMG_WEIGHT": 0.50,            # WRC16.3: deeper late-match drama & 2.9 near-falls
     },
     "sim_grapple": {
         "THROW_TIME_SCALE": 0.80,                  # throws at the 2D game's speed (measured 0.9-1.1 s each)

@@ -76,7 +76,7 @@ CAREER_PERKS: tuple[dict[str, Any], ...] = (
     {"id": "showstopper",       "name": "SHOWSTOPPER",       "cost": 4000, "ov_req": 20, "desc": "+0.40 Star Rating bonus & +15% Purse on 4+ star bouts"},
     {"id": "crowd_darling",     "name": "CROWD DARLING",     "cost": 3000, "ov_req": 15, "desc": "+25% Momentum build from strikes, taunts & big moves"},
     {"id": "submission_master", "name": "SUBMISSION MASTER", "cost": 4500, "ov_req": 30, "desc": "Tighter opponent submission escape & +20% limb wear"},
-    {"id": "hardcore_legend",   "name": "HARDCORE LEGEND",   "cost": 4500, "ov_req": 25, "desc": "+25% damage in No DQ, Tables, Ladder, Cage & HIAC"},
+    {"id": "hardcore_legend",   "name": "HARDCORE LEGEND",   "cost": 4500, "ov_req": 25, "desc": "+25% damage in No DQ, Ladder, Cage & HIAC"},
     {"id": "giant_killer",      "name": "GIANT KILLER",      "cost": 5500, "ov_req": 40, "desc": "Breaks Super-Heavyweight armor & +12% slam power"},
     {"id": "second_wind",       "name": "SECOND WIND",       "cost": 5000, "ov_req": 35, "desc": "Start matches +14% Momentum & stronger Fighting Spirit"},
     {"id": "dirty_strategist",  "name": "DIRTY STRATEGIST",  "cost": 4000, "ov_req": 25, "desc": "Heel advantage: opponent starts +8% dmg & slower DQ"},
@@ -160,7 +160,7 @@ CAREER_DILEMMAS: tuple[dict[str, Any], ...] = (
     {
         "id": "nodq_brawl_bonus",
         "title": "TV RATINGS WAR: EXTREME RULES MAIN EVENT",
-        "body": "The rival network is airing a loaded card tonight. The boss wants chairs, tables, and chaos to win the ratings war!",
+        "body": "The rival network is airing a loaded card tonight. The boss wants chairs, steel, and chaos to win the ratings war!",
         "choices": [
             {"label": "MAKE IT NO DQ / EXTREME (+$3,000, +3 SP, +10 OVERNESS)", "cash": 3000, "align": -4, "overness": 10, "sp": 3, "heat": 14, "force_mode": "nodq", "headline": "ANYTHING GOES! {me} STEPPING INTO EXTREME RULES TONIGHT!!"},
             {"label": "STEAL THE SHOW WITH A WRESTLING CLINIC (+4 SP, +6 OVERNESS)", "cash": 1200, "align": 8, "overness": 6, "sp": 4, "headline": "{me} VOWS A 5-STAR WRESTLING CLASSIC TO WIN THE RATINGS!"},

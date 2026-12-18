@@ -72,7 +72,7 @@ MATCH_TYPES = (
     ("FATAL 4-WAY", "4 at once  •  first fall wins  •  No DQ", "fatal4", "fatal4"),
     ("ELIMINATION CHAMBER", "6 men, pods open on a timer", "chamber", "chamber"),
     ("SURVIVOR SERIES", "4-on-4 elimination tag", "survivor", "survivor"),
-    ("WARGAMES", "3-on-3 inside two rings of steel", "wargames", "wargames"),
+    ("WARGAMES", "3-on-3 cage war • staggered entry", "wargames", "wargames"),
 )
 TYPE_PAGE = 9           # cards per page: the 9 classic types, then the multi-man page (Tables cut after 2.0)
 TYPE_ROWS = ((0, 5), (5, TYPE_PAGE), (TYPE_PAGE, None))   # [start, end) of each grid row
@@ -193,17 +193,39 @@ class Menu:
         if img is None:
             tw, th = max(4, int(size[0])), max(4, int(size[1]))
             src = self.heroes.get(lid) or self.cards.get(lid)
+            from_hero = lid in self.heroes
+            # WRC16.4: Fall back to disk portrait cache so Calendar rivalry tiles always show wrestler art
+            if src is None:
+                from pathlib import Path
+                try:
+                    cdirs = [_menu_cache_dir(), Path(__file__).resolve().parents[1] / "assets" / "ui3d" / "menu_cache",
+                             Path(__file__).resolve().parents[1] / "build" / "menu_cache"]
+                except Exception:
+                    cdirs = []
+                for cdir in cdirs:
+                    for fn, is_h in ((f"hero_{lid}.png", True), (f"card_{lid}.png", False)):
+                        p = cdir / fn
+                        if p.exists():
+                            try:
+                                loaded = self.pg.image.load(str(p))
+                                src = loaded.convert_alpha() if self.pg.display.get_surface() else loaded
+                                from_hero = is_h
+                                break
+                            except Exception:
+                                pass
+                    if src is not None:
+                        break
             if src is None:
                 return None
             sw, sh = src.get_size()
-            # Crop the upper 48% (head & shoulders) centered horizontally, preserving aspect ratio!
-            crop_h = max(1, int(sh * (0.44 if lid in self.heroes else 0.65)))
+            # Crop the upper 44% (head & shoulders) centered horizontally, preserving aspect ratio!
+            crop_h = max(1, int(sh * (0.44 if from_hero else 0.65)))
             crop_w = max(1, int(round(crop_h * (tw / max(1, th)))))
             if crop_w > sw:
                 crop_w = sw
                 crop_h = max(1, int(round(crop_w * (th / max(1, tw)))))
             cx = sw // 2
-            top = int(sh * 0.02) if lid in self.heroes else int(sh * 0.04)
+            top = int(sh * 0.02) if from_hero else int(sh * 0.04)
             crect = self.pg.Rect(max(0, cx - crop_w // 2), min(max(0, sh - crop_h), top), crop_w, min(sh, crop_h))
             out = self.pg.Surface((tw, th), self.pg.SRCALPHA)
             # Moody dark charcoal portrait backdrop behind transparent hero bust
@@ -1364,14 +1386,14 @@ class Menu:
                 UI.text(surf, 840, 260, "WINNER HEADLINES WRESTLEMANIA", 14, UI.INK, "SemiBold", anchor="center")
             elif bm.mode == "tag":
                 # WWE 2K26 2v2 Tag Team Showcase: pairs flanking the center Titantron logo!
-                _blit_stage_hero(bm.p1_partner or bm.p1, 242, 470, 545, "p1_partner", can_edit)
-                _blit_stage_hero(bm.p1, 418, 520, 568, "p1", can_edit)
-                _blit_stage_hero(bm.p2_partner or bm.p2, 1038, 470, 545, "p2_partner", can_edit)
-                _blit_stage_hero(bm.p2, 862, 520, 568, "p2", can_edit)
+                _blit_stage_hero(bm.p1_partner or bm.p1, 242, 445, 560, "p1_partner", can_edit)
+                _blit_stage_hero(bm.p1, 418, 490, 582, "p1", can_edit)
+                _blit_stage_hero(bm.p2_partner or bm.p2, 1038, 445, 560, "p2_partner", can_edit)
+                _blit_stage_hero(bm.p2, 862, 490, 582, "p2", can_edit)
             else:
-                # WWE 2K25 1v1 Showcase: large waist-up renders flanking the centered show logo!
-                _blit_stage_hero(bm.p1, 392, 550, 582, "p1", can_edit)
-                _blit_stage_hero(bm.p2, 888, 550, 582, "p2", can_edit)
+                # WWE 2K25 1v1 Showcase: large waist-up renders cleanly below upper Titantron header!
+                _blit_stage_hero(bm.p1, 392, 505, 594, "p1", can_edit)
+                _blit_stage_hero(bm.p2, 888, 505, 594, "p2", can_edit)
 
             # Championship Belt centerpiece if a title is on the line
             if bm.title_id in FED.TITLE_DEFS:
@@ -2216,7 +2238,8 @@ class Menu:
                         surf.blit(pic, pr)
                     else:
                         pg.draw.rect(surf, (34, 38, 48), pr.inflate(-2, -2))
-                        UI.text(surf, pr.centerx, pr.centery, self._name(lid)[0][:8], 11, UI.WHITE, "ExtraBold", anchor="center", shadow=False)
+                        lbl = UI.fit(self._short_card_label(lid, self._name(lid)[0]), 11, "ExtraBold", pr.w - 8)
+                        UI.text(surf, pr.centerx, pr.centery, lbl, 11, UI.WHITE, "ExtraBold", anchor="center", shadow=False)
                 # Sleek bottom rivalry strip
                 strip = pg.Rect(rr.left + 1, rr.bottom - 24, rr.w - 2, 23)
                 UI.alpha_rect(surf, strip, (10, 11, 15, 240))

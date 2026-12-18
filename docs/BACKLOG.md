@@ -12,7 +12,7 @@
 
 | RC | Theme | Priority | Target | Status | Focus |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | Planned | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
+| **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | **Done** | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
 | **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | Planned | Neural TTS voices, 5x commentary lines & throw calls, 12–15 entrance themes |
 | **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | Planned | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig |
 | **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | Planned | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
@@ -24,16 +24,17 @@
 
 *Eliminate every broken UI/visual promise and move standard matches from 1–2 minute sprints to dramatic 3-act bouts.*
 
-- [ ] **WRC16.1 — 3D Weapon Props & Broadcast Desk:** Render low-poly folding chair, kendo stick, and trash can props attached to the wrestler's hand bone during weapon pickups/swings (`src/render3d/renderer.py`, `src/render3d/sim_bridge.py`). Add a physical ringside announce table to the arena (`src/render3d/arena.py`).
-- [ ] **WRC16.2 — Real `GASSED` Stamina Mechanics:** Wire `prototype.is_gassed()` (`src/prototype.py`) into gameplay so low stamina (<22%) slows movement, weakens lock-up push, and widens opponent reversal windows—matching the pulsing `GASSED!` HUD alert (`src/render3d/hud3d.py`).
-- [ ] **WRC16.3 — 3-Act Match Pacing & Star-Rating Parity:** Tune early-match pin resilience and damage scaling (`src/prototype.py`, `src/match_manager.py`) so singles matches average **4.0–5.5 game minutes** and **2.5+ near-falls**. Calibrate played match star ratings (`src/match_rating.py`) so live bouts score in line with Federation quick-sim ratings (`3.5–4.5★` for competitive bouts).
-- [ ] **WRC16.4 — UI & Copy Honesty Sweep:**
+- [x] **WRC16.1 — 3D Weapon Props & Broadcast Desk:** Render low-poly folding chair, kendo stick, and trash can props attached to the wrestler's hand bone during weapon pickups/swings (`src/render3d/renderer.py`, `src/render3d/sim_bridge.py`). Add a physical ringside announce table to the arena (`src/render3d/arena.py`).
+- [x] **WRC16.2 — Real `GASSED` Stamina Mechanics:** Wire `prototype.is_gassed()` (`src/prototype.py`) into gameplay so low stamina (<22%) slows movement, weakens lock-up push, and widens opponent reversal windows—matching the pulsing `GASSED!` HUD alert (`src/render3d/hud3d.py`).
+- [x] **WRC16.3 — 3-Act Match Pacing & Star-Rating Parity:** Tune early-match pin resilience and damage scaling (`src/prototype.py`, `src/match_manager.py`) so singles matches average **4.0–5.5 game minutes** and **2.5+ near-falls**. Calibrate played match star ratings (`src/match_rating.py`) so live bouts score in line with Federation quick-sim ratings (`3.5–4.5★` for competitive bouts).
+- [x] **WRC16.4 — UI & Copy Honesty Sweep:**
   - Add wrestler portraits to Federation Calendar rivalry tiles (`src/federation3d.py`) and fix `"MONDAY NIGHT WRESTLING"` header z-order/overlap behind wrestler heads.
   - Complete `MATCH_NAMES` (all 14 active modes; remove stale `TABLES MATCH`) and add a compact 4–6 wrestler HUD strip for Elimination Chamber (`src/render3d/hud3d.py`).
   - Render 3D menu tile art for `SETTINGS` (`tools/make_menu_tiles.py`, `assets/ui3d/`).
   - Scrub stale `Tables` references from Career perks and injury modes (`src/career3d.py`, `src/career_depth.py`).
   - Update WarGames match-select subtitle in `src/exhibition3d.py` to honestly describe the single-ring 3v3 cage format until true twin rings arrive in v3.0.
 - **Gate:** `tests/test_wrc5_balance_gate.py` updated and green at 4.0–6.0 game min average & >= 2.0 near-falls; visual regression baselines updated and visually verified for weapon props, broadcast desk, Chamber HUD, and Federation Calendar; zero references to cut modes in player-facing text.
+  - **Done (2026-12-17):** `test_wrc16_gate.py` passed (all 4 sub-tasks + visual sign-off in `screenshots/wrc16/`), `test_wrc5_balance_gate.py` passed on 30 seeds (4.29 game min avg, 4.37 near-falls, 3.83 finishers, 6.30 reversals, 17.8 distinct moves), 34 visual regression baselines refreshed (`0 regressed`), and rules/WRC12/phase9/UI gates all green.
 
 ---
 

@@ -208,17 +208,67 @@ def make_roster():
     return path
 
 
+def make_settings():
+    """WRC16.4: 3D arena control-room / illuminated broadcast ring tile for main menu SETTINGS."""
+    import moderngl
+    import pygame
+    from render3d.renderer import Camera, WrestlingRenderer
+    from render3d import ring_spec as RS
+
+    pygame.init()
+    ctx = moderngl.create_standalone_context(require=330)
+    r = WrestlingRenderer(ctx, size=RENDER)
+    r.set_ring_theme("wwf")
+    r.excite = 0.85
+    cam = Camera()
+    cam.projection = "perspective"
+    cam.fov_deg = 34.0
+    cam.azimuth_deg = -44.0
+    cam.elevation_deg = 18.0
+    cam.target = (10.0, 20.0, RS.MAT_H + 26.0)
+    cam.half_height = 135.0
+    props = [("announce_desk", 178.0, 32.0, 0.0, 1.5707963, False)]
+    r.render(cam, [], cage=False, props=props, sprites=[], live=[])
+    bg = pygame.transform.flip(pygame.image.frombytes(r.read_pixels(), RENDER, "RGB"), False, True)
+    # Sleek broadcast-desk mixer fader & spotlight overlay in the lower third
+    W, H = RENDER
+    ov = pygame.Surface(RENDER, pygame.SRCALPHA)
+    pygame.draw.rect(ov, (8, 10, 16, 150), (0, int(H * 0.62), W, int(H * 0.38)))
+    pygame.draw.line(ov, (232, 186, 74, 220), (0, int(H * 0.62)), (W, int(H * 0.62)), 3)
+    # 5 broadcast audio/video fader tracks + glowing caps
+    levels = (0.78, 0.56, 0.88, 0.44, 0.72)
+    cols = ((232, 186, 74), (218, 48, 58), (64, 164, 245), (56, 208, 138), (232, 186, 74))
+    fx0 = int(W * 0.24)
+    fspan = int(W * 0.52)
+    for i, (lv, col) in enumerate(zip(levels, cols)):
+        cx = fx0 + int(i * fspan / (len(levels) - 1))
+        y_top, y_bot = int(H * 0.68), int(H * 0.92)
+        pygame.draw.rect(ov, (34, 38, 52, 235), (cx - 7, y_top, 14, y_bot - y_top), border_radius=5)
+        fy = int(y_bot - lv * (y_bot - y_top))
+        pygame.draw.rect(ov, (*col, 230), (cx - 5, fy, 10, y_bot - fy), border_radius=4)
+        pygame.draw.rect(ov, (242, 244, 248, 255), (cx - 24, fy - 11, 48, 22), border_radius=5)
+        pygame.draw.rect(ov, (*col, 255), (cx - 20, fy - 3, 40, 6), border_radius=2)
+    bg.blit(ov, (0, 0))
+    tile = _finish(bg)
+    path = OUT_DIR / "tile_settings.png"
+    pygame.image.save(tile, str(path))
+    return path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=("roster", *MODE_TILES))
+    ap.add_argument("--only", choices=("roster", "settings", *MODE_TILES))
     ap.add_argument("--probe", help="a match tile: write camera probe shots to this folder instead")
     a = ap.parse_args()
     if a.only == "roster":
         print("wrote", make_roster())
+    elif a.only == "settings":
+        print("wrote", make_settings())
     elif a.only:
         print("wrote", make_mode_tile(a.only, a.probe) or a.probe)
     else:                                   # one process per match (a fresh GL context and sim each time)
         print("wrote", make_roster())
+        print("wrote", make_settings())
         for m in MODE_TILES:
             subprocess.run([sys.executable, __file__, "--only", m], check=True)
     return 0

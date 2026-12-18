@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (Post-2.0 Backlog `WRC16`–`WRC20` adopted)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (WRC16 complete; next up: WRC17)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
 
@@ -234,6 +234,14 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 | Roster entries | 63 in `roster.FULL_ROSTER`; 5 in `assets/roster_active.json` | `src/roster.py` |
 | Exhibition match types | 14 (9 + the multi-man page) | `MATCH_TYPES` in `src/exhibition3d.py` |
 | Title-screen modes | Exhibition, Career Mode, Title Ladder, Federation | `TITLE_TILES` in `src/exhibition3d.py` |
+
+## Done: WRC16 — Truth, Pacing & Honesty
+
+- Done (16.1): 3D low-poly weapon props (`chair`, `kendo_stick`, `trash_can`, `bell_hammer`) built in `render3d/arena.py`, tracked to the wrestler's live `RightHand` bone via `sim_bridge.py` with swing animations in `prototype.py`, plus a 3D ringside broadcast announce desk (intact & smashed states) along the unobstructed right-side aisle.
+- Done (16.2): `prototype.is_gassed()` aligned to `<= 22%` stamina (matching `hud3d` `GASSED!`) and wired into movement speed (`0.78x`, no sprint), lock-up push (`0.76x`), and opponent throw/strike reversal windows (`1.35x` in `prototype.py` & `match_action.py`).
+- Done (16.3): Tuned `CLASSIC` damage scaling (`feel_profile.py`), 3-act pin resilience & 2-count kick-out timing (`match_manager.py`), and played match star ratings (`match_rating.py`). 30-seed balance gate (`test_wrc5_balance_gate.py`): 4.29 game min avg, 4.37 near-falls, 3.83 finishers, 6.30 reversals, 17.8 distinct moves.
+- Done (16.4): Added disk-cached portraits to Federation Calendar rivalry tiles and raised `"MONDAY NIGHT WRESTLING"` Titantron header clear of wrestler heads (`exhibition3d.py`, `studio_ui.py`); completed `MATCH_NAMES` and added a compact 4–6 wrestler HUD strip for Elimination Chamber & multi-man modes (`hud3d.py`); rendered 3D `assets/ui3d/tile_settings.png` (`tools/make_menu_tiles.py`); scrubbed stale `Tables` copy (`career3d.py`, `career_depth.py`); updated single-ring WarGames subtitle.
+- Gate: `tests/test_wrc16_gate.py` (registered in `run_all_gates.py`), updated `test_wrc5_balance_gate.py`, 34 refreshed visual baselines (`0 regressed`), and visual screenshot sign-off in `screenshots/wrc16/`.
 
 ## Known gaps
 

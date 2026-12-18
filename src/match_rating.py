@@ -76,29 +76,29 @@ def compute_match_rating(
     distinct_moves = len(getattr(telemetry, "distinct_moves", ()) or ())
     best_moment = str(getattr(telemetry, "best_moment", "") or "").strip()
 
-    # 1. Base & Pacing (sweet spot 65s-240s; ultra-short squashes score lower)
-    if elapsed < 20.0:
-        pacing_pts = 0.25
-    elif elapsed < 50.0:
-        pacing_pts = 0.25 + 0.55 * ((elapsed - 20.0) / 30.0)
-    elif elapsed <= 240.0:
-        pacing_pts = 0.80 + 0.40 * min(1.0, (elapsed - 50.0) / 110.0)
+    # 1. Base & Pacing (WRC16.3: calibrated to 3-act 4-6 min bouts & parity with Federation quick-sim)
+    if elapsed < 25.0:
+        pacing_pts = 0.15
+    elif elapsed < 75.0:
+        pacing_pts = 0.15 + 0.65 * ((elapsed - 25.0) / 50.0)
+    elif elapsed <= 300.0:
+        pacing_pts = 0.80 + 0.55 * min(1.0, (elapsed - 75.0) / 165.0)
     else:
-        pacing_pts = 1.20
+        pacing_pts = 1.35
 
     # 2. Action & Move Variety (strikes, grapples, hit rate, unique moves)
     hit_rate = strikes_landed / float(max(1, strikes_started)) if strikes_started > 0 else 0.5
-    offense_pts = min(0.55, strikes_landed * 0.016 + grapples * 0.032)
-    variety_pts = min(0.55, distinct_moves * 0.09) + (0.15 if hit_rate >= 0.55 and strikes_landed >= 8 else 0.0)
+    offense_pts = min(0.60, strikes_landed * 0.015 + grapples * 0.032)
+    variety_pts = min(0.60, distinct_moves * 0.08) + (0.15 if hit_rate >= 0.50 and strikes_landed >= 8 else 0.0)
 
     # 3. Drama & Back-and-Forth (near falls, 2.9 kick-outs, reversals, rope breaks, comebacks)
     drama_pts = min(
-        1.55,
-        kickouts * 0.28
-        + near_falls_29 * 0.30
-        + reversals * 0.22
+        1.65,
+        kickouts * 0.25
+        + near_falls_29 * 0.32
+        + reversals * 0.20
         + rope_breaks * 0.22
-        + comebacks * 0.32,
+        + comebacks * 0.35,
     )
 
     # 4. Big Spots & High-Impact Moments (finishers, critical finishers, tables, aerials)
@@ -116,16 +116,16 @@ def compute_match_rating(
         finish_pts = -0.35
     elif "draw" in r:
         finish_pts = 0.25  # Classic broadway time-limit draw!
-    elif any(k in r for k in ("pin", "sub", "ko", "ladder", "rumble", "cage", "iron", "falls")):
-        finish_pts = 0.35
+    elif any(k in r for k in ("pin", "sub", "ko", "ladder", "rumble", "cage", "iron", "falls", "survivor", "chamber", "wargames")):
+        finish_pts = 0.40
     else:
-        finish_pts = 0.15
+        finish_pts = 0.20
 
     stakes_pts = 0.20 if is_title_match else 0.0
-    if match_mode in ("STEEL CAGE", "LADDER", "ROYAL RUMBLE") or participants >= 4:
+    if match_mode in ("STEEL CAGE", "LADDER", "ROYAL RUMBLE", "HELL IN A CELL", "ELIMINATION CHAMBER", "WARGAMES") or participants >= 4:
         stakes_pts += 0.15
 
-    raw_stars = 1.00 + pacing_pts + offense_pts + variety_pts + drama_pts + spots_pts + finish_pts + stakes_pts
+    raw_stars = 1.15 + pacing_pts + offense_pts + variety_pts + drama_pts + spots_pts + finish_pts + stakes_pts
     clamped = max(0.50, min(5.00, raw_stars))
     # Snap cleanly to classic quarter-star increments (0.25★)
     stars = round(clamped * 4.0) / 4.0
