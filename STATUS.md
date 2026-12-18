@@ -1,8 +1,10 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-12 (WRC15, the 2.0 release)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-17 (Post-2.0 Backlog `WRC16`–`WRC20` adopted)
 
-The plan is the Claude Doc "Wrestling 3D — AAA RC Plan" (WRC1–WRC15; there is no WRC4, since IP clean-up was dropped because the game is for personal use). Tick tasks there and put task IDs (for example WRC5.2) in commit messages.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC20`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC16.1`) in commit messages, and keep this file current.
+
+The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
 ## Done: WRC1 — Repo safety and one source of truth
 

@@ -1,61 +1,87 @@
-# Project Backlog — Front Page Sports: Pro Wrestling
+# Official RC Backlog — Empire Sports Pro Wrestling (Post-2.0: WRC16–WRC20)
 
-Active backlog items for **Universe Mode 2.0 + Menu Redesign** (continuing from [UNIVERSE_2_PLAN.md](UNIVERSE_2_PLAN.md), where Steps 1–7 are complete and verified).
+**Status:** Official active backlog (adopted 2026-12-17, following the v2.0.0 critic review).
+**Current Baseline:** v2.0.0 (`WRC1`–`WRC15` complete; see `STATUS.md`).
+**Goal:** Elevate the 3D game from a feature-rich 7.4/10 to a polished 9.0/10 by fixing broken visual/UI promises, stretching match pacing into 3-act wrestling drama, upgrading broadcast audio, smoothing close-up animation/onboarding, and paying down technical debt.
 
----
-
-## High Priority — Universe Mode 2.0 Core
-
-### 1. Step 8 — Championships Manager & Custom Titles
-- **Size:** M
-- **Goal:** Promote championship management into a dedicated Universe section where every title is a first-class record rather than hardcoded optional toggles.
-- **Scope:**
-  - Create a dedicated Championships Manager UI (built on `src/ui_kit.py`, wired into `UniverseHubView` and `BookingScreen`).
-  - Turn `WCW` and `NWO` belts into standard title presets alongside `WORLD`, `IC`, and `TAG`.
-  - Allow creating **custom titles** (custom name, belt art style, singles vs. tag, tier: World / Midcard / Tag, assigned brand or `"shared"`, active/retired toggle).
-  - Support assigning/reassigning titles to brands (or shared cross-brand), vacating/awarding titles, editing divisions/contenders, and viewing per-title reign history & defense records.
-  - Auto-enable brand-appropriate preset titles (e.g. WCW World Title for `MONDAY_NIGHT_WAR`, nWo World Title for `INVASION`) while keeping save v2 migration backward-compatible.
-- **Verification:** Headless gate test (`tests/test_universe2_step8_titles_gate.py`) + rendered screenshots in `research/universe2/` + update `tests/run_all_gates.py`.
-
-### 2. Step 9 — Rivalries 2.0, Face/Heel Alignment & Allies
-- **Size:** L
-- **Goal:** Upgrade simple rivalry heat integers into structured multi-stage storylines with alignment dynamics and tag/faction allies.
-- **Scope:**
-  - Migrate/extend `BookingState.rivalries` into structured rivalry records: `{a, b, stage: Spark|Build|Climax|Blow-off, intensity, payoff_show, brand, active}` (auto-migrating existing integer heat maps cleanly).
-  - Rivalry progression through matches only (no non-match promo/attack segments, per agreed plan): weekly clashes advance stage & intensity; PPV Blow-off matches deliver star-rating & popularity bonuses and resolve the feud cleanly.
-  - Rivalries Manager UI: view active feuds per brand, manually start/end rivalries, pick target PPV payoff show, and highlight rivalry bouts on the Booking Desk card.
-  - Alignment & Allies editor on superstar dossiers: turn superstars `Face` / `Heel` / `Tweener` and link/unlink `allies[]` (influencing tag team pairings, auto-booking face-vs-heel matchups, and rivalry heat multipliers).
-- **Verification:** Headless gate test (`tests/test_universe2_step9_rivalries_gate.py`) + rendered screenshots + update `tests/run_all_gates.py`.
+> **Process Rule:** Every task ID (`WRC16.1`, etc.) goes in commit messages. Tick checkboxes `[x]` here and add a `Done ...` summary under the RC's Gate line (and in `STATUS.md`) as tasks land. Before calling graphics or UI work done, inspect a rendered screenshot of it.
 
 ---
 
-## Medium Priority — Menu Redesign Completion
+## Roadmap Overview
 
-### 3. Step 10 — Restyle Remaining Screens in the `ui_kit` Visual Language
-- **Size:** L
-- **Goal:** Bring every remaining game screen onto the unified `src/ui_kit.py` system (`draw_page_header` breadcrumbs, `TabBar`, `Carousel`, `VerticalList`, `draw_panel`, device-aware `draw_prompt_bar`, `Transition`, and full mouse + keyboard + gamepad parity).
-- **Screens to rebuild:**
-  - Match Setup & Wrestler Select (`src/select_screen.py`)
-  - Championship Career Hub (`src/career_mode.py`)
-  - King of the Ring Tournament Hub (`src/tournament_mode.py`)
-  - Supercard / Book-Your-Own-PPV (`src/ppv_show_mode.py`)
-  - Options & Controls / Key Remap (`src/menu_system.py`)
-  - Create-a-Legend Studio & Hall of Fame (`src/custom_legends.py`, `src/hall_of_fame_ui.py`)
-- **Verification:** Preserve all existing M1 / Career / RC3–RC6 gates, add a menu-parity gate with keyboard/mouse/gamepad checks, and capture before/after review screenshots.
+| RC | Theme | Priority | Target | Status | Focus |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **WRC16** | Truth, Pacing & Honesty | **P0** | `2.0.5` | Planned | 3D weapons & announce desk, real `GASSED`, 4–6 min match pacing, UI/copy cleanup |
+| **WRC17** | Broadcast Audio Overhaul | **P0** | `2.1.0` | Planned | Neural TTS voices, 5x commentary lines & throw calls, 12–15 entrance themes |
+| **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | Planned | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig |
+| **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | Planned | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
+| **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | Planned | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
 
 ---
 
-## Stretch / Optional Polish
+## WRC16 — Truth, Pacing & Honesty *(P0 — Next Up)*
 
-### 4. Step 11 — Universe Immersion Extras (Optional)
-- **Size:** S–M
-- **Items:**
-  - **Injuries & Recovery:** High-damage / stipulation matches carry a toggleable injury risk that sidelines a superstar for 1–4 weeks (removed from auto-booking until cleared).
-  - **End-of-Year Awards:** Season-end awards ceremony at Week 48 (Wrestler of the Year, Match of the Year, Tag Team of the Year, Show of the Year, Brand of the Year) persisted into History / Hall of Fame.
-  - **Universe News Ticker:** Live scrolling headline ticker on the Universe Hub & Booking Desk announcing title changes, trades, draft picks, rivalry climaxes, and 5-star classics.
+*Eliminate every broken UI/visual promise and move standard matches from 1–2 minute sprints to dramatic 3-act bouts.*
+
+- [ ] **WRC16.1 — 3D Weapon Props & Broadcast Desk:** Render low-poly folding chair, kendo stick, and trash can props attached to the wrestler's hand bone during weapon pickups/swings (`src/render3d/renderer.py`, `src/render3d/sim_bridge.py`). Add a physical ringside announce table to the arena (`src/render3d/arena.py`).
+- [ ] **WRC16.2 — Real `GASSED` Stamina Mechanics:** Wire `prototype.is_gassed()` (`src/prototype.py`) into gameplay so low stamina (<22%) slows movement, weakens lock-up push, and widens opponent reversal windows—matching the pulsing `GASSED!` HUD alert (`src/render3d/hud3d.py`).
+- [ ] **WRC16.3 — 3-Act Match Pacing & Star-Rating Parity:** Tune early-match pin resilience and damage scaling (`src/prototype.py`, `src/match_manager.py`) so singles matches average **4.0–5.5 game minutes** and **2.5+ near-falls**. Calibrate played match star ratings (`src/match_rating.py`) so live bouts score in line with Federation quick-sim ratings (`3.5–4.5★` for competitive bouts).
+- [ ] **WRC16.4 — UI & Copy Honesty Sweep:**
+  - Add wrestler portraits to Federation Calendar rivalry tiles (`src/federation3d.py`) and fix `"MONDAY NIGHT WRESTLING"` header z-order/overlap behind wrestler heads.
+  - Complete `MATCH_NAMES` (all 14 active modes; remove stale `TABLES MATCH`) and add a compact 4–6 wrestler HUD strip for Elimination Chamber (`src/render3d/hud3d.py`).
+  - Render 3D menu tile art for `SETTINGS` (`tools/make_menu_tiles.py`, `assets/ui3d/`).
+  - Scrub stale `Tables` references from Career perks and injury modes (`src/career3d.py`, `src/career_depth.py`).
+  - Update WarGames match-select subtitle in `src/exhibition3d.py` to honestly describe the single-ring 3v3 cage format until true twin rings arrive in v3.0.
+- **Gate:** `tests/test_wrc5_balance_gate.py` updated and green at 4.0–6.0 game min average & >= 2.0 near-falls; visual regression baselines updated and visually verified for weapon props, broadcast desk, Chamber HUD, and Federation Calendar; zero references to cut modes in player-facing text.
 
 ---
 
-## Completed Recently (Reference)
-- [x] **Steps 1–3:** Shared UI kit (`src/ui_kit.py`), tabbed Home menu (`src/menu_system.py`), Universe save v2 & 48-week calendar model (`src/universe_model.py`). Gate: `tests/test_universe2_foundation_gate.py`.
-- [x] **Steps 4–7:** Brands/Snake Draft/Trades (`src/universe_brands.py`), Show Editor + Monday Night War brand-aware booking (`src/universe_shows.py`), 48-Week Calendar + Sim-to-Date + Advance Card Pre-Booking (`src/universe_calendar.py`), and Universe Hub (`src/universe_hub.py`). Gate: `tests/test_universe2_steps4_7_gate.py`.
+## WRC17 — Broadcast Audio Overhaul *(P0 — Target v2.1.0)*
+
+*Replace robotic stitched SAPI speech and repetitive audio loops with a lively, broadcast-grade soundscape.*
+
+- [ ] **WRC17.1 — Neural TTS Booth Replacement:** Replace Windows SAPI (*Microsoft David*) in `tools/bake_voices.py` with an offline neural TTS engine (e.g., Kokoro-82M or Piper) using three distinct vocal identities (Play-by-Play, Heel Color, Ring Announcer). Add fallback spoken slot tokens (`"THE CHALLENGER"`, `"THE SUPERSTAR"`) in `src/voice_bank.py` so custom CAW names never create silent mid-sentence gaps.
+- [ ] **WRC17.2 — 5x Commentary Variety & Match Psychology:** Expand every 1–2 line event in `src/commentary.py` to **6–10 variations**, add play-by-play calls for common throws (suplexes, DDTs, bodyslams, clotheslines), and add situational calls (match clock milestones, 2nd finisher kick-out, targeted limb wear, title/feud stakes).
+- [ ] **WRC17.3 — 12–15 Entrance Theme Clusters:** Expand `tools/bake_music.py` and `src/audio3d.py` beyond the 5 archetype loops to ~14 distinct musical styles (patriotic rock, gothic organ/bell, neon glam, regal brass, monster industrial, smooth heel jazz, etc.) with an anti-repeat guard when two wrestlers share a cluster.
+- **Gate:** `tests/test_wrc10_audio_gate.py` passes with peak mix headroom (< 0.95); CAW commentary voice test confirms zero skipped spoken slots; 5-minute match audit measures < 15% duplicate commentary lines.
+
+---
+
+## WRC18 — Combat Feel, Dojo & Close-Up Polish *(P1 — Target v2.1.5)*
+
+*Improve tactile feel, new-player onboarding, and close-up replay/screenshot quality.*
+
+- [ ] **WRC18.1 — Optional Timing Lock-Up Mode:** Add `SETTINGS > LOCK-UP: MASH / TIMING` (`src/prototype.py`, `src/settings3d.py`) offering a *Fire Pro*-style single timed press in the leverage sweet spot alongside Classic Mash.
+- [ ] **WRC18.2 — Interactive Wrestling Dojo (Tutorial):** Add a 3-minute guided tutorial reachable from the Title Screen covering 6 live drills: strike combo, lock-up win, guard reversal, Guard+Stick evade, crawling cover, and pin kick-out needle.
+- [ ] **WRC18.3 — Hero Close-Up Animation & Pose Surgery:** Fix torso/limb clipping on `Stone Cold Stunner`, `Pin Cover`, and `Sharpshooter`, and audit top-10 finishers via close-up regression sheets (`src/render3d/grapple_library.py`, `src/render3d/finisher_library.py`). Retarget the referee's run clip so his legs match full length. Replace uniform boxing stances on the Roster & Title screens with each legend's signature pose from `src/render3d/entrance3d.py`.
+- **Gate:** Close-up visual review sheet signed off (0 severe torso/thigh penetrations on hero moves + pin); playbot completes the Wrestling Dojo end-to-end; manual 2P dual-pad check logged.
+
+---
+
+## WRC19 — Arena Spectacle & Living Career *(P1 — Target v2.2.0)*
+
+*Give signature stipulations iconic geometry and bring ringside atmosphere and Career Mode to life.*
+
+- [ ] **WRC19.1 — Authentic Elimination Chamber:** Build an octagonal/circular chain-link dome with 4 corner translucent plexiglass pods (`src/render3d/arena.py`, `src/render3d/renderer.py`) with waiting entrants visibly idling inside until their pod timer opens.
+- [ ] **WRC19.2 — Arena Atmosphere & Crowd Refresh:** Add a backlit Titantron / stage header behind the entrance curtain, overhead lighting truss + volumetric spot beams, realistic muted crowd shirt palettes, and animated fan signs.
+- [ ] **WRC19.3 — 3D Ringside Managers & Deeper Career Beats:** Render hired Career managers (Miss Elizabeth, Bobby Heenan, Mr. Fuji, Paul Bearer, Jimmy Hart) at ringside reacting to pins and big spots; expand `CAREER_DILEMMAS` (`src/career3d.py`) from 5 to 15+ and add choice-driven beats to `src/career_depth.py`.
+- **Gate:** Visual regression baselines updated and reviewed for Chamber pods, Titantron/crowd signs, and ringside managers; 60 fps p95 frame budget held on HIGH preset.
+
+---
+
+## WRC20 — Creator Suite & Architecture Health *(P2 — Target v2.3.0)*
+
+*Deepen Create-a-Wrestler replayability and pay down technical debt before v3.0.*
+
+- [ ] **WRC20.1 — Deepened CAW Suite:** Upgrade `src/ui3d/roster_editor.py` and `src/render3d/attire.py` to support **two-tone gear colors** (primary + trim/boots), **custom moveset & finisher animation picker** (from the 36-move library), and **entrance pose + theme picker**, round-tripping through `.wrestler.json` import/export.
+- [ ] **WRC20.2 — Modularize `exhibition3d.py` & Restore Perf Budget:** Split the 6,169-line monolith (`src/exhibition3d.py`) into focused screen/loop modules (`ui3d/title_screen.py`, `ui3d/match_setup.py`, `ui3d/match_loop.py`) and optimize the leg-realism hot path in `src/render3d/live_rig.py` to reclaim the ~0.14 ms/body regression.
+- **Gate:** Full gate suite 100% green (`tests/run_all_gates.py`, including `test_wrc14_perf_gate`); CAW custom moveset + two-tone export/import round-trip gate passes across all modes.
+
+---
+
+## Deferred to v3.0 (Out of Scope for This Cycle)
+
+- **True Twin-Ring WarGames** — Requires dual-ring collision, rope-gap traversal, and wide camera refactoring.
+- **Facial Blendshape Rigging** — Requires re-authoring/re-exporting all 36 Blender meshes and re-baking Git LFS rigs.
+- **Online Multiplayer / Netcode** — Out of scope for the personal-use desktop build.
