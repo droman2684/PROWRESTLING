@@ -857,6 +857,9 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
     For pure FK-to-FK locomotion/idle transitions (neither previous nor current state uses hand IK),
     returns None so hierarchical FK crossfade owns the arms cleanly without IK/FK switching pops.
     """
+    poles = {s_: h[1] for s_, h in (hands or {}).items()
+             if isinstance(h, tuple) and len(h) == 2 and not isinstance(h[0], (int, float, np.floating)) and h[1] is not None}
+    last_poles, st.last_poles = st.__dict__.get("last_poles") or {}, poles
     has_ik = hands is not None
     prev_ik = bool(st.__dict__.get("had_hand_ik", False))
     if st.__dict__.get("hands_fade_t0") != st.fade_t0 and st.fade_from is not None:
@@ -864,8 +867,9 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
         # Skip IK fade on paired grapple/throw modes (they own exact contact grips directly)
         st.hands_fade_active = (has_ik or prev_ik) and not str(st.mode).startswith("mv-")
         st.hands_from_fig = st.__dict__.get("last_hands_fig")
+        st.poles_from = last_poles
         lhw = st.__dict__.get("last_hands_world")
-        if st.mode == "tie" and lhw is not None:
+        if st.mode in ("tie", "whip") and lhw is not None:
             # WRC6.4: the lock-up solver re-places the body (up to 6 in): reach from where the hands
             # really were in the world, not from the old body's figure frame
             Rt, f0 = _rot(facing).T, np.asarray(foot, float)
@@ -913,6 +917,14 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
                 blended_fig = prev_f + (tgt_fig - prev_f) * sm
         else:
             blended_fig = prev_f + (tgt_fig - prev_f) * sm
+        pole0 = (st.__dict__.get("poles_from") or {}).get(s_)
+        if pole0 is not None and "el" + s_ in joints and sh_k in joints:
+            # WRC24: the elbow's direction eases over with the hand (it switched in one frame)
+            p1 = np.asarray(pole if pole is not None else np.asarray(joints["el" + s_], float) - np.asarray(joints[sh_k], float), float)
+            p0 = np.asarray(pole0, float)
+            n0, n1 = float(np.linalg.norm(p0)), float(np.linalg.norm(p1))
+            if n0 > 1e-6 and n1 > 1e-6:
+                pole = _slerp_dir(p0 / n0, p1 / n1, sm, np.array((1.0 if s_ == "R" else -1.0, 0.0, -0.5)))
         out[s_] = (blended_fig, pole) if pole is not None else blended_fig
     return out
 

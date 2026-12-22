@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC23 complete; WRC24–WRC27 open)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC24 complete; WRC25–WRC27 open)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC27`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
@@ -290,6 +290,11 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Fixed: throws used the 2D game's short down time in every 3D mode; running boots passed the man; a CPU heel could get disqualified in 9 seconds.
 - Changed: early in a match, Classic's strong moves are blocked or reversed more often (`FLOOR` strong 0.86 to 0.76).
 - Not checked: nobody has played it by hand yet.
+
+## Done: WRC24 — Joints
+
+- Done: elbows fold only on their hinge, in matches and paired moves; `tools/joint_audit.py` measures the whole upper body and `tests/test_wrc24_gate.py` holds it.
+- Open: some lifts still pull an arm too far across the chest, because of where the grips are (WRC25).
 
 ## Known gaps
 

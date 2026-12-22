@@ -157,6 +157,9 @@ HIP_ABD_MAX = 50.0               # leg out to the side
 HIP_ADD_MAX = 25.0               # leg across the body
 FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side to side (feet never cross)
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
+ARM_ROT_MAX = 80.0                # WRC24: upper arm turned about its axis (shoulder internal / external rotation)
+ARM_ROT_HIGH = 30.0               # ... with the arm straight overhead: more wrings the skin of the armpit
+ARM_ROT_BENT = (6.0, 30.0)       # degrees of elbow bend over which the hinge comes to matter (none when straight)
 _AIMED = [0]
 _PAIRED = [0]                    # > 0 while a paired move or an aimed kick is posed: its legs are authored
                                  # to a contact point on the other body, so the hip range cap leaves them be
@@ -698,8 +701,14 @@ class LiveRig:
                 "names": (pre + "Arm", pre + "ForeArm", pre + "Hand"),
                 "l1": float(np.linalg.norm(head(pre + "ForeArm") - head(pre + "Arm"))),
                 "l2": float(np.linalg.norm(head(pre + "Hand") - head(pre + "ForeArm"))),
-                "knee_j": jn["el" + side], "hip_j": jn["sh" + side],
+                "knee_j": jn["el" + side], "hip_j": jn["sh" + side], "ha_j": jn["ha" + side],
             }
+            # the elbow's hinge in the upper arm's own frame: at rest the forearm folds to the front
+            a0 = _unit(head(pre + "ForeArm") - head(pre + "Arm"))
+            fr = _cross(self._up_a, right0) if float(np.dot(_cross(self._up_a, right0), head("LeftToeBase") - head("LeftFoot"))) > 0 \
+                else _cross(right0, self._up_a)
+            Rb = R[idx[pre + "Arm"]][:3, :3]
+            self._arms[side]["hinge"] = _unit((Rb / np.linalg.norm(Rb, axis=0)).T @ _unit(_cross(a0, fr)))
         hips = idx["Hips"]
         self._hips_idx = hips
         self._Ainv_R = self.Ainv[:3, :3].copy()
@@ -906,6 +915,14 @@ class LiveRig:
                     sp2 = posed[self.idx["Spine2"]][:3, 3] if "Spine2" in self.idx else None
                     self._chain_ik(self._arms[side_arm], follow[:3, 3], Ja,
                                    hands.get(side_arm), ik, side=side_arm, spine_seg=(sp1, sp2))
+                if not leg and n in ("LeftArm", "RightArm"):
+                    side_arm = "L" if n[0] == "L" else "R"
+                    Rd = self._arm_turn(self._arms[side_arm], R1, Ja, ik, posed[self.idx["Spine2"]][:3, 1])
+                    pb = posed[b]
+                    pb[:3, :3] = Rd
+                    pb[:3, 3] = follow[:3, 3]
+                    pb[3] = _ROW_W
+                    continue
                 if n in ik:
                     dirv = ik[n]
                 elif n in ("LeftForeArm", "RightForeArm") and dirv is not None:
@@ -1029,6 +1046,54 @@ class LiveRig:
         out[up] = elbow - root_arm
         out[lo] = hand - elbow
         out[hd] = hand - elbow
+
+    def _arm_turn(self, L: dict, R1, Ja, out: dict, chest_up) -> np.ndarray:
+        """WRC24: the upper arm's rotation: swung onto its direction, then turned about its axis so the
+        elbow's hinge is square to the bend (an elbow never folds sideways). Past ARM_ROT_MAX the
+        shoulder can't turn, so the elbow swings round the shoulder-hand line instead; the hand stays."""
+        up, lo, hd = L["names"]
+        if up in out:
+            v1, v2 = out[up], out[lo]
+        else:
+            v1, v2 = Ja[L["knee_j"]] - Ja[L["hip_j"]], Ja[L["ha_j"]] - Ja[L["knee_j"]]
+        lim = math.radians(ARM_ROT_MAX)
+        y0, h0 = R1[:, 1], R1 @ L["hinge"]
+        for it in range(5):
+            t = _unit(v1)
+            Rs = _rot_between(y0, t)
+            f = _unit(v2)
+            c = max(-1.0, min(1.0, float(np.dot(f, t))))
+            front = f - t * c
+            sn = _norm(front)
+            if sn < 1e-4:
+                return Rs @ R1
+            h = Rs @ h0
+            des = _cross(t, front / sn)                      # the hinge this bend needs
+            phi = math.atan2(float(np.dot(_cross(h, des), t)), float(np.dot(h, des)))
+            ex = abs(phi) - lim
+            if ex <= 1e-3 or it == 4:
+                break
+            # swing the elbow round the shoulder-hand line by the excess (a nearly straight arm has no say)
+            ax = _unit(v1 + v2)
+            k = -math.copysign(ex, phi)
+            cs, sn_ = math.cos(k), math.sin(k)
+            v1n = v1 * cs + _cross(ax, v1) * sn_ + ax * (float(np.dot(ax, v1)) * (1.0 - cs))
+            v2 = v1 + v2 - v1n
+            v1 = v1n
+        bend = math.degrees(math.atan2(sn, c))
+        w = max(0.0, min(1.0, (bend - ARM_ROT_BENT[0]) / (ARM_ROT_BENT[1] - ARM_ROT_BENT[0])))
+        hi = max(0.0, min(1.0, (float(np.dot(t, chest_up)) / (_norm(chest_up) or 1.0) - 0.3) / 0.6))
+        lim -= math.radians(ARM_ROT_MAX - ARM_ROT_HIGH) * hi * hi * (3.0 - 2.0 * hi)
+        phi = max(-lim, min(lim, phi)) * w * w * (3.0 - 2.0 * w)
+        if it:
+            out[up], out[lo], out[hd] = v1, v2, v2
+        cs, sn_ = math.cos(phi), math.sin(phi)
+        x, y, z = float(t[0]), float(t[1]), float(t[2])
+        o = 1.0 - cs
+        Rt = np.array(((cs + x * x * o, x * y * o - z * sn_, x * z * o + y * sn_),
+                       (y * x * o + z * sn_, cs + y * y * o, y * z * o - x * sn_),
+                       (z * x * o - y * sn_, z * y * o + x * sn_, cs + z * z * o)))
+        return Rt @ (Rs @ R1)
 
     def _leg_ik(self, upleg: str, hip_arm, Ja, feet, out: dict, R_hip=None) -> None:
         """Two-bone leg IK on the MODEL's own thigh / shin.

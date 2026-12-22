@@ -19,7 +19,7 @@
 | **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | **Done** | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
 | **WRC22** | The Arcade App's Game Modes, in 3D | **P1** | — | **Done** | Beat-everyone Title Ladder ending with Hogan; 1–4 player Royal Rumble mode |
 | **WRC23** | Human Timing (Dreamcast study) | **P1** | — | **Done** | Strike timing, throw weight, knockdowns and get-ups, breath and groggy, in every 3D mode |
-| **WRC24** | Joints | **P1** | — | Open | Elbow, wrist, shoulder, spine and neck limits |
+| **WRC24** | Joints | **P1** | — | **Done** | Elbows fold only on their hinge; arm, spine and neck ranges measured and gated |
 | **WRC25** | Contact | **P1** | — | Open | Grips that follow the skin, blends into the ropes, the last pops |
 | **WRC26** | Moves | **P2** | — | Open | Missing animations, situational moves, every wrestler's own kit |
 | **WRC27** | Mocap | **P2** | — | Open | Captured motion for more actions |
@@ -137,10 +137,23 @@
 
 ---
 
-## WRC24–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+## WRC24 — Joints *(2026-12-22)*
 
-- [ ] **WRC24 — Joints:** Limit elbows, wrists, shoulders, spine and neck to human ranges, as the legs already are.
-- [ ] **WRC25 — Contact:** Sliding grips follow the skin; clean blends into the ropes, the run and groggy; clear the last pops.
+*Hold the upper body to human ranges, as the legs already are.*
+
+- [x] **WRC24.1 — Upper-body audit:** `tools/joint_audit.py` measures elbows, shoulders, forearms, wrists, spine and neck every frame, in matches and in every paired move.
+- [x] **WRC24.2 — Elbows:** The upper arm turns so the elbow folds on its hinge (`LiveRig._arm_turn`); where the shoulder can't turn that far, the elbow moves and the hand stays. Sideways elbows per 1,000 arms: matches 182 to 2.6, paired moves 256 to 13.
+- [x] **WRC24.3 — Lock-up to whip:** A hand letting go of the lock-up no longer jumps (`footwork._fade_hands`).
+- Found: spine, neck, wrists and forearms were already inside human ranges, so nothing changed there.
+- Left for WRC25: in some lifts (body slam, backbreaker, samoan drop) the grip points themselves pull an arm too far across the chest (17–18 per 1,000).
+- **Gate:** `tests/test_wrc24_gate.py` green; full suite has no new failures; before / after close-ups looked at.
+  - **Done (2026-12-22):** Full suite 80/89, no new failures. difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2 and render3d_phase10 are the six older failures (see WRC23). wrc19 and wrc20 went over their frame budgets only with other gates running and pass alone. wrc14_perf: Fatal 4-Way p95 17.0-17.5 ms against 16.7, borderline as before (17.0 before WRC24). Visual baselines unchanged. Not played by hand.
+
+---
+
+## WRC25–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+
+- [ ] **WRC25 — Contact:** Grip points that don't pull an arm across the chest; sliding grips follow the skin; clean blends into the ropes, the run and groggy; clear the last pops.
 - [ ] **WRC26 — Moves:** Animate Eye Rake; more moves on groggy and whipped men; a kit for every wrestler without one.
 - [ ] **WRC27 — Mocap:** Use captured motion for more get-ups, bumps and strikes.
 
