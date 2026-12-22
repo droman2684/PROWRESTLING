@@ -43,6 +43,10 @@ def _match(mode, p1="bret", p2="hbk"):
     sim, sfx = play3d.make_match(p1, p2, 51, headless=True, mode=mode, cpu_only=False,
                                  rumble_size=10, rumble_max_active=4)
     _step(sim, sfx, 200)
+    for _ in range(300):                     # WRC23: let a throw under way finish (they take longer now)
+        if not sim.match.interactions:
+            break
+        _step(sim, sfx, 1)
     for w in sim.wrestlers:
         w.control = "P2"                     # nobody moves unless the scenario moves them
     return sim, sfx
@@ -71,6 +75,7 @@ def _pin_until_done(sim, sfx, actor, victim, ticks=60 * 6, covers=1):
         victim.down_duration = 30.0
         victim.damage = 100.0
         actor.start_state("idle")
+        victim.dropkick_bump = False      # (at one seed he was down off his own dropkick: no cover)
         ok = sim.match.try_pin(actor, victim, sfx)
         it = sim.match.active_pin_or_sub()
         _step(sim, sfx, ticks)

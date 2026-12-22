@@ -1,6 +1,6 @@
 """WRC7.3 gate: Rumble and multi-man tactics (CPU-vs-CPU, seeded).
 
-Royal Rumble (20 entrants, 5 in the ring at once), two matches; Fatal 4-Way, three matches. Every
+Royal Rumble (20 entrants, 5 in the ring at once), six matches; Fatal 4-Way, three matches. Every
 half second, with three or more men in and no pin on:
 
   eliminations    a Rumble goes all the way: 19 eliminations, decided
@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -75,10 +76,16 @@ def play(mode: str, seed: int) -> Counter:
     return c
 
 
+def _worker() -> None:
+    import match_harness
+    match_harness.setup()
+
+
 def main() -> int:
     import match_harness
     match_harness.setup()
-    rum = [play("rumble", s) for s in range(2)]
+    with ProcessPoolExecutor(3, initializer=_worker) as ex:      # two were too few: the share swung 13-17 vs 25-32 %
+        rum = list(ex.map(play, ["rumble"] * 6, range(6)))
     f4 = [play("fatal4", s) for s in range(3)]
     for name, rs in (("rumble", rum), ("fatal4", f4)):
         for i, c in enumerate(rs):

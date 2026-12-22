@@ -49,6 +49,8 @@ def _ease(k: float) -> float:
     return k * k * (3.0 - 2.0 * k)
 
 
+SIT_RISE_PER_FRAME = 0.08
+SIT_DROP_PER_FRAME = 0.14   # of the way from sitting to flat, each 60 fps frame
 DOWN_CATCHUP = 2.5          # WRC6.4: a jumped clock is caught up at this many times real speed
 
 
@@ -58,11 +60,18 @@ def down_pose(w, wear: float, t: float | None = None) -> dict:
     if t is None:
         t = float(getattr(w, "state_time", 0.0))
     j = P.sell_down(t, max(0.0, min(1.0, wear)), _seed(w), prone=bool(getattr(w, "down_prone", False)))
+    k = 0.0
     if getattr(w, "sim_seated", False):
         from sim_positions import sim_seated_window
         dd = float(getattr(w, "down_duration", 1.0))
         win = max(1e-3, sim_seated_window(dd))
         k = _ease((t - (dd - win)) / win)
+    # WRC23.3: hit while sitting up, he is driven back down over about 0.12 s, and a man a stomp bounced
+    # off the mat sits up from flat once he lands (both snapped 16 in in one frame)
+    last = float(w.__dict__.get("_sit_k", 0.0))          # sim_bridge clears it once he is off the mat
+    k = min(max(k, last - SIT_DROP_PER_FRAME), last + SIT_RISE_PER_FRAME)
+    w.__dict__["_sit_k"] = k
+    if k > 0.0:
         j = P.lerp_pose(j, P.getup(P.GETUP_SEATED * k), k)
     return j
 

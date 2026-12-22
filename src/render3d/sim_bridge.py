@@ -687,17 +687,20 @@ def smoothed_pose(w, sim, target):
     return out
 
 
-def move_progress(it) -> float:
-    """0 at the throw's start, 1 at its primary impact."""
+def move_impact_s(move_name: str) -> float:
+    """Seconds on a throw's own clock from its start to its primary impact."""
     from grapple_moves_v2 import PAIRED_MOVE_SPECS
     from moves import MOVE_DEFS
-    spec = PAIRED_MOVE_SPECS.get(it.move_name)
+    spec = PAIRED_MOVE_SPECS.get(move_name)
     if spec is not None and spec.primary_impact_tick:
-        impact = spec.primary_impact_tick / 60.0
-    else:
-        md = MOVE_DEFS.get(it.move_name, {})
-        impact = float(md.get("impact_t", 0.5)) * float(md.get("dur", 1.0))
-    return it.timer / max(0.05, impact)
+        return max(0.05, spec.primary_impact_tick / 60.0)
+    md = MOVE_DEFS.get(move_name, {})
+    return max(0.05, float(md.get("impact_t", 0.5)) * float(md.get("dur", 1.0)))
+
+
+def move_progress(it) -> float:
+    """0 at the throw's start, 1 at its primary impact."""
+    return it.timer / move_impact_s(it.move_name)
 
 
 def _xf(w):
@@ -2206,6 +2209,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         from render3d import recovery
         from sim_style import wear_of
         wst = str(who.state)
+        if clip != "down":
+            who.__dict__.pop("_sit_k", None)
         if clip == "down" and wst in ("down", "floor_flat", "bumped"):
             tt = float(getattr(who, "state_time", 0.0))
             if st is not None:
@@ -2347,11 +2352,11 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
             ground_on = ("L", "R") if st.__dict__.get("locks") else ()
         else:
             st.__dict__.pop("run_dz", None)
-    from render3d.live_rig import paired_pose
+    from render3d.live_rig import aimed_kick
     import contextlib
     # an aimed kick (render3d.strikes) keeps its authored path to the contact point: the hip range cap
     # would land the boot inches short of the man it hits (its chamber reaches ~170 deg of hip flexion)
-    with (paired_pose() if clip == "kick" else contextlib.nullcontext()):
+    with (aimed_kick() if clip == "kick" else contextlib.nullcontext()):
         skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                              state=st.__dict__ if st is not None else None, now=_LIVE_T,
                              limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
@@ -2489,6 +2494,49 @@ def rig_sprite(w, cam: Camera):
 
 WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)
 ROPE_BOUNCE_TIME = 0.28          # a runner leaning back into the ropes after hitting them
+
+
+DROP_EASE_S = 0.13            # s from one phase of a leaping drop into the next
+
+
+def _drop_phase(who, t: float, z: float) -> float:
+    """0 gathered, 1 in the air, 2 landed: eased over DROP_EASE_S (the fall starts turning into the
+    landing once he is under half the height he reached)."""
+    m = who.__dict__.setdefault("_drop_fx", {"t": -1.0, "v": 0.0, "top": 0.0})
+    if t < m["t"] or m["t"] < 0.0:
+        m.update(t=t, v=0.0, top=0.0, landing=False)
+    m["top"] = max(m["top"], z)
+    falling = m["top"] > 6.0 and z < 0.5 * m["top"] and float(getattr(who, "z", 0.0)) <= m.get("z", 0.0)
+    m["z"] = float(getattr(who, "z", 0.0))
+    m["landing"] = bool(m.get("landing")) or falling
+    goal = 2.0 if m["landing"] else (1.0 if z > 1.0 else 0.0)
+    step = (t - m["t"]) / DROP_EASE_S
+    m["v"] = min(goal, m["v"] + step) if goal >= m["v"] else goal
+    m["t"] = t
+    v = m["v"]
+    f = v - int(v)
+    return int(v) + f * f * (3.0 - 2.0 * f)
+
+
+def _drop_shape(P, choreo, wst: str, air: bool, z: float) -> dict:
+    """The leap (air) and landing poses of the four ground drops."""
+    if wst == "leg_drop":
+        return choreo.base("legdrop_air" if air else "legdrop_sit")
+    if wst == "knee_drop":
+        # upright hop, one knee tucked and driven down into him; lands kneeling on it
+        return (P.pose(lean=8, legs=((62, 118), (18, 70)), arms=((70, 30, 60), (40, 26, 70)), stance_w=7.0, ground=False)
+                if air else
+                P.pose(lean=22, legs=((34, 128), (78, 96)), arms=((30, 22, 50), (36, 24, 60)), stance_w=9.0,
+                       head_pitch=-16.0))
+    if wst == "fist_drop":
+        # the theatrical fist drop: fist cocked high on the hop, then down on one knee, fist driven in
+        return (P.pose(lean=4, legs=((30, 60), (10, 50)), arms=((165, 14, 40), (30, 30, 50)), stance_w=8.0, ground=False)
+                if air else
+                P.pose(lean=38, legs=((80, 100), (20, 124)), arms=((58, 6, 12), (20, 34, 60)), stance_w=9.0,
+                       head_pitch=-24.0))
+    # leaping: the body tips forward through the air, the elbow cocked under him; lands across him
+    k = max(0.0, min(1.0, (60.0 - z) / 60.0)) if air else 1.0
+    return P.tilt(choreo.base("elbow_air"), 35.0 + 53.0 * k, lift=-3.5)
 
 
 def _ring_pose(who, rig, u, facing, foot, st):
@@ -2663,25 +2711,15 @@ def _ring_pose(who, rig, u, facing, foot, st):
         who.__dict__["live_ring_hands"] = hands
         return j, feet
     if wst in ("elbow_drop", "leg_drop", "knee_drop", "fist_drop"):
-        air = z > 6.0
-        if wst == "leg_drop":
-            j = choreo.base("legdrop_air" if air else "legdrop_sit")
-        elif wst == "knee_drop":
-            # upright hop, one knee tucked and driven down into him; lands kneeling on it
-            j = (P.pose(lean=8, legs=((62, 118), (18, 70)), arms=((70, 30, 60), (40, 26, 70)), stance_w=7.0, ground=False)
-                 if air else
-                 P.pose(lean=22, legs=((34, 128), (78, 96)), arms=((30, 22, 50), (36, 24, 60)), stance_w=9.0,
-                        head_pitch=-16.0))
-        elif wst == "fist_drop":
-            # the theatrical fist drop: fist cocked high on the hop, then down on one knee, fist driven in
-            j = (P.pose(lean=4, legs=((30, 60), (10, 50)), arms=((165, 14, 40), (30, 30, 50)), stance_w=8.0, ground=False)
-                 if air else
-                 P.pose(lean=38, legs=((80, 100), (20, 124)), arms=((58, 6, 12), (20, 34, 60)), stance_w=9.0,
-                        head_pitch=-24.0))
+        # WRC23.4: gather, leap and landing flow into each other (each used to replace the last in one
+        # frame: the body jumped up to 27 in)
+        flown = _drop_phase(who, t, z)
+        a = _drop_shape(P, choreo, wst, True, z)
+        if flown < 1.0:
+            gather = P.pose(lean=24, legs=((38, 62), (30, 56)), arms=((30, 26, 70), (30, 26, 70)), stance_w=8.0)
+            j = P.lerp_pose(gather, a, flown)
         else:
-            # leaping: the body tips forward through the air, the elbow cocked under him; lands across him
-            k = max(0.0, min(1.0, (60.0 - z) / 60.0)) if air else 1.0
-            j = P.tilt(choreo.base("elbow_air"), 35.0 + 53.0 * k, lift=-3.5)
+            j = P.lerp_pose(a, _drop_shape(P, choreo, wst, False, 0.0), flown - 1.0)
         return {n: list(v) for n, v in j.items()}, None
     return None
 
@@ -2954,6 +2992,20 @@ def _rope_bounce(joints: dict, since: float) -> dict:
     return j
 
 
+PIN_PRESS_S = 0.2
+
+
+def _pressed_down(it, vic, vj: dict) -> dict:
+    """WRC23.3: a man covered while sitting up is pressed flat over PIN_PRESS_S (his head snapped 26 in)."""
+    from render3d import poses as P
+    if "_pin_sit" not in it.__dict__:
+        it._pin_sit = float(vic.__dict__.pop("_sit_k", 0.0))
+    x = min(1.0, float(getattr(vic, "state_time", 0.0)) / PIN_PRESS_S)      # (the pin's timer starts late)
+    k = it._pin_sit * (1.0 - x * x * (3.0 - 2.0 * x))
+    j = {n: list(v) for n, v in vj.items()}
+    return P.lerp_pose(j, P.getup(P.GETUP_SEATED * k), k) if k > 0.01 else j
+
+
 def _live_pin(it):
     """Standard pro-wrestling lateral chest-press pin: victim lies flat supine on the mat,
     pinner kneels perpendicular (+/-90 deg) beside the ribs with chest pressed directly over top
@@ -3055,7 +3107,7 @@ def _live_pin(it):
     out = []
     v_sp = _live_item(
         vic.roster_id, "down", 0.0, False, vface, vfoot, floor, who=vic,
-        override={"joints": {n: list(v) for n, v in vj.items()}, "look": (0.0, 0.0), "ground": False},
+        override={"joints": _pressed_down(it, vic, vj), "look": (0.0, 0.0), "ground": False},
     )
     if v_sp is not None:
         out.append(v_sp)

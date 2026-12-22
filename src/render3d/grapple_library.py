@@ -42,6 +42,9 @@ Vec3 = Tuple[float, float, float]
 # Easing & math helpers
 # ---------------------------------------------------------------------------
 
+from render3d.strike_library import hermite, pchip_tangents
+
+
 def ease_g(t: float, kind: str = "inout") -> float:
     t = max(0.0, min(1.0, float(t)))
     if kind == "lin":
@@ -130,6 +133,7 @@ def _mesh_min_z_world(rig: LiveRig, skin: np.ndarray, foot: Tuple[float, float, 
 
 
 SKIN_GRIP = True           # WRC6.5 switch (diagnostics)
+PULL_RATE = 350.0          # in per whole move: how fast the grip may pull his body in
 PULL_PASSES = 5
 HAND_SURFACE_IN = 1.2      # WRC6.5: wrist bone to palm skin: a gripping hand's bone sits this far off the body
 
@@ -156,7 +160,7 @@ GRIP_SOFT_IN = 0.6          # soft-min width: the grip point glides over the ski
 
 
 GRIP_REPICK_IN = 2.5        # a held spot this far from the wanted one is let go of, for the new one
-GRIP_MOVE_P = 0.04          # progress over which a hand slides to a new hold
+GRIP_MOVE_P = 0.025         # progress over which a hand slides to a new hold
 
 
 def _tracked_grip(state: dict, side: str, want: np.ndarray, surf, p: float,
@@ -289,6 +293,7 @@ class GrappleKeyframe:
     vic_standing: bool = False              # pin victim feet cleanly on mat (standing setup!)
     turn: float = 0.0                       # attacker turn carrying victim (degrees, +left)
     bounce: float = 0.0                     # mat-bounce impulse amplitude post-impact
+    settle: bool = False                    # both bodies come to rest at this key (a grip needs the time)
 
 
 @dataclass(frozen=True)
@@ -1018,9 +1023,9 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
                             grip=None, grip_w=0.0, aground=True, vic_standing=True),
             # Scoop up over right shoulder
             GrappleKeyframe(0.24, "atk_squat", "vic_bent", (0, 2, None), (0, 0), (4, 18, None), (0, 0, 180),
-                            grip="cradle", grip_w=1.0, ease="out", aground=True, vic_standing=True),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True, vic_standing=True, settle=True),
             GrappleKeyframe(0.42, "atk_carry", "vic_tuck", (0, 0, None), (-4, 0), (6, 14, 54), (-78, -14, 180),
-                            grip="cradle", grip_w=1.0, ease="out", aground=True),
+                            grip="cradle", grip_w=1.0, ease="out", aground=True, settle=True),
             # Slide smoothly vertically upside-down BELLY-TO-BELLY (yaw=0 with pitch=180 faces attacker!)
             GrappleKeyframe(0.62, "atk_carry", "vic_piked", (0, 0, None), (-4, 0), (0, 12, 58), (180, 0, 0),
                             grip="piledriver_lock", grip_w=1.0, ease="out", aground=True),
@@ -1245,17 +1250,16 @@ def evaluate_grapple_endpoints(
     3D paired choreography agree to sub-millimeter precision even when a move finishes before `end_p`.
     """
     p_eval = gdef.end_p if p is None else max(0.0, min(float(p), gdef.end_p))
-    a, b, k = _seg_g(gdef.phases, p_eval)
+    c = _sample_g(gdef, p_eval)
     sc_a = float(atk_height) / REF_HEIGHT_IN
     sc_v = float(vic_height) / REF_HEIGHT_IN
     sc_pair = 0.5 * (sc_a + sc_v)
-    turn_rad = math.radians(_lerp(a.turn, b.turn, k))
+    turn_rad = math.radians(c["turn"])
     ox, oy, oz, of = origin_xf
     frame = (ox, oy, oz, of + turn_rad)
-    apos = (_lerp(a.apos[0], b.apos[0], k) * sc_a, _lerp(a.apos[1], b.apos[1], k) * sc_a, 0.0)
-    vpos = (_lerp(a.vpos[0], b.vpos[0], k) * sc_pair, _lerp(a.vpos[1], b.vpos[1], k) * sc_pair, 0.0)
-    vrot_x = _lerp(a.vrot[0], b.vrot[0], k)
-    vrot_z = _lerp(a.vrot[2], b.vrot[2], k)
+    apos = (c["apos"][0] * sc_a, c["apos"][1] * sc_a, 0.0)
+    vpos = (c["vpos"][0] * sc_pair, c["vpos"][1] * sc_pair, 0.0)
+    vrot_x, _, vrot_z = c["vrot"]
     ax, ay, _, af, _ = _place_in_world({}, apos, frame, 0.0)
     vx, vy, _, vf, _ = _place_in_world({}, vpos, frame, vrot_z)
     last = gdef.phases[-1]
@@ -1284,12 +1288,71 @@ def _seg_flag_w(fa: bool, fb: bool, k: float) -> float:
     return 1.0 - u if fa else u
 
 
+# WRC23.2: both bodies move on continuous curves through the keys (each key used to be a dead stop), and
+# whatever lands at a key arrives there still moving: the mat stops it, not the easing.
+HOLD_BY = 0.65                 # share of a segment by which its hold is taken
+LANDING_SLOPE = 1.6            # speed on arrival, x the average over the segment
+_G_CURVES: Dict[int, tuple] = {}
+
+
+def _is_landing(a: GrappleKeyframe, b: GrappleKeyframe) -> bool:
+    if abs(b.p - 1.0) < 1e-6:
+        return True
+    za, zb = _pelvis_z(a.vpos, a.vic), _pelvis_z(b.vpos, b.vic)
+    ya, yb = _pelvis_z(a.apos, a.atk), _pelvis_z(b.apos, b.atk)
+    return bool(b.vground and za - zb > 8.0) or bool((not b.aground or yb < 20.0) and ya - yb > 14.0)
+
+
+def _pelvis_z(pos, pose: str) -> float:
+    return float(pos[2]) if pos[2] is not None else float(_base_pose(pose)["pelvis"][2])
+
+
+def _g_curves(gdef: GrappleDef):
+    c = _G_CURVES.get(id(gdef))
+    if c is not None and c[0] is gdef:
+        return c
+    ph = gdef.phases
+    an, vn = list(_base_pose(ph[0].atk)), list(_base_pose(ph[0].vic))
+    rows = []
+    for q in ph:
+        A, V = _base_pose(q.atk), _base_pose(q.vic)
+        rows.append([x for n in an for x in A[n]] + [x for n in vn for x in V[n]]
+                    + [q.apos[0], q.apos[1], _pelvis_z(q.apos, q.atk), q.arot[0], q.arot[1],
+                       q.vpos[0], q.vpos[1], _pelvis_z(q.vpos, q.vic), q.vrot[0], q.vrot[1], q.vrot[2], q.turn])
+    t, y = np.array([q.p for q in ph], dtype=np.float64), np.array(rows, dtype=np.float64)
+    # pitch turns the short way (180 to -90 is a quarter turn onto the back, not three quarters upright)
+    y[:, -4] = np.unwrap(y[:, -4], period=360.0)
+    right = pchip_tangents(t, y)
+    right[[i for i, q in enumerate(ph) if q.settle]] = 0.0
+    left = right.copy()
+    for i in range(1, len(ph)):
+        if _is_landing(ph[i - 1], ph[i]):
+            # after the move's own impact the bodies only settle: a topple, not a second slam
+            left[i] = (LANDING_SLOPE if t[i] <= 1.0 + 1e-6 else 1.0) * (y[i] - y[i - 1]) / (t[i] - t[i - 1])
+    c = _G_CURVES[id(gdef)] = (gdef, t, y, left, right, an, vn)
+    return c
+
+
+def _sample_g(gdef: GrappleDef, p: float) -> dict:
+    """Both poses, pelvis positions, pitches and the turn at progress p."""
+    _, t, y, left, right, an, vn = _g_curves(gdef)
+    p = max(float(t[0]), min(float(t[-1]), float(p)))
+    i = min(len(t) - 2, max(0, int(np.searchsorted(t, p, side="left")) - 1))
+    h = t[i + 1] - t[i]
+    v = hermite(y[i], y[i + 1], right[i], left[i + 1], h, max(0.0, min(1.0, (p - t[i]) / max(1e-9, h)))).tolist()
+    na, m = 3 * len(an), 3 * (len(an) + len(vn))
+    return {"atk": {n: (v[3 * j], v[3 * j + 1], v[3 * j + 2]) for j, n in enumerate(an)},
+            "vic": {n: (v[na + 3 * j], v[na + 3 * j + 1], v[na + 3 * j + 2]) for j, n in enumerate(vn)},
+            "apos": v[m:m + 3], "arot": (v[m + 3], v[m + 4]), "vpos": v[m + 5:m + 8],
+            "vrot": (v[m + 8], v[m + 9], v[m + 10]), "turn": v[m + 11]}
+
+
 def _seg_g(phases: Tuple[GrappleKeyframe, ...], p: float):
     if p <= phases[0].p:
         return phases[0], phases[0], 0.0
     for a, b in zip(phases, phases[1:]):
         if p <= b.p:
-            t = ease_g((p - a.p) / max(1e-6, b.p - a.p), b.ease)
+            t = ease_g((p - a.p) / max(1e-6, b.p - a.p), "in" if _is_landing(a, b) else "inout")
             return a, b, t
     return phases[-1], phases[-1], 0.0
 
@@ -1316,7 +1379,12 @@ def evaluate_grapple_pair(
       `grip_name`, `grip_w`, `impact_now`
     """
     p = max(0.0, float(p))
-    a, b, k = _seg_g(gdef.phases, p)
+    a, b, k = _seg_g(gdef.phases, p)          # k: the keys' flags and weights
+    c = _sample_g(gdef, p)
+    # hands take a new hold a little before the key (they need the last fifth to settle on the skin)
+    kh = k
+    if b.grip is not None and b.p > a.p:
+        kh = max(k, ease_g((p - a.p) / (HOLD_BY * (b.p - a.p))))
     # the move's step since the last frame (None: first frame, a seek, or no memory)
     dp = None
     if grip_state is not None and grip_state.get("_tp") is not None and 0.0 <= p - grip_state["_tp"] <= 0.1:
@@ -1330,32 +1398,24 @@ def evaluate_grapple_pair(
     sc_pair = 0.5 * (sc_a + sc_v)
 
     # Interpolate upright base poses
-    aj_raw = P.lerp_pose(_base_pose(a.atk), _base_pose(b.atk), k)
-    vj_raw = P.lerp_pose(_base_pose(a.vic), _base_pose(b.vic), k)
-
-    arot = (_lerp(a.arot[0], b.arot[0], k), _lerp(a.arot[1], b.arot[1], k))
-    vrot = (_lerp(a.vrot[0], b.vrot[0], k), _lerp(a.vrot[1], b.vrot[1], k), _lerp(a.vrot[2], b.vrot[2], k))
-    turn_rad = math.radians(_lerp(a.turn, b.turn, k))
+    aj_raw, vj_raw = c["atk"], c["vic"]
+    arot, vrot = c["arot"], c["vrot"]
+    turn_rad = math.radians(c["turn"])
 
     # Pelvis positions (scaled gracefully to pair proportions)
-    # each key's own natural pelvis height (picking the nearer key's for both ends stepped at k = 0.5)
-    aza = a.apos[2] if a.apos[2] is not None else _base_pose(a.atk)["pelvis"][2]
-    azb = b.apos[2] if b.apos[2] is not None else _base_pose(b.atk)["pelvis"][2]
-    vza = a.vpos[2] if a.vpos[2] is not None else _base_pose(a.vic)["pelvis"][2]
-    vzb = b.vpos[2] if b.vpos[2] is not None else _base_pose(b.vic)["pelvis"][2]
 
     apos = (
-        _lerp(a.apos[0], b.apos[0], k) * sc_a,
-        _lerp(a.apos[1], b.apos[1], k) * sc_a,
-        _lerp(aza, azb, k) * sc_a,
+        c["apos"][0] * sc_a,
+        c["apos"][1] * sc_a,
+        c["apos"][2] * sc_a,
     )
-    vpos_z_raw = _lerp(vza, vzb, k)
+    vpos_z_raw = c["vpos"][2]
     # Cap lifted victim altitude to attacker's own scale so smaller attackers never hoist beyond overhead reach
     lift_w = max(0.0, min(1.0, (vpos_z_raw - 34.0) / 16.0))          # blended in (a switch at 42 in stepped)
     sc_v_z = sc_pair + (min(sc_a, sc_pair) - sc_pair) * lift_w
     vpos = (
-        _lerp(a.vpos[0], b.vpos[0], k) * sc_pair,
-        _lerp(a.vpos[1], b.vpos[1], k) * sc_pair,
+        c["vpos"][0] * sc_pair,
+        c["vpos"][1] * sc_pair,
         vpos_z_raw * sc_v_z,
     )
 
@@ -1458,7 +1518,12 @@ def evaluate_grapple_pair(
         vic_skin = vic_rig.skin_mats(v_j, ground=False, feet=vic_feet)
 
     # Flush-to-mat clamp for grounded impacts/landings (exact skinned vertex min-Z == floor_z + bounce_z!)
-    vground_w = (1.0 if a.vground else 0.0) * (1.0 - k) + (1.0 if b.vground else 0.0) * k
+    # the mat takes hold only over the end of a fall (from the start it dragged him down 8 in in a frame)
+    if a.vground == b.vground:
+        vground_w = 1.0 if a.vground else 0.0
+    else:
+        near = max(0.0, min(1.0, ((k if b.vground else 1.0 - k) - 0.3) / 0.7))
+        vground_w = near * near * (3.0 - 2.0 * near)
     if stand_w < 1.0 and vground_w > 0.05:
         min_z = _mesh_min_z_world(vic_rig, vic_skin, vic_foot, vf)
         corr = (floor_z + bounce_z - min_z) * vground_w
@@ -1514,7 +1579,7 @@ def evaluate_grapple_pair(
             aR, tR = mix(fk["R"][0], aR), mix(fk["R"][1], tR)
         atk_feet = {"L": (aL, tL, None), "R": (aR, tR, None)}
 
-    grip_w = _lerp(a.grip_w, b.grip_w, k)
+    grip_w = _lerp(a.grip_w, b.grip_w, kh)
     atk_foot = (ax, ay, floor_z)
 
     # Pre-pose attacker (without hands) to obtain exact post-grounded floor height & real model shoulders!
@@ -1548,7 +1613,7 @@ def evaluate_grapple_pair(
     # pull airborne/carried victim smoothly into reachable range (never sinking beneath floor_z).
     atk_hands, raw_sockets = _attacker_grip_hands(
         atk_rig, a_j, atk_foot, af,
-        a.grip, b.grip, k, grip_w,
+        a.grip, b.grip, kh, grip_w,
         vic_rig, vic_skin, vic_foot, vf,
         atk_ground_dz=atk_gdz,
         atk_sh_fig=atk_sh_fig,
@@ -1562,7 +1627,8 @@ def evaluate_grapple_pair(
     # faded in by the grip's weight and out as the victim is laid on the mat (thresholds at 0.65 /
     # 0.5 dropped a carried body 33 in in one frame)
     u_g = max(0.0, min(1.0, (grip_w - 0.5) / 0.35))
-    u_v = max(0.0, min(1.0, 1.0 - vground_w / 0.6))
+    lay = (1.0 if a.vground else 0.0) * (1.0 - k) + (1.0 if b.vground else 0.0) * k
+    u_v = max(0.0, min(1.0, 1.0 - lay / 0.6))
     pull_w = (u_g * u_g * (3.0 - 2.0 * u_g)) * (u_v * u_v * (3.0 - 2.0 * u_v))
     while raw_sockets is not None and pull_w > 1e-3 and passes < PULL_PASSES:
         passes += 1
@@ -1591,7 +1657,7 @@ def evaluate_grapple_pair(
         vic_foot = cand_vf
         atk_hands, raw_sockets = _attacker_grip_hands(
             atk_rig, a_j, atk_foot, af,
-            a.grip, b.grip, k, grip_w,
+            a.grip, b.grip, kh, grip_w,
             vic_rig, vic_skin, vic_foot, vf,
             atk_ground_dz=atk_gdz,
             atk_sh_fig=atk_sh_fig,
@@ -1607,7 +1673,7 @@ def evaluate_grapple_pair(
         prev_off = grip_state.get("_pull_off")
         if prev_off is not None and dp is not None:
             d_off = off - prev_off
-            lim = max(0.3, 200.0 * dp)
+            lim = max(0.3, PULL_RATE * dp)
             n_off = float(np.linalg.norm(d_off))
             if n_off > lim:
                 off = prev_off + d_off * (lim / n_off)
@@ -1618,7 +1684,7 @@ def evaluate_grapple_pair(
                     off = np.asarray(cand_vf) - np.asarray(vf_keyed, dtype=np.float64)
                 vic_foot = cand_vf
                 atk_hands, raw_sockets = _attacker_grip_hands(
-                    atk_rig, a_j, atk_foot, af, a.grip, b.grip, k, grip_w,
+                    atk_rig, a_j, atk_foot, af, a.grip, b.grip, kh, grip_w,
                     vic_rig, vic_skin, vic_foot, vf, atk_ground_dz=atk_gdz, atk_sh_fig=atk_sh_fig,
                     nat_hands=nat_hands, memo=grip_state)
         grip_state["_pull_off"] = off
@@ -1643,7 +1709,7 @@ def evaluate_grapple_pair(
         if over:
             atk_hands, raw_sockets = _attacker_grip_hands(
                 atk_rig, a_j, atk_foot, af,
-                a.grip, b.grip, k, grip_w,
+                a.grip, b.grip, kh, grip_w,
                 vic_rig, vic_skin, vic_foot, vf,
                 atk_ground_dz=atk_gdz,
                 atk_sh_fig=atk_sh_fig,

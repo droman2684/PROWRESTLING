@@ -358,7 +358,8 @@ def cpu_foul_would_dq(manager, w, move) -> bool:
     if ref is None or not getattr(rules, "dq_enabled", True) or getattr(manager, "match_mode", "") not in ("SINGLES", "TAG TEAM"):
         return False
     warns = max(ref.dq_warnings.get(id(w), 0), ref.dq_warnings.get(getattr(w, "team", id(w)), 0))
-    return warns >= 1 and ref.is_watching(w.x, w.y)
+    # he can't count on the ref still looking away when it lands (WRC23.4: a 9-second DQ): only a downed ref
+    return warns >= 1 and not ref.is_bumped
 
 
 def lockup_hint(defender, attacker=None) -> list[tuple[str, str]]:

@@ -1,7 +1,7 @@
 """Gameplay feel profiles for the 3D game.
 
-CLASSIC     - the default: the 3D game plays at the pace of the 2D Classic game (quick strikes, brisk
-              movement, short knockdowns, throws at full speed, a busy CPU).
+CLASSIC     - the default: brisk movement and a busy CPU, with strikes, throws, knockdowns and get-ups at
+              about three quarters of full weight (WRC23; docs/DREAMCAST_BEST_PRACTICES.md).
 METHODICAL  - the slower, deliberate Fire Pro style pace the 3D game was first built with.
 
 A profile is a table of tuning constants by module. `apply()` writes them onto the modules; the
@@ -39,10 +39,11 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "SIM3D_ACCEL_RATE": 26.0,                  # brisk athletic first step without instant snap
         "SIM3D_BRAKE_TAU": 0.058,                  # crisp ~0.12 s catch-step stop (not a 4-frame brick wall)
         "SIM3D_TIME_SCALE": 1.0,
-        "SIM3D_DAMAGE_MULT": 0.35,                 # WRC16.3: 3-act 4-5.5 min match pacing
+        "SIM3D_DAMAGE_MULT": 0.50,                 # WRC23.3: 4-5.5 min matches at the slower, heavier pace
         "SIM3D_DOWN_MULT": 1.15,
-        "SIM3D_GETUP_FRESH": 0.55,                 # classic 0.46-0.58 s
-        "SIM3D_GETUP_SPENT": 1.10,
+        "SIM3D_DOWN_ADD": 0.75,                    # WRC23.3: about 1.2 s down when fresh, after the mash
+        "SIM3D_GETUP_FRESH": 1.15,                 # WRC23.3: a big man gets up in stages, not in 0.5 s
+        "SIM3D_GETUP_SPENT": 2.10,
         "SIM3D_HITSTUN_MULT": 1.0,
     },
     "prototype": {
@@ -65,16 +66,17 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "CPU_KICKOUT_DMG_WEIGHT": 0.50,            # WRC16.3: deeper late-match drama & 2.9 near-falls
     },
     "sim_grapple": {
-        "THROW_TIME_SCALE": 0.80,                  # throws at the 2D game's speed (measured 0.9-1.1 s each)
+        "THROW_TIME_SCALE": 0.68,                  # WRC23.2: throws carry weight
+        "THROW_FULL_SHARE": 0.75,                  # slam lands at 1.05 s, suplex 1.4, piledriver 1.6
         # win the lock-up and the move happens: the dice roll only rarely blocks or reverses it
-        "FLOOR": {"weak": 0.97, "medium": 0.90, "strong": 0.86, "finisher": 0.92},
+        "FLOOR": {"weak": 0.97, "medium": 0.90, "strong": 0.76, "finisher": 0.92},
     },
     "sim_ai": {
         "ACT1_SECONDS": 12.0,
         "ACT_GAP": {1: 0.80, 2: 0.62, 3: 0.50},    # classic CPU: 0.42-0.85 s between actions
     },
     "render3d.strike_library": {
-        "TIME_SCALE": 0.72,                        # jab 0.24 s, straight 0.32, hook 0.38, front kick 0.43
+        "TIME_SCALE": 0.95,                        # WRC23.1: jab 0.32 s, straight 0.41, hook 0.50, front kick 0.57
     },
 }
 

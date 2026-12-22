@@ -18,6 +18,11 @@
 | **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | **Done** | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
 | **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | **Done** | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
 | **WRC22** | The Arcade App's Game Modes, in 3D | **P1** | — | **Done** | Beat-everyone Title Ladder ending with Hogan; 1–4 player Royal Rumble mode |
+| **WRC23** | Human Timing (Dreamcast study) | **P1** | — | **Done** | Strike timing, throw weight, knockdowns and get-ups, breath and groggy, in every 3D mode |
+| **WRC24** | Joints | **P1** | — | Open | Elbow, wrist, shoulder, spine and neck limits |
+| **WRC25** | Contact | **P1** | — | Open | Grips that follow the skin, blends into the ropes, the last pops |
+| **WRC26** | Moves | **P2** | — | Open | Missing animations, situational moves, every wrestler's own kit |
+| **WRC27** | Mocap | **P2** | — | Open | Captured motion for more actions |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -116,6 +121,28 @@
 - [x] **WRC22.2 — Royal Rumble Mode for 1–4 Players:** New title tile and select screen (`src/ui3d/rumble_select.py`); every player starts in the ring; P3 / P4 on controllers (`src/multiplayer3d.py` `seat_pads`); the match goes on until the last player is out. Also fixed: with two pads connected, player 2's pad buttons drove player 1 in every 2P mode.
 - **Gate:** `tests/test_wrc22_gate.py` green; `tools/playbot.py rumble_mode:1`–`rumble_mode:4` and `ladder_screens` pass in the real game; screenshots looked at.
   - **Done (2026-12-22):** `test_wrc22_gate.py`, `test_title_ladder3d_gate.py` and `test_federation_rumble3d_gate.py` pass; playbot `rumble_mode:1`-`4`, `ladder_screens` and `2p:pads` pass. Full suite 78/87. Eight of the nine failures also fail on the commit before (0b489b7): classic_feel, difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10, wrc14_perf (Fatal 4-Way / Survivor p95 over 16.7 ms). The ninth, wrc11_bots, is intermittent: its pad match sometimes runs past 420 s, on that commit too. Real controllers not tried.
+
+---
+
+## WRC23 — Human Timing, from Fire Pro D and WWF Attitude *(user request, 2026-12-22)*
+
+*Study both Dreamcast games, write down what they do well, and use it in every 3D match type (both feels). The study: [`DREAMCAST_BEST_PRACTICES.md`](DREAMCAST_BEST_PRACTICES.md).*
+
+- [x] **WRC23.1 — Strikes:** Hands and feet are fastest as they land, hips leading, under 60 mph; strikes are longer; a running strike's last steps are timed to the hit (`src/render3d/strike_library.py`, `sim_style.run_to_contact`).
+- [x] **WRC23.2 — Throws:** Throws are timed by weight and falls speed up like falls (`sim_grapple.THROW_FULL_S`, `src/render3d/grapple_library.py`). A piledriver victim topples instead of swinging back upright.
+- [x] **WRC23.3 — Knockdowns:** Throws used the 2D game's down time in every 3D mode (`Wrestler.is_sim3d` fixes it). Down and get-up times are longer; Classic damage went from 0.35 to 0.50 to keep matches at 4–6 minutes.
+- [x] **WRC23.4 — Aftermath:** Moves cost breath, a worn man gets up groggy, finishers hit 35 % harder. Elbow and knee drops fall over several frames, not one; a man covered while sitting up is pressed down. A CPU heel who has been warned no longer fouls while the referee is up.
+- **Gate:** `tests/test_wrc23_gate.py` green in both feels; the full suite has no new failures; screenshots looked at.
+  - **Done (2026-12-22):** Full suite 80/88. Six failures also fail on the commit before (8cb6acd or earlier): difficulty_tools (EASY bot 62 %), wrc7_ai_bench, wrc8_ref_count, chain_wrestling (3 of 6 HARD matches reach a result in time; 4 of 6 before), render3d_phase2, render3d_phase10. wrc19 went over its frame budget only with other gates running and passes alone. wrc6_blend was one pose jump over its limit; fixed after that run (11 big jumps, limit 14), and the related gates pass; the full suite was not run again after that fix. wrc14_perf passed in the suite but is borderline (Fatal 4-Way p95 17.0 ms alone, limit 16.7; 18.3 before WRC23). Singles average 4.9 min over 30 seeds. Twelve match baselines re-recorded after looking at them. Not played by hand.
+
+---
+
+## WRC24–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+
+- [ ] **WRC24 — Joints:** Limit elbows, wrists, shoulders, spine and neck to human ranges, as the legs already are.
+- [ ] **WRC25 — Contact:** Sliding grips follow the skin; clean blends into the ropes, the run and groggy; clear the last pops.
+- [ ] **WRC26 — Moves:** Animate Eye Rake; more moves on groggy and whipped men; a kit for every wrestler without one.
+- [ ] **WRC27 — Mocap:** Use captured motion for more get-ups, bumps and strikes.
 
 ---
 

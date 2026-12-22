@@ -317,6 +317,9 @@ def test_6_live_skinned_strike_contact() -> None:
             if (a.attack_has_hit or a.attack_hit_ids) and not prev_h:
                 ab = _bone_world_map(live[a.roster_id], arig)
                 vb = _bone_world_map(live[v.roster_id], vrig)
+                if a.live_strike_id == "forearm_smash":      # lands with the forearm, the fist tucked past it
+                    lkeys = lkeys + ("forearm",)
+                    ab["forearm"] = 0.5 * (ab["RightForeArm"] + ab["RightHand"])
                 hit_dist = min(
                     float(np.linalg.norm(ab[lk] - vb[tk]))
                     for lk in lkeys if lk in ab

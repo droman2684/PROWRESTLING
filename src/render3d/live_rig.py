@@ -157,6 +157,7 @@ HIP_ABD_MAX = 50.0               # leg out to the side
 HIP_ADD_MAX = 25.0               # leg across the body
 FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side to side (feet never cross)
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
+_AIMED = [0]
 _PAIRED = [0]                    # > 0 while a paired move or an aimed kick is posed: its legs are authored
                                  # to a contact point on the other body, so the hip range cap leaves them be
 
@@ -171,6 +172,19 @@ class paired_pose:
     def __exit__(self, *exc):
         _PAIRED[0] -= 1
         return False
+
+
+class aimed_kick(paired_pose):
+    """Context for an aimed strike with the leg: as paired_pose, and the boot is never moved off its
+    path to spare the hip's twist."""
+
+    def __enter__(self):
+        super().__enter__()
+        _AIMED[0] += 1
+
+    def __exit__(self, *exc):
+        _AIMED[0] -= 1
+        return super().__exit__(*exc)
 
 
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
@@ -1099,7 +1113,8 @@ class LiveRig:
             tw_ex = abs(self._hip_twist_f(float(pole[0]), float(pole[1]), float(pole[2]),
                                           float(t_try[0]), float(t_try[1]), float(t_try[2]),
                                           y_t[0], y_t[1], y_t[2], h_t[0], h_t[1], h_t[2])) - math.radians(HIP_ROT_MAX)
-            if tw_ex > 0.0:
+            # WRC23.1: an aimed kick keeps its path (this swung the boot 20 in out and back in two frames)
+            if tw_ex > 0.0 and not _AIMED[0]:
                 Rs = _rot_between(R_full[:, 1], u) @ R_full
                 Rs = Rs / np.linalg.norm(Rs, axis=0)
                 f0 = _cross(Rs @ L["hinge_up"], u)

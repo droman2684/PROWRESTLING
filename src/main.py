@@ -752,9 +752,15 @@ class Wrestler:
         """px/s^2. The 2D game tuned a gravity per move; the 3D game uses one real value for all."""
         return _SS.SIM3D_GRAVITY if self.free_facing else classic
 
+    @property
+    def is_sim3d(self) -> bool:
+        """A 3D-game wrestler, also during a paired move (which works in 2D axes, free_facing off).
+        WRC23.3: timing rules must ask this; asking free_facing gave every throw the 2D down time."""
+        return bool(self.free_facing or getattr(self, "_in_pair_frame", False))
+
     def compute_down_duration(self) -> float:
         base = compute_down_duration_rule(self.damage, self.finisher_stun_timer > 0.0)
-        return base * _SS.SIM3D_DOWN_MULT if self.free_facing else base
+        return base * _SS.SIM3D_DOWN_MULT + _SS.SIM3D_DOWN_ADD if self.is_sim3d else base
 
     def mash_wakeup(self) -> bool:
         """Genesis-style active ground recovery: downed player taps A/B/X/Y to rise faster (capped at 35%)."""
@@ -1694,7 +1700,7 @@ class Wrestler:
             self.start_state("hit")
             if is_chop:
                 self.hit_reaction_variant = "chest_chop"
-            self.hit_stun_dur = hit_stun_duration_for(heavy, is_kick, attacker.attack_momentum) * (_SS.SIM3D_HITSTUN_MULT if self.free_facing else 1.0)
+            self.hit_stun_dur = hit_stun_duration_for(heavy, is_kick, attacker.attack_momentum) * (_SS.SIM3D_HITSTUN_MULT if self.is_sim3d else 1.0)
             self.vx = push_dir * (275.0 if (heavy or is_kick) else 240.0)
             self.vy = 0.0
             if is_chop:
@@ -2340,6 +2346,8 @@ class Wrestler:
                 carry = base_spd * (1.0 if rp < 0.48 else max(0.12, 1.0 - (rp - 0.48) / 0.52))
                 if self.attack_has_hit or self.attack_hit_ids:
                     carry *= 0.45                  # the hit takes his momentum: no running on through the body
+                else:
+                    carry = _SS.run_to_contact(self, carry, punch_dur)
                 self.vx, self.vy = fx * carry, fy * carry
                 if self.strike_variant == "spear":
                     self.z = 12.0 * math.sin(rp * math.pi) if rp < 0.65 else 0.0
@@ -2361,6 +2369,8 @@ class Wrestler:
                 rp = min(1.0, self.state_time / max(1e-4, kick_dur))
                 fx, fy = self.forward()
                 carry = 410.0 * (1.0 if rp < 0.45 else max(0.10, 1.0 - (rp - 0.45) / 0.55))
+                if not landed:
+                    carry = _SS.run_to_contact(self, carry, kick_dur)
                 self.vx, self.vy = fx * carry, fy * carry
                 self.vz -= self._gravity(960.0) * dt
                 self.z = max(0.0, self.z + self.vz * dt)
@@ -2391,7 +2401,10 @@ class Wrestler:
         elif self.state == "elbow_drop":
             # RR 0x088 Leaping Elbow Drop (7f x 11): vertical arms-up leap -> elbow crash -> roll-up!
             ed_dur = strike_total_duration("elbow_drop", 0, False, landed=bool(self.attack_has_hit or self.attack_hit_ids))
-            ep = min(1.0, self.state_time / max(1e-4, ed_dur))
+            # WRC23.4: the leap is timed the same hit or miss (a landed hit's shorter total cut the fall
+            # short: 38 px to the mat in one frame)
+            ed_dur = max(ed_dur, 0.56 * strike_total_duration("elbow_drop", 0, False, landed=False) + 0.22)
+            ep = min(1.0, self.state_time / max(1e-4, strike_total_duration("elbow_drop", 0, False, landed=False)))
             if ep < 0.56:
                 self.z = 84.0 * math.sin((ep / 0.56) * math.pi)
                 self.vx *= 0.94
@@ -2410,7 +2423,8 @@ class Wrestler:
         elif self.state == "knee_drop":
             # RR 0x08E Leaping Knee Drop (7f x 11): crisp hop -> knee drive -> stand!
             kd_dur = strike_total_duration("knee_drop", 0, False, landed=bool(self.attack_has_hit or self.attack_hit_ids))
-            kp = min(1.0, self.state_time / max(1e-4, kd_dur))
+            kd_dur = max(kd_dur, 0.46 * strike_total_duration("knee_drop", 0, False, landed=False) + 0.22)
+            kp = min(1.0, self.state_time / max(1e-4, strike_total_duration("knee_drop", 0, False, landed=False)))
             if kp < 0.46:
                 self.z = 44.0 * math.sin((kp / 0.46) * math.pi)
                 self.vx *= 0.92
@@ -2545,7 +2559,12 @@ class Wrestler:
             if self.state_time >= getup_dur:
                 self.z = self.vz = 0.0
                 self.wakeup_guard = 0.55
-                self.start_state("idle")
+                groggy, self.groggy_on_rise = float(getattr(self, "groggy_on_rise", 0.0)), 0.0
+                if groggy > 0.0 and self.is_sim3d and not self.outside_ring:
+                    self.dizzy_timer = groggy          # WRC23.4: up, but not all there yet
+                    self.start_state("dizzy")
+                else:
+                    self.start_state("idle")
 
         self.x += self.vx * dt
         self.y += self.vy * dt

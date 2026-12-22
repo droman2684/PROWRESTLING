@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC22 complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC23 complete; WRC24–WRC27 open)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC22`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC27`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -283,9 +283,17 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done: ROYAL RUMBLE on the title screen: 1–4 players, all starting in the ring, P3 and P4 on controllers.
 - Not checked: real controllers; three- and four-player input was tested with virtual ones.
 
+## Done: WRC23 — Human Timing, from Fire Pro D and WWF Attitude
+
+- Done: the study of both games is `docs/DREAMCAST_BEST_PRACTICES.md`.
+- Done: in every 3D match type and both feels, strikes land at full speed, throws take time by weight, knockdowns and get-ups last longer, moves cost breath and worn men get up groggy.
+- Fixed: throws used the 2D game's short down time in every 3D mode; running boots passed the man; a CPU heel could get disqualified in 9 seconds.
+- Changed: early in a match, Classic's strong moves are blocked or reversed more often (`FLOOR` strong 0.86 to 0.76).
+- Not checked: nobody has played it by hand yet.
+
 ## Known gaps
 
-- Nine gates failed in the full run of 2026-12-22, none caused by WRC22: classic_feel, difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10, wrc14_perf, and wrc11_bots (intermittent). Details under WRC22 in `docs/BACKLOG.md`.
+- Gates that still fail, all older than WRC23: difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10. wrc14_perf and wrc19 are borderline on frame time, and wrc11_bots is intermittent. Details under WRC23 in `docs/BACKLOG.md`.
 
 - The figure actor's run (now used only by the referee) has legs about 10% short: the clip is not retargeted to the figure's bone lengths. It dates from before WRC6; the check was dropped from `test_active_roster_gate` in WRC13.
 

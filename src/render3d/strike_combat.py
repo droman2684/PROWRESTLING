@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
+from render3d import strike_library as SL
 from render3d.strike_library import STRIKE_LIBRARY, StrikeDef, get_strike
 
 COMBAT_STATES: Tuple[str, ...] = (
@@ -469,7 +470,7 @@ class StrikeStateMachine:
             return True
         if self.is_striking:
             # Buffer without snapping or aborting current strike!
-            self.buffer = BufferedInput(move_id=move_id, expires_at=self.clock + INPUT_BUFFER_WINDOW_S)
+            self.buffer = BufferedInput(move_id=move_id, expires_at=self.clock + INPUT_BUFFER_WINDOW_S * max(1.0, SL.TIME_SCALE))
         return False
 
     def _begin_strike(self, sdef: StrikeDef) -> None:

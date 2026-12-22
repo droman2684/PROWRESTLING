@@ -29,7 +29,7 @@ REF_HEIGHT_IN = 74.0
 FIST_OFFSET_IN = 3.2          # wrist to striking knuckles
 SOLE_OFFSET_IN = 3.2          # ankle to striking sole / instep
 FPS_REF = 60.0
-TIME_SCALE = 1.0      # every strike's length x this (feel_profile: the CLASSIC feel plays strikes faster)
+TIME_SCALE = 1.15     # every strike's length x this (feel_profile: the CLASSIC feel plays strikes faster)
 
 Vec3 = Tuple[float, float, float]
 
@@ -234,8 +234,13 @@ class StrikeDef:
 
     @property
     def active_u_window(self) -> Tuple[float, float]:
+        # WRC23.1: the limb arrives at contact_frame now, not five frames early, so nothing lands
+        # before it (hits used to register with the fist still 7 in short)
         t = max(1, self.total_frames)
-        return (self.active_window_frames[0] / t, self.active_window_frames[1] / t)
+        lo, hi = self.active_window_frames
+        if self.move_id == "running_spear":             # the whole body hits, whenever it gets there
+            return (lo / t, hi / t)
+        return (max(lo, min(hi - 1, self.contact_frame)) / t, hi / t)
 
     @property
     def hit_stop_s(self) -> float:
@@ -298,6 +303,133 @@ def sample_keyframes(phases: Tuple[StrikeKeyframe, ...], u: float) -> Dict[str, 
             return out
     kf = phases[-1]
     return {f: getattr(kf, f) for f in _SCALAR_FIELDS + _VEC3_FIELDS}
+
+
+# WRC23.1: the kinetic chain in time. Every channel is one continuous curve through its keys (no stop at
+# each key), the hips run ahead of the chest and the chest ahead of the limb, and the limb is still
+# gathering speed when it lands: it is the opponent that stops it, not the easing.
+_HIP_FIELDS = frozenset(("com_dx", "com_dy", "com_dz", "pelvis_yaw"))
+_CHEST_FIELDS = frozenset(("chest_yaw", "torso_lean", "torso_roll", "sh_protract_l", "sh_protract_r"))
+HIP_LEAD_FRAMES = 2.4           # 60 fps frames the hips are ahead of the striking limb
+CHEST_LEAD_FRAMES = 1.2
+CONTACT_SLOPE = 1.9             # limb speed on landing, x its average over the last key segment
+MIN_DELIVERY_FRAMES = {"hand": 7.0, "foot": 9.0}     # cocked -> contact: 0.12 s / 0.15 s
+_CURVES: Dict[str, dict] = {}
+
+
+def pchip_tangents(t: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Monotone cubic (Fritsch-Carlson) tangents: zero where a channel turns round, never an overshoot."""
+    h = np.diff(t)[:, None]
+    d = np.diff(y, axis=0) / h
+    m = np.zeros_like(y)
+    if len(t) > 2:
+        w1, w2 = 2.0 * h[1:] + h[:-1], h[1:] + 2.0 * h[:-1]
+        same = d[:-1] * d[1:] > 1e-12
+        with np.errstate(divide="ignore", invalid="ignore"):
+            hm = (w1 + w2) / (w1 / d[:-1] + w2 / d[1:])
+        m[1:-1] = np.where(same, hm, 0.0)
+    return m
+
+
+def hermite(y0, y1, m0, m1, h: float, k: float):
+    k2, k3 = k * k, k * k * k
+    return ((2.0 * k3 - 3.0 * k2 + 1.0) * y0 + (k3 - 2.0 * k2 + k) * h * m0
+            + (3.0 * k2 - 2.0 * k3) * y1 + (k3 - k2) * h * m1)
+
+
+def _strike_curves(strike: StrikeDef) -> dict:
+    c = _CURVES.get(strike.move_id)
+    if c is not None and c["phases"] is strike.phases:
+        return c
+    ph = strike.phases
+    t = np.array([kf.u for kf in ph], dtype=np.float64)
+    names, cols, group = [], [], []
+    for f in _SCALAR_FIELDS + _VEC3_FIELDS:
+        v = np.array([np.atleast_1d(getattr(kf, f)) for kf in ph], dtype=np.float64)
+        g = 0 if f in _HIP_FIELDS else (1 if f in _CHEST_FIELDS else 2)
+        names.append((f, len(group), v.shape[1]))
+        cols.append(v)
+        group += [g] * v.shape[1]
+    y, group = np.concatenate(cols, axis=1), np.array(group)
+    ci = int(np.argmin(np.abs(t - strike.contact_u)))
+    frames = float(strike.total_frames)
+    k0 = max(0, ci - 1)
+    if strike.kick_leg != "BOTH" and ci >= 2:
+        # the cocked key: where the striking limb is farthest from where it lands
+        foot = strike.kick_leg in ("L", "R")
+        fld = "kick_ank" if foot else ("hand_l" if strike.limb == "L_hand" else "hand_r")
+        i0 = next(i for n, i, _w in names if n == fld)
+        far = np.linalg.norm(y[1:ci, i0:i0 + 3] - y[ci, i0:i0 + 3], axis=1)
+        k0 = 1 + int(np.argmax(far))
+        want = t[ci] - MIN_DELIVERY_FRAMES["foot" if foot else "hand"] / frames
+        cocked = max(0.35 * t[ci], min(t[k0], want))
+        if cocked < t[k0] - 1e-6:                      # give the delivery its time out of the wind-up
+            old = t.copy()
+            t[:k0 + 1] = old[:k0 + 1] * cocked / old[k0]
+            t[k0:ci + 1] = cocked + (old[k0:ci + 1] - old[k0]) * (old[ci] - cocked) / (old[ci] - old[k0])
+    right = pchip_tangents(t, y)
+    left = right.copy()
+    if strike.kick_leg != "BOTH" and ci >= 1:
+        sec = (y[ci] - y[ci - 1]) / (t[ci] - t[ci - 1])
+        left[ci] = np.where(group == 2, CONTACT_SLOPE * sec, left[ci])
+    c = _CURVES[strike.move_id] = {"phases": ph, "t": t, "y": y, "l": left, "r": right, "names": names, "group": group,
+                                   "ci": ci, "cocked": k0,
+                                   "lead": (HIP_LEAD_FRAMES / frames, CHEST_LEAD_FRAMES / frames, 0.0)}
+    return c
+
+
+def _delivery_warp(strike: StrikeDef):
+    """(u values, warped u values) from the cocked key to contact, so the striking limb covers ground like
+    a thrown one: slowly out of the wind-up, fastest as it lands. Measured on the limb's real path (the aim
+    and the body's turn bend it, so the keys alone can't say where it is), on a reference figure."""
+    from render3d import poses as P
+    c = _strike_curves(strike)
+    if "warp" in c:
+        return c["warp"]
+    c["warp"] = None                                   # evaluate_strike below samples the plain curves
+    base = {n: list(v) for n, v in P.stance().items()}
+    feet = {s_: (_v(base["an" + s_]), _v(base["to" + s_])) for s_ in ("L", "R")}
+    foot = bool(strike.kick_leg)
+    side = "L" if (strike.limb.startswith("L") or strike.kick_leg == "L") else "R"
+    u1 = float(c["t"][c["ci"]])
+    u0 = 0.0 if strike.kick_leg == "BOTH" else float(c["t"][c["cocked"]])
+    us = np.linspace(u0, u1, 65)
+    high = {"head": 58.0, "chest": 48.0, "midsection": 40.0, "low": 22.0}.get(strike.target_height, 6.0)
+    tgt = np.array((0.0, 24.0 if strike.category == "ground_strike" else 34.0, high))
+    pts = []
+    for u in us:
+        _j, hands, ft = evaluate_strike(strike, base, feet, float(u), target_fig=tgt)
+        pts.append(_v(ft[side][0]) if foot else _v(hands[side][0]))
+    step = np.linalg.norm(np.diff(np.array(pts), axis=0), axis=1)
+    if step.sum() < 4.0:
+        return None
+    # a floor under each step keeps the warp from skipping a pause in one frame
+    s = np.concatenate([[0.0], np.cumsum(np.maximum(step, 0.12 * step.mean()))])
+    tau = np.linspace(0.0, 1.0, 65)
+    want = tau ** CONTACT_SLOPE * 0.88 + tau * 0.12
+    c["warp"] = (us, np.interp(want * s[-1], s, us))
+    return c["warp"]
+
+
+def sample_strike(strike: StrikeDef, u: float) -> Dict[str, object]:
+    """All channels of `strike` at u, on continuous curves with the hips and chest leading the limb."""
+    c = _strike_curves(strike)
+    t, y = c["t"], c["y"]
+    u = max(0.0, min(1.0, float(u)))
+    w = _delivery_warp(strike)
+    if w is not None and w[0][0] < u < w[0][-1]:
+        u = float(np.interp(u, w[0], w[1]))
+    bump = min(1.0, 6.0 * u, 3.0 * (1.0 - u))          # no lead at either end: both are the guard
+    row = np.empty(y.shape[1])
+    for g, lead in enumerate(c["lead"]):
+        ug = min(1.0, u + lead * bump)
+        i = min(len(t) - 2, max(0, int(np.searchsorted(t, ug, side="left")) - 1))
+        h = t[i + 1] - t[i]
+        sel = c["group"] == g
+        k = max(0.0, min(1.0, (ug - t[i]) / max(1e-9, h)))
+        row[sel] = hermite(y[i, sel], y[i + 1, sel], c["r"][i, sel], c["l"][i + 1, sel], h, k)
+    return {f: (float(row[i]) if w == 1 else (float(row[i]), float(row[i + 1]), float(row[i + 2])))
+            for f, i, w in c["names"]}
 
 
 # ---------------------------------------------------------------------------
@@ -373,7 +505,7 @@ def evaluate_strike(
     sc = max(0.80, min(1.22, float(rig_height) / REF_HEIGHT_IN))
     u_clamped = max(0.0, min(1.0, float(u)))
     over = max(0.0, float(u) - 1.0)
-    k = sample_keyframes(strike.phases, u_clamped)
+    k = sample_strike(strike, u_clamped)
     if mirror_x:
         k = _mirror_keyframe_sample(k)
 
@@ -518,13 +650,15 @@ def evaluate_strike(
                 dy_l = float(d_leg[1])
                 dx_l = float(d_leg[0])
                 dh_l = math.hypot(dx_l, dy_l)
-                if dy_l > 6.0 and dh_l <= Lg * 1.32:
+                # WRC23.1: the limits come in over a few inches (as switches they threw the boot 20 in in a frame)
+                near_w = max(0.0, min(1.0, (dy_l - 4.0) / 10.0)) * max(0.0, min(1.0, (Lg * 1.42 - dh_l) / (Lg * 0.10)))
+                if near_w > 0.0:
                     ang_l = abs(math.atan2(dx_l, dy_l))
                     cone_full = math.radians(20.0)
                     cone_max = math.radians(34.0)
                     if ang_l < cone_max:
                         cone_w = 1.0 if ang_l <= cone_full else (cone_max - ang_l) / (cone_max - cone_full)
-                        eff_aim = k_aim * cone_w
+                        eff_aim = k_aim * cone_w * near_w
             if eff_aim > 1e-4:
                 d_leg = T - H_cur
                 dl = float(np.linalg.norm(d_leg))

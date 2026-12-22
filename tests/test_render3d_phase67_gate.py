@@ -100,8 +100,8 @@ def main_gate() -> int:
     simc, _ = new_match("classic")
     for s in (sim3, simc):
         s.wrestlers[1].damage = 50.0
-    ratio = sim3.wrestlers[1].compute_down_duration() / simc.wrestlers[1].compute_down_duration()
-    from sim_style import SIM3D_DOWN_MULT
+    from sim_style import SIM3D_DOWN_ADD, SIM3D_DOWN_MULT
+    ratio = (sim3.wrestlers[1].compute_down_duration() - SIM3D_DOWN_ADD) / simc.wrestlers[1].compute_down_duration()
     check(abs(ratio - SIM3D_DOWN_MULT) < 1e-6 and ratio > 1.0,
           f"SIM3D knockdowns last longer ({ratio:.2f}x, room for the ground game)")
 

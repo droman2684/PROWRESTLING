@@ -2460,6 +2460,10 @@ class Interaction:
                                     else 0.0
                                 )
                                 base_down = max(0.65, v.compute_down_duration() - elapsed_down)
+                                if v.is_sim3d:
+                                    # WRC23.3: his time down starts when he is let go; taking the
+                                    # follow-through off it left nearly every throw at the 0.65 s floor
+                                    base_down = v.compute_down_duration()
                                 if MOVE_DEFS.get(self.move_name, {}).get("short_stun", False):
                                     v.down_duration = max(0.55, base_down * 0.72)
                                 elif self.move_name == "FROG SPLASH":
@@ -2568,6 +2572,9 @@ class Interaction:
                     if not self.damage_applied:
                         self.damage_applied = True
                         eff_dmg = mdef["dmg"] * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
+                        if mdef.get("tier") == "finisher" and getattr(w, "is_sim3d", False):
+                            import sim_grapple as _SGR
+                            eff_dmg *= _SGR.FINISHER_DAMAGE       # WRC23.4
                         v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_dmg))
                         if hasattr(v, "apply_limb_wear"):
                             z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))
@@ -2657,6 +2664,9 @@ class Interaction:
                     if not self.damage_applied:
                         self.damage_applied = True
                         eff_dmg = mdef["dmg"] * w.power_mult * getattr(v, "damage_taken_mult", 1.0)
+                        if mdef.get("tier") == "finisher" and getattr(w, "is_sim3d", False):
+                            import sim_grapple as _SGR
+                            eff_dmg *= _SGR.FINISHER_DAMAGE       # WRC23.4
                         v.damage = min(100.0, v.damage + v.sim_dmg_scale * (eff_dmg))
                         if hasattr(v, "apply_limb_wear"):
                             z_mv = limb_zone_for_move(self.move_name, getattr(w, "ai_style", ""))

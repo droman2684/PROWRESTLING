@@ -1,10 +1,13 @@
-"""Classic feel gate: the 3D game's default CLASSIC feel profile plays at the 2D game's pace.
+"""Classic feel gate: the 3D game's default CLASSIC feel profile: a busy match at human speeds.
+
+WRC23 moved it off the 2D game's arcade timings (0.25 s jabs, 0.42 s knockdowns, 0.5 s get-ups): the
+bands below come from Fire Pro Wrestling D and WWF Attitude (docs/DREAMCAST_BEST_PRACTICES.md).
 
   1. feel_profile.apply("CLASSIC") swaps the tuning in; apply("METHODICAL") restores the original
      values exactly.
-  2. CLASSIC strike lengths, walk speed, clock, get-up and throw speed are at the 2D game's values.
+  2. CLASSIC strike lengths, walk speed, clock, get-up and throw speed are in the WRC23 bands.
   3. Seeded CPU matches under CLASSIC finish, and their measured pace (strike, get-up and throw
-     lengths, share of the match spent walking) stays inside the 2D game's range.
+     lengths, share of the match spent walking) stays inside the WRC23 bands.
   4. A scripted human player: the mashed lock-up resolves at the 2D game's speed and throws the move,
      the finisher and taunt buttons work, and the kick-out needle escapes a pin.
 """
@@ -47,12 +50,13 @@ def test_profile_swap() -> None:
     FP.apply(FP.METHODICAL)
     orig = (SS.SIM3D_WALK_SPEED, SS.SIM3D_TIME_SCALE, SS.SIM3D_DOWN_MULT, SG.THROW_TIME_SCALE, SL.TIME_SCALE,
             dict(sim_ai.ACT_GAP), prototype.SUPLEX_SLOW, SS.SIM3D_HITSTUN_MULT)
-    check(orig[:5] == (150.0, 1.15, 2.85, 0.60, 1.0) and orig[7] == 1.35, f"METHODICAL keeps the original tuning {orig[:5]}")
+    check(orig[:5] == (150.0, 1.15, 1.70, 0.55, 1.15) and orig[7] == 1.35, f"METHODICAL has its own tuning {orig[:5]}")
     jab_m = SL.STRIKE_LIBRARY["jab"].duration_s
     FP.apply(FP.CLASSIC)
-    check(FP.active() == FP.CLASSIC and SS.SIM3D_TIME_SCALE == 1.0 and SG.THROW_TIME_SCALE >= 0.8, "CLASSIC: real-time clock, throws at the 2D game's speed")
+    check(FP.active() == FP.CLASSIC and SS.SIM3D_TIME_SCALE == 1.0 and 0.6 <= SG.THROW_TIME_SCALE <= 0.75 and SG.THROW_FULL_SHARE < 1.0,
+          "CLASSIC: real-time clock, throws at three quarters of full weight")
     check(prototype.SUPLEX_SLOW == (), "CLASSIC: no slow motion on the suplex")
-    check(SL.STRIKE_LIBRARY["jab"].duration_s < jab_m * 0.8, "CLASSIC: strikes shortened")
+    check(SL.STRIKE_LIBRARY["jab"].duration_s < jab_m * 0.9, "CLASSIC: strikes shortened")
     FP.apply(FP.METHODICAL)
     back = (SS.SIM3D_WALK_SPEED, SS.SIM3D_TIME_SCALE, SS.SIM3D_DOWN_MULT, SG.THROW_TIME_SCALE, SL.TIME_SCALE,
             dict(sim_ai.ACT_GAP), prototype.SUPLEX_SLOW, SS.SIM3D_HITSTUN_MULT)
@@ -61,15 +65,15 @@ def test_profile_swap() -> None:
 
 
 def test_classic_values() -> None:
-    print("2. CLASSIC values against the 2D game")
+    print("2. CLASSIC values")
     FP.apply(FP.CLASSIC)
     lib = SL.STRIKE_LIBRARY
     jab, straight, hook, kick = (lib[k].duration_s for k in ("jab", "straight_punch", "right_hook", "front_kick"))
-    check(0.20 <= jab <= 0.28, f"jab {jab:.3f} s (2D 0.25)")
-    check(0.26 <= straight <= 0.34, f"straight {straight:.3f} s (2D 0.28)")
-    check(0.32 <= hook <= 0.40, f"hook {hook:.3f} s (2D 0.34)")
-    check(0.36 <= kick <= 0.46, f"front kick {kick:.3f} s (2D 0.38)")
-    check(lib["jab"].contact_u * jab <= 0.125, f"jab connects by {lib['jab'].contact_u * jab * 60:.1f} frames")
+    check(0.28 <= jab <= 0.36, f"jab {jab:.3f} s")
+    check(0.37 <= straight <= 0.46, f"straight {straight:.3f} s")
+    check(0.45 <= hook <= 0.56, f"hook {hook:.3f} s")
+    check(0.52 <= kick <= 0.64, f"front kick {kick:.3f} s")
+    check(lib["jab"].contact_u * jab <= 0.15, f"jab connects by {lib['jab'].contact_u * jab * 60:.1f} frames")
     check(190.0 <= SS.SIM3D_WALK_SPEED <= 230.0, f"walk {SS.SIM3D_WALK_SPEED:.0f} px/s (2D ring-crossing time)")
 
     class W:
@@ -77,7 +81,7 @@ def test_classic_values() -> None:
     fresh = SS.sim_getup_duration(W())
     W.damage, W.stamina = 100.0, 0.0
     spent = SS.sim_getup_duration(W())
-    check(0.45 <= fresh <= 0.60 and spent <= 1.2, f"get-up {fresh:.2f} s fresh, {spent:.2f} s spent (2D 0.46-0.58)")
+    check(1.0 <= fresh <= 1.35 and 1.8 <= spent <= 2.4, f"get-up {fresh:.2f} s fresh, {spent:.2f} s spent")
 
 
 def _run(seed: int, max_ticks: int = 30000):
@@ -116,11 +120,12 @@ def test_matches() -> None:
         sim, runs, total = _run(seed)
         mean = lambda s: (sum(runs[s]) / len(runs[s]) / 60.0) if runs.get(s) else 0.0   # noqa: E731
         walk = sum(runs.get("walk", ())) / (2.0 * total)
-        check(sim.match.is_victory and 60.0 <= total / 60.0 <= 330.0, f"seed {seed}: finished in {total / 60.0:.0f} s (2D 80-220)")
-        check(0.0 < mean("punch") <= 0.34, f"seed {seed}: punch {mean('punch'):.2f} s (2D 0.21-0.26)")
-        check(0.0 < mean("kick") <= 0.50, f"seed {seed}: kick {mean('kick'):.2f} s, running kicks included (2D 0.29-0.35; was 0.54-0.62)")
-        check(0.0 < mean("getup") <= 0.80, f"seed {seed}: get-up {mean('getup'):.2f} s (2D 0.43-0.51)")
-        check(0.0 < mean("throw_atk") <= 1.32, f"seed {seed}: throw {mean('throw_atk'):.2f} s (2D 0.9-1.1)")
+        check(sim.match.is_victory and 60.0 <= total / 60.0 <= 480.0, f"seed {seed}: finished in {total / 60.0:.0f} s")
+        check(0.0 < mean("punch") <= 0.45, f"seed {seed}: punch {mean('punch'):.2f} s")
+        check(0.0 < mean("kick") <= 0.65, f"seed {seed}: kick {mean('kick'):.2f} s, running kicks included")
+        check(1.0 <= mean("getup") <= 1.7, f"seed {seed}: get-up {mean('getup'):.2f} s (was 0.57)")
+        check(1.0 <= mean("down") <= 2.4, f"seed {seed}: down {mean('down'):.2f} s (was 0.4-0.7)")
+        check(1.1 <= mean("throw_atk") <= 1.9, f"seed {seed}: throw {mean('throw_atk'):.2f} s (was 0.9-1.2)")
         check(walk <= 0.26, f"seed {seed}: walking {walk * 100:.0f} % of the match (was 31-33 %)")
 
 

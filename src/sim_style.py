@@ -42,12 +42,13 @@ SIM3D_DAMAGE_MULT = 0.64          # crisp 3-5 minute match pacing (2x faster tha
 
 # Selling (Phase 6): knockdowns last longer and get-ups slow down as a wrestler wears out, so
 # damage reads from the body and gives real time to climb turnbuckles, set up finishers, or pin.
-SIM3D_DOWN_MULT = 2.85
+SIM3D_DOWN_MULT = 1.70        # was 2.85, but only strikes ever got it (Wrestler.is_sim3d)
+SIM3D_DOWN_ADD = 0.30         # s on every knockdown: the time to feel the landing (WRC23.3)
 SIM3D_ROPE_SINK = 9.0 * PX_PER_IN      # px a runner sinks into the ropes before they throw him back
 SIM3D_REBOUND_RAMP = 0.16              # s for a rebound to come up to speed off the ropes
 SIM3D_GRAVITY = 386.1 * PX_PER_IN     # px/s^2: real gravity (the 2D game used 920-1180 by move)
 SIM3D_HITSTUN_MULT = 1.35      # hit-stun x this in SIM3D (longer, heavier reactions)
-SIM3D_GETUP_FRESH = 0.95      # s, fresh
+SIM3D_GETUP_FRESH = 1.40      # s, fresh
 SIM3D_GETUP_SPENT = 3.90      # s, fully worn
 
 
@@ -263,3 +264,24 @@ class SquareRing(WrestlingRing):
         wpn = self._under_apron_weapons[self._weapon_pull_idx % len(self._under_apron_weapons)]
         self._weapon_pull_idx += 1
         return wpn
+
+
+RUN_HAND_REACH_PX, RUN_FOOT_REACH_PX = 76.0, 92.0      # body to body, as a running arm / boot lands
+
+
+def run_to_contact(w, carry: float, dur: float) -> float:
+    """A running strike's last steps are timed so he is at arm's (leg's) length as it lands (WRC23.1:
+    he got there first and the boot went past the man)."""
+    from render3d.strike_library import STRIKE_LIBRARY
+    sdef = STRIKE_LIBRARY.get(str(getattr(w, "live_strike_id", "") or ""))
+    tgt = getattr(w, "target", None)
+    if sdef is None or tgt is None or sdef.move_id == "running_spear":
+        return carry
+    dx, dy = tgt.x - w.x, tgt.y - w.y
+    fx, fy = w.forward()
+    ahead = dx * fx + dy * fy
+    left = sdef.contact_u * sdef.duration_s - w.state_time
+    if ahead <= 0.0 or left <= 1e-3 or abs(dx * fy - dy * fx) > 70.0:
+        return carry
+    reach = RUN_FOOT_REACH_PX if sdef.kick_leg else RUN_HAND_REACH_PX
+    return min(carry, max(0.0, (ahead - reach) / left))

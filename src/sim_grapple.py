@@ -484,7 +484,35 @@ def presentation_time_scale(sim) -> float:
     return 1.0
 
 
-THROW_TIME_SCALE = 0.60     # SIM 3D: throws after a lock-up play out slower and heavier
+THROW_TIME_SCALE = 0.55     # SIM 3D: throws after a lock-up play out slower and heavier
+# WRC23.2: seconds from taking hold to the landing at full weight. A big lift takes far longer than a
+# snapmare (Fire Pro D: snapmare 0.5 s, slam 1.5, suplex 2.4, piledriver 3.1); the 2D timings had them
+# nearly equal. A feel plays THROW_FULL_SHARE of these; moves not listed run at THROW_TIME_SCALE.
+THROW_FULL_SHARE = 1.0
+THROW_FULL_S = {
+    "snapmare": 0.80, "arm_drag": 0.85, "hip_toss": 1.00, "ddt": 1.05, "spinebuster": 1.20,
+    "backbreaker": 1.30, "body_slam": 1.40, "chokeslam": 1.45, "german_suplex": 1.60, "samoan_drop": 1.70,
+    "sweet_chin_music": 1.70, "vertical_suplex": 1.90, "tombstone_piledriver": 2.10, "powerbomb": 2.10,
+    "piledriver": 2.10, "jackknife_powerbomb": 2.20, "roman_powerbomb": 2.20, "sycho_powerbomb": 2.20,
+    "razors_edge": 2.30, "gorilla_press": 2.70,
+}
+THROW_FULL_BY_NAME = {"SNAP SUPLEX": 1.00, "SCOOP POWERSLAM": 1.10, "HAIR-PULL MAT SLAM": 0.85,
+                      "BACK DROP": 1.10, "SUPERPLEX": 2.40}
+
+
+def throw_time_scale(it) -> float:
+    """How fast a throw's clock runs: by the move's weight up to the landing, then THROW_TIME_SCALE."""
+    from render3d import grapple_library as GL, sim_bridge as SB
+    name = str(getattr(it, "move_name", "")).upper()
+    full = THROW_FULL_BY_NAME.get(name) or THROW_FULL_S.get(GL.match_grapple_id(name) or "")
+    timer = float(getattr(it, "timer", 0.0))
+    if full is None:
+        return THROW_TIME_SCALE
+    p1 = SB.move_progress(it)
+    if p1 >= 1.0:
+        return THROW_TIME_SCALE
+    impact = float(SB.move_impact_s(name))
+    return min(THROW_TIME_SCALE, impact / (full * THROW_FULL_SHARE))
 
 
 def _clamp_sim_xy(px: float, py: float, ring, outside_ring: bool) -> tuple[float, float, bool]:
@@ -638,6 +666,14 @@ SELL_ZONE = (("legs", r"FIGURE.FOUR|SHARPSHOOTER|ANKLE LOCK|DRAGON SCREW|CHOP BL
 BEAT_SECONDS = {"weak": 0.6, "medium": 1.0, "strong": 1.5, "finisher": 2.2}
 
 
+# WRC23.4 (Fire Pro D: each move costs its user breath by its size, and a heavy fall leaves the man who
+# took it groggy on his feet for 0.5-0.8 s once he is worn).
+MOVE_BREATH = {"weak": 1.5, "medium": 3.0, "strong": 5.5, "finisher": 8.0}
+FINISHER_DAMAGE = 1.35         # his own finisher hits harder than its size (Fire Pro D gives it a bonus)
+GROGGY_WEAR = 0.35             # wear before a strong move leaves him groggy
+GROGGY_S = (0.45, 1.10)        # s, from GROGGY_WEAR to fully worn
+
+
 def _after_move(it, atk, vic) -> None:
     import re as _re
     name = str(getattr(it, "move_name", "")).upper()
@@ -658,6 +694,11 @@ def _after_move(it, atk, vic) -> None:
         tier = "finisher"
     atk.post_move_beat = BEAT_SECONDS[tier]
     atk.post_move_kind = tier
+    atk.stamina = max(0.0, float(getattr(atk, "stamina", 100.0)) - MOVE_BREATH[tier])
+    w = wear(vic)
+    if tier in ("strong", "finisher") and w >= GROGGY_WEAR and str(getattr(vic, "state", "")) == "down":
+        k = (w - GROGGY_WEAR) / (1.0 - GROGGY_WEAR)
+        vic.groggy_on_rise = GROGGY_S[0] + (GROGGY_S[1] - GROGGY_S[0]) * k
 
 
 def install_throw_pacing(Interaction) -> None:
@@ -674,7 +715,7 @@ def install_throw_pacing(Interaction) -> None:
             atk0 = self.winner
             self._choreo_origin = (float(atk0.x), float(atk0.y), float(getattr(atk0, "facing_angle", 0.0)))
         if throwing:
-            dt *= THROW_TIME_SCALE
+            dt *= throw_time_scale(self)
         out = orig(self, dt, *args, **kwargs)
         if throwing and (getattr(self, "done", False) or getattr(self, "phase", "") != "throw"):
             land_on_choreography(self, args[0] if args else kwargs.get("ring"))
