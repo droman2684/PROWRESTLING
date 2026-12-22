@@ -35,6 +35,7 @@ A smarter CPU (D3):
     cpu_tier_lift   tiers added to the CPU's lock-up move cap for the match's act (1 = its big
                     moves come out a whole act sooner, the way a player's do from the bell)
     cpu_aggr        added to the CPU's lock-up aggression (it reaches for bigger moves)
+    ctr_rest        seconds after any CPU counter (strike, throw, hold or move) before its next one
     cpu_hold_counter  chance a CPU in a hold goes for the reversal on each beat (chain wrestling)
     fin_window      seconds into a finisher that the victim (either side) can still reverse it
                     with the guard: 0 = finishers can't be reversed (EASY / NORMAL)
@@ -69,7 +70,7 @@ DIAL_LABELS = {"skill": "CPU SKILL", "aggression": "CPU AGGRESSION", "assist": "
 DIAL_DEFAULT = {"skill": 67, "aggression": 50, "assist": 33}     # about HARD
 DIAL_STEP = 10
 SKILL_KNOBS = ("act_gap", "mash", "cpu_leverage", "cpu_rev_prob", "cpu_fin_button", "cpu_taunt", "cpu_throw_rev",
-               "cpu_fin_rev", "cpu_counter", "cpu_comeback", "cpu_adapt", "cpu_react_block", "cpu_hold_counter",
+               "cpu_fin_rev", "cpu_counter", "cpu_comeback", "cpu_adapt", "cpu_react_block", "cpu_hold_counter", "ctr_rest",
                "cpu_zone")
 AGGRESSION_KNOBS = ("cpu_aggr", "cpu_tier_lift", "cpu_damage")
 ASSIST_KNOBS = ("human_damage", "move_shift", "human_zone", "counter_window", "guard_whiff", "fin_window")
@@ -87,34 +88,33 @@ _NEUTRAL: dict[str, float] = {
     "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
     "cpu_counter": 0.0, "cpu_comeback": 0.0,
     "counter_window": 0.30, "guard_whiff": 0.0, "cpu_adapt": 0.0, "cpu_react_block": 1.0,
-    "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.24, "cpu_hold_counter": 0.30,
+    "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.24, "cpu_hold_counter": 0.30, "ctr_rest": 0.0,
 }
 
-# WRC30.3: NORMAL used to play like EASY (a strong player won every match and was never pinned); it is now most
-# of the way to HARD: a casual player wins about 4 in 10 (a strong one still wins; HARD and LEGEND are his).
-# The step is steep: 5 % more lock-up push or tighter kick-outs halves the casual player's wins.
-# Measured by tools/difficulty_bench.py.
+# NORMAL: an even fight for a casual player. WRC30.3 made it so by raising every CPU counter, and a player had a
+# third of his attacks turned round; WRC31.2 has the CPU win with its own lock-ups and moves instead, and counter
+# rarely (about one attack in twelve, never twice within ctr_rest). Measured by tools/difficulty_bench.py.
 TUNING: dict[str, dict[str, float]] = {
     "EASY":   {"act_gap": 1.55, "cpu_damage": 0.70, "human_damage": 1.26, "mash": 0.40, "cpu_leverage": 0.0,
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.0, "cpu_comeback": 0.0, "counter_window": 0.36, "guard_whiff": 0.0,
-               "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04},
-    "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.20, "human_damage": 0.88, "mash": 0.90, "cpu_leverage": 0.58,
-               "move_shift": -0.14, "human_zone": 0.74, "cpu_zone": 1.43, "cpu_rev_prob": 0.48,
-               "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.34, "cpu_fin_rev": 0.0,
-               "cpu_counter": 0.41, "cpu_comeback": 0.87, "counter_window": 0.15, "guard_whiff": 0.56,
-               "cpu_adapt": 0.86, "cpu_react_block": 2.89, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.43},
-    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.36, "human_damage": 0.78, "mash": 1.06, "cpu_leverage": 0.84,
+               "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04, "ctr_rest": 20.0},
+    "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.25, "human_damage": 0.85, "mash": 1.0, "cpu_leverage": 0.72,
+               "move_shift": -0.02, "human_zone": 0.8, "cpu_zone": 1.43, "cpu_rev_prob": 0.1,
+               "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.1, "cpu_fin_rev": 0.0,
+               "cpu_counter": 0.12, "cpu_comeback": 0.87, "counter_window": 0.24, "guard_whiff": 0.3,
+               "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
+    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.36, "human_damage": 0.78, "mash": 1.08, "cpu_leverage": 0.88,
                "move_shift": -0.28, "human_zone": 0.56, "cpu_zone": 1.59, "cpu_rev_prob": 0.63,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.56,
                "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.11, "guard_whiff": 0.68,
-               "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57},
+               "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "ctr_rest": 7.0},
     "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.45, "human_damage": 0.74, "mash": 1.10, "cpu_leverage": 0.90,
                "move_shift": -0.36, "human_zone": 0.50, "cpu_zone": 1.74, "cpu_rev_prob": 0.74,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.69,
                "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.10, "guard_whiff": 0.78,
-               "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70},
+               "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "ctr_rest": 4.0},
 }
 
 BLURB = {
@@ -260,11 +260,26 @@ def apply(sim, name) -> str:
         w.diff_aggr = 0.0 if human else float(t["cpu_aggr"])
         w.diff_fin_window = float(t["fin_window"])
         w.diff_hold_counter = None if human else float(t["cpu_hold_counter"])
+        w.diff_ctr_rest = 0.0 if human else float(t["ctr_rest"])
         w.diff_ctr_window = float(t["counter_window"]) if human else _NEUTRAL["counter_window"]
         w.diff_guard_whiff = float(t["guard_whiff"]) if human else 0.0
         w.diff_mash = 1.0 if human else float(t["mash"])
         w.diff_leverage = 0.0 if human else float(t["cpu_leverage"])
     return picked
+
+
+is_human = _is_human
+
+
+def may_counter(w) -> bool:
+    """WRC31.2: a CPU counters a player, then has to take some before it can again. The four kinds of counter
+    each rolled on their own, so together they stopped a third of a player's attacks on NORMAL."""
+    rest = float(getattr(w, "diff_ctr_rest", 0.0))
+    return rest <= 0.0 or float(getattr(w, "proto_clock", 0.0)) - float(w.__dict__.get("proto_ctr_at", -99.0)) >= rest
+
+
+def note_counter(w) -> None:
+    w.__dict__["proto_ctr_at"] = float(getattr(w, "proto_clock", 0.0))
 
 
 def move_shift(attacker, defender) -> float:

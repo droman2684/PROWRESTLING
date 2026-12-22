@@ -10,6 +10,7 @@ Augments the core wrestling simulation cleanly with:
 """
 from __future__ import annotations
 
+import difficulty3d
 import math
 from typing import Dict, Optional, Tuple
 
@@ -308,7 +309,7 @@ class TacticalCombatState:
             close = math.hypot(p1.x - w.x, p1.y - w.y) < 118.0
             # same terms as the player's counter: a strike starting in range opens it, and a press
             # inside the 0.30 s window lands it even if the strike has connected by then
-            if started and close and self.cpu_counter_cd[wid] <= 0.0 and wid not in self.cpu_counter_due                     and str(getattr(w, "state", "")) in self.CPU_COUNTER_FROM and rng is not None                     and rng.random() < p:
+            if started and close and self.cpu_counter_cd[wid] <= 0.0 and wid not in self.cpu_counter_due                     and str(getattr(w, "state", "")) in self.CPU_COUNTER_FROM and rng is not None                     and difficulty3d.may_counter(w) and rng.random() < p:
                 lo, hi = self.CPU_COUNTER_REACT
                 self.cpu_counter_due[wid] = lo + (hi - lo) * rng.random()
             if wid not in self.cpu_counter_due:
@@ -320,6 +321,7 @@ class TacticalCombatState:
             if str(getattr(w, "state", "")) not in self.CPU_COUNTER_FROM or sim.match.is_busy(w) or sim.match.is_busy(p1):
                 continue                       # knocked down or tied up in the meantime: no counter
             self.cpu_counter_cd[wid] = self.CPU_COUNTER_COOLDOWN
+            difficulty3d.note_counter(w)
             w.state = "idle"
             if not _strike_counter(sim, w, p1, sfx):
                 p1.state = "hit"

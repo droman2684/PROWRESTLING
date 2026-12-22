@@ -797,6 +797,8 @@ CLIPS = ("stance", "walk", "run", "punch", "kick", "hit", "body_hit", "fall", "d
          "taunt", "mv-body-slam-atk", "mv-body-slam-vic", "mv-vertical-suplex-atk", "mv-vertical-suplex-vic")
 SPACING_IN = 40.0                     # centre to centre: room for a punch to travel (stances lean in)
 STRIKE_REACH_PLUS = {"punch": 24.0, "kick": 26.0}   # px added to the sim's strike reach to match
+STEP_IN_FROM_PX = 150.0               # a strike steps in from this far (about 55 in)
+STEP_IN_MAX_V = 330.0                 # ... at most this fast (px/s): one quick step
 CPU_LOCKUP_GAP = (7.0, 12.0)          # seconds between CPU lock-up attempts
 HIT_KNOCKBACK = {"punch": 1.4, "kick": 3.2}   # x the sim's hit push (about 4 in): punch ~6 in, kick ~13 in
 CIRCLE_PERIOD, CIRCLE_TICKS = 480, 230   # later in the match: circle ~4 s of every 8 s (when in range)
@@ -922,6 +924,26 @@ def cpu_adapt(w, dec, rng=None):
         dec.btn = "X"
     return dec
 
+
+def let_him_up(w, dec):
+    """WRC31.1: the CPU gives a rising man room and squares up, instead of swinging at him."""
+    t = getattr(w, "target", None)
+    if t is None or str(w.state) not in ("idle", "walk", "block"):
+        return dec
+    rising = str(t.state) == "getup" and float(t.state_time) < 0.85 * max(0.1, float(getattr(t, "getup_dur", 1.0) or 1.0))
+    if not rising and float(getattr(t, "wakeup_guard", 0.0)) <= 0.40:
+        return dec
+    if dec.btn in ("A", "B", "X", "FIN"):
+        dec.btn = ""
+        w.ai_attack_cooldown = min(float(getattr(w, "ai_attack_cooldown", 0.0)), 0.15)
+    dx, dy = t.x - w.x, t.y - w.y
+    d = (dx * dx + dy * dy) ** 0.5 or 1.0
+    k = -0.45 if d < LET_UP_PX - 15.0 else (0.5 if d > LET_UP_PX + 25.0 else 0.0)
+    dec.move_x, dec.move_y = dx / d * k, dy / d * k
+    return dec
+
+
+LET_UP_PX = 125.0                     # ... about 45 in away: one step from a strike
 
 CPU_COVER_FROM_DMG = 50.0             # the CPU covers a downed opponent this beaten ...
 CPU_COVER_PER_S = 1.2                 # ... about this often per second once standing over him
@@ -1809,11 +1831,14 @@ def cpu_throw_reversals(sim, sfx) -> None:
             if p > 0.0 and is_gassed(atk):
                 p = min(0.90, p + 0.12)
             rng = sim.match.rng
-            plan = it.proto_cpu_rev = (rng.random() < p, CPU_REV_AT[0] + (CPU_REV_AT[1] - CPU_REV_AT[0]) * rng.random())
+            import difficulty3d
+            plan = it.proto_cpu_rev = (difficulty3d.may_counter(vic) and rng.random() < p, CPU_REV_AT[0] + (CPU_REV_AT[1] - CPU_REV_AT[0]) * rng.random())
         go, at = plan
         at = min(at, float(getattr(vic, "diff_fin_window", 1.0)) - 0.02) if is_fin_throw(it, atk) else at
         if go and not getattr(it, "proto_rev_tried", False) and float(getattr(it, "timer", 0.0)) >= at:
             if try_lift_reversal(it, vic, sfx, sim.match):
+                import difficulty3d
+                difficulty3d.note_counter(vic)
                 if not getattr(it, "proto_rolled", False):
                     sim.match.flash_banner("REVERSED!", 0.80)
                 cpu_comeback(sim, vic, sfx)
@@ -2864,6 +2889,34 @@ def install() -> None:
             if self.damage < before and self.damage < floor:
                 self.damage = min(before, floor)
     AM.strike_window_from_manifest = strike_window_from_manifest
+
+    # WRC31.1: a punch or kick from just out of reach steps in, to arrive as the blow does
+    orig_root = W._root_motion
+
+    def _root_motion(self, *a, **k):
+        vx, vy = orig_root(self, *a, **k)
+        st, t = str(self.state), getattr(self, "target", None)
+        if st not in ("punch", "kick") or not getattr(self, "free_facing", False) or self.attack_momentum \
+                or t is None or t.outside_ring != self.outside_ring or not main.can_be_struck(t):
+            return vx, vy
+        dur, p_now, lo, _hi = strike_window_from_manifest(self)
+        left = (lo - p_now) * dur
+        if left <= 0.0:
+            return vx, vy
+        dx, dy = t.x - self.x, t.y - self.y
+        d = (dx * dx + dy * dy) ** 0.5 or 1.0
+        fx, fy = self.forward()
+        if d > STEP_IN_FROM_PX or (dx * fx + dy * fy) / d < 0.6:
+            return vx, vy
+        lb = CS.get_strike_hitbox_spec(self)[0]
+        need = d - (lb.front_hi + float(t.body_rx) - 8.0) if lb is not None else 0.0
+        if need <= 0.0:
+            return vx, vy
+        v = min(STEP_IN_MAX_V, need / max(left, 1.0 / 60.0))
+        if vx * dx / d + vy * dy / d < v:
+            vx, vy = dx / d * v, dy / d * v
+        return vx, vy
+    W._root_motion = _root_motion
     main.strike_total_duration = strike_total_duration
     W.update = update
 
@@ -2905,7 +2958,7 @@ def install() -> None:
             if cd is not None:
                 return cd
         dec = cpu_top_rope(w, dec, ring, kwargs.get("rng"))
-        dec = cpu_adapt(w, dec, kwargs.get("rng"))
+        dec = let_him_up(w, cpu_adapt(w, dec, kwargs.get("rng")))
         return cpu_cover(w, cpu_guard_tactics(w, dec, kwargs.get("rng")), kwargs.get("rng"))
     main.decide_ai = decide_ai
 

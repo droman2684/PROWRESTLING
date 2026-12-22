@@ -297,7 +297,9 @@ def update(it, dt: float, sfx, manager, callouts, sg) -> None:
         beat_n = int(t // BEAT)
         if window_open(h) and beat_n not in h["tried"]:
             h["tried"].add(beat_n)
-            if it.rng.random() < cpu_hold_counter(victim):
+            import difficulty3d
+            if difficulty3d.may_counter(victim) and it.rng.random() < cpu_hold_counter(victim):
+                difficulty3d.note_counter(victim)
                 reverse(it, sfx, manager, callouts, sg)
                 return
     # C4: a CPU holder changes hold or finishes

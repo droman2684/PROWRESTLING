@@ -372,7 +372,9 @@ def execute(it, winner, loser, btn: str, sx: float, sfx, manager, callouts) -> N
     log = getattr(manager, "sim_log", None)
     entry = {"kind": "move", "t": getattr(manager, "elapsed_s", 0.0), "atk": winner.roster_id,
              "move": mv if mv != "__FINISHER__" else winner.finisher_name, "tier": tier}
-    if roll_success(tier, winner, loser, it.rng):
+    import difficulty3d
+    against_cpu = difficulty3d.is_human(winner) and not difficulty3d.is_human(loser)
+    if roll_success(tier, winner, loser, it.rng) or (against_cpu and not difficulty3d.may_counter(loser)):
         it.winner, it.loser = winner, loser
         if mv == "__FINISHER__":
             _finisher(it, winner, loser, sx, sfx, manager, callouts)
@@ -382,6 +384,8 @@ def execute(it, winner, loser, btn: str, sx: float, sfx, manager, callouts) -> N
         if log is not None:
             log.append(dict(entry, result="landed"))
         return
+    if against_cpu:
+        difficulty3d.note_counter(loser)
     if it.rng.random() < REVERSAL_CHANCE:
         # Countered: the defender turns it into their own weak move.
         it.grapple_stance = "front"

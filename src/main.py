@@ -377,6 +377,20 @@ DIVE_ARCS: dict[str, tuple[float, float]] = {
 }
 
 
+RISE_HIT_FROM = 0.60          # WRC31.1: a rising man (3D) can be hit from this share of his get-up ...
+RISE_GUARD_OPEN = 0.40        # ... and once up, as soon as his wake-up guard (0.55 s) is down to this
+
+
+def can_be_struck(w) -> bool:
+    """A strike reaches a man on his feet. In 3D also one nearly up: blows used to pass through him for
+    the whole get-up and 0.55 s after it (more than half of all strikes in a match)."""
+    if not getattr(w, "free_facing", False):
+        return w.is_standing() and w.wakeup_guard <= 0.0
+    if w.state == "getup":
+        return w.state_time >= RISE_HIT_FROM * max(0.1, float(getattr(w, "getup_dur", 1.0) or 1.0))
+    return w.is_standing() and w.wakeup_guard <= RISE_GUARD_OPEN
+
+
 class Wrestler:
     """Traditional 32-Bit Sprite-Animated Wrestler supporting 2-to-6-Man Multi-Wrestler Matches."""
 
@@ -2816,7 +2830,7 @@ class Wrestler:
 
         if is_breakable:
             return "breakup", heavy, is_sweep, toi, prio
-        if other.is_standing() and other.wakeup_guard <= 0.0:
+        if can_be_struck(other):
             return "strike", heavy, is_sweep, toi, prio
         return "", False, False, 1.0, 0
 

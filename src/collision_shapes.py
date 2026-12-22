@@ -245,7 +245,7 @@ def get_hurtbox(actor, pos_xyz: tuple[float, float, float] | None = None) -> Box
     """State-specific 3D hurtbox tied to wrestler pose, build, facing, and elevation."""
     ox, oy, oz = pos_xyz if pos_xyz is not None else (actor.x, actor.y, actor.z)
     st = actor.state
-    invuln = bool(getattr(actor, "wakeup_guard", 0.0) > 0.0)
+    invuln = bool(getattr(actor, "wakeup_guard", 0.0) > (0.40 if getattr(actor, "free_facing", False) else 0.0))
     if st in ("down", "down_roll", "pin_vic", "sub_vic"):
         # RR 0x050/0x052 Downed Roll Dodge grants brief mid-roll evasion frames!
         if st == "down_roll" and 0.04 <= getattr(actor, "state_time", 0.0) <= 0.24:
