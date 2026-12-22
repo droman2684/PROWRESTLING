@@ -223,7 +223,9 @@ def _tracked_grip(state: dict, side: str, want: np.ndarray, surf, p: float,
                 e["from"] = None
         held = tgt[e["idx"]]
         out_of_reach = sh_w is not None and float(np.linalg.norm(held - sh_w)) > reach * 1.02
-        if e["from"] is None and (float(np.linalg.norm(held - want)) > GRIP_REPICK_IN or out_of_reach):
+        # WRC28: a slide that cannot end by the next key pose waits for it, on the hold it has
+        late = key_p is not None and 0.0 < key_p - p < 0.8 * GRIP_MOVE_P
+        if e["from"] is None and ((float(np.linalg.norm(held - want)) > GRIP_REPICK_IN and not late) or out_of_reach):
             # (the hand has its hold by the next key pose)
             e.update({"from": e["idx"], "idx": i_new, "k": 0.0, "room": (key_p - p) if key_p is not None and key_p > p else 1.0})
     state["_p_next"] = p

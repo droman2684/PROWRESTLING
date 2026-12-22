@@ -737,7 +737,8 @@ class MatchSetupMixin:
 
 
     def draw_pause(self, surf, cursor: int, difficulty: str, zoom: str, free_play: bool = True,
-                   show_movelist: bool = False, p1_id: str = "hogan", p1_name: str = "", mouse_pos=(-1, -1)):
+                   show_movelist: bool = False, p1_id: str = "hogan", p1_name: str = "", mouse_pos=(-1, -1),
+                   angle: str = "CLASSIC"):
         """The in-match pause menu (with integrated Direction + A/B/X Move List viewer)."""
         import difficulty3d as D3
         import feel_profile as FP
@@ -791,7 +792,7 @@ class MatchSetupMixin:
         if str(difficulty) == D3.CUSTOM:
             dials = D3.load_dials()
             rows += [("   " + D3.DIAL_LABELS[d], f"{dials[d]}") for d in D3.DIALS]
-        rows += [("GAME FEEL", FP.saved() + "  (NEXT MATCH)"), ("CAMERA", str(zoom))]
+        rows += [("GAME FEEL", FP.saved() + "  (NEXT MATCH)"), ("CAMERA ZOOM", str(zoom)), ("CAMERA ANGLE", str(angle))]
         if free_play:
             rows.append(("RESTART MATCH", ""))
         rows.append(("QUIT MATCH", ""))

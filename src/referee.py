@@ -12,6 +12,11 @@ from depth_3d_fx import (
 _REF_SHADOW_CACHE: dict[tuple[int, int, bool], pygame.Surface] = {}
 
 
+# WRC29: the broadcast camera sits at azimuth -62 deg; in sim axes (y down the screen) this points away from it.
+# The referee works from there, so he is not between the camera and a pin.
+FAR_X, FAR_Y = -0.469, -0.883
+
+
 class Referee:
     def __init__(self, anims: dict | None = None) -> None:
         self.anims = anims
@@ -147,12 +152,13 @@ class Referee:
                     vx, vy, dv = (-1.0 if anchor_x > 640 else 1.0), 0.0, 1.0
                 ux, uy = vx / dv, vy / dv
                 # beside the pinned man's torso, square to his body (his facing runs along it in the
-                # 3D sim), on the side the ref is on: clear of the head and the legs
+                # 3D sim), on the far side from the camera: clear of the head and the legs
                 vic = min(wrestlers, key=lambda w: math.hypot(w.x - anchor_x, w.y - anchor_y), default=None)
                 if vic is not None and getattr(vic, "free_facing", False) and math.hypot(vic.x - anchor_x, vic.y - anchor_y) < 30.0:
                     fa = float(getattr(vic, "facing_angle", 0.0))
                     px, py = -math.sin(fa), math.cos(fa)
-                    if px * ux + py * uy < 0.0:
+                    far = px * FAR_X + py * FAR_Y
+                    if (far < 0.0) if abs(far) > 0.25 else (px * ux + py * uy < 0.0):
                         px, py = -px, -py
                     ux, uy = px, py
                 goal_x = anchor_x + ux * 95.0
@@ -190,6 +196,8 @@ class Referee:
             watch_x, watch_y = mid_x, mid_y
             goal_x = 640.0 + (-185.0 if mid_x > 640.0 else 185.0)
             goal_y = ring.min_y + 22.0 if mid_y > 335.0 else ring.max_y - 36.0
+            if mid_y <= 335.0 and any(getattr(w, "free_facing", False) for w in in_ring):
+                goal_y = max(ring.min_y + 22.0, mid_y - 10.0)      # WRC29: level with them, not in front of them
             speed = 158.0
             self.facing = "R" if mid_x >= self.x else "L"
 

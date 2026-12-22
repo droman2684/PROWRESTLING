@@ -2388,7 +2388,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 w.control = "CPU"
             elif w.control == "P2" and not use_p2_human:
                 w.control = "CPU"
-        director = CameraDirector(aspect=SIZE[0] / SIZE[1], zoom_preset=zoom_preset)
+        director = CameraDirector(aspect=SIZE[0] / SIZE[1], zoom_preset=zoom_preset, angle=_CAM.saved_angle())
         director.snap(SB.focus_points(sim))
         champ_id = champ_override or (
             store.active_run.player_id
@@ -4228,6 +4228,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     zoom_preset = _CAM.save_zoom(director.cycle_zoom())
                     entrance.target_half_h = float(director.cam.half_height)
                     toast_txt, toast_until = f"CAMERA ZOOM: {zoom_preset}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F8 and not pure_2d and director is not None:
+                    toast_txt = f"CAMERA ANGLE: {_CAM.save_angle(director.cycle_angle())}"      # WRC29: CLASSIC <-> TV
+                    toast_until = now + 2.2
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F3:
                     if pure_2d:
                         toast_txt, toast_until = "VISUAL STYLE: WRESTLEFEST 2D HD", now + 2.2
@@ -4330,7 +4333,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 free_play = not (in_ladder_match or in_fed_match)
                 items = ["resume", "movelist", "replay", "difficulty"] + (
                     ["dial:" + d for d in _D3.DIALS] if _D3.label(sim) == _D3.CUSTOM else []) + [
-                    "feel", "camera"] + (["restart"] if free_play else []) + ["quit"]
+                    "feel", "camera", "angle"] + (["restart"] if free_play else []) + ["quit"]
                 pause_cursor %= len(items)
                 p_events, events = events, []
                 for ev in p_events:
@@ -4377,7 +4380,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     if nav:
                         pause_cursor = (pause_cursor + nav) % len(items)
                     it_p = items[pause_cursor]
-                    if go and (it_p in ("difficulty", "feel", "camera") or it_p.startswith("dial:")):
+                    if go and (it_p in ("difficulty", "feel", "camera", "angle") or it_p.startswith("dial:")):
                         adj = 1
                     if adj and it_p == "difficulty":
                         if free_play:
@@ -4390,6 +4393,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         _FP.save(_FP.METHODICAL if _FP.saved() == _FP.CLASSIC else _FP.CLASSIC)
                     elif adj and it_p == "camera":
                         zoom_preset = _CAM.save_zoom(director.cycle_zoom())
+                    elif adj and it_p == "angle":
+                        _CAM.save_angle(director.cycle_angle())
                     elif go and it_p == "resume":
                         paused = False
                         pause_movelist = False
@@ -4425,6 +4430,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F2:
                     zoom_preset = _CAM.save_zoom(director.cycle_zoom())
                     toast_txt, toast_until = f"CAMERA ZOOM: {zoom_preset}", now + 2.2
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F8 and not pure_2d and director is not None:
+                    toast_txt = f"CAMERA ANGLE: {_CAM.save_angle(director.cycle_angle())}"      # WRC29: CLASSIC <-> TV
+                    toast_until = now + 2.2
                 elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F7 and not pure_2d and director is not None:
                     proj_nm = director.toggle_projection().upper()
                     toast_txt, toast_until = f"CAMERA LENS: {proj_nm}", now + 2.2
@@ -4794,7 +4802,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                                     show_movelist=pause_movelist,
                                     p1_id=getattr(p1_cur, "roster_id", "hogan"),
                                     p1_name=getattr(p1_cur, "name", ""),
-                                    mouse_pos=mouse_pos)
+                                    mouse_pos=mouse_pos, angle=director.angle_name)
             else:
                 if pure_2d:
                     r2d.render_menu_bg_lite(screen)

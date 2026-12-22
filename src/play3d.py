@@ -289,7 +289,7 @@ def run_window(size, p1, p2, seed, max_frames=0, mode="singles", rumble_size=20,
     r = WrestlingRenderer(ctx, size=size)
     r.set_ring_theme(ring)
     from render3d import camera as _cam
-    director = CameraDirector(aspect=size[0] / size[1], zoom_preset=_cam.saved_zoom())
+    director = CameraDirector(aspect=size[0] / size[1], zoom_preset=_cam.saved_zoom(), angle=_cam.saved_angle())
     director.snap(SB.focus_points(sim))
     binds = sim.bindings
     pad = None

@@ -29,6 +29,15 @@ DEFAULT_ZOOM_IDX = 2
 # keep DEFAULT_ZOOM_IDX (WIDE).
 GAME_DEFAULT_ZOOM = "CLOSE"
 ZOOM_SETTINGS_KEY = "camera3d"
+# WRC29: the height the match is seen from; F8 (or the pause menu) switches, remembered like the zoom.
+ANGLE_PRESETS: tuple[tuple[str, float], ...] = (
+    ("CLASSIC", 40.0),   # the high three-quarter view
+    ("TV", 18.0),        # low, from the front rows: tall lifts, the crowd behind
+)
+ANGLE_SETTINGS_KEY = "camera_angle3d"
+# degrees the director adds for (a pin, a man up high, a finisher): the TV view rises for a pin, to see over the
+# ropes, where the high view dips
+ANGLE_MOVES = {"CLASSIC": (-7.5, 4.5, -4.0), "TV": (6.0, 3.0, 0.0)}
 
 
 def _settings_path():
@@ -48,11 +57,29 @@ def saved_zoom() -> str:
 
 
 def save_zoom(name: str) -> str:
+    return _save_setting(ZOOM_SETTINGS_KEY, name)
+
+
+def saved_angle() -> str:
+    """The camera angle the game starts a match with."""
+    import json
+    try:
+        v = str(json.loads(_settings_path().read_text(encoding="utf-8")).get(ANGLE_SETTINGS_KEY, "")).upper()
+    except Exception:
+        v = ""
+    return v if v in {n for n, _ in ANGLE_PRESETS} else ANGLE_PRESETS[0][0]
+
+
+def save_angle(name: str) -> str:
+    return _save_setting(ANGLE_SETTINGS_KEY, name)
+
+
+def _save_setting(key: str, name: str) -> str:
     import json
     p = _settings_path()
     try:
         data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-        data[ZOOM_SETTINGS_KEY] = str(name).upper()
+        data[key] = str(name).upper()
         p.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:
         pass
@@ -81,7 +108,8 @@ class _Spring:
 
 
 class CameraDirector:
-    def __init__(self, cam: Camera | None = None, aspect: float = 16 / 9, zoom_preset: str = "WIDE") -> None:
+    def __init__(self, cam: Camera | None = None, aspect: float = 16 / 9, zoom_preset: str = "WIDE",
+                 angle: str | None = None) -> None:
         self.zoom_idx = DEFAULT_ZOOM_IDX
         for i, (name, _val) in enumerate(ZOOM_PRESETS):
             if name == str(zoom_preset).upper():
@@ -97,6 +125,12 @@ class CameraDirector:
         self.s_el = _Spring(self.cam.elevation_deg)
         self._base_az = float(self.cam.azimuth_deg)
         self._base_el = float(self.cam.elevation_deg)
+        self.angle_name = ANGLE_PRESETS[0][0]
+        if angle is not None:
+            self.set_angle(angle)
+            self.s_el = _Spring(self._base_el)
+            self.cam.elevation_deg = self._base_el
+            self._set_tv()
 
     def set_projection(self, mode: str = "perspective", fov_deg: float = 30.0) -> str:
         """Switch between 'ortho' (classic broadcast) and 'perspective' (telephoto 28-34 deg TV lens)."""
@@ -107,6 +141,26 @@ class CameraDirector:
     def toggle_projection(self) -> str:
         nxt = "ortho" if getattr(self.cam, "projection", "ortho") == "perspective" else "perspective"
         return self.set_projection(nxt)
+
+    def set_angle(self, name: str) -> str:
+        """CLASSIC or TV; the camera swings there over about half a second."""
+        for n, el in ANGLE_PRESETS:
+            if n == str(name).upper():
+                self.angle_name, self._base_el = n, el
+        return self.angle_name
+
+    def cycle_angle(self) -> str:
+        names = [n for n, _ in ANGLE_PRESETS]
+        return self.set_angle(names[(names.index(self.angle_name) + 1) % len(names)])
+
+    def _set_tv(self) -> None:
+        """How far the camera is into the TV view (the renderer clears the near stands and dims the far ones)."""
+        hi, lo = ANGLE_PRESETS[0][1], ANGLE_PRESETS[1][1]
+        k = (hi - self.cam.elevation_deg) / (hi - lo)
+        if self.angle_name == "TV":
+            self.cam.tv = max(0.0, min(1.0, k * 1.5))
+        else:
+            self.cam.tv = max(0.0, min(float(self.cam.tv), (k - 0.35) * 1.5))
 
     @property
     def zoom_name(self) -> str:
@@ -159,20 +213,21 @@ class CameraDirector:
         gx, gy, gz, gh = self.goal(points)
         az_goal, el_goal = self._base_az, self._base_el
         zoom_mul = 1.0
+        d_pin, d_high, d_fin = ANGLE_MOVES[self.angle_name]
         # AAA-3: Multi-angle Broadcast CameraDirector cuts (pin low-angle, top-rope lift, finisher punch)
         if sim is not None:
             m = getattr(sim, "match", None)
             pin = m.active_pin_or_sub() if (m is not None and hasattr(m, "active_pin_or_sub")) else None
             ws = getattr(sim, "wrestlers", ())
             if pin is not None and pin.kind == "pin" and int(getattr(pin, "pin_count", 0)) >= 1:
-                el_goal = self._base_el - 7.5
+                el_goal = self._base_el + d_pin
                 zoom_mul = 0.86
             elif any(str(getattr(w, "state", "")) in ("top_rope", "dive", "cage_top") for w in ws):
-                el_goal = self._base_el + 4.5
+                el_goal = self._base_el + d_high
                 zoom_mul = 1.08
             elif any(str(getattr(w, "state", "")) == "throw_atk" and float(getattr(w, "momentum", 0.0)) <= 1.0
                      and float(getattr(w, "state_time", 9.0)) < 0.85 for w in ws):
-                el_goal = self._base_el - 4.0
+                el_goal = self._base_el + d_fin
                 zoom_mul = 0.90
         x = self.sx.step(gx, FOLLOW_HZ, dt)
         y = self.sy.step(gy, FOLLOW_HZ, dt)
@@ -180,6 +235,7 @@ class CameraDirector:
         h = self.sh.step(gh, FOLLOW_HZ, dt)
         self.cam.azimuth_deg = self.s_az.step(az_goal, 1.4, dt)
         self.cam.elevation_deg = self.s_el.step(el_goal, 1.4, dt)
+        self._set_tv()
         from render3d import feel
         sx, sy, sz = feel.shake_offset()
         self.cam.target = (x + sx, y + sy, h + sz)
@@ -192,6 +248,7 @@ class CameraDirector:
         self.s_az, self.s_el = _Spring(self._base_az), _Spring(self._base_el)
         self.cam.azimuth_deg = self._base_az
         self.cam.elevation_deg = self._base_el
+        self._set_tv()
         self.cam.target = (gx, gy, gh)
         self.cam.half_height = gz
         return self.cam

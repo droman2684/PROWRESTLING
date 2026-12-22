@@ -133,6 +133,7 @@ class Camera:
     half_height: float = 150.0        # ortho half-height in inches (zoom)
     projection: str = "ortho"         # "ortho" (classic broadcast) | "perspective" (telephoto TV lens)
     fov_deg: float = 30.0             # perspective vertical FOV (28-34 deg telephoto sports broadcast)
+    tv: float = 0.0                   # WRC29: 0..1 into the low TV view (near stands cleared, far ones dimmed)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -707,8 +708,18 @@ void main() {
 }
 """
 
+# WRC29: the stands on the camera's side of the ring (they stood in front of the apron in the TV view)
+_TV_FN = """
+const float TV_DIM = 0.42;
+bool near_side(vec2 p, vec2 to_cam) {
+    vec2 side = abs(p.x) > abs(p.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+    return dot(side, to_cam) > 0.0;
+}
+"""
+
 CROWD_VERT = """
 #version 330
+""" + _TV_FN + """
 in vec2 in_corner;
 in vec3 in_base; in float in_facing; in float in_variant; in float in_phase; in float in_scale; in float in_mode;
 out vec2 v_uv; out float v_flash; out vec2 v_local; out float v_lit; out vec3 v_sweep;
@@ -719,7 +730,9 @@ uniform float u_view_face;   // facing angle that looks straight at the camera
 uniform float u_time; uniform float u_excite;
 uniform vec2 u_cell_in; uniform float u_origin_v;
 uniform float u_yaws; uniform float u_poses; uniform float u_rows;
+uniform vec3 u_tv;           // WRC29: TV view amount, ground direction to the camera
 void main() {
+    if (u_tv.x > 0.5 && near_side(in_base.xy, u_tv.yz)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float step_a = 6.28318530718 / u_yaws;
     float rel = in_facing - u_view_face;
     float k = mod(floor(rel / step_a + 0.5), u_yaws);
@@ -743,7 +756,7 @@ void main() {
     // WRC8.3 lighting: spill from the ring lights the front rows, the back rows sit in house light;
     // at high excitement a coloured follow-spot sweeps the stands
     float ring_d = max(abs(in_base.x), abs(in_base.y));
-    v_lit = 0.66 + 0.62 * exp(-max(0.0, ring_d - 250.0) / 300.0);
+    v_lit = (0.66 + 0.62 * exp(-max(0.0, ring_d - 250.0) / 300.0)) * (1.0 - TV_DIM * u_tv.x);
     float ang = atan(in_base.y, in_base.x);
     float sweep = pow(max(0.0, cos(ang - u_time * 0.45)), 60.0) + pow(max(0.0, cos(ang + 2.6 + u_time * 0.31)), 60.0);
     float on = clamp((u_excite - 0.55) * 2.4, 0.0, 1.0) + u_pop.x * 0.6;
@@ -903,12 +916,15 @@ void main() {
 # WRC19.2: Instanced animated wrestling fan posterboard signs in the crowd risers
 SIGN_VERT = """
 #version 330
+""" + _TV_FN + """
 in vec2 in_corner;
 in vec3 in_base; in vec3 in_col; in float in_phase; in vec2 in_size;
 out vec2 v_uv; out vec3 v_col; out float v_phase; out float v_lit;
 uniform mat4 u_vp; uniform vec3 u_right; uniform vec3 u_up;
 uniform float u_time; uniform float u_excite;
+uniform vec3 u_tv;
 void main() {
+    if (u_tv.x > 0.5 && near_side(in_base.xy, u_tv.yz)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float wave = sin(u_time * (2.6 + fract(in_phase) * 1.4) + in_phase);
     float tilt = wave * (0.09 + 0.10 * u_excite);
     float lift = abs(wave) * (2.2 + 5.0 * u_excite);
@@ -917,7 +933,7 @@ void main() {
     vec2 rc = vec2(lc.x * ct - lc.y * st, lc.x * st + lc.y * ct);
     vec3 p = in_base + vec3(0.0, 0.0, lift) + u_right * rc.x + u_up * rc.y;
     float ring_d = max(abs(in_base.x), abs(in_base.y));
-    v_lit = 0.58 + 0.55 * exp(-max(0.0, ring_d - 250.0) / 310.0);
+    v_lit = (0.58 + 0.55 * exp(-max(0.0, ring_d - 250.0) / 310.0)) * (1.0 - TV_DIM * u_tv.x);
     v_uv = in_corner;
     v_col = in_col;
     v_phase = in_phase;
@@ -1091,6 +1107,11 @@ def perspective(fov_deg: float, aspect: float, near: float, far: float) -> np.nd
     M[2, 3] = (2.0 * far * near) / (near - far)
     M[3, 2] = -1.0
     return M
+
+
+def _tv_uniform(cam) -> tuple:
+    az = math.radians(cam.azimuth_deg)
+    return (float(getattr(cam, "tv", 0.0)), math.cos(az), math.sin(az))
 
 
 def camera_matrices(cam: Camera, aspect: float):
@@ -2012,6 +2033,7 @@ class WrestlingRenderer:
         pc["u_up"].value = tuple(float(v) for v in up)
         pc["u_view_face"].value = math.radians(cam.azimuth_deg)
         pc["u_time"].value = self.time
+        pc["u_tv"].value = _tv_uniform(cam)
         pc["u_excite"].value = float(self.excite)
         try:
             import accessibility as _ACC
@@ -2041,6 +2063,7 @@ class WrestlingRenderer:
         ps["u_right"].value = tuple(float(v) for v in right)
         ps["u_up"].value = tuple(float(v) for v in up)
         ps["u_time"].value = float(self.time)
+        ps["u_tv"].value = _tv_uniform(cam)
         ps["u_excite"].value = float(self.excite)
         ps["u_house"].value = float(getattr(self, "house_light", 0.80))
         self._signs.render(moderngl.TRIANGLES, instances=self.sign_count)
