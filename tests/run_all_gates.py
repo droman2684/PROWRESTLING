@@ -78,6 +78,7 @@ GATES = (
     "test_wrc25_gate.py",             # WRC25: grips, heads beside bodies, one drawing of each man, clean blends
     "test_wrc26_gate.py",             # WRC26: Eye Rake, Chokehold, kits for all, moves on groggy and whipped men
     "test_wrc27_gate.py",             # WRC27: captured bumps, get-ups and strike bodies
+    "test_wrc28_gate.py",             # WRC28: no parachute under a raised arm
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy
     "test_wrc22_gate.py",             # WRC22: the arcade app's Title Ladder & 1-4 player Royal Rumble

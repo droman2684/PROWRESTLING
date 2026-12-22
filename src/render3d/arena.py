@@ -313,22 +313,18 @@ def build_cage() -> MeshBuilder:
     A = RS.RING_HALF + 8.0            # just outside the ropes and posts (the sim's cage walls)
     z0, z1 = RS.MAT_H, RS.MAT_H + CAGE_HEIGHT
     corners = [(-A, -A), (A, -A), (A, A), (-A, A)]
-    nz = max(1, int(round(CAGE_HEIGHT / CAGE_BAR_GAP)))
+    nz = max(1, int(round(CAGE_HEIGHT / CAGE_BAR_GAP)))     # the same grid on all four walls
     for i in range(4):
         (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
         L = math.hypot(x1 - x0, y1 - y0)
-        front_wall = i in (0, 1)
-        gap_w = CAGE_BAR_GAP * (1.65 if front_wall else 1.0)
-        bar_r = CAGE_BAR_R * (0.65 if front_wall else 1.0)
-        n = max(1, int(round(L / gap_w)))
-        nz_w = max(1, int(round(CAGE_HEIGHT / gap_w)))
+        n = max(1, int(round(L / CAGE_BAR_GAP)))
         for k in range(1, n):
             t = k / n
             x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
-            mb.cylinder((x, y, z0), (x, y, z1), bar_r, CAGE_COL, segs=5)
-        for k in range(1, nz_w):
-            zz = z0 + CAGE_HEIGHT * k / nz_w
-            mb.cylinder((x0, y0, zz), (x1, y1, zz), bar_r, CAGE_COL, segs=5)
+            mb.cylinder((x, y, z0), (x, y, z1), CAGE_BAR_R, CAGE_COL, segs=5)
+        for k in range(1, nz):
+            zz = z0 + CAGE_HEIGHT * k / nz
+            mb.cylinder((x0, y0, zz), (x1, y1, zz), CAGE_BAR_R, CAGE_COL, segs=5)
         for zz in (z0 + 2.0, z0 + CAGE_HEIGHT * 0.5, z1):
             mb.cylinder((x0, y0, zz), (x1, y1, zz), 1.3, CAGE_FRAME, segs=6)
         mb.cylinder((x0, y0, z0), (x0, y0, z1), 2.2, CAGE_FRAME, segs=8)

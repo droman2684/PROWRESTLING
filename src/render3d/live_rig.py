@@ -302,6 +302,8 @@ def _rot_between(a, b):
 GROUND_DROP_RATE = 40.0     # WRC6.4: in/s the grounding may lower the body
 GROUND_SNAP_IN = 10.0       # a bigger change (lying down, a lift) still lands at once
 
+FLANK_FREE = 0.8            # how far the ribs below the armpit let go of the upper arm (0: as bound)
+
 
 class LiveRig:
     """One character: skeleton retarget + skinning data (CPU side)."""
@@ -310,7 +312,7 @@ class LiveRig:
         d = np.load(LIVE_DIR / f"{legend}.npz")
         self.legend = legend
         self.pos, self.nrm, self.uv = d["pos"], d["nrm"], d["uv"]
-        self.bi, self.bw = d["bi"], d["bw"]
+        self.bi, self.bw = d["bi"], d["bw"]          # the ribs are freed below, once the masks are made
         self.ao = d["ao"] if "ao" in d.files else np.ones(len(self.pos), np.float32)
         self.names = [str(n) for n in d["names"]]
         self.parents = d["parents"]
@@ -400,6 +402,61 @@ class LiveRig:
                 )
             except Exception:
                 pass
+        self.bi, self.bw = self._free_flanks()
+
+    def _free_flanks(self) -> tuple[np.ndarray, np.ndarray]:
+        """(bones, weights) with the ribs let go of the upper arm. The models were bound with the arms down,
+        so the flank below the armpit followed the arm by a third to a half and was hauled out with it (all
+        of it in places: Earthquake had a slab of ribs on each arm). That share goes to the vertex's other
+        bones, or the chest when it has none. Skin that is the arm's by weight and by place keeps it."""
+        w, bi = self.bw.astype(np.float64), self.bi.copy()
+        k_h = self.height / 72.0
+        rows = np.arange(len(w))
+
+        def ramp(a, b, x):
+            t = np.clip((x - a) / (b - a), 0.0, 1.0)
+            return t * t * (3.0 - 2.0 * t)
+        for side in ("Left", "Right"):
+            if side + "Arm" not in self.idx or side + "ForeArm" not in self.idx or "Spine2" not in self.idx:
+                continue
+            sh, el = ((self.A @ self.rest[self.idx[side + n]])[:3, 3] for n in ("Arm", "ForeArm"))
+            m = bi == self.idx[side + "Arm"]
+            arm = np.where(m, w, 0.0).sum(1)
+            # how far each point lies from the arm's line toward the trunk, against the arm's outer half
+            d = (el - sh) / max(1e-6, float(np.linalg.norm(el - sh)))
+            rel = self.pos - sh
+            t = rel @ d
+            inward = -(rel - np.outer(t, d))[:, 0] * np.sign(sh[0])
+            mine = (arm > 0.6) & (t > 2.0) & (t < float(np.linalg.norm(el - sh)))
+            half = float(np.percentile(-inward[mine], 95)) if mine.sum() > 10 else 2.5
+            ribs = ramp(half + 0.8 * k_h, half + 2.0 * k_h, inward)
+            flank = FLANK_FREE * ramp(-0.5 * k_h, 3.0 * k_h, sh[2] - self.pos[:, 2]) * (1.0 - ramp(0.45, 0.95, arm))
+            lost = arm * np.maximum(flank, ribs)
+            rest = np.where(m, 0.0, w)
+            t_rest = rest.sum(1)
+            w = np.where(m, w * (1.0 - np.maximum(flank, ribs))[:, None], w)
+            has = t_rest > 0.02
+            w += np.where(has[:, None], rest / np.maximum(t_rest, 1e-6)[:, None] * lost[:, None], 0.0)
+            lone = ~has & (lost > 0.0)                    # nothing but the arm: the chest takes it
+            slot = np.argmin(np.where(m, 9.0, w), 1)
+            free = lone & ~m[rows, slot]
+            bi[rows[free], slot[free]] = self.idx["Spine2"]
+            w[rows[free], slot[free]] += lost[free]
+        return bi, (w / np.maximum(w.sum(1, keepdims=True), 1e-6)).astype(np.float32)
+
+    def linear_skin(self) -> np.ndarray:
+        """0..1 per vertex: skin shared by the upper arm and the trunk (armpit, side of the back, chest edge).
+        Dual quaternions carry it round the shoulder on an arc, so with the arms overhead the flanks
+        ballooned out like a parachute. Linear blending takes the straight way from rib to arm: the
+        V of a raised arm. The elbow and wrist keep dual quaternions."""
+        def share(names):
+            ids = [self.idx[n] for n in names if n in self.idx]
+            return np.where(np.isin(self.bi, ids), self.bw, 0.0).sum(1)
+        arm = share(("LeftArm", "RightArm"))
+        fore = share(("LeftForeArm", "RightForeArm", "LeftHand", "RightHand"))
+        trunk = 1.0 - arm - fore
+        return (np.clip((arm + fore) / 0.05, 0.0, 1.0)
+                * np.maximum(np.clip(1.0 - fore / 0.10, 0.0, 1.0), np.clip(trunk / 0.05, 0.0, 1.0))).astype(np.float32)
 
     def _hair_mask(self) -> np.ndarray:
         """0..1 per vertex: hair hanging below and behind the skull (skinned to the head / neck).
@@ -1750,7 +1807,7 @@ uniform mat4 u_light_vp;
 uniform vec3 u_dangle[3];
 uniform vec3 u_fist;          // fist amount per hand channel: (none, left, right)
 in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
-in float in_dch; in vec3 in_fist; in float in_fch;
+in float in_dch; in vec3 in_fist; in float in_fch; in float in_lin;
 out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow; out vec3 v_world;
 void skin_dq32(in vec3 p, in vec3 n, in vec4 ji_f, in vec4 w, out vec3 po, out vec3 no) {
     ivec4 ji = ivec4(ji_f + 0.5);
@@ -1779,6 +1836,12 @@ void main() {
         vec3 ps = (Sc * vec4(p0, 1.0)).xyz;
         vec3 ns = mat3(Sc) * in_norm;
         skin_dq32(ps, ns, in_bi, in_bw, sp, sn);
+        if (in_lin > 0.001) {      // the shoulder and armpit: blended straight (see LiveRig.linear_skin)
+            mat4 S = u_bones[ji.x] * in_bw.x + u_bones[ji.y] * in_bw.y
+                   + u_bones[ji.z] * in_bw.z + u_bones[ji.w] * in_bw.w;
+            sp = mix(sp, (S * vec4(p0, 1.0)).xyz, in_lin);
+            sn = mix(sn, mat3(S) * in_norm, in_lin);
+        }
     } else {
         mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
                + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
@@ -2001,14 +2064,14 @@ class LiveDrawer:
             rig = get_live_rig(legend)
             data = np.hstack((rig.pos, rig.nrm, rig.uv, rig.bi.astype(np.float32), rig.bw,
                               rig.ao[:, None], rig.dangle[:, None], rig.dangle_ch[:, None],
-                              rig.fist_d, rig.fist_ch[:, None])).astype("f4")
+                              rig.fist_d, rig.fist_ch[:, None], rig.linear_skin()[:, None])).astype("f4")
             vbo = self.ctx.buffer(data.tobytes())
-            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f 3f 1f", "in_pos", "in_norm", "in_uv",
+            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f 3f 1f 1f", "in_pos", "in_norm", "in_uv",
                                                      "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch",
-                                                     "in_fist", "in_fch")])
-            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_bi",
+                                                     "in_fist", "in_fch", "in_lin")])
+            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f 3f 1f 4x", "in_pos", "in_bi",
                                                            "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
-            vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f", "in_pos", "in_norm",
+            vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f 4x", "in_pos", "in_norm",
                                                             "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
             _k, (tsize, tbytes) = _decode_texture(legend)       # ready if prefetched
             with _TEX_LOCK:

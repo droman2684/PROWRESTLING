@@ -122,6 +122,9 @@ class Actor:
     extra: dict = field(default_factory=dict)
 
 
+CAGE_CUTAWAY = False      # True: thin the cage away in front of the wrestlers (WRC8.1); the user wants it whole
+
+
 @dataclass
 class Camera:
     target: tuple = (0.0, 0.0, arena.MAT_H + 30.0)
@@ -1826,7 +1829,7 @@ class WrestlingRenderer:
                 cuts = self.cage_cuts(cam, actors, live)
                 ps["u_ncut"].value = len(cuts)
                 ps["u_cuts"].write(np.array(cuts + [(0.0, 0.0, 0.0, 1.0)] * (12 - len(cuts)), dtype="f4").tobytes())
-                ps["u_cut_on"].value = 1.0
+                ps["u_cut_on"].value = 1.0 if CAGE_CUTAWAY else 0.0
                 if cage == "hiac":
                     self._hiac[0].render(moderngl.TRIANGLES)
                 elif cage == "chamber":
@@ -1915,7 +1918,7 @@ class WrestlingRenderer:
         if draw_world:
             self._draw_vfx(cam, vp, to_cam)
             if cage == "chamber" and getattr(self, "cage_in_view", True):
-                cuts_gl = self.cage_cuts(cam, actors, live)
+                cuts_gl = self.cage_cuts(cam, actors, live) if CAGE_CUTAWAY else None
                 self._draw_trans(self._chamber_glass[0], vp, to_cam, alpha=0.22, beam=False, cuts=cuts_gl)
             self._draw_trans(self._vol_beams[0], vp, to_cam, alpha=0.055, beam=True)
 
