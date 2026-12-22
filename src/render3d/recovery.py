@@ -82,10 +82,62 @@ STAGES = (("seated", 0.0), ("all_fours", 0.24), ("one_knee", 0.5), ("hands_knees
 PRONE_STAGES = (("prone", 0.0), ("all_fours", 0.3), ("one_knee", 0.62), ("hands_knees", 0.84), ("standing", 1.0))
 
 
-def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = False) -> dict:
-    """u: 0..1 through the get-up (the sim's getup state); dur: its length in seconds.
-    prone (WRC6.2): he went down face-first, so he pushes up off his front instead of sitting up."""
+# WRC27.2: captured ways up. (from sitting, quick), (from sitting, worn), (from his front, quick), (..., worn);
+# "" = the way he had: getup_back / getup_front, or the staged climb of a worn man
+RISES = {(False, False): ("", "rise_back", "rise_side_l", "rise_side_r"),
+         (False, True): ("", "rise_knees", "rise_side_l", "rise_side_r"),
+         (True, False): ("", "rise_front", "rise_front_quick"),
+         (True, True): ("", "rise_front_slow", "rise_front")}
+RISE_IN, RISE_OUT = 0.20, 0.14           # shares of the get-up that ease in from the mat pose and out to standing
+
+
+def pick_rise(w, dur: float, prone: bool) -> str:
+    """Which way up this time: each man has his own order and doesn't repeat himself."""
+    n = int(w.__dict__.get("_rise_n", _seed(w))) + 1
+    w.__dict__["_rise_n"] = n
+    opts = RISES[(bool(prone), dur >= STAGED_FROM)]
+    from render3d import mocap
+    clip = opts[n % len(opts)]
+    return clip if clip and mocap.available(clip) else ""
+
+
+def captured_rise(clip: str, u: float, prone: bool) -> dict:
+    from render3d import mocap
+    j = mocap.sample(clip, u, loop=False)
+    if u < RISE_IN:
+        return P.lerp_pose(_pose("prone" if prone else "seated"), j, _ease(u / RISE_IN))
+    if u > 1.0 - RISE_OUT:
+        return P.lerp_pose(j, _pose("standing"), _ease((u - 1.0 + RISE_OUT) / RISE_OUT))
+    return j
+
+
+BUMPS = ("bump_pulled", "bump_slip")
+BUMP_OUT = 0.32                          # the last share of the fall eases into how he will lie
+
+
+def fall_pose(w, u: float, wear: float) -> dict | None:
+    """WRC27.1: a captured back bump over the sim's own fall time: pulled (the seat lands, then the
+    shoulders) or slipped (the feet fly up and he lands on his upper back). None: no clip."""
+    from render3d import mocap
+    n = _seed(w) + int(w.__dict__.get("_rise_n", 0))
+    clip = BUMPS[n % len(BUMPS)]
+    if not mocap.available(clip):
+        return None
     u = max(0.0, min(1.0, u))
+    j = mocap.sample(clip, u, loop=False)
+    if u > 1.0 - BUMP_OUT:
+        flat = P.sell_down(0.0, max(0.0, min(1.0, wear)), _seed(w), prone=False)
+        j = P.lerp_pose(j, flat, _ease((u - 1.0 + BUMP_OUT) / BUMP_OUT))
+    return j
+
+
+def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = False, clip: str = "") -> dict:
+    """u: 0..1 through the get-up (the sim's getup state); dur: its length in seconds.
+    prone (WRC6.2): he went down face-first, so he pushes up off his front instead of sitting up.
+    clip (WRC27.2): the captured way up from pick_rise, "" for the way he had."""
+    u = max(0.0, min(1.0, u))
+    if clip:
+        return captured_rise(clip, u, prone)
     if prone:
         if dur < STAGED_FROM:
             return P.getup_prone(u)

@@ -505,7 +505,8 @@ def evaluate_strike(
     sc = max(0.80, min(1.22, float(rig_height) / REF_HEIGHT_IN))
     u_clamped = max(0.0, min(1.0, float(u)))
     over = max(0.0, float(u) - 1.0)
-    k = sample_strike(strike, u_clamped)
+    from render3d import strike_mocap
+    k = strike_mocap.apply(strike, u_clamped, sample_strike(strike, u_clamped))      # WRC27.3
     if mirror_x:
         k = _mirror_keyframe_sample(k)
 

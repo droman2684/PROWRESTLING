@@ -2227,7 +2227,12 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                 st.down_clock = (tt, _LIVE_T, wst)
             joints = recovery.down_pose(who, wear_of(who), tt)
         elif clip == "getup":
-            joints = recovery.getup_pose(u, float(getattr(who, "getup_dur", 0.7)), prone=bool(getattr(who, "getup_prone", False)))
+            g_dur, g_prone = float(getattr(who, "getup_dur", 0.7)), bool(getattr(who, "getup_prone", False))
+            if st is not None and st.__dict__.get("last_clip") != "getup":
+                st.rise = recovery.pick_rise(who, g_dur, g_prone)          # WRC27.2
+            joints = recovery.getup_pose(u, g_dur, prone=g_prone, clip=st.__dict__.get("rise", "") if st is not None else "")
+        elif clip == "fall" and wst == "fall" and getattr(who, "role", "") != "eliminated":
+            joints = recovery.fall_pose(who, u, wear_of(who))              # WRC27.1
         if st is not None:
             prev = st.__dict__.get("last_clip")
             if prev == "getup" and clip != "getup":
@@ -2854,6 +2859,44 @@ def _stand_corner_pose(P, variant: str, beat: float, side_r: bool):
     return P.pose(lean=-14 - 4 * h, legs=((-4, 10), (100, 20 + 10 * h)), arms=((120, 40, 30), (120, 40, 30)), stance_w=1.0)
 
 
+CORNER_HAND_IN_S = 480.0         # WRC27: fastest a hand moves in the corner (in/s)
+
+
+def _paced_hands(it, hands):
+    """The corner's hands trade jobs from blow to blow (one holds, one hits): they travel there at an
+    arm's speed (they changed places in one frame, up to 30 in)."""
+    if not hands:
+        it.__dict__.pop("_corner_hands", None)
+        return hands
+    t0, was = it.__dict__.get("_corner_hands", (-9.0, {}))
+    dt = _LIVE_T - t0
+    out, now = {}, {}
+    for side, h in hands.items():
+        pair = isinstance(h, tuple) and len(h) == 2 and not isinstance(h[0], (int, float, np.floating))
+        p = np.asarray(h[0] if pair else h, float)
+        if side in was and 0.0 <= dt < 0.1:
+            d = p - was[side]
+            n, most = float(np.linalg.norm(d)), CORNER_HAND_IN_S * dt
+            if n > most:
+                p = was[side] + d / n * most
+        now[side] = p
+        out[side] = (p, h[1]) if pair else p
+    it._corner_hands = (_LIVE_T, now)
+    return out
+
+
+def _paced_pose(it, P, j: dict) -> dict:
+    """The same for a whole pose (a chop to the other side turned him round in one frame)."""
+    t0, was = it.__dict__.get("_corner_pose", (-9.0, None))
+    dt = _LIVE_T - t0
+    if was is not None and 0.0 <= dt < 0.1:
+        far = max(math.dist(was[h], j[h]) for h in ("haL", "haR"))
+        if far > CORNER_HAND_IN_S * dt:
+            j = P.lerp_pose(was, j, CORNER_HAND_IN_S * dt / far)
+    it._corner_pose = (_LIVE_T, j)
+    return j
+
+
 def _live_corner(it):
     """Corner moves on a man slumped against the turnbuckle (his back to the corner):
       corner splash   the attacker charges the last steps and drives his chest into him, arms up on
@@ -2884,7 +2927,7 @@ def _live_corner(it):
         afoot = (vf[0] + ux * gap, vf[1] + uy * gap, floor)
         n5 = 5.0 * max(0.0, min(1.0, (u - 0.15) / 0.6))
         aj = _stand_corner_pose(P, variant, n5 % 1.0 if 0.15 <= u <= 0.75 else 0.0, int(n5) % 2 == 0)
-        a_over = {"joints": {k: list(v) for k, v in aj.items()}, "look": (0.0, -0.1)}
+        a_over = {"joints": {k: list(v) for k, v in _paced_pose(it, P, aj).items()}, "look": (0.0, -0.1)}
     elif style == "charge" and variant != "splash":
         hit_u = hit_t / dur
         k = min(1.0, u / hit_u)
@@ -2941,6 +2984,8 @@ def _live_corner(it):
         # WRC6.6: one hand holds the head, the punching hand is a fist
         a_over = {"joints": aj, "hands": hands, "feet": afeet, "look": (0.0, -0.45),
                   "fist": (1.0, GRIP_CURL) if side == "L" else (GRIP_CURL, 1.0)}
+    if "hands" in a_over:
+        a_over["hands"] = _paced_hands(it, a_over["hands"])
     out = []
     for w, foot, fl, face, over in ((vic, (vf[0], vf[1], floor), floor, out_dir, {"joints": {n: list(v) for n, v in vj.items()}}),
                                     (att, afoot, floor, a_face, a_over)):
