@@ -111,6 +111,9 @@ def stick_side(actor, target, stick_x, stick_y) -> str:
     return stick_to_direction(float(stick_x), float(stick_y), float(target.x - actor.x), float(target.y - actor.y))
 
 
+CPU_GROGGY_FROM_DMG = 45.0      # the CPU throws a groggy man at once only when he is worn (WRC7.4: matches build)
+
+
 def situational_move(table: dict, actor, target, side: str, rng, fallback: str = "DDT") -> str:
     """WRC26.2: this wrestler's move from `table` for the stick's side (the CPU picks at random);
     `fallback` when the other man is too heavy for him to lift."""
@@ -1989,7 +1992,8 @@ def filter_action(sim, actor, btn: str):
                 return "stun_finisher", btn
             if btn == "X" and is_signature_ready(actor):
                 return "signature_move", btn
-            if btn == "X" and str(actor.state) in ("idle", "walk") and getattr(sim, "match_mode", "") != "ROYAL RUMBLE":
+            if btn == "X" and str(actor.state) in ("idle", "walk") and getattr(sim, "match_mode", "") != "ROYAL RUMBLE" \
+                    and (actor.control != "CPU" or float(getattr(stunned, "damage", 0.0)) >= CPU_GROGGY_FROM_DMG):
                 return "groggy_move", btn             # WRC26.2: no lock-up to win: he can't fight it
             if btn == "A":
                 actor.combo_step = 1
