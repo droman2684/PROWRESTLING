@@ -23,6 +23,8 @@
 | **WRC25** | Contact | **P1** | — | **Done** | One hand each side of a lifted man, heads clear of bodies, clean blends |
 | **WRC26** | Moves | **P2** | — | **Done** | Missing animations, situational moves, every wrestler's own kit |
 | **WRC27** | Mocap | **P2** | — | **Done** | Captured motion for more actions |
+| **WRC28** | Look fixes from play | **P2** | — | **Done** | A whole cage; no parachute under a raised arm |
+| **WRC29** | TV camera | **P2** | — | **Done** | A second, 18° camera angle on F8 |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -186,6 +188,30 @@
 - Not captured: no usable recordings of face-first falls, uppercuts or chops; those stay hand-made.
 - **Gate:** `tests/test_wrc27_gate.py` green; falls, get-ups and strikes looked at on their own and in live matches.
   - **Done (2026-12-22):** One full suite run covered WRC25–WRC27: 81/92. Afterwards wrc19 and wrc20 passed when run alone, Flair's Eye Rake opener was restored (wrestler_identity), and the rumble and fatal 4-way reference pictures were re-recorded after a look (the matches play out differently). Still failing, all older: difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10. wrc14_perf is over its frame budget on this machine (fatal4 p95 24–31 ms at 1080p); the WRC24 code measures the same side by side (25 ms).
+
+---
+
+## WRC28 — Look fixes from play *(2026-12-22)*
+
+*Asked for by the user after seeing the 18° camera pictures.*
+
+- [x] **WRC28.1 — A whole cage:** The cage no longer thins away in front of the wrestlers (`renderer.CAGE_CUTAWAY`, off; all cage types), and the near walls of the steel cage have the same bars as the far ones. This replaces WRC8.1's rule that no bar may cross a wrestler.
+- [x] **WRC28.2 — Armpits:** With the arms up, the skin from ribs to arm ballooned like a parachute on every wrestler. Skin shared by arm and trunk is now blended straight instead of on an arc (`LiveRig.linear_skin`), and the ribs let go of the upper arm (`LiveRig._free_flanks`).
+- **Gate:** `tests/test_wrc28_gate.py` (all 39 rigs) and the rewritten `tests/test_wrc8_occlusion_gate.py`; every wrestler looked at with the arms overhead, and the four cage types in play.
+  - **Done (2026-12-22):** Suite result: see WRC29. The new weights made one body-slam hand change its hold a frame before a key pose; a slide that cannot end by the key pose now waits for it (`_tracked_grip`; 1,066 of 1,070 gripping hands within 3 cm).
+
+---
+
+## WRC29 — TV camera *(2026-12-22)*
+
+*The user liked the match from 18°.*
+
+- [x] **WRC29.1 — The angle:** F8 in a match, or CAMERA ANGLE in the pause menu, switches between CLASSIC (40°, still the default) and TV (18°); remembered like the zoom (`camera.ANGLE_PRESETS`, setting `camera_angle3d`). The TV view rises 6° for a pin.
+- [x] **WRC29.2 — The stands:** In the TV view the fans on the camera's side are not drawn (they covered the apron) and the far crowd is 42 % darker, so the wrestlers stand out.
+- [x] **WRC29.3 — The referee:** Counts pins from the far side and stays level with the action or behind it, in both views.
+- Checked, no change needed: aiming. From a neutral stick a punch or a lock-up finds the man in all 12 directions.
+- **Gate:** `tests/test_wrc29_gate.py` green; the real game driven through F8 and the pause menu; pins, throws, dives and a four-man match looked at.
+  - **Done (2026-12-22):** Full suite for WRC28 and WRC29: 86/94, no new failures; wrc19 and wrc20 then passed when run alone. Still failing, all older: difficulty_tools, wrc7_ai_bench, wrc8_ref_count, render3d_phase2, render3d_phase10, and wrc14_perf (fatal4 p95 18.2 ms at 1080p against 16.7).
 
 ---
 

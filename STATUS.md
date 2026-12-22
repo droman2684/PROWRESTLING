@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC27 complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC29 complete)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC27`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC29`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -319,3 +319,12 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - HUD mugshots need the untracked `build/arcade2d` folder (WRC13).
 - Match length (WRC5): most match types average about 2 game minutes; the Chamber HUD shows only the first two wrestlers.
 - Crash reports go to `crash_report.log` in the user data folder (the checkout in development).
+
+## Done: WRC28 — Look fixes from play
+
+- Done: the cage is drawn whole in every cage match (no thinning in front of the wrestlers), with the same bars on all four walls of the steel cage.
+- Done: raised arms no longer pull the ribs out like a parachute; checked on all 39 rigs (`tests/test_wrc28_gate.py`).
+
+## Done: WRC29 — TV camera
+
+- Done: a second camera angle, 18°, on F8 and in the pause menu (CLASSIC, 40°, stays the default); near stands cleared and the far crowd dimmed in it; the referee works from the far side in both views (`tests/test_wrc29_gate.py`).
