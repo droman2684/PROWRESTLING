@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC24 complete; WRC25–WRC27 open)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC27 complete)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC27`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
@@ -294,7 +294,20 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 ## Done: WRC24 — Joints
 
 - Done: elbows fold only on their hinge, in matches and paired moves; `tools/joint_audit.py` measures the whole upper body and `tests/test_wrc24_gate.py` holds it.
-- Open: some lifts still pull an arm too far across the chest, because of where the grips are (WRC25).
+
+## Done: WRC25 — Contact
+
+- Done: each hand of a lifter keeps its own side and his head stays clear of the man he lifts; a whipped man is drawn once; blends between moves jump less (`tools/head_clearance.py`, `tools/blend_audit.py`, `tests/test_wrc25_gate.py`).
+- Fixed after its commit: the smoothed stride made a super-heavy's boots slide on a run-up; a runner's stride follows his speed at once.
+
+## Done: WRC26 — Moves
+
+- Done: Eye Rake and Chokehold are animated; X throws a groggy man at once and catches a whipped one, by archetype and stick; all 36 wrestlers have a kit (`tests/test_wrc26_gate.py`).
+
+## Done: WRC27 — Mocap
+
+- Done: captured back bumps, seven more get-ups, and captured body motion in seven strikes (`tests/test_wrc27_gate.py`). `tools/mocap_import.py` reads the gzipped BVH trials in `tools/mocap_cmu/`; `--trunks` rebuilds the strikes' curves.
+- Open: face-first falls, uppercuts and chops are still hand-made (no usable recordings found).
 
 ## Known gaps
 

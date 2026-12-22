@@ -78,7 +78,7 @@ LEGEND_GRAPPLE_OVERRIDES: dict[str, dict[tuple[str, int], str]] = {
     "bulldog":    {("B", 0): "SNAP SUPLEX", ("A", 1): "VERTICAL SUPLEX", ("X", 1): "SCOOP POWERSLAM", ("B", 2): "BELLY-TO-BELLY SUPLEX", ("X", 2): "PILEDRIVER"},
     "diesel":     {("A", 1): "SIDEWALK SLAM", ("B", 1): "BACKBREAKER", ("B", 2): "POWERBOMB", ("X", 2): "CHOKESLAM", ("TA", 2): "SPINEBUSTER"},
     "earthquake": {("A", 1): "SCOOP POWERSLAM", ("B", 1): "SIDEWALK SLAM", ("X", 1): "BACKBREAKER", ("B", 2): "BELLY-TO-BELLY SUPLEX", ("X", 2): "POWERBOMB"},
-    "flair":      {("A", 0): "SNAPMARE", ("TA", 0): "EYE RAKE", ("A", 1): "BACKBREAKER", ("B", 1): "VERTICAL SUPLEX", ("TA", 1): "CHOKEHOLD", ("B", 2): "ATOMIC DROP", ("X", 2): "PILEDRIVER"},
+    "flair":      {("A", 0): "EYE RAKE", ("TA", 0): "SNAPMARE", ("A", 1): "BACKBREAKER", ("B", 1): "VERTICAL SUPLEX", ("TA", 1): "CHOKEHOLD", ("B", 2): "ATOMIC DROP", ("X", 2): "PILEDRIVER"},
     "irs":        {("A", 0): "BODY SLAM", ("TA", 0): "EYE RAKE", ("B", 1): "VERTICAL SUPLEX", ("X", 1): "RUSSIAN LEG SWEEP", ("A", 2): "SPINEBUSTER", ("X", 2): "PILEDRIVER"},
     "jake":       {("A", 0): "BODY SLAM", ("X", 0): "ARM DRAG", ("A", 1): "SWINGING NECKBREAKER", ("B", 1): "ATOMIC DROP", ("B", 2): "BACK DROP", ("X", 2): "DDT"},
     "sid":        {("A", 1): "BODY SLAM", ("B", 1): "CHOKESLAM", ("X", 1): "SIDEWALK SLAM", ("A", 2): "SPINEBUSTER", ("X", 2): "POWERBOMB"},

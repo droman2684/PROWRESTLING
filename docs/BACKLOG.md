@@ -21,8 +21,8 @@
 | **WRC23** | Human Timing (Dreamcast study) | **P1** | — | **Done** | Strike timing, throw weight, knockdowns and get-ups, breath and groggy, in every 3D mode |
 | **WRC24** | Joints | **P1** | — | **Done** | Elbows fold only on their hinge; arm, spine and neck ranges measured and gated |
 | **WRC25** | Contact | **P1** | — | **Done** | One hand each side of a lifted man, heads clear of bodies, clean blends |
-| **WRC26** | Moves | **P2** | — | Open | Missing animations, situational moves, every wrestler's own kit |
-| **WRC27** | Mocap | **P2** | — | Open | Captured motion for more actions |
+| **WRC26** | Moves | **P2** | — | **Done** | Missing animations, situational moves, every wrestler's own kit |
+| **WRC27** | Mocap | **P2** | — | **Done** | Captured motion for more actions |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -159,14 +159,33 @@
 - [x] **WRC25.2 — Heads:** The lifter's head no longer sits inside the man he lifts (`_clear_of_head`; `tools/head_clearance.py` measures it): 1,049 to 149 of 11,750 frames. Razor's Edge, Samoan Drop and Spinebuster re-keyed.
 - [x] **WRC25.3 — Blends:** A whipped man was drawn twice for about 0.2 s after the throw; he is now drawn once and the thrower's arm follows through. Kicks into groggy or the lock-up, hits on a downed man, stride changes, and stepping round a man who sits up no longer jump. Joint jumps 14.9 to 10.6 per 1,000 frames; jumps of 8 in or more from 1.2 to 0.2 per 1,000.
 - **Gate:** `tests/test_wrc25_gate.py` green (it also tightened WRC24's arm limits); contact and review-sheet gates green; carries looked at.
-  - **Done (2026-12-22):** SUITE25
+  - **Done (2026-12-22):** Suite result: see WRC27.
 
 ---
 
-## WRC26–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+## WRC26 — Moves *(2026-12-22)*
 
-- [ ] **WRC26 — Moves:** Animate Eye Rake; more moves on groggy and whipped men; a kit for every wrestler without one.
-- [ ] **WRC27 — Mocap:** Use captured motion for more get-ups, bumps and strikes.
+*Every move is drawn, and every wrestler has his own.*
+
+- [x] **WRC26.1 — Missing animations:** Eye Rake and Chokehold had none (both men stood in a stance). Both are in `grapple_library` now; the held man covers his eyes, or pulls at the wrists round his throat (`_victim_hands`).
+- [x] **WRC26.2 — Situations:** X on a groggy man throws him at once (it started a lock-up he could win), and X on a man coming back off the whip catches him: three moves per archetype by the stick (`prototype.GROGGY_MOVES`, `WHIP_CATCHES`). A man too light for a lift throws something else. The CPU does it only to a worn man, so matches still build. Atomic Drop, Russian Leg Sweep and Headbutt got counters.
+- [x] **WRC26.3 — Kits:** Anvil, Bulldog, Diesel, Earthquake, Flair, IRS, Jake, Sid, Sting and Tatanka have their own kits; all 36 wrestlers do now.
+- Also: a struck man's hands move at an arm's speed (one went 20 in in a frame), as do the hands in corner chops and the 10-punch (up to 30 in).
+- **Gate:** `tests/test_wrc26_gate.py` green; close-ups of both new moves looked at.
+  - **Done (2026-12-22):** Suite result: see WRC27.
+
+---
+
+## WRC27 — Mocap *(2026-12-22)*
+
+*Real bodies for falling, getting up and hitting. New CMU recordings, from a public mirror (the CMU site was down).*
+
+- [x] **WRC27.1 — Bumps:** A knocked-down man was a stiff plank tipping over. He now takes a captured back bump: pulled (the seat lands, then the shoulders) or slipped (feet up, landing on the upper back) (`recovery.fall_pose`).
+- [x] **WRC27.2 — Get-ups:** Seven captured ways up on top of the old ones, from sitting and from the front, quick and worn; nobody uses the same one twice running (`recovery.pick_rise`).
+- [x] **WRC27.3 — Strikes:** The body of the jab, straight, forearm, hooks, front kick and big boot is 60 % captured (median of 14 to 38 real takes each; `strike_mocap.py`). 0.17 s after a straight lands the chest keeps 72 % of its turn (31 % before), and the weight goes further into the blow. Fists and boots land where they did, within 1.2 in.
+- Not captured: no usable recordings of face-first falls, uppercuts or chops; those stay hand-made.
+- **Gate:** `tests/test_wrc27_gate.py` green; falls, get-ups and strikes looked at on their own and in live matches.
+  - **Done (2026-12-22):** One full suite run covered WRC25–WRC27: 81/92. Afterwards wrc19 and wrc20 passed when run alone, Flair's Eye Rake opener was restored (wrestler_identity), and the rumble and fatal 4-way reference pictures were re-recorded after a look (the matches play out differently). Still failing, all older: difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10. wrc14_perf is over its frame budget on this machine (fatal4 p95 24–31 ms at 1080p); the WRC24 code measures the same side by side (25 ms).
 
 ---
 
