@@ -702,6 +702,8 @@ def _after_move(it, atk, vic) -> None:
     atk.post_move_beat = BEAT_SECONDS[tier]
     atk.post_move_kind = tier
     atk.stamina = max(0.0, float(getattr(atk, "stamina", 100.0)) - MOVE_BREATH[tier])
+    import match_flow
+    match_flow.after_move(atk, vic, name)
     w = wear(vic)
     if tier in ("strong", "finisher") and w >= GROGGY_WEAR and str(getattr(vic, "state", "")) == "down":
         k = (w - GROGGY_WEAR) / (1.0 - GROGGY_WEAR)

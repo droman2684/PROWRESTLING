@@ -110,6 +110,8 @@ def start_hold(it, holder, victim, name: str, sfx, manager, chain: int = 0, ctrl
     pose_tag = HOLD_POSES.get(name, "grapple_lock")
     for w in (holder, victim):
         w.pose_override = pose_tag
+    import match_flow
+    match_flow.after_hold(holder, victim)          # WRC32: a hold is set-up work
     _set_bar(it)
     try:
         sfx.play("grab", x=it.anchor_x)

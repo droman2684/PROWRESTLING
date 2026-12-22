@@ -22,6 +22,8 @@ Drawn as live skinned models (render3d.live_rig) with the render3d.alive breathi
 """
 from __future__ import annotations
 
+import match_flow
+
 SLAM = "BODY SLAM"
 SUPLEX = "VERTICAL SUPLEX"
 # Lock-up moves by button and the opponent's damage (Fire Pro style: takedowns first, then the big
@@ -109,9 +111,6 @@ def stick_side(actor, target, stick_x, stick_y) -> str:
     """'neutral' | 'toward' | 'away' | 'side': where the stick points, seen from `actor` to `target`."""
     from movesets import stick_to_direction
     return stick_to_direction(float(stick_x), float(stick_y), float(target.x - actor.x), float(target.y - actor.y))
-
-
-CPU_GROGGY_FROM_DMG = 45.0      # the CPU throws a groggy man at once only when he is worn (WRC7.4: matches build)
 
 
 def situational_move(table: dict, actor, target, side: str, rng, fallback: str = "DDT") -> str:
@@ -242,6 +241,7 @@ ALLOWED = (
     | {WHIP}
     | RUNNING_MOVES
     | set(CORNER_MOVES.values()) | set(CORNER_STYLES)
+    | match_flow.STANDING                   # WRC32: set-up moves that leave him on his feet
     | {"HEADLOCK TAKEDOWN"}                 # chain wrestling: the side headlock's takedown (3D choreography)
 )
 FINISHER_TIER = "medium"              # finisher on a fresh opponent: needs him a little worn
@@ -374,14 +374,14 @@ def damage_phase(defender) -> int:
     return 0 if d < DAMAGE_PHASES[0] else (1 if d < DAMAGE_PHASES[1] else 2)
 
 
-def grapple_move(btn: str, defender, attacker=None) -> tuple[str, str]:
+def grapple_move(btn: str, defender, attacker=None, phase: int | None = None) -> tuple[str, str]:
     """(move, success tier) for a lock-up button against this opponent.
 
     Resolves per-legend overrides first (`LEGEND_GRAPPLE_OVERRIDES`), then distinct
     `TOWARD_MAP` (TA/TB/TX) or `GRAPPLE_TABLE` (A/B/X). X with a full special meter
-    triggers the legend's signature finisher.
+    triggers the legend's signature finisher. `phase` overrides the damage phase (match_flow).
     """
-    ph = damage_phase(defender)
+    ph = damage_phase(defender) if phase is None else phase
     if btn == "Y":
         return WHIP, "weak"
     if btn == "X" and attacker is not None and float(getattr(attacker, "momentum", 0.0)) >= 100.0:
@@ -422,8 +422,8 @@ def lockup_hint(defender, attacker=None) -> list[tuple[str, str]]:
     """What each lock-up input does right now (for the HUD)."""
     out = []
     for b in ("A", "B", "X"):
-        out.append((b, grapple_move(b, defender, attacker)[0]))
-    out.append(("->+A/B/X", grapple_move("TA", defender, attacker)[0]))
+        out.append((b, match_flow.choose(b, defender, attacker)[0]))
+    out.append(("->+A/B/X", match_flow.choose("TA", defender, attacker)[0]))
     out.append(("Y", WHIP))
     return [(b, attacker.finisher_name if m == "__FINISHER__" and attacker is not None else m) for b, m in out]
 
@@ -509,15 +509,18 @@ PAIRED_REVERSAL_MAP: dict[str, str] = {
     "EYE RAKE": "ARM DRAG", "ARM DRAG": "HIP TOSS", "HIP TOSS": "ARM DRAG", "SNAPMARE": "ARM DRAG",
     "BACK DROP": "HIP TOSS",
     # WRC26: kit and groggy moves
-    "ATOMIC DROP": "SNAPMARE", "RUSSIAN LEG SWEEP": "HIP TOSS", "HEADBUTT": "ARM DRAG",
+    "ATOMIC DROP": "SNAPMARE", "RUSSIAN LEG SWEEP": "HIP TOSS", "HEADBUTT": "EUROPEAN UPPERCUT",
+    # WRC32: a set-up blow is answered with another
+    "KNEE LIFT": "EUROPEAN UPPERCUT", "CLUBBING FOREARM": "KNEE LIFT", "EUROPEAN UPPERCUT": "CLUBBING FOREARM",
 }
 # Finishers that land on a man already down: the counter is to roll out of the way so the attacker crashes.
 ROLL_AWAY_FINISHERS = frozenset({"ATOMIC LEG DROP", "MACHO ELBOW DROP", "EARTHQUAKE SPLASH", "AVALANCHE SPLASH",
                                  "VADER BOMB", "LEG DROP", "FROG SPLASH", "STINGER SPLASH", "FIST DROP"})
 # WRC5.2: strike counters catch the strike and turn it into a throw (by the attacker's strike).
 STRIKE_COUNTERS: dict[str, tuple[str, ...]] = {
-    "punch": ("ARM DRAG", "HIP TOSS", "SNAPMARE"),
-    "kick": ("RUSSIAN LEG SWEEP", "ATOMIC DROP"),
+    # WRC32: every other counter hurts him on his feet
+    "punch": ("KNEE LIFT", "ARM DRAG", "EUROPEAN UPPERCUT", "HIP TOSS", "CLUBBING FOREARM", "SNAPMARE"),
+    "kick": ("ATOMIC DROP", "RUSSIAN LEG SWEEP", "CLUBBING FOREARM"),
     "clothesline": ("BACK DROP", "ARM DRAG"),
     "dropkick": ("SIDEWALK SLAM",),
     "rope_rebound": ("SPINEBUSTER", "SIDEWALK SLAM", "SCOOP POWERSLAM"),
@@ -2017,8 +2020,7 @@ def filter_action(sim, actor, btn: str):
                 return "stun_finisher", btn
             if btn == "X" and is_signature_ready(actor):
                 return "signature_move", btn
-            if btn == "X" and str(actor.state) in ("idle", "walk") and getattr(sim, "match_mode", "") != "ROYAL RUMBLE" \
-                    and (actor.control != "CPU" or float(getattr(stunned, "damage", 0.0)) >= CPU_GROGGY_FROM_DMG):
+            if btn == "X" and str(actor.state) in ("idle", "walk") and getattr(sim, "match_mode", "") != "ROYAL RUMBLE":
                 return "groggy_move", btn             # WRC26.2: no lock-up to win: he can't fight it
             if btn == "A":
                 actor.combo_step = 1
@@ -2181,6 +2183,7 @@ def register_archetype_moves() -> None:
 
 def install() -> None:
     register_archetype_moves()
+    match_flow.register()
     """Restrict the match to punch / kick / lock-up / body slam / cover (idempotent)."""
     global _installed
     if _installed:
@@ -2207,6 +2210,7 @@ def install() -> None:
             log = getattr(manager, "sim_log", None)
             if log and log[-1].get("kind") == "move" and log[-1].get("move") == move_name:
                 log[-1]["move"] = new             # the match rating sees what was performed
+        match_flow.before_move(getattr(self, "loser", None), new)
         return orig_throw(self, new, *args, **kwargs)
     Interaction.start_throw = start_throw
 
@@ -2240,10 +2244,12 @@ def install() -> None:
                 b = ("T" + planned) if it.rng.random() < 0.5 else planned
             if b == "X" and not ready and float(getattr(w, "momentum", 0.0)) >= 100.0:
                 b = "A"
+            if b in ("A", "TA") and not match_flow.is_set_up(other) and it.rng.random() > match_flow.CPU_TAKEDOWN:
+                b = "X"                           # WRC32: it works him over on his feet instead
             plan[k] = (p_[0], b, 0.0, 0.0)
         it.sim_cpu_plan = plan
         it.sim_cpu_move = {}
-        it.proto_mash = 0.0                       # + : p1 winning, - : p2 winning
+        it.proto_mash = match_flow.lockup_lead(it, manager)   # + : p1 winning, - : p2 winning
         it.proto_last = {}                        # id -> the last button pressed (with toward)
         it.proto_noise = it.rng.uniform(0.25, 0.6) * (1 if it.rng.random() < 0.5 else -1)   # one CPU leans in harder
 
@@ -2265,7 +2271,7 @@ def install() -> None:
             if btn in ("B", "X", "TB", "TX") or damage_phase(loser) >= 1:
                 return "GERMAN SUPLEX", ("weak" if damage_phase(loser) >= 1 else "medium")
             return "BACK DROP", "weak"
-        mv, tier = grapple_move(btn, loser, winner)
+        mv, tier = match_flow.choose(btn, loser, winner)
         if getattr(winner, "control", "") == "CPU" and cpu_foul_would_dq(manager, winner, mv):
             mv = GRAPPLE_TABLE["A"][damage_phase(loser)]
         return mv, tier
@@ -2317,6 +2323,7 @@ def install() -> None:
                     if not getattr(it, "proto_rolled", False):
                         self.match.flash_banner("REVERSED!", 0.80)
                 return
+        match_flow.shake_off(actor)
         kind, b = filter_action(self, actor, btn)
         if kind == "pass":
             if b == "X":
@@ -2428,8 +2435,10 @@ def install() -> None:
                 it_g.anchor_y = (actor.y + tgt_g.y) * 0.5
                 actor.set_facing_angle(_m.atan2(tgt_g.y - actor.y, tgt_g.x - actor.x))
                 self.match.interactions.append(it_g)
-                it_g.start_throw(situational_move(GROGGY_MOVES, actor, tgt_g, stick_side(actor, tgt_g, stick_x, stick_y), self.match.rng),
-                                 sfx, self.match, whip_dir=0.0, callouts=self.callouts, allow_reverse=False, input_btn="X")
+                # WRC32: the big move once he is set up; until then another blow that keeps him on his feet
+                mv_g = (situational_move(GROGGY_MOVES, actor, tgt_g, stick_side(actor, tgt_g, stick_x, stick_y), self.match.rng)
+                        if match_flow.is_set_up(tgt_g) else match_flow.setup_move(actor))
+                it_g.start_throw(mv_g, sfx, self.match, whip_dir=0.0, callouts=self.callouts, allow_reverse=False, input_btn="X")
         elif kind == "signature_move":
             from main import active_enemies
             tgt_sig = next((
@@ -2795,6 +2804,9 @@ def install() -> None:
             # small one further (the sim's launch was the same for everybody)
             k = knockdown_carry(attacker, self)
             self.vx, self.vy = self.vx * k, self.vy * k
+        if (gres is None or not gres.blocked or gres.guard_broken) and str(self.state) in ("hit", "dizzy", "fall") \
+                and _state_before not in ("down", "floor_flat", "fall"):
+            match_flow.after_strike(attacker, self, heavy, _state_before == "dizzy")   # WRC32: set-up work
         return out
     W.trigger_kick, W.take_hit, W.trigger_punch = trigger_kick, take_hit, trigger_punch
     W.trigger_stomp, W.start_state = trigger_stomp, start_state
@@ -2924,6 +2936,7 @@ def install() -> None:
     orig_decide = main.decide_ai
 
     def decide_ai(w, *args, **kwargs):
+        match_flow.cpu_urgency(w)
         cd0 = float(getattr(w, "ai_attack_cooldown", 0.0))
         dec = orig_decide(w, *args, **kwargs)
         match_ = args[1] if len(args) > 1 else kwargs.get("match")
@@ -3030,6 +3043,7 @@ def install() -> None:
                     from main import FloatingCallout
                     self.callouts.append(FloatingCallout("DODGE!", w.x, w.y - 118.0, (160, 220, 255)))
             w.proto_clock = float(getattr(self, "match_elapsed", 0.0))
+            match_flow.announce(w, self.match)
             full = float(getattr(w, "momentum", 0.0)) >= 100.0
             if full and not getattr(w, "proto_fin_full", False):
                 w.proto_fin_fills = int(getattr(w, "proto_fin_fills", 0)) + 1

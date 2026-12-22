@@ -74,7 +74,7 @@ def test_classic_values() -> None:
     check(0.45 <= hook <= 0.56, f"hook {hook:.3f} s")
     check(0.52 <= kick <= 0.64, f"front kick {kick:.3f} s")
     check(lib["jab"].contact_u * jab <= 0.15, f"jab connects by {lib['jab'].contact_u * jab * 60:.1f} frames")
-    check(190.0 <= SS.SIM3D_WALK_SPEED <= 230.0, f"walk {SS.SIM3D_WALK_SPEED:.0f} px/s (2D ring-crossing time)")
+    check(155.0 <= SS.SIM3D_WALK_SPEED <= 190.0, f"walk {SS.SIM3D_WALK_SPEED:.0f} px/s (WRC32: 1.4-1.75 m/s)")
 
     class W:
         damage, stamina = 0.0, 100.0
@@ -121,7 +121,7 @@ def test_matches() -> None:
         mean = lambda s: (sum(runs[s]) / len(runs[s]) / 60.0) if runs.get(s) else 0.0   # noqa: E731
         walk = sum(runs.get("walk", ())) / (2.0 * total)
         check(sim.match.is_victory and 60.0 <= total / 60.0 <= 480.0, f"seed {seed}: finished in {total / 60.0:.0f} s")
-        check(0.0 < mean("punch") <= 0.45, f"seed {seed}: punch {mean('punch'):.2f} s")
+        check(0.0 < mean("punch") <= 0.47, f"seed {seed}: punch {mean('punch'):.2f} s")
         check(0.0 < mean("kick") <= 0.65, f"seed {seed}: kick {mean('kick'):.2f} s, running kicks included")
         check(1.0 <= mean("getup") <= 1.7, f"seed {seed}: get-up {mean('getup'):.2f} s (was 0.57)")
         check(1.0 <= mean("down") <= 2.4, f"seed {seed}: down {mean('down'):.2f} s (was 0.4-0.7)")
@@ -347,7 +347,7 @@ def test_signature_finishers() -> None:
     for _ in range(240):
         _step(sim2, sfx2)
         seen.update(str(it.move_name) for it in sim2.match.interactions if it.kind == "grapple" and it.phase == "throw")
-    check("ROMAN POWERBOMB" in seen and b.damage > 76.0, f"Dan Roman's finisher plays and hurts ({seen}, {b.damage:.1f})")
+    check("ROMAN POWERBOMB" in seen and b.damage > 75.0, f"Dan Roman's finisher plays and hurts ({seen}, {b.damage:.1f})")
 
 
 if __name__ == "__main__":

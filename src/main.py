@@ -180,6 +180,7 @@ from sim_style import (CENTER_X as SQ_CENTER_X, CENTER_Y as SQ_CENTER_Y, CLASSIC
 from sim_style import PX_PER_IN as SIM_PX_PER_IN
 import sim_style as _SS      # tuning constants are read live: feel_profile swaps them
 from sim_positions import handle_ground_action, sim_seated_window
+import match_flow
 import sim_ai
 import sim_bodies
 import sim_grapple as sim_grapple_mod
@@ -1570,7 +1571,7 @@ class Wrestler:
             (not hulk_triggered)
             and (not stun_ready)
             and (
-                was_dizzy
+                (match_flow.strike_floors(self, heavy) if self.is_sim3d else was_dizzy)        # WRC32
                 or was_corner_stun
                 or has_wpn
                 or attacker.has_ladder
@@ -1582,8 +1583,8 @@ class Wrestler:
                 or is_shblock_kick
                 or bool(attacker.attack_momentum)
                 or (is_chop and (self.consecutive_chops_taken >= 3 or self.limb_torso >= 65.0))
-                or (heavy and (self.damage >= 42.0 or self.dizzy_meter >= 90.0))
-                or self.hits_taken_chain >= MAX_STANDING_HIT_CHAIN
+                or (heavy and (self.damage >= 42.0 or self.dizzy_meter >= 90.0) and not self.is_sim3d)
+                or self.hits_taken_chain >= MAX_STANDING_HIT_CHAIN * (2 if self.is_sim3d else 1)      # WRC32
             )
         )
 

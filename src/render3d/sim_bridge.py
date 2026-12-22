@@ -2511,7 +2511,7 @@ def rig_sprite(w, cam: Camera):
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
-STANDING_MOVES = ("eye_rake", "chokehold", "headbutt", "atomic_drop")     # WRC26.1, WRC30
+STANDING_MOVES = ("eye_rake", "chokehold", "headbutt", "atomic_drop", "knee_lift", "clubbing_forearm", "european_uppercut")     # WRC26.1, WRC30
 DOWN_REWIND_MAX_S = 0.6         # WRC25.3: a hit on the mat rewinds the down clock by up to 0.38 s
 WHIP_FOLLOW_S = 0.22             # WRC25.3: the thrower's arm coming back after he lets go
 WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)

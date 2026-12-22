@@ -93,27 +93,27 @@ _NEUTRAL: dict[str, float] = {
 
 # NORMAL: an even fight for a casual player. WRC30.3 made it so by raising every CPU counter, and a player had a
 # third of his attacks turned round; WRC31.2 has the CPU win with its own lock-ups and moves instead, and counter
-# rarely (about one attack in twelve, never twice within ctr_rest). Measured by tools/difficulty_bench.py.
+# rarely (about one attack in twelve, never twice within ctr_rest). WRC32: retuned for the set-up / big-move flow. Measured by tools/difficulty_bench.py.
 TUNING: dict[str, dict[str, float]] = {
     "EASY":   {"act_gap": 1.55, "cpu_damage": 0.70, "human_damage": 1.26, "mash": 0.40, "cpu_leverage": 0.0,
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.0, "cpu_comeback": 0.0, "counter_window": 0.36, "guard_whiff": 0.0,
                "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04, "ctr_rest": 20.0},
-    "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.25, "human_damage": 0.85, "mash": 1.0, "cpu_leverage": 0.72,
+    "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.32, "human_damage": 0.80, "mash": 1.0, "cpu_leverage": 0.72,
                "move_shift": -0.02, "human_zone": 0.8, "cpu_zone": 1.43, "cpu_rev_prob": 0.1,
                "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.1, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.12, "cpu_comeback": 0.87, "counter_window": 0.24, "guard_whiff": 0.3,
                "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
-    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.36, "human_damage": 0.78, "mash": 1.08, "cpu_leverage": 0.88,
-               "move_shift": -0.28, "human_zone": 0.56, "cpu_zone": 1.59, "cpu_rev_prob": 0.63,
+    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.68, "human_damage": 0.62, "mash": 1.09, "cpu_leverage": 0.89,
+               "move_shift": -0.28, "human_zone": 0.55, "cpu_zone": 2.45, "cpu_rev_prob": 0.63,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.56,
-               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.11, "guard_whiff": 0.68,
+               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.10, "guard_whiff": 0.68,
                "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "ctr_rest": 7.0},
-    "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.45, "human_damage": 0.74, "mash": 1.10, "cpu_leverage": 0.90,
-               "move_shift": -0.36, "human_zone": 0.50, "cpu_zone": 1.74, "cpu_rev_prob": 0.74,
-               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.69,
-               "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.10, "guard_whiff": 0.78,
+    "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.95, "human_damage": 0.55, "mash": 1.13, "cpu_leverage": 0.93,
+               "move_shift": -0.36, "human_zone": 0.43, "cpu_zone": 2.9, "cpu_rev_prob": 0.74,
+               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.82,
+               "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.075, "guard_whiff": 0.78,
                "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "ctr_rest": 4.0},
 }
 

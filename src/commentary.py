@@ -483,7 +483,7 @@ class CommentaryEngine:
     ) -> bool:
         """WRC17.2: Play-by-play ticker calls for common wrestling throws & big impacts."""
         mv = str(move_name or "").upper()
-        if not mv or mv in ("IRISH WHIP", "HEADBUTT", "EYE RAKE", "LOW BLOW"):
+        if not mv or mv in ("IRISH WHIP", "HEADBUTT", "EYE RAKE", "LOW BLOW", "KNEE LIFT", "CLUBBING FOREARM", "EUROPEAN UPPERCUT"):
             return False
         if "SUPLEX" in mv:
             ev = "throw_suplex"

@@ -33,13 +33,12 @@ def _settings_path() -> Path:
 # module -> {constant: value}. Anything not listed keeps the METHODICAL (module) value.
 CLASSIC_TUNING: dict[str, dict[str, object]] = {
     "sim_style": {
-        # Classic crosses its ring in ~2.8 s; the same crossing time on the square ring.
-        "SIM3D_WALK_SPEED": 205.0,
-        "SIM3D_TURN_RATE": math.radians(660.0),    # snappy yet human pivot (~0.27 s for 180 deg)
-        "SIM3D_ACCEL_RATE": 26.0,                  # brisk athletic first step without instant snap
-        "SIM3D_BRAKE_TAU": 0.058,                  # crisp ~0.12 s catch-step stop (not a 4-frame brick wall)
+        "SIM3D_WALK_SPEED": 172.0,                 # WRC32: 1.6 m/s, a purposeful walk; Y sprints
+        "SIM3D_TURN_RATE": math.radians(480.0),    # WRC32: 0.38 s for a half turn
+        "SIM3D_ACCEL_RATE": 17.0,                  # WRC32: he leans into the first step
+        "SIM3D_BRAKE_TAU": 0.080,                  # ~0.17 s catch-step stop
         "SIM3D_TIME_SCALE": 1.0,
-        "SIM3D_DAMAGE_MULT": 0.50,                 # WRC23.3: 4-5.5 min matches at the slower, heavier pace
+        "SIM3D_DAMAGE_MULT": 0.42,                 # WRC23.3: 4-5.5 min matches at the slower, heavier pace
         "SIM3D_DOWN_MULT": 1.15,
         "SIM3D_DOWN_ADD": 0.75,                    # WRC23.3: about 1.2 s down when fresh, after the mash
         "SIM3D_GETUP_FRESH": 1.15,                 # WRC23.3: a big man gets up in stages, not in 0.5 s
@@ -49,7 +48,7 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
     "prototype": {
         "HIT_KNOCKBACK": {"punch": 1.0, "kick": 1.6},
         "CPU_LOCKUP_GAP": (2.5, 5.0),
-        "CIRCLE_TICKS": 40,                        # little circling: the 2D CPU comes straight at you
+        "CIRCLE_TICKS": 110,                       # WRC32: he circles about 2 s in 8
         "SUPLEX_SLOW": (),                         # no whole-game slow motion on the suplex
         # the lock-up (D2 "capped mash"): both sides are credited at most 6 pushes a second, so
         # mashing harder than that buys nothing; the CPU's push climbs toward that cap by level
@@ -73,7 +72,7 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
     },
     "sim_ai": {
         "ACT1_SECONDS": 12.0,
-        "ACT_GAP": {1: 0.80, 2: 0.62, 3: 0.50},    # classic CPU: 0.42-0.85 s between actions
+        "ACT_GAP": {1: 1.10, 2: 0.88, 3: 0.70},    # WRC32: room to breathe between actions
     },
     "render3d.strike_library": {
         "TIME_SCALE": 0.95,                        # WRC23.1: jab 0.32 s, straight 0.41, hook 0.50, front kick 0.57

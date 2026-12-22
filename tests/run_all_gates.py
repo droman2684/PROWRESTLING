@@ -82,6 +82,7 @@ GATES = (
     "test_wrc29_gate.py",             # WRC29: the low TV camera
     "test_wrc30_gate.py",             # WRC30: the move announced is the move shown
     "test_wrc31_gate.py",             # WRC31: strikes connect; NORMAL counters rarely
+    "test_wrc32_gate.py",             # WRC32: set-up, big move, his turn; fewer falls
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy
     "test_wrc22_gate.py",             # WRC22: the arcade app's Title Ladder & 1-4 player Royal Rumble

@@ -26,6 +26,8 @@
 | **WRC28** | Look fixes from play | **P2** | — | **Done** | A whole cage; no parachute under a raised arm |
 | **WRC29** | TV camera | **P2** | — | **Done** | A second, 18° camera angle on F8 |
 | **WRC30** | Moves match their names; fair levels | **P1** | — | **Done** (4b open) | The announced move is shown; Normal is an even fight |
+| **WRC31** | Strikes connect; fewer counters | **P1** | — | **Done** | Normal counters at most 15 % of attacks |
+| **WRC32** | Match flow: set-up, big move, his turn | **P1** | — | **Done** | At most 7.8 falls a minute; both men land big moves |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -230,6 +232,32 @@
 - Not covered: Superplex, Full Nelson Slam and Hair-Pull Mat Slam still borrow another animation; the 3D game cannot reach them.
 - **Gate:** `tests/test_wrc30_gate.py` green (55 announced throws, 36 wrestlers, 7 holds); the eleven moves and the dropkick looked at.
   - **Done (2026-12-22), except WRC30.4b:** Full suite 88/95. Of the seven, wrc24, chain_wrestling, rc12 and ratings_impact pass after the fixes above; the three frame-time gates are WRC30.4b.
+
+---
+
+## WRC31 — Strikes connect, the CPU counters rarely *(2026-12-22)*
+
+*The user: "too many counters by the CPU (I am on Normal)".*
+
+- [x] **WRC31.1 — Strikes:** A man who is nearly up can be hit (0 of 281 were); punches and kicks step in from just out of reach; the CPU lets a rising man get to his feet. About half of the player's strikes land (was 20-25 %).
+- [x] **WRC31.2 — Counters:** All CPU counters share one rest per level (12 s on Normal). Normal turns round 5-9 % of the player's attacks (was 35 %).
+- **Gate:** `tests/test_wrc31_gate.py` green.
+  - **Done (2026-12-22):** Gate green.
+
+---
+
+## WRC32 — Match flow: set him up, the big move, then his turn *(2026-12-22)*
+
+*The user: the falls, the lock-up and throw, the speed and the movement all feel a little off; in real wrestling a man gets in a few set-up moves, then one high-impact move, back and forth. Rules in `src/match_flow.py`.*
+
+- [x] **WRC32.1 — Set-up, then the big move:** Strikes, holds and clinch blows build a man up while he stays on his feet, dazed. After about three, X gives a big move, a class above what his damage alone allows. Three new moves with their own animation: Knee Lift, Clubbing Forearm, European Uppercut. A banner says when he is set up; pressing buttons shakes off a daze.
+- [x] **WRC32.2 — Back and forth:** The man who took the big move starts the next lock-up well ahead ("FIGHTS BACK!") and the CPU goes at once. Landing anything halves what the other man had built.
+- [x] **WRC32.3 — Fewer falls:** About 7 a minute (was 9). A blow only floors a man who is well set up; a man who has just been down is not taken straight down again; every other strike counter hurts him on his feet.
+- [x] **WRC32.4 — Pace:** Walking 1.6 m/s (was 1.9), slower turns and first steps, more circling, longer gaps between CPU actions. Matches about 3.5-4 minutes.
+- [x] **WRC32.5 — Levels retuned** for the new flow; Normal stays an even fight for a casual player.
+- Known: a casual test player still loses every match on Hard.
+- **Gate:** `tests/test_wrc32_gate.py` green; the new moves looked at from the side and in a match.
+  - **Done (2026-12-22):** @RESULT@
 
 ---
 

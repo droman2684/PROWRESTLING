@@ -18,6 +18,7 @@ import pygame
 from broadcast_ui import build_text_plate, headline_plate, text_plate, tracked
 from ui_kit import THEME, slant_points
 from sim_style import in_reach
+import match_flow
 import sim_grapple
 
 from ai_brain import choose_ai_grapple_button, get_ai_profile
@@ -1933,7 +1934,7 @@ class Interaction:
                     ):
                         self.impact_fired = True
                         mdef = MOVE_DEFS[self.move_name]
-                        is_standing_strike = (self.move_name in ("HEADBUTT", "ATOMIC DROP", "EYE RAKE"))
+                        is_standing_strike = (self.move_name in match_flow.STANDING)
                         is_critical_finisher = (mdef.get("tier") == "critical")
                         is_signature_finisher = (mdef.get("tier") == "finisher")
                         is_foul = bool(mdef.get("is_foul", False))
@@ -2198,7 +2199,7 @@ class Interaction:
                                 sfx.play("impact_grunt_heavy", x=v.x)
                                 imp_fx_y = imp_y - 104.0 * w.standing_h
                                 fx_factory(sparks, waves, dusts, imp_x, imp_fx_y, heavy=False)
-                                callouts.append(FloatingCallout("HEADBUTT!", imp_x, imp_y - 118.0, (255, 232, 92)))
+                                callouts.append(FloatingCallout(f"{self.move_name}!", imp_x, imp_y - 118.0, (255, 232, 92)))
                                 sh_ret_t, sh_ret_m = 0.11, 6.5
                         else:
                             heavy_cue = self.move_name in (
@@ -2479,7 +2480,7 @@ class Interaction:
                                 sfx.play("dizzy", x=v.x)
                             elif tick_spec.defender_end_state == "hit":
                                 # Standing Headbutt normally staggers; apply existing dizzy/KO rules if crossed!
-                                if v.damage >= 100.0:
+                                if v.damage >= 100.0 and not v.is_sim3d:      # (3D: the move leaves him standing)
                                     v.down_duration = v.compute_down_duration()
                                     v.start_state("down")
                                 elif getattr(v, "dizzy_meter", 0.0) >= 90.0:

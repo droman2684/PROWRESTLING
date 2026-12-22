@@ -1718,7 +1718,7 @@ def evaluate_grapple_pair(
         "atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
         "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
         "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
-        "atk_crouch_ready", "atk_superkick", "atk_band_stomp",
+        "atk_crouch_ready", "atk_superkick", "atk_band_stomp", "atk_knee_drive",
     ) + tuple(FL.NON_GROUNDED_FINISHER_POSES)
     plant_w = (_seg_flag_w(a.aground and a.atk not in _non_gnd_poses, b.aground and b.atk not in _non_gnd_poses, k)
                * max(0.0, min(1.0, (22.0 - abs(arot[0])) / 6.0)))
