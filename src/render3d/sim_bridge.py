@@ -1755,7 +1755,7 @@ def take_live() -> list:
 
 # ---- Phase 7: impacts ------------------------------------------------------------------------------
 CAMERA_KICK = {"slam": 2.6, "suplex": 3.0, "knockdown": 1.4}   # inches of camera jolt
-MOVE_KICK = ((("PILEDRIVER", "POWERBOMB", "GERMAN"), 3.6), (("SUPLEX", "DDT"), 3.0),
+MOVE_KICK = ((("EYE RAKE", "CHOKEHOLD"), 0.4), (("PILEDRIVER", "POWERBOMB", "GERMAN"), 3.6), (("SUPLEX", "DDT"), 3.0),
              (("SLAM", "BACKBREAKER"), 2.6), (("HIP TOSS", "SNAPMARE", "ARM DRAG"), 1.5), (("HEADBUTT",), 1.1))
 
 
@@ -2506,6 +2506,7 @@ def rig_sprite(w, cam: Camera):
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
+STANDING_MOVES = ("eye_rake", "chokehold")     # WRC26.1
 DOWN_REWIND_MAX_S = 0.6         # WRC25.3: a hit on the mat rewinds the down clock by up to 0.38 s
 WHIP_FOLLOW_S = 0.22             # WRC25.3: the thrower's arm coming back after he lets go
 WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)
@@ -3577,7 +3578,9 @@ def rig_pair_sprites(it, cam: Camera):
                         try:
                             from render3d import impact_vfx as _VFX
                             vf = res["vic_foot"]
-                            if gid in ("sweet_chin_music", "doomsday_device", "the_write_off", "three_point_stance"):
+                            if gid in STANDING_MOVES:
+                                pass                    # both men stay on their feet: no mat to raise dust from
+                            elif gid in ("sweet_chin_music", "doomsday_device", "the_write_off", "three_point_stance"):
                                 _VFX.global_vfx().spawn_strike_impact((vf[0], vf[1], floor_v + 58.0), heavy=True)
                             else:
                                 _VFX.global_vfx().spawn_slam_dust((vf[0], vf[1], floor_v), heavy=gdef.heavy)

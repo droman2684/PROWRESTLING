@@ -73,7 +73,60 @@ LEGEND_GRAPPLE_OVERRIDES: dict[str, dict[tuple[str, int], str]] = {
     "mountie":    {("TA", 0): "EYE RAKE", ("B", 1): "BACKBREAKER", ("X", 2): "SHOCK STICK SLAM", ("B", 2): "PILEDRIVER"},
     "brutus":     {("A", 1): "BODY SLAM", ("B", 1): "VERTICAL SUPLEX", ("X", 2): "PILEDRIVER", ("TA", 1): "DDT"},
     "macho":      {("A", 1): "BODY SLAM", ("B", 1): "VERTICAL SUPLEX", ("X", 2): "PILEDRIVER", ("TA", 2): "DDT"},
+    # WRC26.3: the ten 3D wrestlers who only had their archetype's table
+    "anvil":      {("A", 1): "BODY SLAM", ("B", 1): "BACKBREAKER", ("A", 2): "SCOOP POWERSLAM", ("B", 2): "SPINEBUSTER", ("X", 2): "POWERBOMB"},
+    "bulldog":    {("B", 0): "SNAP SUPLEX", ("A", 1): "VERTICAL SUPLEX", ("X", 1): "SCOOP POWERSLAM", ("B", 2): "BELLY-TO-BELLY SUPLEX", ("X", 2): "PILEDRIVER"},
+    "diesel":     {("A", 1): "SIDEWALK SLAM", ("B", 1): "BACKBREAKER", ("B", 2): "POWERBOMB", ("X", 2): "CHOKESLAM", ("TA", 2): "SPINEBUSTER"},
+    "earthquake": {("A", 1): "SCOOP POWERSLAM", ("B", 1): "SIDEWALK SLAM", ("X", 1): "BACKBREAKER", ("B", 2): "BELLY-TO-BELLY SUPLEX", ("X", 2): "POWERBOMB"},
+    "flair":      {("A", 0): "SNAPMARE", ("TA", 0): "EYE RAKE", ("A", 1): "BACKBREAKER", ("B", 1): "VERTICAL SUPLEX", ("TA", 1): "CHOKEHOLD", ("B", 2): "ATOMIC DROP", ("X", 2): "PILEDRIVER"},
+    "irs":        {("A", 0): "BODY SLAM", ("TA", 0): "EYE RAKE", ("B", 1): "VERTICAL SUPLEX", ("X", 1): "RUSSIAN LEG SWEEP", ("A", 2): "SPINEBUSTER", ("X", 2): "PILEDRIVER"},
+    "jake":       {("A", 0): "BODY SLAM", ("X", 0): "ARM DRAG", ("A", 1): "SWINGING NECKBREAKER", ("B", 1): "ATOMIC DROP", ("B", 2): "BACK DROP", ("X", 2): "DDT"},
+    "sid":        {("A", 1): "BODY SLAM", ("B", 1): "CHOKESLAM", ("X", 1): "SIDEWALK SLAM", ("A", 2): "SPINEBUSTER", ("X", 2): "POWERBOMB"},
+    "sting":      {("X", 0): "ARM DRAG", ("A", 1): "VERTICAL SUPLEX", ("B", 1): "SWINGING NECKBREAKER", ("X", 1): "DDT", ("B", 2): "GERMAN SUPLEX", ("X", 2): "PILEDRIVER"},
+    "tatanka":    {("X", 0): "ARM DRAG", ("A", 1): "BODY SLAM", ("B", 1): "BACKBREAKER", ("B", 2): "SCOOP POWERSLAM", ("X", 2): "SAMOAN DROP"},
 }
+
+# WRC26.2: X on a groggy man throws him at once, and X on a man coming back off the whip catches him.
+# (stick neutral, stick toward him, stick any other way) by archetype; no fouls in either table.
+GROGGY_MOVES: dict[str, tuple[str, str, str]] = {
+    "powerhouse": ("SIDEWALK SLAM", "SCOOP POWERSLAM", "CHOKESLAM"),
+    "technician": ("RUSSIAN LEG SWEEP", "DDT", "BELLY-TO-BELLY SUPLEX"),
+    "showstopper": ("SWINGING NECKBREAKER", "DDT", "VERTICAL SUPLEX"),
+    "brawler": ("DDT", "HEADBUTT", "SPINEBUSTER"),
+    "dirty_heel": ("ATOMIC DROP", "SWINGING NECKBREAKER", "DDT"),
+}
+WHIP_CATCHES: dict[str, tuple[str, str, str]] = {
+    "powerhouse": ("SCOOP POWERSLAM", "SIDEWALK SLAM", "BACK DROP"),
+    "technician": ("HIP TOSS", "BELLY-TO-BELLY SUPLEX", "ARM DRAG"),
+    "showstopper": ("ARM DRAG", "SWINGING NECKBREAKER", "HIP TOSS"),
+    "brawler": ("BACK DROP", "SPINEBUSTER", "SCOOP POWERSLAM"),
+    "dirty_heel": ("BACK DROP", "RUSSIAN LEG SWEEP", "SWINGING NECKBREAKER"),
+}
+_SITUATION_LIFTS = {"SCOOP POWERSLAM", "SIDEWALK SLAM", "BELLY-TO-BELLY SUPLEX", "SPINEBUSTER", "VERTICAL SUPLEX", "CHOKESLAM"}
+
+
+def stick_side(actor, target, stick_x, stick_y) -> str:
+    """'neutral' | 'toward' | 'away' | 'side': where the stick points, seen from `actor` to `target`."""
+    from movesets import stick_to_direction
+    return stick_to_direction(float(stick_x), float(stick_y), float(target.x - actor.x), float(target.y - actor.y))
+
+
+def situational_move(table: dict, actor, target, side: str, rng, fallback: str = "DDT") -> str:
+    """WRC26.2: this wrestler's move from `table` for the stick's side (the CPU picks at random);
+    `fallback` when the other man is too heavy for him to lift."""
+    from combat_rules import can_execute_pack03_lift
+    row = table.get(archetype_of(actor), table["brawler"])
+    mv = row[rng.randrange(3) if getattr(actor, "control", "") == "CPU" else {"neutral": 0, "toward": 1}.get(side, 2)]
+    if mv in _SITUATION_LIFTS and not can_execute_pack03_lift(
+            getattr(actor, "weight_class", "heavy"), getattr(target, "weight_class", "heavy"), "SCOOP POWERSLAM")[0]:
+        return fallback if fallback not in _SITUATION_LIFTS else "BACK DROP"
+    return mv
+
+
+def whip_catch(actor, runner, fallback: str, rng) -> str:
+    """The move for a man coming back off the whip; the engine's own choice when the lift is too much."""
+    return situational_move(WHIP_CATCHES, actor, runner, getattr(actor, "proto_x_side", "neutral"), rng, fallback)
+
 
 # a runner caught or countered (match_manager.try_running_catch_grapple / try_counter_running)
 RUNNING_MOVES = {"SCOOP POWERSLAM", "BELLY-TO-BELLY SUPLEX", "BACK DROP", "RUNNING BULLDOG", "DIAMOND CUTTER",
@@ -452,6 +505,8 @@ PAIRED_REVERSAL_MAP: dict[str, str] = {
     "FIGURE-FOUR": "RUSSIAN LEG SWEEP", "FIGURE-FOUR LEGLOCK": "RUSSIAN LEG SWEEP", "SHARPSHOOTER": "RUSSIAN LEG SWEEP",
     "EYE RAKE": "ARM DRAG", "ARM DRAG": "HIP TOSS", "HIP TOSS": "ARM DRAG", "SNAPMARE": "ARM DRAG",
     "BACK DROP": "HIP TOSS",
+    # WRC26: kit and groggy moves
+    "ATOMIC DROP": "SNAPMARE", "RUSSIAN LEG SWEEP": "HIP TOSS", "HEADBUTT": "ARM DRAG",
 }
 # Finishers that land on a man already down: the counter is to roll out of the way so the attacker crashes.
 ROLL_AWAY_FINISHERS = frozenset({"ATOMIC LEG DROP", "MACHO ELBOW DROP", "EARTHQUAKE SPLASH", "AVALANCHE SPLASH",
@@ -1934,6 +1989,8 @@ def filter_action(sim, actor, btn: str):
                 return "stun_finisher", btn
             if btn == "X" and is_signature_ready(actor):
                 return "signature_move", btn
+            if btn == "X" and str(actor.state) in ("idle", "walk") and getattr(sim, "match_mode", "") != "ROYAL RUMBLE":
+                return "groggy_move", btn             # WRC26.2: no lock-up to win: he can't fight it
             if btn == "A":
                 actor.combo_step = 1
                 actor.combo_window = 0.68
@@ -2233,6 +2290,12 @@ def install() -> None:
                 return
         kind, b = filter_action(self, actor, btn)
         if kind == "pass":
+            if b == "X":
+                # WRC26.2: for whip_catch, read here: the match turns the pair into its own frame (pair_frame)
+                from main import active_enemies
+                run_e = min((e for e in active_enemies(actor, self.wrestlers) if getattr(e, "whipped_run", False)),
+                            key=lambda e: (e.x - actor.x) ** 2 + (e.y - actor.y) ** 2, default=None)
+                actor.proto_x_side = "neutral" if run_e is None else stick_side(actor, run_e, stick_x, stick_y)
             out = orig_handle(self, actor, b, stick_x, stick_y, sfx, *args, **kwargs)
             if b == "TAUNT" and actor.control == "CPU" and str(actor.state) == "taunt":
                 cpu_comeback(self, actor, sfx)
@@ -2322,6 +2385,22 @@ def install() -> None:
                 self.match.flash_banner(f"{actor.name} — {actor.finisher_name}!!", 1.1)
             else:
                 return orig_handle(self, actor, "X", stick_x, stick_y, sfx, *args, **kwargs)
+        elif kind == "groggy_move":
+            from main import active_enemies
+            import math as _m
+            tgt_g = min((e for e in active_enemies(actor, self.wrestlers)
+                         if e.outside_ring == actor.outside_ring and str(e.state) == "dizzy" and not self.match.is_busy(e)),
+                        key=lambda e: (e.x - actor.x) ** 2 + (e.y - actor.y) ** 2, default=None)
+            if tgt_g is not None and not self.match.is_busy(actor):
+                it_g = Interaction("grapple", self.match.paired_anims, self.match.grapple_mode, rng=self.match.rng)
+                it_g.p1, it_g.p2 = actor, tgt_g
+                it_g.winner, it_g.loser = actor, tgt_g
+                it_g.anchor_x = (actor.x + tgt_g.x) * 0.5
+                it_g.anchor_y = (actor.y + tgt_g.y) * 0.5
+                actor.set_facing_angle(_m.atan2(tgt_g.y - actor.y, tgt_g.x - actor.x))
+                self.match.interactions.append(it_g)
+                it_g.start_throw(situational_move(GROGGY_MOVES, actor, tgt_g, stick_side(actor, tgt_g, stick_x, stick_y), self.match.rng),
+                                 sfx, self.match, whip_dir=0.0, callouts=self.callouts, allow_reverse=False, input_btn="X")
         elif kind == "signature_move":
             from main import active_enemies
             tgt_sig = next((
@@ -2453,6 +2532,7 @@ def install() -> None:
                         return
                 self.match.try_pin(actor, tgt, sfx)
     main.MatchSimulation.handle_action = handle_action
+    _MM.MatchManager.whip_pick = staticmethod(whip_catch)
 
     # --- strikes: B is a plain front kick to the body (not the big boot knockdown) ----------------
     W = main.Wrestler

@@ -670,7 +670,7 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
                        "[B] REBOUND DROPKICK!!", UI.GOLD, int(16 * u), anchor="center")
                 return
             if ost == "dizzy" and d_opp <= 175.0:
-                x_lbl = f"FINISHER!" if float(getattr(p1_w, "momentum", 0.0)) >= 100.0 else "Grapple"
+                x_lbl = f"FINISHER!" if float(getattr(p1_w, "momentum", 0.0)) >= 100.0 else "Throw"
                 _key_row(surface, [("A", "Power Strike"), ("B", "Big Kick"), ("X", x_lbl), ("Y", "Charge!")], row_y)
                 return
             if ost in ("down", "floor_flat") and p1_w.near_downed(opp_w):

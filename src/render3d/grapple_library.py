@@ -290,11 +290,24 @@ _POSES_FN = {
     "atk_band_stomp":      lambda: _mk_pose(lean=26, legs=((36, 56), (68, 96)), arms=((64, 42, 44), (64, 42, 44)), stance_w=10),
     "atk_superkick":       lambda: _mk_pose(lean=-28, legs=((10, 14), (108, 6)), arms=((42, 56, 26), (52, 22, 44)), stance_w=8, twist=-38),
 
+    # WRC26.1: Eye Rake and Chokehold
+    "atk_rake_reach":      lambda: _mk_pose(lean=10, legs=((22, 30), (0, 18)), arms=((72, 24, 74), (84, 20, 84)), stance_w=9, twist=-16),
+    "atk_rake_pull":       lambda: _mk_pose(lean=18, legs=((26, 38), (4, 24)), arms=((72, 24, 74), (72, 14, 62)), stance_w=10, twist=20),
+    "atk_plead":           lambda: _mk_pose(lean=-4, legs=((10, 16), (-4, 12)), arms=((46, 44, 70), (46, 44, 70)), stance_w=9),
+    "atk_choke_drive":     lambda: _mk_pose(lean=20, legs=((34, 46), (-6, 22)), arms=((84, 12, 34), (84, 12, 34)), stance_w=10, head_pitch=6),
+    "atk_choke_shake":     lambda: _mk_pose(lean=12, legs=((30, 40), (-4, 20)), arms=((86, 14, 52), (86, 14, 52)), stance_w=10, twist=7),
+    "atk_choke_shove":     lambda: _mk_pose(lean=24, legs=((36, 44), (-10, 20)), arms=((82, 16, 8), (82, 16, 8)), stance_w=10),
+
     # Victim poses (NOTE: vic_bent keeps BOTH feet planted cleanly on the mat — NO mid-air legs!)
     "vic_stand":         lambda: _mk_pose(lean=8, legs=((10, 16), (-2, 12)), arms=((26, 20, 34), (26, 20, 34)), stance_w=7),
     "vic_boot_stagger":  lambda: _mk_pose(lean=-22, legs=((14, 24), (-10, 18)), arms=((78, 52, 34), (74, 48, 30)), stance_w=8, head_pitch=-28),
     "vic_dazed_turn":    lambda: _mk_pose(lean=12, legs=((18, 28), (6, 22)), arms=((44, 34, 46), (38, 30, 52)), stance_w=8, head_pitch=18, twist=-18),
     "vic_chin_whiplash": lambda: _mk_pose(lean=-34, legs=((12, 20), (-14, 24)), arms=((96, 64, 24), (92, 60, 22)), stance_w=8, head_pitch=-38, twist=22),
+    "vic_blinded":       lambda: _mk_pose(lean=22, legs=((22, 32), (4, 22)), arms=((74, 14, 136), (74, 14, 136)), stance_w=9, head_pitch=16),
+    "vic_blinded_grope": lambda: _mk_pose(lean=16, legs=((10, 24), (16, 30)), arms=((76, 14, 138), (62, 38, 54)), stance_w=9, head_pitch=12, twist=14),
+    "vic_face_back":     lambda: _mk_pose(lean=-10, legs=((14, 24), (-8, 18)), arms=((54, 40, 60), (54, 40, 60)), stance_w=8, head_pitch=-18),
+    "vic_choked":        lambda: _mk_pose(lean=-14, legs=((18, 34), (-6, 26)), arms=((66, 14, 106), (66, 14, 106)), stance_w=8, head_pitch=-14),
+    "vic_choked_sag":    lambda: _mk_pose(lean=-8, legs=((26, 50), (8, 44)), arms=((58, 16, 98), (50, 18, 84)), stance_w=9, head_pitch=-4),
     "vic_bent":     lambda: _mk_pose(lean=68, legs=((18, 28), (8, 22)), arms=((34, 20, 36), (34, 20, 36)), stance_w=8, head_pitch=16),
     "vic_bent_deep":lambda: _mk_pose(lean=82, legs=((24, 36), (14, 28)), arms=((28, 18, 32), (28, 18, 32)), stance_w=8, head_pitch=14),
     "vic_tuck":     lambda: _mk_pose(lean=20, legs=((68, 92), (56, 86)), arms=((62, 32, 58), (62, 32, 58)), stance_w=5),
@@ -471,6 +484,22 @@ def _victim_surface_sockets(
         rh = sp2 - fwd * (ns * 5.0 * sc) + right * (4.0 * sc)
         return lh, rh
 
+    if grip in ("eyes", "eyes_end"):
+        # WRC26.1 Eye Rake: the left hand cups the back of the neck, the right hand's fingers start on one
+        # brow and drag down across to the far cheek
+        ns = near_sign(head)
+        lh = neck - fwd * (ns * 3.6 * sc) + right * (1.4 * sc) + up * (1.2 * sc)
+        rh = (head + fwd * (ns * 4.6 * sc) + right * (2.0 * sc) + up * (4.4 * sc) if grip == "eyes"
+              else head + fwd * (ns * 4.6 * sc) - right * (2.4 * sc) + up * (1.4 * sc))
+        return lh, rh
+
+    if grip == "choke":
+        # WRC26.1 Chokehold: both hands round the front of the throat, thumbs in
+        ns = near_sign(neck)
+        lh = neck - right * (2.6 * sc) + fwd * (ns * 2.8 * sc) + up * (0.6 * sc)
+        rh = neck + right * (2.6 * sc) + fwd * (ns * 2.8 * sc) + up * (0.6 * sc)
+        return lh, rh
+
     if grip == "ankles":
         lh = vb("LeftFoot") + np.array((0.0, 0.0, 1.5 * sc))
         rh = vb("RightFoot") + np.array((0.0, 0.0, 1.5 * sc))
@@ -531,7 +560,7 @@ def _attacker_grip_hands(
     # grip on its own before the blend (deciding on the outgoing grip alone swapped the hands, 20 in,
     # at the keyframe where the grip changed).
     _two_hand = ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four",
-                 "cradle", "overhead_press", "shoulder_carry", "crucifix_lift")          # WRC25: a carried man lies either way across him; crossed arms
+                 "cradle", "overhead_press", "shoulder_carry", "crucifix_lift", "choke")          # WRC25: a carried man lies either way across him; crossed arms
 
     def _side_fix(grip, pts):
         if pts is None or grip not in _two_hand:
@@ -1242,6 +1271,50 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
     ),
 }
 
+# WRC26.1: two moves the kits throw that had no 3D animation (both men stood in a stance).
+_KF = GrappleKeyframe
+GRAPPLE_LIBRARY.update({
+    "eye_rake": GrappleDef(
+        move_id="eye_rake", display_name="Eye Rake", category="strike", tier="weak", patterns=(r"EYE ?RAKE|EYE POKE",),
+        duration_s=1.20, damage=2.8, stamina_cost=2.0, sfx_impact="punch_1", camera_shake_in=0.35, hit_stop_frames=2,
+        heavy=False,
+        phases=(
+            _KF(0.00, "atk_stance", "vic_stand", (0, 0, None), (0, 0), (0, 25, None), (0, 0, 180),
+                grip="collar", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(0.60, "atk_rake_reach", "vic_stand", (0, 1, None), (0, 0), (0, 24, None), (0, 0, 180),
+                grip="eyes", grip_w=1.0, ease="out", aground=True, vic_standing=True),
+            _KF(1.00, "atk_rake_pull", "vic_face_back", (0, 2, None), (0, 0), (0, 25, None), (0, 0, 180),
+                grip="eyes_end", grip_w=1.0, ease="in", aground=True, vic_standing=True),
+            _KF(1.45, "atk_plead", "vic_blinded", (0, 0, None), (0, 0), (0, 32, None), (0, 0, 180),
+                grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
+            _KF(2.10, "atk_plead", "vic_blinded_grope", (0, -2, None), (0, 0), (0, 36, None), (0, 0, 190),
+                grip=None, grip_w=0.0, aground=True, vic_standing=True),
+        ),
+    ),
+    "chokehold": GrappleDef(
+        move_id="chokehold", display_name="Chokehold", category="strike", tier="strong", patterns=(r"CHOKE ?HOLD|TWO.HANDED CHOKE",),
+        duration_s=1.55, damage=3.8, stamina_cost=4.0, sfx_impact="grab", camera_shake_in=0.35, hit_stop_frames=2,
+        heavy=False,
+        phases=(
+            _KF(0.00, "atk_stance", "vic_stand", (0, 0, None), (0, 0), (0, 25, None), (0, 0, 180),
+                grip="collar", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(0.22, "atk_choke_drive", "vic_choked", (0, 1, None), (0, 0), (0, 25, None), (0, 0, 180),
+                grip="choke", grip_w=1.0, ease="out", aground=True, vic_standing=True),
+            _KF(0.42, "atk_choke_shake", "vic_choked", (0, 2, None), (0, 0), (0, 24, None), (0, 0, 174),
+                grip="choke", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(0.60, "atk_choke_drive", "vic_choked", (0, 3, None), (0, 0), (0, 27, None), (0, 0, 186),
+                grip="choke", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(0.80, "atk_choke_shake", "vic_choked_sag", (0, 4, None), (0, 0), (0, 27, None), (0, 0, 175),
+                grip="choke", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(1.00, "atk_choke_drive", "vic_choked_sag", (0, 5, None), (0, 0), (0, 29, None), (0, 0, 180),
+                grip="choke", grip_w=1.0, aground=True, vic_standing=True),
+            _KF(1.14, "atk_choke_shove", "vic_boot_stagger", (0, 6, None), (0, 0), (0, 36, None), (0, 0, 180),
+                grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
+            _KF(1.32, "atk_stance", "vic_dazed_turn", (0, 6, None), (0, 0), (0, 40, None), (0, 0, 180),
+                grip=None, grip_w=0.0, aground=True, vic_standing=True),
+        ),
+    ),
+})
 GRAPPLE_LIBRARY.update(FL.build_batch3_to_12_finishers(GrappleDef, GrappleKeyframe))
 
 GRAPPLE_ORDER: Tuple[str, ...] = (
@@ -1260,7 +1333,7 @@ _MATCH_PRIORITY: Tuple[str, ...] = (
     "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
 ) + FL.BATCH3_TO_12_ORDER + (
     "german_suplex", "piledriver", "powerbomb", "ddt", "backbreaker",
-    "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
+    "eye_rake", "chokehold", "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
     "vertical_suplex", "body_slam",
 )
 _COMPILED_PATTERNS = [
@@ -1411,6 +1484,35 @@ def _seg_g(phases: Tuple[GrappleKeyframe, ...], p: float):
             t = ease_g((p - a.p) / max(1e-6, b.p - a.p), "in" if _is_landing(a, b) else "inout")
             return a, b, t
     return phases[-1], phases[-1], 0.0
+
+
+FACE_HOLD_POSES = {"vic_blinded": 1.0, "vic_blinded_grope": 0.55}     # WRC26.1: hands over his own eyes
+
+
+def _victim_hands(vic_rig: LiveRig, vic_skin, vic_foot, vf: float, atk_rig: LiveRig, atk_skin, atk_foot, af: float,
+                  choke_w: float, face_w: float) -> Optional[dict]:
+    """WRC26.1: what the held man does with his own hands: pull at the wrists round his throat, or cover
+    his eyes. {side: (figure target, pole)} or None."""
+    k = max(choke_w, face_w)
+    lh = getattr(vic_rig, "last_hands", None)
+    if k <= 1e-3 or not lh:
+        return None
+    R, sc = FW._rot(vf), vic_rig.height / REF_HEIGHT_IN
+    gdz = np.array((0.0, 0.0, float(getattr(vic_rig, "last_ground_dz", 0.0))))
+    f = np.asarray(vic_foot, dtype=np.float64)
+    head, neck = (_bone_world_pos(vic_rig, vic_skin, vic_foot, vf, b) for b in ("Head", "Neck"))
+    up = _unit(head - neck, fallback=(0.0, 0.0, 1.0))
+    right = R @ np.array((1.0, 0.0, 0.0))
+    fwd = _unit(np.cross(up, right), fallback=(0.0, 1.0, 0.0))
+    out = {}
+    for side, sgn, other in (("L", -1.0, "Right"), ("R", 1.0, "Left")):
+        face = head + up * (3.6 * sc) + fwd * (5.4 * sc) + right * (sgn * 2.0 * sc)
+        wrist = _bone_world_pos(atk_rig, atk_skin, atk_foot, af, other + "Hand")
+        elbow = _bone_world_pos(atk_rig, atk_skin, atk_foot, af, other + "ForeArm")
+        grab = wrist + (elbow - wrist) * 0.3 + right * (sgn * 2.4 * sc) + np.array((0.0, 0.0, 1.0 * sc))
+        tgt = R.T @ ((grab if choke_w >= face_w else face) - f) - gdz
+        out[side] = (_lerp(np.asarray(lh[side], dtype=np.float64), tgt, k), _unit(np.array((sgn * 0.6, -0.1, -0.8))))
+    return out
 
 
 def evaluate_grapple_pair(
@@ -1792,6 +1894,13 @@ def evaluate_grapple_pair(
 
     atk_skin = atk_rig.skin_mats(a_j, ground=atk_ground_flag, feet=atk_feet, hands=atk_hands)
 
+    vic_hands = _victim_hands(
+        vic_rig, vic_skin, vic_foot, vf, atk_rig, atk_skin, atk_foot, af,
+        _lerp(float(a.grip == "choke"), float(b.grip == "choke"), kh) * min(1.0, grip_w),
+        _lerp(FACE_HOLD_POSES.get(a.vic, 0.0), FACE_HOLD_POSES.get(b.vic, 0.0), k))
+    if vic_hands is not None:
+        vic_skin = vic_rig.skin_mats(v_j, ground=vic_ground_flag, feet=vic_feet, hands=vic_hands)
+
     # Final safety floor check if hand IK shifted lowest vertex slightly below floor_z
     if not atk_ground_flag:
         min_az2 = _mesh_min_z_world(atk_rig, atk_skin, atk_foot, af)
@@ -1826,7 +1935,7 @@ def evaluate_grapple_pair(
         "vic_foot": vic_foot,
         "vic_facing": vf,
         "vic_joints": v_j,
-        "vic_hands": None,
+        "vic_hands": vic_hands,
         "vic_feet": vic_feet,
         "vic_skin": vic_skin,
         "vic_ground": vic_ground_flag,

@@ -783,6 +783,8 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
 
 STEP_LIFT_PER_IN = 0.18     # a catch-up step lifts this much per inch it travels ...
 STEP_LIFT_LONG_MAX = 4.5    # ... up to this (in)
+HAND_SPEED_IN = 480.0        # WRC26: fastest a sold hand travels in a blend (in/s); a hit threw it 20 in in a frame
+HAND_FADE_MAX_S = 0.16
 HAND_HOP_IN = 4.0            # WRC25.3: root moved this far in the frame of a change: hands fade from the world spot
 FADE_STEP_FREE_IN = 2.0      # a boot moved less than this in a cross-fade may shuffle on the mat
 FADE_STEP_LOW_IN = 6.0       # ankle height (in) under which a boot counts as on the mat
@@ -893,9 +895,24 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
             st.hands_from_fig = {s_: Rt @ (np.asarray(v, float) - f0) for s_, v in lhw.items()}
     if not st.__dict__.get("hands_fade_active", False):
         return hands
-    if st.fade_from is None or st.__dict__.get("hands_from_fig") is None:
+    if st.__dict__.get("hands_from_fig") is None:
         return hands
-    k = (t - st.fade_t0) / max(1e-3, st.fade_dur)
+    dur = st.fade_dur
+    if str(st.mode) in ("hit", "body_hit"):
+        # the body flinches at once; the hands need the time an arm needs
+        if st.__dict__.get("hands_dur_t0") != st.fade_t0:
+            tg = hands or {}
+            mh = rig.model_hands(joints)
+            far = 0.0
+            for s_, p0_ in st.hands_from_fig.items():
+                h_ = tg.get(s_)
+                h_ = h_[0] if isinstance(h_, tuple) and len(h_) == 2 and not isinstance(h_[0], (int, float, np.floating)) else h_
+                far = max(far, float(np.linalg.norm(np.asarray(mh[s_] if h_ is None else h_, float) - np.asarray(p0_, float))))
+            st.hands_dur_t0, st.hands_dur = st.fade_t0, min(HAND_FADE_MAX_S, 1.5 * far / HAND_SPEED_IN)
+        dur = max(dur, st.hands_dur)
+    elif st.fade_from is None:
+        return hands
+    k = (t - st.fade_t0) / max(1e-3, dur)
     if k >= 1.0:
         st.hands_fade_active = False
         return hands

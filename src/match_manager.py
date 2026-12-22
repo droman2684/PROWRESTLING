@@ -3017,6 +3017,9 @@ class MatchManager:
                 counter_mv = "BACK DROP"
         else:
             counter_mv = "HIP TOSS" if (can_ht and roll < 0.45) else "BACK DROP"
+        pick = getattr(self, "whip_pick", None)             # WRC26.2: the 3D game's own catch for a whipped man
+        if pick is not None and getattr(runner, "whipped_run", False):
+            counter_mv = pick(defender, runner, counter_mv, self.rng)
         it.start_throw(counter_mv, sfx, self)
         self.interactions.append(it)
         self.flash_banner(f"COUNTER {counter_mv}!", 0.95)
