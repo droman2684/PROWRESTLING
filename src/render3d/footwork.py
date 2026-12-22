@@ -182,7 +182,9 @@ LEG_JOINTS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
 GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
 
 
-STRIDE_TAU = 0.12                # WRC25.3: seconds for the stride length to follow the speed
+STRIDE_TAU = 0.12                # WRC25.3: seconds for a walker's stride length to follow his speed
+STRIDE_RUN_S = 0.6               # ... and for this long after a run it follows at once
+STRIDE_RAMP = 0.75               # WRC25.3: share of walking pace by which the short stride has grown to a full one
 RUN_FROM_IN, RUN_FULL_IN = 86.0, 128.0   # inches / second: walk -> run blend
 
 
@@ -260,11 +262,16 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     # Calibrate reference walk speed to active feel profile (CLASSIC 74.5 in/s vs METHODICAL 54.5 in/s)
     # so walking in CLASSIC doesn't peg stride at max cap and buzz-step!
     ref_walk_spd = max(WALK_SPEED_IN, float(_SS.SIM3D_WALK_SPEED) / float(_SS.PX_PER_IN))
-    amp = max(0.32, min(1.08, speed / ref_walk_spd)) if speed < ref_walk_spd * 0.55 else max(0.85, min(1.08, speed / ref_walk_spd))
-    # WRC25.3: the stride grows and shrinks over a step (it switched from 0.55 to 0.85 of its length at
-    # one speed, and moved both boots up to 14 in in one frame)
-    amp_s = amp if fresh_loco else float(st.__dict__.get("amp_s", amp))
-    amp = st.amp_s = amp_s + (amp - amp_s) * min(1.0, max(0.0, dt) / STRIDE_TAU)
+    s_k = speed / ref_walk_spd
+    amp = max(0.32, min(1.08, s_k)) if s_k < 0.55 else max(min(0.85, 0.55 + 0.30 * (s_k - 0.55) / max(1e-6, STRIDE_RAMP - 0.55)), min(1.08, s_k))
+    # WRC25.3: the stride grows with the speed (it switched from 0.55 to 0.85 of its length at one speed, and
+    # moved both boots up to 14 in in one frame), over a step for a walker. A runner's follows at once:
+    # the lag made a braking sprinter's boots slide
+    st.ran_s = 0.0 if running or speed > RUN_FROM_IN else float(st.__dict__.get("ran_s", 9.0)) + max(0.0, dt)
+    if not fresh_loco and st.ran_s > STRIDE_RUN_S:
+        amp_s = float(st.__dict__.get("amp_s", amp))
+        amp = amp_s + (amp - amp_s) * min(1.0, max(0.0, dt) / STRIDE_TAU)
+    st.amp_s = amp
     stride = style.get(rig.legend, "stride") if run_cycle_in is not None else 1.0
     run_k = max(0.0, min(1.0, (speed - RUN_FROM_IN) / (RUN_FULL_IN - RUN_FROM_IN)))
     # Calibrate run cycle to actual clip stride & sprinting speed (~86 in on 74 in wrestler), scaled by rig height
