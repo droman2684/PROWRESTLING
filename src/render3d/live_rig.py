@@ -947,7 +947,39 @@ class LiveRig:
             out[side] = (np.asarray(f[0], float) + sh, None if f[1] is None else np.asarray(f[1], float) + sh) + tuple(f[2:])
         return out
 
-    def _bone_mats(self, joints, jn, Jw, look, feet, hands) -> np.ndarray:
+    def _leg_mats(self, joints: dict, look=None) -> np.ndarray:
+        """WRC30.4: bone_mats for the hips and legs only (the other rows are not filled in): the gait asks
+        where the feet are every frame before the whole body is solved. Same numbers, half the work."""
+        if getattr(self, "_plan", None) is None:
+            self._prep(list(joints.keys()))
+        jn = self._jn
+        Jw = np.array([joints[n] for n in jn], float)
+        key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes())
+        hit = self.__dict__.setdefault("_bm_memo", {}).get(key)
+        if hit is not None:
+            return hit
+        memo = self.__dict__.setdefault("_leg_memo", {})
+        hit = memo.get(key)
+        if hit is not None:
+            return hit
+        plan = self.__dict__.get("_leg_plan")
+        if plan is None or plan[0] is not self._plan:
+            parent = {e[1]: e[2] for e in self._plan}
+            need = {self._hips_idx}
+            for s_ in ("L", "R"):
+                for n in self._legs[s_]["names"]:
+                    b = self.idx[n]
+                    while b >= 0 and b not in need:
+                        need.add(b)
+                        b = parent.get(b, -1)
+            plan = self._leg_plan = (self._plan, [e for e in self._plan if e[1] in need])
+        posed = self._bone_mats(joints, jn, Jw, look, None, None, plan[1])
+        if len(memo) >= 6:
+            memo.pop(next(iter(memo)))
+        memo[key] = posed
+        return posed
+
+    def _bone_mats(self, joints, jn, Jw, look, feet, hands, plan=None) -> np.ndarray:
         if feet:
             feet = self._feet_clear(feet, Jw, jn)
         Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
@@ -956,7 +988,7 @@ class LiveRig:
         base = {}
         ik = {}
         eye3 = np.eye(3)
-        for kind, b, p, n, local, C, ref in self._plan:
+        for kind, b, p, n, local, C, ref in (self._plan if plan is None else plan):
             follow = posed[p] @ local if p >= 0 else self.rest[b]
             if kind == "F":
                 posed[b] = follow
@@ -1561,7 +1593,7 @@ class LiveRig:
     def model_feet(self, joints: dict, look=None) -> dict:
         """Where the MODEL's feet are for this pose (figure space, before grounding):
         {"L"/"R": (ankle, toe)} from its LeftFoot / LeftToeBase bone heads."""
-        P = self.bone_mats(joints, look)
+        P = self._leg_mats(joints, look)
         out = {}
         for side, (_up, _lo, foot, toe) in ((s_, self._legs[s_]["names"]) for s_ in ("L", "R")):
             out[side] = ((self.A @ P[self.idx[foot]])[:3, 3].copy(), (self.A @ P[self.idx[toe]])[:3, 3].copy())

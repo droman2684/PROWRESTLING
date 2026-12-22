@@ -104,35 +104,54 @@ def blend_pose_hierarchy(p0: dict, p1: dict, w: float, subset: set | None = None
         return {k: (np.asarray(v, float).copy() if as_array else list(v)) for k, v in p0.items()}
     if w >= 1.0 - 1e-6 and subset is None:
         return {k: (np.asarray(v, float).copy() if as_array else list(v)) for k, v in p1.items()}
+    # WRC30.4: plain arithmetic (this runs 2-3 times a wrestler a frame; numpy's per-call cost was most of it)
+    f0 = {k: (float(v[0]), float(v[1]), float(v[2])) for k, v in p0.items()}
+    f1 = {k: (float(v[0]), float(v[1]), float(v[2])) for k, v in p1.items()}
     out: dict = {}
-    if "pelvis" in p0 and "pelvis" in p1:
-        a0, a1 = np.asarray(p0["pelvis"], float), np.asarray(p1["pelvis"], float)
-        out["pelvis"] = a0 + (a1 - a0) * (w if (subset is None or "pelvis" in subset) else 0.0)
+
+    def lin(k):
+        a0, a1 = f0[k], f1[k]
+        q = w if (subset is None or k in subset) else 0.0
+        out[k] = (a0[0] + (a1[0] - a0[0]) * q, a0[1] + (a1[1] - a0[1]) * q, a0[2] + (a1[2] - a0[2]) * q)
+
+    if "pelvis" in f0 and "pelvis" in f1:
+        lin("pelvis")
     for par, ch in _JOINT_EDGES:
-        if par not in p0 or ch not in p0 or par not in p1 or ch not in p1:
+        if par not in f0 or ch not in f0 or par not in f1 or ch not in f1:
             continue
         if par not in out:
-            out[par] = np.asarray(p0[par], float).copy()
-        v0 = np.asarray(p0[ch], float) - np.asarray(p0[par], float)
+            out[par] = f0[par]
+        ox, oy, oz = out[par]
+        a, b = f0[ch], f0[par]
+        ax, ay, az = a[0] - b[0], a[1] - b[1], a[2] - b[2]
         if subset is not None and ch not in subset:
-            out[ch] = out[par] + v0
+            out[ch] = (ox + ax, oy + ay, oz + az)
             continue
-        v1 = np.asarray(p1[ch], float) - np.asarray(p1[par], float)
-        l0, l1 = float(np.linalg.norm(v0)), float(np.linalg.norm(v1))
+        a, b = f1[ch], f1[par]
+        bx, by, bz = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+        l0, l1 = math.sqrt(ax * ax + ay * ay + az * az), math.sqrt(bx * bx + by * by + bz * bz)
         if l0 < 1e-6 or l1 < 1e-6:
-            out[ch] = out[par] + v0 * (1.0 - w) + v1 * w
+            q = 1.0 - w
+            out[ch] = (ox + ax * q + bx * w, oy + ay * q + by * w, oz + az * q + bz * w)
             continue
-        u0, u1 = v0 / l0, v1 / l1
-        fb = np.array((1.0 if ch.endswith("R") else -1.0, 0.2, 0.0))
-        u = _slerp_dir(u0, u1, w, fb)
-        out[ch] = out[par] + u * (l0 + (l1 - l0) * w)
-    for k in p1:
-        if k not in out and k in p0:
-            a0, a1 = np.asarray(p0[k], float), np.asarray(p1[k], float)
-            out[k] = a0 + (a1 - a0) * (w if (subset is None or k in subset) else 0.0)
+        ax, ay, az, bx, by, bz = ax / l0, ay / l0, az / l0, bx / l1, by / l1, bz / l1
+        d = max(-1.0, min(1.0, ax * bx + ay * by + az * bz))
+        ln = l0 + (l1 - l0) * w
+        if -0.999 <= d <= 0.9995:                           # slerp of the bone's direction
+            th = math.acos(d)
+            sn = math.sin(th)
+            k0, k1 = math.sin((1.0 - w) * th) / sn * ln, math.sin(w * th) / sn * ln
+            out[ch] = (ox + ax * k0 + bx * k1, oy + ay * k0 + by * k1, oz + az * k0 + bz * k1)
+        else:
+            fb = np.array((1.0 if ch.endswith("R") else -1.0, 0.2, 0.0))
+            u = _slerp_dir(np.array((ax, ay, az)), np.array((bx, by, bz)), w, fb)
+            out[ch] = (ox + float(u[0]) * ln, oy + float(u[1]) * ln, oz + float(u[2]) * ln)
+    for k in f1:
+        if k not in out and k in f0:
+            lin(k)
     if as_array:
-        return out
-    return {k: [float(v[0]), float(v[1]), float(v[2])] for k, v in out.items()}
+        return {k: np.array(v) for k, v in out.items()}
+    return {k: list(v) for k, v in out.items()}
 
 
 # ---- frames ------------------------------------------------------------------------------------------

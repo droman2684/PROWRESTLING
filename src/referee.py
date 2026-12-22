@@ -154,7 +154,8 @@ class Referee:
                 # beside the pinned man's torso, square to his body (his facing runs along it in the
                 # 3D sim), on the far side from the camera: clear of the head and the legs
                 vic = min(wrestlers, key=lambda w: math.hypot(w.x - anchor_x, w.y - anchor_y), default=None)
-                if vic is not None and getattr(vic, "free_facing", False) and math.hypot(vic.x - anchor_x, vic.y - anchor_y) < 30.0:
+                if vic is not None and getattr(vic, "free_facing", False) and math.hypot(vic.x - anchor_x, vic.y - anchor_y) < 60.0:
+                    anchor_x, anchor_y = float(vic.x), float(vic.y)      # WRC30: beside the man, not where the cover began
                     fa = float(getattr(vic, "facing_angle", 0.0))
                     px, py = -math.sin(fa), math.cos(fa)
                     far = px * FAR_X + py * FAR_Y
@@ -163,7 +164,8 @@ class Referee:
                     ux, uy = px, py
                 goal_x = anchor_x + ux * 95.0
                 goal_y = max(ring.min_y + 10.0, min(ring.max_y - 10.0, anchor_y + uy * 95.0))
-                speed = 290.0
+                # WRC30: he sprints when the cover is across the ring, to be there for the one-count
+                speed = 290.0 if math.hypot(goal_x - self.x, goal_y - self.y) < 150.0 else 400.0
             self.facing = "R" if anchor_x >= self.x else "L"
         elif ref_mode == "submission":
             min_ax, max_ax = ring.bounds_at_y(anchor_y)

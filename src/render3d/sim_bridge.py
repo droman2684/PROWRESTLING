@@ -2511,7 +2511,7 @@ def rig_sprite(w, cam: Camera):
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
-STANDING_MOVES = ("eye_rake", "chokehold")     # WRC26.1
+STANDING_MOVES = ("eye_rake", "chokehold", "headbutt", "atomic_drop")     # WRC26.1, WRC30
 DOWN_REWIND_MAX_S = 0.6         # WRC25.3: a hit on the mat rewinds the down clock by up to 0.38 s
 WHIP_FOLLOW_S = 0.22             # WRC25.3: the thrower's arm coming back after he lets go
 WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)
@@ -3347,7 +3347,9 @@ def _live_submission(it):
     from render3d import grapple_library as GL
     att, vic = it.actor, it.victim
     name = str(getattr(it, "move_name", "")).upper()
-    if "DREAM" in name or "SLEEPER" in name or "CLUTCH" in name:
+    if "CAMEL" in name:
+        sub_id = "camel_clutch"                # WRC30: "CLUTCH" used to make this a sleeper
+    elif "DREAM" in name or "SLEEPER" in name or "CLUTCH" in name:
         sub_id = "sleeper_hold"
     elif "CRAB" in name or "WALLS" in name:
         sub_id = "boston_crab"

@@ -495,6 +495,9 @@ THROW_FULL_S = {
     "sweet_chin_music": 1.70, "vertical_suplex": 1.90, "tombstone_piledriver": 2.10, "powerbomb": 2.10,
     "piledriver": 2.10, "jackknife_powerbomb": 2.20, "roman_powerbomb": 2.20, "sycho_powerbomb": 2.20,
     "razors_edge": 2.30, "gorilla_press": 2.70,
+    # WRC30: the moves that have their own animation now
+    "belly_to_belly": 1.45, "sidewalk_slam": 1.35, "swinging_neckbreaker": 1.30, "atomic_drop": 1.15,
+    "russian_leg_sweep": 1.00, "running_bulldog": 1.00, "headlock_takedown": 0.95, "headbutt": 0.70,
 }
 THROW_FULL_BY_NAME = {"SNAP SUPLEX": 1.00, "SCOOP POWERSLAM": 1.10, "HAIR-PULL MAT SLAM": 0.85,
                       "BACK DROP": 1.10, "SUPERPLEX": 2.40}

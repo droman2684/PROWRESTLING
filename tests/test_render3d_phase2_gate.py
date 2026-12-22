@@ -121,7 +121,8 @@ def main() -> int:
     img = np.frombuffer(r.read_pixels(), dtype=np.uint8).reshape(size[1], size[0], 3)[::-1]
     top = img[:90]
     check(float(top.std()) > 25.0, f"crowd visible across the top of frame (std {top.std():.1f})")
-    blueish = ((img[..., 2].astype(int) - img[..., 0].astype(int)) > 40).mean()
+    # the canvas is a pale blue (about 171, 192, 203): bluish and bright
+    blueish = (((img[..., 2].astype(int) - img[..., 0].astype(int)) > 12) & (img[..., 2] > 170)).mean()
     check(blueish > 0.12, f"blue mat fills the shot ({blueish:.0%})")
     times = []
     for _ in range(90):

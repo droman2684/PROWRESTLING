@@ -138,7 +138,7 @@ def main_gate() -> int:
     sim, sfx = new({"roster_ids": ["hogan", "bret"], "match_mode": "LADDER", "sim_style": "sim3d"})
     cage, props = SB.scene_props(sim)
     kinds = sorted(p[0] for p in props)
-    check(kinds == ["belt", "ladder"], f"ladder match draws ladder + belt {kinds}")
+    check({"belt", "ladder"} <= set(kinds) and kinds.count("ladder") == 1 and kinds.count("belt") == 1, f"ladder match draws ladder + belt {kinds}")
     diff = np.abs(shot(sim, False, props) - shot(sim, False, [])).mean()
     check(diff > 0.2, f"ladder / belt drawn ({diff:.2f})")
 

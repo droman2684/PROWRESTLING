@@ -21,6 +21,7 @@ import os
 import random
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -200,7 +201,10 @@ def play_match(level: str, seed: int, p1: str = "hogan", p2: str = "bret", skill
                     press("A")                                  # keep control
         elif g is not None and g.phase == "tie":
             if t % sk.mash_every == 0:
-                press("X", ux, uy)                              # X toward him: the big move (finisher at full meter)
+                # X toward him: the big move (finisher at full meter). Once warned, not a foul in front of the
+                # referee (WRC30: as Flair and Austin the bot was disqualified for Eye Rakes, even on EASY)
+                foul = prototype.cpu_foul_would_dq(sim.match, me, prototype.grapple_move("TX", cpu, me)[0])
+                press("B" if foul else "X", ux, uy)
         elif g is None and mst in ("idle", "walk", "block") and not sim.match.is_busy(me):
             # --- offence ---------------------------------------------------------------------------
             full = float(getattr(me, "momentum", 0.0)) >= 100.0
@@ -252,9 +256,12 @@ def bench(levels=("EASY", "NORMAL", "HARD", "LEGEND"), n: int = 12, skill: Skill
     for lv in levels:
         res = []
         t0 = time.perf_counter()
-        for i in range(n):
-            a, b = MATCHUPS[i % len(MATCHUPS)]
-            res.append(play_match(lv, seed0 + i, a, b, skill))
+        jobs = [(lv, seed0 + i, *MATCHUPS[i % len(MATCHUPS)], skill) for i in range(n)]
+        if n >= 8:                                      # WRC30: seeded matches, four at a time
+            with ProcessPoolExecutor(4) as ex:
+                res = list(ex.map(play_match, *zip(*jobs)))
+        else:
+            res = [play_match(*j) for j in jobs]
         decided = [r for r in res if r.bot_won is not None]
         wins = sum(1 for r in decided if r.bot_won)
         agg = {}

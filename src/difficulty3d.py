@@ -90,22 +90,26 @@ _NEUTRAL: dict[str, float] = {
     "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.24, "cpu_hold_counter": 0.30,
 }
 
+# WRC30.3: NORMAL used to play like EASY (a strong player won every match and was never pinned); it is now most
+# of the way to HARD: a casual player wins about 4 in 10 (a strong one still wins; HARD and LEGEND are his).
+# The step is steep: 5 % more lock-up push or tighter kick-outs halves the casual player's wins.
+# Measured by tools/difficulty_bench.py.
 TUNING: dict[str, dict[str, float]] = {
     "EASY":   {"act_gap": 1.55, "cpu_damage": 0.70, "human_damage": 1.26, "mash": 0.40, "cpu_leverage": 0.0,
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.0, "cpu_comeback": 0.0, "counter_window": 0.36, "guard_whiff": 0.0,
                "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04},
-    "NORMAL": {"act_gap": 0.90, "cpu_damage": 1.00, "human_damage": 1.00, "mash": 0.56, "cpu_leverage": 0.08,
-               "move_shift": 0.03, "human_zone": 0.96, "cpu_zone": 1.05, "cpu_rev_prob": 0.08,
-               "cpu_fin_button": 0.50, "cpu_taunt": 0.45, "cpu_throw_rev": 0.04, "cpu_fin_rev": 0.0,
-               "cpu_counter": 0.05, "cpu_comeback": 0.35, "counter_window": 0.28, "guard_whiff": 0.24,
-               "cpu_adapt": 0.30, "cpu_react_block": 0.85, "cpu_tier_lift": 0, "cpu_aggr": 0.10, "fin_window": 0.0, "cpu_hold_counter": 0.08},
-    "HARD":   {"act_gap": 0.42, "cpu_damage": 1.32, "human_damage": 0.80, "mash": 1.04, "cpu_leverage": 0.82,
-               "move_shift": -0.24, "human_zone": 0.58, "cpu_zone": 1.52, "cpu_rev_prob": 0.58,
-               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.42, "cpu_fin_rev": 0.50,
-               "cpu_counter": 0.50, "cpu_comeback": 1.0, "counter_window": 0.12, "guard_whiff": 0.64,
-               "cpu_adapt": 1.0, "cpu_react_block": 3.4, "cpu_tier_lift": 1, "cpu_aggr": 0.40, "fin_window": 0.20, "cpu_hold_counter": 0.52},
+    "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.20, "human_damage": 0.88, "mash": 0.90, "cpu_leverage": 0.58,
+               "move_shift": -0.14, "human_zone": 0.74, "cpu_zone": 1.43, "cpu_rev_prob": 0.48,
+               "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.34, "cpu_fin_rev": 0.0,
+               "cpu_counter": 0.41, "cpu_comeback": 0.87, "counter_window": 0.15, "guard_whiff": 0.56,
+               "cpu_adapt": 0.86, "cpu_react_block": 2.89, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.43},
+    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.36, "human_damage": 0.78, "mash": 1.06, "cpu_leverage": 0.84,
+               "move_shift": -0.28, "human_zone": 0.56, "cpu_zone": 1.59, "cpu_rev_prob": 0.63,
+               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.56,
+               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.11, "guard_whiff": 0.68,
+               "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57},
     "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.45, "human_damage": 0.74, "mash": 1.10, "cpu_leverage": 0.90,
                "move_shift": -0.36, "human_zone": 0.50, "cpu_zone": 1.74, "cpu_rev_prob": 0.74,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.69,
@@ -115,7 +119,7 @@ TUNING: dict[str, dict[str, float]] = {
 
 BLURB = {
     "EASY": "Slower CPU, lighter hits, easy kick-outs",
-    "NORMAL": "The standard game",
+    "NORMAL": "An even fight: the CPU hits back and goes for the pin",
     "HARD": "Quicker CPU, harder hits, tougher lock-ups",
     "LEGEND": "Relentless CPU, small kick-out windows",
 }

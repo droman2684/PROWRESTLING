@@ -33,6 +33,7 @@ import numpy as np
 from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
 from render3d import finisher_library as FL
+from render3d import named_throws as NT
 
 REF_HEIGHT_IN = 74.0
 Vec3 = Tuple[float, float, float]
@@ -144,12 +145,12 @@ def surface_world(rig: LiveRig, skin: np.ndarray, foot, facing: float, step: int
     key = ("_surf_idx", step)
     cache = rig.__dict__.setdefault("_surf_cache", {})
     if key not in cache:
-        cache[key] = np.arange(0, len(rig.pos), max(1, step))
-    ix = cache[key]
-    pts = np.asarray(rig.pos[ix], dtype=np.float64)
-    nrm = np.asarray(rig.nrm[ix], dtype=np.float64)
-    bi, bw = rig.bi[ix], np.asarray(rig.bw[ix], dtype=np.float64)
-    M = np.einsum("mk,mkij->mij", bw, skin[bi])            # (m, 4, 4) blended skin matrix
+        ix = np.arange(0, len(rig.pos), max(1, step))
+        W = np.zeros((len(ix), len(skin)))                 # WRC30.4: each point's weight on every bone
+        np.add.at(W, (np.arange(len(ix))[:, None], rig.bi[ix]), np.asarray(rig.bw[ix], dtype=np.float64))
+        cache[key] = (np.asarray(rig.pos[ix], dtype=np.float64), np.asarray(rig.nrm[ix], dtype=np.float64), W)
+    pts, nrm, W = cache[key]
+    M = (W @ np.asarray(skin, dtype=np.float64)[:, :3, :].reshape(len(skin), 12)).reshape(-1, 3, 4)   # blended
     p_fig = np.einsum("mij,mj->mi", M[:, :3, :3], pts) + M[:, :3, 3]
     n_fig = np.einsum("mij,mj->mi", M[:, :3, :3], nrm)
     n_fig /= np.maximum(1e-9, np.linalg.norm(n_fig, axis=1))[:, None]
@@ -320,6 +321,7 @@ _POSES_FN = {
     "vic_prone":    lambda: _mk_pose(lean=0, legs=((4, 10), (-2, 10)), arms=((36, 44, 32), (36, 44, 32)), stance_w=7),
 }
 _POSES_FN.update(FL._make_finisher_poses(_mk_pose))
+_POSES_FN.update(NT.poses(_mk_pose))
 _POSE_CACHE: Dict[str, dict] = {}
 
 
@@ -517,6 +519,9 @@ def _victim_surface_sockets(
         rh = 0.5 * (vb("RightLeg") + vb("RightFoot"))
         return lh, rh
 
+    pts = NT.sockets(grip, vb, sc, sp1, sp2, neck, head, right, fwd, up, near_sign)
+    if pts is not None:
+        return pts
     return FL.compute_finisher_socket(grip, vb, sc, hips, sp1, sp2, neck, head, right, fwd, up, near_sign)
 
 
@@ -562,7 +567,7 @@ def _attacker_grip_hands(
     # grip on its own before the blend (deciding on the outgoing grip alone swapped the hands, 20 in,
     # at the keyframe where the grip changed).
     _two_hand = ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four",
-                 "cradle", "overhead_press", "shoulder_carry", "crucifix_lift", "choke")          # WRC25: a carried man lies either way across him; crossed arms
+                 "cradle", "overhead_press", "shoulder_carry", "crucifix_lift", "choke", *NT.TWO_HAND)          # WRC25: a carried man lies either way across him; crossed arms
 
     def _side_fix(grip, pts):
         if pts is None or grip not in _two_hand:
@@ -834,7 +839,7 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
         display_name="German Suplex",
         category="suplex",
         tier="strong",
-        patterns=(r"GERMAN|BELLY TO BACK|BELLY-TO-BACK|BACK DROP|FULL NELSON",),
+        patterns=(r"GERMAN|BELLY TO BACK|BELLY-TO-BACK|FULL NELSON",),
         duration_s=1.45,
         damage=10.5,
         stamina_cost=8.8,
@@ -982,7 +987,7 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
         display_name="Spinebuster",
         category="slam",
         tier="strong",
-        patterns=(r"SPINEBUSTER|SPINE BUSTER|BOSS MAN SLAM|SIDEWALK SLAM|SAMOAN DROP|AVALANCHE SPLASH|THREE-POINT STANCE|LOD POWERSLAM|DOOMSDAY DEVICE|DEMOLITION DECAPITATION|SMASH POWERSLAM|SHOCK STICK SLAM",),
+        patterns=(r"SPINEBUSTER|SPINE BUSTER|BOSS MAN SLAM|SAMOAN DROP|AVALANCHE SPLASH|THREE-POINT STANCE|LOD POWERSLAM|DOOMSDAY DEVICE|DEMOLITION DECAPITATION|SMASH POWERSLAM|SHOCK STICK SLAM",),
         duration_s=1.35,
         damage=10.2,
         stamina_cost=8.5,
@@ -1318,6 +1323,8 @@ GRAPPLE_LIBRARY.update({
     ),
 })
 GRAPPLE_LIBRARY.update(FL.build_batch3_to_12_finishers(GrappleDef, GrappleKeyframe))
+NAMED = NT.build(GrappleDef, GrappleKeyframe, GRAPPLE_LIBRARY)      # WRC30: moves that borrowed another's animation
+GRAPPLE_LIBRARY.update(NAMED)
 
 GRAPPLE_ORDER: Tuple[str, ...] = (
     "body_slam", "vertical_suplex", "ddt", "powerbomb", "piledriver", "german_suplex",
@@ -1333,7 +1340,7 @@ SUBMISSION_ORDER: Tuple[str, ...] = ("sharpshooter", "sleeper_hold", "boston_cra
 _MATCH_PRIORITY: Tuple[str, ...] = (
     "tombstone_piledriver", "atomic_leg_drop",
     "macho_elbow_drop", "gorilla_press", "sweet_chin_music",
-) + FL.BATCH3_TO_12_ORDER + (
+) + FL.BATCH3_TO_12_ORDER + tuple(NAMED) + (
     "german_suplex", "piledriver", "powerbomb", "ddt", "backbreaker",
     "eye_rake", "chokehold", "chokeslam", "spinebuster", "hip_toss", "snapmare", "arm_drag",
     "vertical_suplex", "body_slam",
@@ -1344,6 +1351,9 @@ _COMPILED_PATTERNS = [
 ]
 
 
+_BY_NAME = {g.display_name.upper(): gid for gid, g in GRAPPLE_LIBRARY.items()}
+
+
 def match_grapple_id(move_name: str) -> Optional[str]:
     """Resolve a SIM3D move name (e.g. 'BODY SLAM', 'VERTICAL SUPLEX', 'DDT') to a GrappleDef id."""
     up = (move_name or "").upper().strip()
@@ -1351,6 +1361,8 @@ def match_grapple_id(move_name: str) -> Optional[str]:
         return None
     if up.lower() in GRAPPLE_LIBRARY:
         return up.lower()
+    if up in _BY_NAME:                      # WRC30: a move's own name comes before any pattern
+        return _BY_NAME[up]
     for rx, gid in _COMPILED_PATTERNS:
         if rx.search(up):
             return gid
@@ -1669,8 +1681,7 @@ def evaluate_grapple_pair(
     else:
         vic_ground_flag = False
         if stand_w > 1e-3:
-            vic_rig.skin_mats(v_j, ground=False)                 # the keyed legs' boots
-            fk = vic_rig.last_feet
+            fk = vic_rig.model_feet(v_j)                         # the keyed legs' boots
             _, vbf = FW._base_feet(vic_rig)
             vic_feet = {s_: (np.asarray(fk[s_][0]) + (vbf[s_][0] - np.asarray(fk[s_][0])) * stand_w,
                              np.asarray(fk[s_][1]) + (vbf[s_][1] - np.asarray(fk[s_][1])) * stand_w, None)
@@ -1732,8 +1743,7 @@ def evaluate_grapple_pair(
         aR[0] *= wid_scale
         tR[0] *= wid_scale
         if plant_w < 1.0:
-            atk_rig.skin_mats(a_j, ground=False)                 # the keyed legs' boots
-            fk = atk_rig.last_feet
+            fk = atk_rig.model_feet(a_j)                         # the keyed legs' boots
             mix = lambda f, t: np.asarray(f) + (t - np.asarray(f)) * plant_w
             aL, tL = mix(fk["L"][0], aL), mix(fk["L"][1], tL)
             aR, tR = mix(fk["R"][0], aR), mix(fk["R"][1], tR)
@@ -2100,6 +2110,31 @@ def evaluate_submission_pair(
                                             arms=((60, 40, 30), (60, 40, 30)), stance_w=6.5, ground=True).items()}
         atk_rig.skin_mats(aj, ground=True)
         ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, vic_facing, "sleeper", "sleeper", 0.0, 1.0,
+                                         vic_rig, vskin, vfoot, vic_facing,
+                                         atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
+        askin = atk_rig.skin_mats(aj, ground=True, hands=ahands)
+        return {"atk_foot": afoot, "atk_facing": vic_facing, "atk_joints": aj, "atk_hands": ahands,
+                "atk_feet": None, "atk_skin": askin, "atk_ground": True,
+                "vic_foot": vfoot, "vic_facing": vic_facing, "vic_joints": vj, "vic_hands": None,
+                "vic_feet": None, "vic_skin": vskin, "vic_ground": False}
+
+    if sub_key == "camel_clutch":
+        # WRC30: victim face down, chest hauled up off the mat; attacker sat astride the small of his
+        # back, facing the same way, hands clasped under the chin, leaning back
+        vj = P.pose(lean=0, legs=((-4, 12), (-8, 14)), arms=((62, 40, 70), (62, 40, 70)), stance_w=7.0,
+                    head_pitch=-20.0 - 8.0 * crank, ground=False)
+        vj = {n: list(v) for n, v in P.tilt(vj, 90.0).items()}
+        _pitch_about(vj, UPPER, list(vj["pelvis"]), -math.radians(50.0 + 9.0 * crank))
+        vskin = vic_rig.skin_mats(vj, ground=False)
+        min_vz = _mesh_min_z_world(vic_rig, vskin, vfoot, vic_facing)
+        vfoot = (vx, vy, floor_z + (floor_z - min_vz))
+        ux, uy = math.cos(vic_facing), math.sin(vic_facing)
+        pel_w = _bone_world_pos(vic_rig, vskin, vfoot, vic_facing, "Hips")
+        afoot = (float(pel_w[0] + ux * 3.0), float(pel_w[1] + uy * 3.0), floor_z)
+        aj = {n: list(v) for n, v in P.pose(lean=30 - 10 * crank, legs=((74, 142), (74, 142)),
+                                             arms=((70, 14, 50), (70, 14, 50)), stance_w=20.0, ground=True).items()}
+        atk_rig.skin_mats(aj, ground=True)
+        ahands, _ = _attacker_grip_hands(atk_rig, aj, afoot, vic_facing, "chinlock", "chinlock", 0.0, 1.0,
                                          vic_rig, vskin, vfoot, vic_facing,
                                          atk_ground_dz=float(getattr(atk_rig, "last_ground_dz", 0.0)))
         askin = atk_rig.skin_mats(aj, ground=True, hands=ahands)
