@@ -25,10 +25,10 @@ def test_clone_free_rungs_for_every_3d_legend():
 
     for pid in ids:
         rungs = TL.build_rungs(pid, ids)
-        assert len(rungs) == 7, f"{pid}: expected 7 rungs, got {len(rungs)}"
+        assert len(rungs) == len(ids) - 1, f"{pid}: expected everyone else, got {len(rungs)}"   # WRC22
         opps = [r["opp_id"] for r in rungs]
         assert pid not in opps, f"Clone detected for {pid} in {opps}"
-        assert len(set(opps)) == 7, f"Duplicate opponent in ladder for {pid}: {opps}"
+        assert len(set(opps)) == len(opps), f"Duplicate opponent in ladder for {pid}: {opps}"
         # WrestleMania main event on final rung
         assert rungs[-1]["is_title"] is True
         assert rungs[-1]["event"] == "WRESTLEMANIA"
@@ -36,10 +36,10 @@ def test_clone_free_rungs_for_every_3d_legend():
         # Champion prestige check: Hogan defends unless player picked Hogan (then Macho Man steps up)
         expected_champ = "macho" if pid == "hogan" else "hogan"
         assert rungs[-1]["opp_id"] == expected_champ, f"{pid}: expected champ {expected_champ}, got {rungs[-1]['opp_id']}"
-        # Steel Cage grudge match present on Survivor Series rung
+        # Steel Cage main events along the way, the last one right before the title match
         cage_rungs = [r for r in rungs if r["mode"] == "cage"]
-        assert len(cage_rungs) == 1 and cage_rungs[0]["event"] == "SURVIVOR SERIES"
-    print(f"[PASS] 1. Clone-free 7-rung WWF Title Ladder verified for all {len(ids)} live 3D legends")
+        assert cage_rungs[-1] is rungs[-2] and all(r["event"] == TL.CAGE_EVENT for r in cage_rungs)
+    print(f"[PASS] 1. Clone-free, beat-everyone WWF Title Ladder verified for all {len(ids)} live 3D legends")
 
 
 def test_full_climb_loss_retry_defenses_and_persistence():
@@ -57,9 +57,10 @@ def test_full_climb_loss_retry_defenses_and_persistence():
         assert store.active_run.current_idx == 0
         assert store.active_run.losses == 1 and store.active_run.rungs[0]["attempts"] == 1
 
-        # Win rungs 1..6
-        for expected_idx in range(6):
-            res = store.record_match_outcome(True, ids, stars=4.0 + expected_idx * 0.1, method="PINFALL", duration_s=180.0, rng=rng)
+        # Win every match up to the champion
+        last = len(ids) - 2
+        for expected_idx in range(last):
+            res = store.record_match_outcome(True, ids, stars=4.0, method="PINFALL", duration_s=180.0, rng=rng)
             assert res["outcome"] == "ADVANCE"
             assert store.active_run.current_idx == expected_idx + 1
             assert store.active_run.rungs[expected_idx]["completed"] is True
@@ -68,7 +69,7 @@ def test_full_climb_loss_retry_defenses_and_persistence():
         reloaded = TL.TitleLadderStore(path=save_path)
         assert reloaded.active_run is not None
         assert reloaded.active_run.player_id == "hbk"
-        assert reloaded.active_run.current_idx == 6
+        assert reloaded.active_run.current_idx == last
         assert reloaded.active_run.current_bout()["event"] == "WRESTLEMANIA"
         assert reloaded.active_run.current_bout()["opp_id"] == "hogan"
 
@@ -100,7 +101,7 @@ def test_full_climb_loss_retry_defenses_and_persistence():
         assert reloaded.active_run.reign_ended is True
         assert reloaded.active_run.is_champion is False
         assert reloaded.reigning_champion == opp_new_champ
-    print("[PASS] 2. Full 7-rung climb, loss retry, JSON persistence, WrestleMania coronation, 3 defenses & title loss")
+    print("[PASS] 2. Full beat-everyone climb, loss retry, JSON persistence, WrestleMania coronation, 3 defenses & title loss")
 
 
 def test_live_match_difficulty_and_hud_smoke():

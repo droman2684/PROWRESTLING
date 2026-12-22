@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-18 (WRC16–WRC21 Post-2.0 RC roadmap complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC22 complete)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC21`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC22`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -277,7 +277,15 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Done (21.3): Added anatomical scapulohumeral clavicle elevation in `src/render3d/live_rig.py` (`_bone_mats` raises `LeftShoulder`/`RightShoulder` as arms lift overhead); added single-leg kick pelvic obliquity & support-knee compression (`feel.pelvic_kick_dynamics`) and lateral strike spine-twist recoil follow-through (`feel.live_recoil`); added momentum-carrying knockdown shoulder-roll landings (`recovery.knockdown_roll` wired in `sim_bridge.py`) and deeper fatigue-scaled chest breathing heave in `src/render3d/alive.py`.
 - Gate: `tests/test_wrc21_gate.py` (registered in `run_all_gates.py`), `test_leg_realism_gate.py` (28,656 leg-frames, 0.00 knee/hip/tibia/ankle faults), `test_wrc6_foot_lock_gate.py` (hbk `0.74 in` / bret `0.75 in` / vader `1.90 in`), `test_wrc6_walk_gait_gate.py`, `test_wrc6_blend_gate.py` (`17.9 pops/1k`, `1.46 big/1k`), `test_wrc6_contact_gate.py` (`980/980 <= 3 cm`), `test_wrc6_hand_shape_gate.py`, `test_human_movement_audit_gate.py` (7/7), `test_p0_movement_realism_gate.py` (10/10), `test_wrc8_visual_baselines_gate.py`, and 1080p HIGH `test_wrc14_perf_gate.py` (`singles` 151.1 fps / p95 `10.00 ms`, `tag` 105.8 fps, `fatal4` p95 `15.85 ms`, `survivor` p95 `13.81 ms`, load & live window budgets) all green; visual close-up sign-off completed in `screenshots/wrc21/`.
 
+## Done: WRC22 — The Arcade App's Game Modes, in 3D
+
+- Done: the Title Ladder is the arcade app's (35 opponents with today's roster, Steel Cage on its rotation, Hogan last), with a scrolling hub.
+- Done: ROYAL RUMBLE on the title screen: 1–4 players, all starting in the ring, P3 and P4 on controllers.
+- Not checked: real controllers; three- and four-player input was tested with virtual ones.
+
 ## Known gaps
+
+- Nine gates failed in the full run of 2026-12-22, none caused by WRC22: classic_feel, difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10, wrc14_perf, and wrc11_bots (intermittent). Details under WRC22 in `docs/BACKLOG.md`.
 
 - The figure actor's run (now used only by the referee) has legs about 10% short: the clip is not retargeted to the figure's bone lengths. It dates from before WRC6; the check was dropped from `test_active_roster_gate` in WRC13.
 

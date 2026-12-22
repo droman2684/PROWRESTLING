@@ -18,8 +18,9 @@ except Exception:
 TITLE_TILES = (
     ("EXHIBITION", "Pick wrestlers & match type", "exhibition"),
     ("CAREER MODE", "Rise to the Hall of Fame", "career"),
-    ("TITLE LADDER", "WWF Heavyweight Championship", "title_ladder"),
+    ("TITLE LADDER", "Beat all, dethrone Hogan", "title_ladder"),
     ("FEDERATION", "Book weekly shows & 12 PPVs", "federation"),
+    ("ROYAL RUMBLE", "1-4 players, over the top", "rumble"),        # WRC22
     ("ROSTER", "Edit, create, import & export", "roster"),          # WRC13.2-13.4
     ("SETTINGS", "Audio mixer, controls, display", "settings"),     # WRC10.4 / WRC11
     ("DOJO", "6-drill combat tutorial", "dojo"),                    # WRC18.2
@@ -396,7 +397,10 @@ class TitleScreenMixin:
                 badge = f"PPV: {fst.show_name()[:11]}" if fst.is_ppv else f"Y{fst.year} M{fst.month} W{fst.week}"
                 UI.tag(surf, well.right - 6, well.top + 14, badge,
                        (184, 132, 20) if fst.is_ppv else UI.CRIMSON, 11, anchor="midright")
-            UI.text(surf, rect.left + 12, well.bottom + 8, title, 22, UI.WHITE, "ExtraBold")
+            tpx = 22
+            while tpx > 12 and UI.text_w(title, tpx, "ExtraBold") > rect.w - 18:
+                tpx -= 1
+            UI.text(surf, rect.left + 10, well.bottom + 8, title, tpx, UI.WHITE, "ExtraBold")
             UI.text(surf, rect.left + 12, well.bottom + 36, UI.fit(sub, 12, "SemiBold", rect.w - 20), 12,
                     (242, 226, 226) if sel else UI.MUTED, "SemiBold", shadow=False)
         UI.controller_footer(surf, [("A", "Select"), ("LEFT/RIGHT", "Navigate"), ("B", "Quit")])

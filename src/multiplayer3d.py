@@ -26,6 +26,23 @@ def cycle_control_mode(cur: str, step: int = 1) -> str:
     return CONTROL_MODES[(idx + int(step)) % len(CONTROL_MODES)]
 
 
+def seat_pads(players: int, pad_count: int) -> list[int | None]:
+    """Which controller (pygame index) each player of a 1-4 player match uses; None = keyboard or nothing.
+
+    With a pad each, pad N is player N. With fewer, the two keyboard players (P1, P2) give theirs up so
+    P3 and P4 have one: 4 players need 2 pads (WRC22)."""
+    n = max(1, min(4, int(players)))
+    shift = max(0, min(2, n - int(pad_count))) if n > 1 else 0
+    return [(i - shift) if 0 <= i - shift < pad_count else None for i in range(n)]
+
+
+def seat_label(player: int, pad: int | None) -> str:
+    keys = ("KEYBOARD: WASD / ARROWS", "KEYBOARD: IJKL + U O P")
+    if pad is not None:
+        return f"CONTROLLER {pad + 1}" + (" OR KEYBOARD" if player < 2 else "")
+    return keys[player] if player < 2 else "NEEDS A CONTROLLER"
+
+
 class MenuStickRepeater:
     """Left analog stick directional menu navigation with deadzone + repeat debounce + LT/RT tab switch."""
 
@@ -108,12 +125,35 @@ class LocalMultiplayerHub:
             return self.pads[player_idx]
         return None
 
-    def read_p2_held(self, keys, cam=None, deadzone: float = 0.22) -> tuple[float, float, bool]:
-        """Read Player 2 held movement & guard from Pad #2 OR Keyboard (IJKL + RShift)."""
+    def player_for_event(self, ev, seats) -> str:
+        """The player whose controller sent this button event ("" = a pad nobody in the match uses)."""
+        iid = getattr(ev, "instance_id", None)
+        for i, k in enumerate(seats):
+            pad = self.pad_for(k) if k is not None else None
+            if pad is not None and pad.get_instance_id() == iid:
+                return f"P{i + 1}"
+        return ""
+
+    def read_pad_held(self, pad, cam=None, deadzone: float = 0.22) -> tuple[float, float, bool]:
+        """A pad-only player's (P3 / P4) held movement & guard."""
+        if pad is None:
+            return 0.0, 0.0, False
+        from sim_core import read_gamepad_axes_clean
+        try:
+            kx, ky, guard = read_gamepad_axes_clean(pad, deadzone)
+        except Exception:
+            return 0.0, 0.0, False
+        if cam is not None:
+            from render3d import sim_bridge as SB
+            kx, ky = SB.stick_to_sim(kx, ky, cam)
+        return kx, ky, guard
+
+    def read_p2_held(self, keys, cam=None, deadzone: float = 0.22, pad_idx: int | None = 1) -> tuple[float, float, bool]:
+        """Read Player 2 held movement & guard from his pad (#2 by default) OR Keyboard (IJKL + RShift)."""
         kx = (1.0 if keys[pygame.K_l] else 0.0) - (1.0 if keys[pygame.K_j] else 0.0)
         ky = (1.0 if keys[pygame.K_k] else 0.0) - (1.0 if keys[pygame.K_i] else 0.0)
         guard = bool(keys[pygame.K_RSHIFT])
-        pad2 = self.pad_for(1)
+        pad2 = self.pad_for(pad_idx) if pad_idx is not None else None
         if pad2 is not None:
             try:
                 from sim_core import read_gamepad_axes_clean

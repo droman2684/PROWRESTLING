@@ -2865,6 +2865,8 @@ def install() -> None:
         if len(args) >= 3:
             held_map["P1"] = bool(args[1][2]) if isinstance(args[1], (tuple, list)) and len(args[1]) >= 3 else False
             held_map["P2"] = bool(args[2][2]) if isinstance(args[2], (tuple, list)) and len(args[2]) >= 3 else False
+        extra = getattr(self, "held_extra", None) or {}       # P3 / P4 in the Rumble (WRC22)
+        held_map.update({k: bool(v[2]) for k, v in extra.items()})
         sfx_arg = args[3] if len(args) >= 4 else kwargs.get("sfx")
         for w in self.wrestlers:
             if w.control in held_map:
@@ -2881,7 +2883,7 @@ def install() -> None:
                                 self.match.flash_banner("REVERSED!", 0.80)
                 # AAA-2 evade: hold guard and flick the stick out of neutral to sidestep. try_evade_dodge
                 # was written but never called, so nobody could dodge (WRC3)
-                held = args[1] if w.control == "P1" else args[2]
+                held = args[1] if w.control == "P1" else (args[2] if w.control == "P2" else extra[w.control])
                 mx, my = float(held[0]), float(held[1])
                 mag = (mx * mx + my * my) ** 0.5
                 was_neutral = bool(getattr(w, "_proto_stick_neutral", True))

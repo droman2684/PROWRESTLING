@@ -1,9 +1,9 @@
 """WWF World Heavyweight Championship — 3D Title Ladder game mode engine.
 
-Provides a clone-free, escalating 7-rung championship ladder built exclusively
-from the live 3D roster (`roster.three_d_ids()`), progressing from WWF Superstars
-through Survivor Series (Steel Cage) and Royal Rumble to the WrestleMania main
-event for the Winged Eagle WWF World Heavyweight Championship.
+The arcade app's ladder (D:/RomanWrestleFest) in 3D (WRC22): beat every other wrestler on the
+roster (`roster.game_ids()`) one-on-one, bottom to top, through rotating shows and Steel Cage
+matches, to dethrone Hulk Hogan for the Winged Eagle WWF World Heavyweight Championship.
+A run saved before WRC22 keeps the 7 rungs it was started with.
 
 Features:
   - Prestige-ordered opponent assignment with zero clones (Hulk Hogan defends the
@@ -38,15 +38,7 @@ LADDER_DIVISIONS: dict[str, dict[str, Any]] = {
         "name": "WWF WORLD HEAVYWEIGHT CHAMPIONSHIP",
         "short": "WWF HEAVYWEIGHT TITLE",
         "subtitle": "THE WINGED EAGLE  •  ROAD TO WRESTLEMANIA",
-        "templates": (
-            {"rank": "#7 CONTENDER", "event": "WWF SUPERSTARS", "mode": "singles", "diff": "EASY", "is_title": False},
-            {"rank": "#6 CONTENDER", "event": "MAIN EVENT", "mode": "singles", "diff": "EASY", "is_title": False},
-            {"rank": "#5 CONTENDER", "event": "IN YOUR HOUSE", "mode": "nodq", "diff": "NORMAL", "is_title": False},
-            {"rank": "#4 CONTENDER", "event": "KING OF THE RING", "mode": "singles", "diff": "NORMAL", "is_title": False},
-            {"rank": "#3 CONTENDER", "event": "SURVIVOR SERIES", "mode": "cage", "diff": "NORMAL", "is_title": False},
-            {"rank": "#1 CONTENDER", "event": "ROYAL RUMBLE", "mode": "lms", "diff": "HARD", "is_title": False},
-            {"rank": "WWF CHAMPION", "event": "WRESTLEMANIA", "mode": "singles", "diff": "LEGEND", "is_title": True},
-        ),
+        "templates": (),               # built from the roster: world_templates()
     },
     "ic": {
         "name": "INTERCONTINENTAL CHAMPIONSHIP",
@@ -75,44 +67,24 @@ LADDER_DIVISIONS: dict[str, dict[str, Any]] = {
 }
 
 # Bottom-to-top prestige order across the live 3D roster.
-# Any newly exported live 3D legends not listed here slot smoothly into the mid-card.
+# Legends not listed here and the player's created wrestlers slot into the upper mid-card.
 PRESTIGE_ORDER: tuple[str, ...] = (
-    "jannetty",
-    "honky",
-    "tito",
-    "brutus",
-    "duggan",
-    "owen",
-    "dibiase",
-    "bossman",
-    "mountie",
-    "perfect",
-    "rude",
-    "bundy",
-    "bambam",
-    "animal",
-    "hawk",
-    "smash",
-    "ax",
-    "hbk",
-    "bret",
-    "warrior",
-    "vader",
-    "undertaker",
-    "macho",
-    "hogan",
+    "jannetty", "honky", "tito", "brutus", "irs", "tatanka",
+    "duggan", "mountie", "owen", "anvil", "bulldog", "dibiase",
+    "bossman", "perfect", "rude", "jake", "bundy", "bambam",
+    "smash", "ax", "animal", "hawk", "razor", "earthquake",
+    "sid", "danroman", "hbk", "bret", "diesel", "sting",
+    "warrior", "flair", "vader", "undertaker", "macho", "hogan",
 )
 
-# 7 escalating ladder rungs from opener to WrestleMania Championship Main Event.
-RUNG_TEMPLATES: tuple[dict[str, Any], ...] = (
-    {"rank": "#7 CONTENDER", "event": "WWF SUPERSTARS", "mode": "singles", "diff": "EASY", "is_title": False},
-    {"rank": "#6 CONTENDER", "event": "MAIN EVENT", "mode": "singles", "diff": "EASY", "is_title": False},
-    {"rank": "#5 CONTENDER", "event": "IN YOUR HOUSE", "mode": "singles", "diff": "NORMAL", "is_title": False},
-    {"rank": "#4 CONTENDER", "event": "KING OF THE RING", "mode": "singles", "diff": "NORMAL", "is_title": False},
-    {"rank": "#3 CONTENDER", "event": "SURVIVOR SERIES", "mode": "cage", "diff": "NORMAL", "is_title": False},
-    {"rank": "#1 CONTENDER", "event": "ROYAL RUMBLE", "mode": "singles", "diff": "HARD", "is_title": False},
-    {"rank": "WWF CHAMPION", "event": "WRESTLEMANIA", "mode": "singles", "diff": "HARD", "is_title": True},
+# The arcade ladder's 10-match ring rotation (its ROM's Tag Team stage table); the match before the
+# champion is always in the cage too.
+RING_ROTATION: tuple[str, ...] = (
+    "WWF SUPERSTARS", "WRESTLING CHALLENGE", "STEEL CAGE", "WRESTLING CHALLENGE", "WWF SUPERSTARS",
+    "WRESTLING CHALLENGE", "WWF SUPERSTARS", "STEEL CAGE", "WRESTLING CHALLENGE", "WWF SUPERSTARS",
 )
+CAGE_EVENT = "MAIN EVENT"
+DEFENSE_POOL = 7               # title defenses come from the top of the roster
 
 DEFENSE_EVENTS: tuple[str, ...] = (
     "IN YOUR HOUSE",
@@ -145,30 +117,41 @@ def ordered_opponents(player_id: str, available_ids: list[str] | tuple[str, ...]
         ordered = known[:split] + extras + known[split:]
     else:
         ordered = known
-    # Cap to the number of templates (keep the highest-prestige opponents including the Champion)
-    max_rungs = len(RUNG_TEMPLATES)
-    if len(ordered) > max_rungs:
-        ordered = ordered[-max_rungs:]
     return ordered
+
+
+def world_templates(n: int) -> list[dict[str, Any]]:
+    """Rank, event, stipulation and difficulty for an n-match climb: n - 1 contenders, then the champion."""
+    out: list[dict[str, Any]] = []
+    contenders = max(0, n - 1)
+    for k in range(contenders):
+        event = RING_ROTATION[k % len(RING_ROTATION)]
+        cage = event == "STEEL CAGE" or (k == contenders - 1 and contenders >= 3)
+        done = k / contenders
+        out.append({
+            "rank": f"#{contenders - k} CONTENDER",
+            "event": CAGE_EVENT if cage else event,
+            "mode": "cage" if cage else "singles",
+            "diff": "EASY" if done < 0.3 else ("NORMAL" if done < 0.7 else "HARD"),
+            "is_title": False,
+        })
+    if n > 0:
+        out.append({"rank": "WWF CHAMPION", "event": "WRESTLEMANIA", "mode": "singles", "diff": "HARD", "is_title": True})
+    return out
 
 
 def build_rungs(player_id: str, available_ids: list[str] | tuple[str, ...], division: str = "world") -> list[dict[str, Any]]:
     """Build the clone-free championship ladder rungs for `player_id` across 'world', 'ic', or 'tag'."""
+    opps = ordered_opponents(player_id, available_ids)
+    if not opps:
+        return []
     div_key = str(division or "world").lower()
     if div_key != "world" and div_key in LADDER_DIVISIONS:
-        tmpls = list(LADDER_DIVISIONS[div_key]["templates"])
-        opps = ordered_opponents(player_id, available_ids)[-len(tmpls):]
-        n = len(opps)
-        if n == 0:
-            return []
-        templates = tmpls[-n:]
+        tmpls = LADDER_DIVISIONS[div_key]["templates"]
+        opps = opps[-len(tmpls):]
+        templates = list(tmpls[-len(opps):])
     else:
-        opps = ordered_opponents(player_id, available_ids)
-        n = len(opps)
-        if n == 0:
-            return []
-        # Always align the final rung with the WrestleMania WWF Championship template
-        templates = list(RUNG_TEMPLATES[-n:])
+        templates = world_templates(len(opps))
     rungs: list[dict[str, Any]] = []
     for idx, (opp_id, tmpl) in enumerate(zip(opps, templates)):
         rungs.append({
@@ -196,7 +179,7 @@ def make_defense_match(
     rng: Optional[random.Random] = None,
 ) -> dict[str, Any]:
     """Generate the next WWF World Heavyweight Championship Title Defense bout."""
-    pool = ordered_opponents(player_id, available_ids)
+    pool = ordered_opponents(player_id, available_ids)[-DEFENSE_POOL:]
     candidates = [o for o in pool if o != last_opp] or pool
     picker = rng if rng is not None else random
     # Bias toward top contenders while keeping variety across defenses

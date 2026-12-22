@@ -3811,6 +3811,8 @@ class MatchSimulation:
         self.grapple_mode: str = "MASH"
         self.rumble_entry: str = "#1 IRONMAN"
         self.rumble_interval: str = "20s FAST"
+        self.rumble_humans: list[str] = []
+        self.held_extra: dict[str, tuple[float, float, bool]] = {}   # P3 / P4 held stick & guard (WRC22)
         self.gauntlet_streak: int = 0
         self.career_meta: dict | None = None
         self.tournament_meta: dict | None = None
@@ -3961,6 +3963,8 @@ class MatchSimulation:
         self.grapple_mode = str(cfg.get("grapple_mode", "MASH"))
         self.rumble_entry = str(cfg.get("rumble_entry", "#1 IRONMAN"))
         self.rumble_interval = str(cfg.get("rumble_interval", "20s FAST"))
+        self.rumble_humans = [str(i) for i in (cfg.get("rumble_humans") or ())]   # WRC22: 1-4 players
+        self.held_extra = {}
         if "ai_difficulty" in cfg:
             self.ai_difficulty = normalize_difficulty(cfg.get("ai_difficulty"))
         self.match.ai_difficulty = self.ai_difficulty
@@ -3989,6 +3993,7 @@ class MatchSimulation:
                 max_active=r_max,
                 roster_pool=r_pool,
                 spectate_all=self.cpu_only,
+                human_ids=self.rumble_humans,
             )
             roster_ids = [wid for _, wid, _ in openers]
             target_n = 2
@@ -4076,7 +4081,12 @@ class MatchSimulation:
         self.wrestlers = []
         if self.match_mode == "ROYAL RUMBLE":
             for eno, wid, ctrl in openers:
-                self.wrestlers.append(self.spawn_rumble_entrant(eno, wid, ctrl, opening=True))
+                nw = self.spawn_rumble_entrant(eno, wid, ctrl, opening=True)
+                if len(openers) > 2:                  # 3-4 players start together: spread them out
+                    nw.x, nw.y, fac = _spawn_formation(len(openers))[eno - 1]
+                    nw.face_toward(SQ_CENTER_X if self.sim_style == SIM3D else 640.0, nw.y)
+                    nw.snapshot_prev()
+                self.wrestlers.append(nw)
             self.match.flash_banner("ROYAL RUMBLE!  OVER THE TOP ROPE ELIMINATION!", 1.8)
         elif self.match_mode == "TAG TEAM":
             ax0, ay0, fac0 = TAG_APRON_POS[0]
@@ -4171,6 +4181,7 @@ class MatchSimulation:
             "grapple_mode": self.grapple_mode,
             "rumble_entry": self.rumble_entry,
             "rumble_interval": self.rumble_interval,
+            "rumble_humans": list(self.rumble_humans),
             "rumble_size": getattr(self.rumble, "size", 20),
             "ai_difficulty": self.ai_difficulty,
             "sim_style": self.sim_style,
@@ -4299,6 +4310,13 @@ class MatchSimulation:
             self.wrestlers[1].control = "P2" if p2_human_active else "CPU"
             p2 = self.wrestlers[1]
         return active_now, p1, p2, p2_human_active
+
+    def edge_actor(self, player: str, p1, p2):
+        """The wrestler a player's button press goes to. In a Rumble that is only ever the one he controls:
+        the p1 / p2 fallbacks would hand an eliminated player's presses to somebody else (WRC22)."""
+        if self.match_mode == "ROYAL RUMBLE":
+            return next((w for w in self.wrestlers if w.role == "active" and w.control == player), None)
+        return p1 if player == "P1" else (p2 if player == "P2" else None)
 
     def push_edge(self, player: str, btn: str, sx: float = 0.0, sy: float = 0.0, tick: int | None = None) -> None:
         if self.clock.is_paused or not btn:
@@ -4798,7 +4816,7 @@ class MatchSimulation:
             act = [w for w in self.wrestlers if w.role == "active"]
             if act:
                 best = min(act, key=lambda w: w.damage)
-                best.control = "P1"
+                best.control = self.rumble.last_human_out
                 self.callouts.append(FloatingCallout(f"CONTROLLING {best.name}!", best.x, best.y - 125.0, (255, 224, 72)))
         elif choice == 1:
             self.rumble.spectating = True
@@ -4838,7 +4856,7 @@ class MatchSimulation:
 
         if self.hit_stop > 0.0:
             for edge in due_edges:
-                actor = p1 if edge.player == "P1" else (p2 if edge.player == "P2" else None)
+                actor = self.edge_actor(edge.player, p1, p2)
                 if actor is None:
                     continue
                 if edge.btn == "TARGET" or self.match.is_busy(actor) or (is_rumble and self.rumble.elim_for(actor) is not None):
@@ -4857,7 +4875,7 @@ class MatchSimulation:
                     same_tick_ab.setdefault(edge.player, set()).add(edge.btn)
             chord_consumed: set[str] = set()
             for edge in due_edges:
-                actor = p1 if edge.player == "P1" else (p2 if edge.player == "P2" else None)
+                actor = self.edge_actor(edge.player, p1, p2)
                 if actor is None:
                     continue
                 self.telemetry.input_response_ticks.append(max(0, sim_tick - edge.tick))
@@ -4927,6 +4945,8 @@ class MatchSimulation:
                     controls.append(held_p1)
                 elif w.control == "P2":
                     controls.append(held_p2)
+                elif w.control in ("P3", "P4"):
+                    controls.append(self.held_extra.get(w.control, (0.0, 0.0, False)))
                 elif self.match_mode == "TRAINING":
                     if self.training_dummy_mode == "STATIONARY":
                         controls.append((0.0, 0.0, False))
@@ -5283,7 +5303,7 @@ class MatchSimulation:
             if self.sim_style == SIM3D:
                 sim_bodies.keep_off_downed(self.wrestlers, self.ring)   # no standing inside a downed body
                 for _w in self.wrestlers:
-                    if _w.control in ("P1", "P2") and getattr(_w, "post_move_beat", 0.0) > 0.0:
+                    if _w.control != "CPU" and getattr(_w, "post_move_beat", 0.0) > 0.0:
                         _w.post_move_beat = max(0.0, _w.post_move_beat - dt)
                     if getattr(_w, "sell_since", None) is not None:
                         _w.sell_since += dt

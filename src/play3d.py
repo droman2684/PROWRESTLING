@@ -75,7 +75,7 @@ def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
               rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
               rumble_max_active: int = 5, cpu_only: bool = False,
               p2_is_human: bool = False, tag_control_mode: str = "1P_CPU",
-              extra_ids: list[str] | None = None) -> dict:
+              extra_ids: list[str] | None = None, rumble_humans: list[str] | None = None) -> dict:
     from roster import ROSTER, game_ids
     mm = MODES.get(mode, "SINGLES")
     pool = game_ids() or [r["id"] for r in ROSTER]
@@ -101,7 +101,7 @@ def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
             "tag_control_mode": str(tag_control_mode or "1P_CPU"), "cpu_only": bool(cpu_only),
             "rumble_size": rumble_size, "rumble_entry": rumble_entry,
             "rumble_interval": rumble_interval, "rumble_max_active": rumble_max_active,
-            "rumble_pool": list(pool)}
+            "rumble_pool": list(pool), "rumble_humans": list(rumble_humans or ())}
 
 
 def _display_ready() -> bool:
@@ -113,7 +113,8 @@ def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles
                ai_difficulty: str = "NORMAL", p1_partner: str | None = None, p2_partner: str | None = None,
                rumble_entry: str = "#1 IRONMAN", rumble_interval: str = "30s OFFICIAL",
                rumble_max_active: int = 5, cpu_only: bool = False, custom_rules=None,
-               p2_is_human: bool = False, tag_control_mode: str = "1P_CPU", extra_ids: list[str] | None = None):
+               p2_is_human: bool = False, tag_control_mode: str = "1P_CPU", extra_ids: list[str] | None = None,
+               rumble_humans: list[str] | None = None):
     import main
     from ai_brain import normalize_difficulty
     import feel_profile
@@ -135,7 +136,8 @@ def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles
         match_cfg(mode, p1, p2, rumble_size, p1_partner=p1_partner, p2_partner=p2_partner,
                   rumble_entry=rumble_entry, rumble_interval=rumble_interval,
                   rumble_max_active=rumble_max_active, cpu_only=cpu_only,
-                  p2_is_human=p2_is_human, tag_control_mode=tag_control_mode, extra_ids=extra_ids),
+                  p2_is_human=p2_is_human, tag_control_mode=tag_control_mode, extra_ids=extra_ids,
+                  rumble_humans=rumble_humans),
         sfx, seed=seed,
     )
     sim.ai_difficulty = diff

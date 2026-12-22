@@ -23,7 +23,8 @@ from render3d import studio_ui as UI
 
 PHASES = ((25.0, "FRESH", UI.GREEN), (50.0, "WORN", UI.AMBER), (75.0, "BEATEN", UI.ORANGE),
           (101.0, "IN DANGER", UI.DANGER))
-SIDE_COL = {"P1": UI.BLUE, "P2": (60, 200, 220), "CPU": UI.RED}
+SIDE_COL = {"P1": UI.BLUE, "P2": (60, 200, 220), "P3": (72, 200, 104), "P4": (186, 104, 236), "CPU": UI.RED}
+HUMANS = ("P1", "P2", "P3", "P4")            # P3 / P4 play in the Royal Rumble (WRC22)
 
 
 RESULT_CARD = [None]                           # this frame's result card (pygame.Rect), if one is up
@@ -61,7 +62,7 @@ def _phase(dmg):
 
 
 def _side(w):
-    return w.control if w.control in ("P1", "P2") else "CPU"
+    return w.control if w.control in HUMANS else "CPU"
 
 
 def _stamina_tier(stam: float, t: float):
@@ -394,7 +395,7 @@ def _lockup(surf, sim, it, t):
             pygame.draw.ellipse(surf, UI.GOLD, ring.inflate(int(150 * u), 0), max(2, int(3 * u)))
     else:
         timing_on = (PR.active_lockup_mode() == "TIMING"
-                     and any(getattr(w, "control", "CPU") in ("P1", "P2") for w in (it.p1, it.p2)))
+                     and any(getattr(w, "control", "CPU") in HUMANS for w in (it.p1, it.p2)))
         if timing_on:
             t_res = str(getattr(it, "proto_timing_result", "") or "")
             lbl = t_res if t_res else "TIMING — PRESS IN GOLD!"
@@ -406,7 +407,7 @@ def _lockup(surf, sim, it, t):
     bar = pygame.Rect(r.left + pad, r.top + int(42 * u), r.w - 2 * pad, int(18 * u))
     pygame.draw.rect(surf, (10, 14, 30), bar, border_radius=bar.h // 2)
     timing_bar = (hold is None and PR.active_lockup_mode() == "TIMING"
-                  and any(getattr(w, "control", "CPU") in ("P1", "P2") for w in (it.p1, it.p2)))
+                  and any(getattr(w, "control", "CPU") in HUMANS for w in (it.p1, it.p2)))
     if timing_bar:
         span = max(1.0, float(getattr(PR, "MASH_TIMEOUT", 1.3)))
         lo, hi = PR.TIMING_SWEET_WINDOW
@@ -429,7 +430,7 @@ def _lockup(surf, sim, it, t):
         pygame.draw.line(surf, UI.WHITE, (mid, bar.top - int(4 * u)), (mid, bar.bottom + int(3 * u)), max(2, int(2 * u)))
         pygame.draw.circle(surf, UI.GOLD, (pos, bar.centery), int(bar.h * 0.62))
         pygame.draw.circle(surf, (20, 16, 8), (pos, bar.centery), int(bar.h * 0.62), max(1, int(2 * u)))
-    human = [w for w in (it.p1, it.p2) if w.control in ("P1", "P2")]
+    human = [w for w in (it.p1, it.p2) if w.control in HUMANS]
     if human:
         w = human[0]
         other = it.p2 if w is it.p1 else it.p1
@@ -461,7 +462,7 @@ def _escape_needle(surf, it, t) -> None:
     zone to kick out or break the hold (gold = a perfect escape). Drawn for a human victim only."""
     import pygame
     vic = getattr(it, "victim", None)
-    if vic is None or getattr(vic, "control", "CPU") not in ("P1", "P2"):
+    if vic is None or getattr(vic, "control", "CPU") not in HUMANS:
         return
     u = UI.scale(surf)
     W, H = surf.get_size()
@@ -495,10 +496,10 @@ def _cage(surf, sim, w, t):
     else:
         UI.pill_bar(surf, bar, max(0.0, min(1.0, float(w.z) / 138.0)), UI.BLUE)
     hints = []
-    if w.control in ("P1", "P2"):
+    if w.control in HUMANS:
         hints = [("Y", "climb / escape (mash)"), ("A", "dive")] if top else [("Y", "climb (mash)"), ("B", "drop down")]
     else:
-        humans = [o for o in sim.wrestlers if o.control in ("P1", "P2") and o is not w]
+        humans = [o for o in sim.wrestlers if o.control in HUMANS and o is not w]
         if humans:
             hints = [("X", "pull him down (get close)")]
     if hints:
@@ -622,7 +623,7 @@ def draw(surface, sim, t: float, ladder_banner=None) -> None:
             el = float(getattr(it, "timer", 0.0))
             if (
                 loser is not None
-                and getattr(loser, "control", "CPU") in ("P1", "P2")
+                and getattr(loser, "control", "CPU") in HUMANS
                 and not getattr(it, "proto_is_reversal", False)
                 and not getattr(it, "proto_rev_tried", False)
                 and 0.02 <= el <= float(getattr(PR, "LIFT_REVERSAL_WINDOW_S", 0.24))
@@ -745,7 +746,7 @@ def _draw_lms_hud(surf, ws, lms, t: float) -> None:
         col = UI.DANGER if cnt >= 8 else (UI.AMBER if cnt >= 5 else UI.GOLD)
         UI.text(surf, r.left + int(22 * u), r.centery, f"{str(w.name).upper()} DOWN", int(18 * u), UI.WHITE, "ExtraBold", anchor="midleft")
         UI.text(surf, r.right - int(22 * u), r.centery, f"COUNT  {cnt} / 10", int(24 * u), col, "ExtraBold", anchor="midright")
-        if w.control in ("P1", "P2") and int(t * 5) % 2 == 0:
+        if w.control in HUMANS and int(t * 5) % 2 == 0:
             UI.tag(surf, r.centerx, r.top - int(18 * u), "MASH A/B/X TO RISE!", UI.GOLD, int(15 * u), anchor="center")
     else:
         for idx, (w, cnt, _prog) in enumerate(down_counts[:2]):
@@ -866,19 +867,19 @@ def _draw_rumble_hud(surface, sim, t: float, ladder_banner=None) -> None:
             x = int(14 * u) if col_idx == 0 else W - int(14 * u) - mw
             y = int(12 * u) + row_i * (mh + gap_y)
             side = _side(w)
-            is_p1 = side == "P1"
+            human = side != "CPU"
             in_elim = rm.is_in_elim(w)
-            edge_c = UI.DANGER if in_elim else (UI.GOLD if is_p1 else UI.CARD_EDGE)
+            edge_c = UI.DANGER if in_elim else (UI.GOLD if human else UI.CARD_EDGE)
             rr = UI.panel(surface, (x, y, mw, mh), alpha=208, radius=int(8 * u),
-                          edge=edge_c, top_rule=UI.BLUE if is_p1 else UI.RED)
+                          edge=edge_c, top_rule=SIDE_COL[side])
             eno = int(getattr(w, "rumble_entry_no", 0))
             lbl = f"#{eno} {str(w.name).upper()}" if eno else str(w.name).upper()
             UI.text(surface, rr.left + int(10 * u), rr.top + int(6 * u), lbl[:19], int(13 * u),
-                    UI.GOLD if is_p1 else UI.WHITE, "ExtraBold", anchor="topleft", shadow=False)
+                    UI.GOLD if human else UI.WHITE, "ExtraBold", anchor="topleft", shadow=False)
             if in_elim:
                 UI.tag(surface, rr.right - int(6 * u), rr.top + int(13 * u), "ROPE!", UI.DANGER, int(10 * u), anchor="midright")
-            elif is_p1:
-                UI.tag(surface, rr.right - int(6 * u), rr.top + int(13 * u), "P1", UI.BLUE, int(10 * u), anchor="midright")
+            elif human:
+                UI.tag(surface, rr.right - int(6 * u), rr.top + int(13 * u), side, SIDE_COL[side], int(10 * u), anchor="midright")
             dmg = float(getattr(w, "damage", 0.0))
             _pn, pcol = _phase(dmg)
             bar = pygame.Rect(rr.left + int(10 * u), rr.bottom - int(13 * u), mw - int(20 * u), int(7 * u))
@@ -897,7 +898,7 @@ def _draw_rumble_hud(surface, sim, t: float, ladder_banner=None) -> None:
 
     # Active Over-the-Top-Rope Elimination struggle bar
     if rm.active_elims:
-        el = next((e for e in rm.active_elims if e.attacker.control == "P1" or e.victim.control == "P1"), rm.active_elims[0])
+        el = next((e for e in rm.active_elims if _side(e.attacker) != "CPU" or _side(e.victim) != "CPU"), rm.active_elims[0])
         r = _bottom_panel(surface, 0.48, 86)
         UI.text(surface, r.centerx, r.top + int(10 * u),
                 f"OVER THE TOP ROPE!   {str(el.attacker.name).upper()} vs {str(el.victim.name).upper()}",
@@ -910,7 +911,7 @@ def _draw_rumble_hud(surface, sim, t: float, ladder_banner=None) -> None:
         pw, ph = int(460 * u), int(194 * u)
         mr = UI.panel(surface, (W // 2 - pw // 2, H // 2 - ph // 2, pw, ph), alpha=238,
                       radius=int(12 * u), edge=UI.GOLD, top_rule=UI.RED)
-        UI.text(surface, mr.centerx, mr.top + int(14 * u), "YOU WERE ELIMINATED!", int(24 * u),
+        UI.text(surface, mr.centerx, mr.top + int(14 * u), "ALL PLAYERS ELIMINATED!" if len(getattr(rm, "humans", ())) > 1 else "YOU WERE ELIMINATED!", int(24 * u),
                 UI.RED, "ExtraBold", anchor="midtop")
         opts = ("1 / ENTER  •  TAKE OVER NEXT WRESTLER", "2  •  SPECTATE TO THE FINISH", "3  •  RESTART ROYAL RUMBLE")
         for idx_o, txt in enumerate(opts):
@@ -945,7 +946,7 @@ def _draw_wrestlefest_overlays(surface, sim, t: float) -> None:
     downed_human = next(
         (
             w for w in getattr(sim, "wrestlers", ())
-            if getattr(w, "control", "CPU") in ("P1", "P2")
+            if getattr(w, "control", "CPU") in HUMANS
             and str(getattr(w, "state", "")) in ("down", "fall")
             and float(getattr(w, "damage", 0.0)) >= 40.0
         ),

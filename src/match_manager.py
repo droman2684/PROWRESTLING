@@ -313,7 +313,7 @@ class Interaction:
         return w in (self.p1, self.p2, self.actor, self.victim, self.winner, self.loser, self.partner)
 
     def is_human(self, w) -> bool:
-        return w is not None and getattr(w, "control", "CPU") in ("P1", "P2")
+        return w is not None and getattr(w, "control", "CPU") != "CPU"
 
     def _has_paired(self, atk, vic, move_key: str | None = None) -> bool:
         # Unified 72-angle collision & physics engine across ALL 24 Legends (zero special-case paired art overrides!)

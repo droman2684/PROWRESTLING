@@ -4,7 +4,7 @@ The 3D-only version of Front Page Sports: Pro Wrestling, with menus in the broad
 of Front Page Sports Baseball Pro (render3d.studio_ui):
     title (EXHIBITION / TITLE LADDER / QUIT)
       - EXHIBITION   -> pick your wrestler & CPU opponent -> match type (REGULAR / STEEL CAGE) -> match
-      - TITLE LADDER -> pick your challenger -> climb 7 clone-free rungs from WWF Superstars through
+      - TITLE LADDER -> pick your challenger -> beat every wrestler on the roster, from WWF Superstars through
                         Survivor Series (Steel Cage) & Royal Rumble to WrestleMania for the Winged
                         Eagle WWF World Heavyweight Championship, then defend the belt!
 
@@ -2160,6 +2160,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     in_ladder_match = False
     in_fed_match = False
     in_career_match = False
+    from ui3d.rumble_select import RumbleSelect as _RumbleSelect
+    rr_screen = _RumbleSelect()                # WRC22: title > ROYAL RUMBLE, 1-4 players
+    rr_humans: list[str] = []                  # the players' wrestlers in the Rumble being played (P1 first)
     import career3d as _C3
     from ui3d import career_hub as _CHUB
     career_store = _C3.CareerStore()
@@ -2263,6 +2266,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         MenuStickRepeater as _StickRep,
         CONTROL_MODE_LABELS as _CTRL_LABELS,
         cycle_control_mode as _cycle_ctrl,
+        seat_pads as _seat_pads,
         RUMBLE_SIZES as _RUMBLE_SIZES,
     )
     import audio3d as _A3_init
@@ -2333,10 +2337,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                   with_entrance: bool = True, p1_partner=None, p2_partner=None, cpu_only: bool = False,
                   champ_override: str | None = None, custom_teams: dict | None = None,
                   rivalry_banner: tuple[str, int] | None = None, title_ribbon: str | None = None,
-                  custom_rules=None):
+                  custom_rules=None, rumble_humans: list[str] | None = None):
+        nonlocal rr_humans
         nonlocal sim, sfx, director, entrance, acc, over_t, in_ladder_match, in_fed_match, in_career_match, ladder_banner, ladder_outcome, fed_outcome, career_recap
         nonlocal paused
         paused = False
+        rr_humans = list(rumble_humans or ())
         if not is_ladder and not is_fed and not is_career:
             import difficulty3d as _D3           # exhibition: the saved difficulty (F5 / pause menu)
             ai_difficulty = _D3.saved()
@@ -2349,19 +2355,22 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             r.set_ring_theme(use_ring)
         use_rules = custom_rules if custom_rules is not None else (
-            None if (is_ladder or is_fed or is_career or ex_custom_rules.is_default()) else ex_custom_rules
+            None if (is_ladder or is_fed or is_career or rr_humans or ex_custom_rules.is_default()) else ex_custom_rules
         )
         use_p2_human = (not is_ladder and not is_fed and not is_career and ex_control_mode in ("1P_2P", "2P_COOP_TAG") and not cpu_only)
         use_cpu_only = bool(cpu_only or (not is_ladder and not is_fed and not is_career and ex_control_mode == "CPU_CPU"))
+        if rr_humans:                        # the Rumble screen says who plays, not the exhibition's control mode
+            use_p2_human = use_cpu_only = False
         use_tag_ctrl = "2P_COOP" if (use_p2_human and ex_control_mode == "2P_COOP_TAG") else "1P_CPU"
-        use_rsize = _RUMBLE_SIZES[ex_rumble_size_idx % len(_RUMBLE_SIZES)]
+        use_rsize = rr_screen.size if rr_humans else _RUMBLE_SIZES[ex_rumble_size_idx % len(_RUMBLE_SIZES)]
         sim, sfx = play3d.make_match(p1, p2, random.randrange(1 << 30), headless=False,
                                      mode=use_mode, ai_difficulty=ai_difficulty,
                                      p1_partner=p1_partner, p2_partner=p2_partner,
                                      rumble_size=use_rsize, rumble_max_active=5,
                                      rumble_interval="30s OFFICIAL", cpu_only=use_cpu_only,
                                      custom_rules=use_rules,
-                                     p2_is_human=use_p2_human, tag_control_mode=use_tag_ctrl)
+                                     p2_is_human=use_p2_human, tag_control_mode=use_tag_ctrl,
+                                     rumble_humans=rr_humans)
         import audio3d as _A3
         _A3.apply(sfx)                        # S1: the player's saved volume / mute
         import crowd3d as _C3
@@ -2373,6 +2382,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         for w in sim.wrestlers:
             if use_cpu_only:
                 w.control = "CPU"
+            elif rr_humans:
+                pass                         # the Rumble seated its players
             elif w.control not in ("P1", "P2"):
                 w.control = "CPU"
             elif w.control == "P2" and not use_p2_human:
@@ -2543,6 +2554,41 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             _C3.apply_career_modifiers_to_sim(cst, sim, p1_w, opp_w)
         state = "entrance" if (with_entrance and entrance is not None and not entrance.done) else "match"
 
+    def _start_rumble():
+        nonlocal state
+        from render3d.ring_themes import RING_THEMES
+        ids = [legends[i]["id"] for i in rr_screen.picks]
+        # one or two players walk out; three or four start in the ring, like the arcade
+        new_match(ids[0], ids[1] if len(ids) > 1 else ids[0], mode="rumble", rumble_humans=ids,
+                  ring_id=RING_THEMES[ring_cursor % len(RING_THEMES)]["id"], with_entrance=len(ids) <= 2)
+        state = "entrance" if (entrance is not None and not entrance.done) else "match"
+
+    def _rumble_select_result(res):
+        nonlocal state, ring_return_state, match_mode
+        if res == "back":
+            state = "main"
+        elif res == "start":
+            match_mode, ring_return_state, state = "rumble", "rumble_select", "ring"
+
+    def _free_rematch():
+        """The same match again (Exhibition, or the Royal Rumble with its players)."""
+        ws = sim.wrestlers
+        if rr_humans:
+            new_match(rr_humans[0], rr_humans[-1], mode="rumble", with_entrance=False, rumble_humans=rr_humans)
+        elif match_mode == "tag" and len(ws) >= 4:
+            new_match(ws[0].roster_id, ws[2].roster_id, mode="tag", with_entrance=False,
+                      p1_partner=ws[1].roster_id, p2_partner=ws[3].roster_id)
+        else:
+            new_match(ws[0].roster_id, ws[1].roster_id, mode=match_mode, with_entrance=False)
+
+    def _free_exit():
+        nonlocal state, step
+        if rr_humans:
+            rr_screen.open()
+            state = "rumble_select"
+        else:
+            state, step = "select", 0
+
     def menu_press(kind):
         nonlocal state, cursor, p1_pick, step, main_cursor, type_cursor, hub_cursor, ring_cursor, ring_return_state, match_mode
         nonlocal tag_cursor, p1_partner_pick, cpu_partner_pick, tag_step
@@ -2571,6 +2617,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         state = "ladder_champ" if store.active_run.is_champion else "ladder_hub"
                     else:
                         state, cursor = "ladder_select", 0
+                elif picked == "ROYAL RUMBLE":
+                    mp_hub.refresh_pads()
+                    rr_screen.open()
+                    state = "rumble_select"
                 elif picked == "FEDERATION":
                     fed_store.ensure_active()
                     fed_slot_cursor = 0
@@ -2680,12 +2730,16 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     tag_step, tag_cursor = 0, p1_partner_pick
                 else:
                     state = "type"
+        elif state == "rumble_select":
+            _rumble_select_result(rr_screen.press(kind, n, len(mp_hub.pads)))
         elif state == "ring":
             if kind in ("left", "right", "up", "down"):
                 ring_cursor = (ring_cursor + (-1 if kind in ("left", "up") else 1)) % len(RING_THEMES)
             elif kind == "ok":
                 if ring_return_state in ("ladder_hub", "ladder_champ"):
                     start_ladder_bout(with_entrance=True)
+                elif ring_return_state == "rumble_select":
+                    _start_rumble()
                 else:
                     p1p = legends[p1_partner_pick]["id"] if match_mode == "tag" else None
                     p2p = legends[cpu_partner_pick]["id"] if match_mode == "tag" else None
@@ -2694,6 +2748,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     state = "entrance" if (entrance is not None and not entrance.done) else "match"
             elif kind == "back":
                 state = ring_return_state
+                if state == "rumble_select":
+                    rr_screen.open()
         elif state == "ladder_select":
             if kind in ("left", "right", "up", "down"):
                 cols = (n + 1) // 2 if n >= 13 else n
@@ -2716,11 +2772,15 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif kind == "back":
                 state = "main"
         elif state == "ladder_hub":
-            if kind in ("left", "right", "up", "down"):
+            if kind in ("left", "right"):
                 hub_cursor = (hub_cursor + 1) % 2
+            elif kind in ("up", "down"):
+                menu.scroll_ladder(1 if kind == "up" else -1)
             elif kind == "ok":
                 if hub_cursor == 0:
-                    ring_cursor = 0
+                    _run = store.active_run          # each show visits another promotion's ring; the finale is WWF's
+                    ring_cursor = 0 if (_run is None or (_run.current_bout() or {}).get("is_title")) \
+                        else _run.current_idx % len(RING_THEMES)
                     ring_return_state = "ladder_hub"
                     state = "ring"
                 else:
@@ -3057,6 +3117,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 state = "main"
                 _roster_changed()
             return None
+        if button in (4, 5) and state == "ladder_hub":     # mouse wheel
+            menu.scroll_ladder(1 if button == 4 else -1)
+            return None
         if button != 1 or hz is None:
             return None
         act, pay = hz.action, hz.payload
@@ -3151,6 +3214,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if state == "tag_partners" and act == "ex_pick_wrestler":
             tag_cursor = int(pay)
             return menu_press("ok")
+        if state == "rumble_select":
+            _rumble_select_result(rr_screen.click(act, pay, len(legends), len(mp_hub.pads)))
+            return None
         if state == "ladder_select":
             if act == "ex_cycle_wrestler":
                 return menu_press("left" if int(pay) < 0 else "right")
@@ -3161,6 +3227,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 return menu_press("ok")
             if act == "ladder_resume":
                 return menu_press("resume")
+        if state == "ladder_hub" and act == "ladder_scroll":
+            menu.scroll_ladder(int(pay))
+            return None
         if state == "ladder_hub" and act == "ladder_hub_btn":
             hub_cursor = int(pay)
             return menu_press("ok")
@@ -3808,10 +3877,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 j = pygame.joystick.Joystick(ev.device_index)
                 if not j.get_init():
                     j.init()
+                mp_hub.refresh_pads()
                 if pad is None:
                     pad = j
                     toast_txt, toast_until = f"CONTROLLER CONNECTED: {j.get_name()[:24]}", now + 2.5
             elif ev.type == pygame.JOYDEVICEREMOVED:
+                mp_hub.refresh_pads()
                 if pad is not None and pad.get_instance_id() == ev.instance_id:
                     pad = None
                     if pygame.joystick.get_count() > 0:
@@ -3838,6 +3909,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 ex_control_mode = _cycle_ctrl(ex_control_mode, 1)
                 menu.control_label = _CTRL_LABELS[ex_control_mode]
                 toast_txt, toast_until = f"CONTROL MODE: {_CTRL_LABELS[ex_control_mode]}", now + 2.4
+            elif ev.type == pygame.KEYDOWN and state == "rumble_select" \
+                    and ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                presses.append(f"players_{ev.key - pygame.K_0}")
+            elif ev.type == pygame.KEYDOWN and state == "rumble_select" and ev.key == pygame.K_F10:
+                rr_screen.cycle_size()
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F10 and not in_live_scene \
                     and state == "type":
                 ex_rumble_size_idx = (ex_rumble_size_idx + 1) % len(_RUMBLE_SIZES)
@@ -3996,7 +4072,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 fed_toast_until = now + 4.5
 
         overlay.fill((0, 0, 0, 0))
-        if state in ("main", "select", "type", "tag_partners", "ring", "ladder_select", "ladder_hub", "ladder_champ",
+        if state in ("main", "select", "type", "tag_partners", "ring", "rumble_select", "ladder_select", "ladder_hub", "ladder_champ",
                      "fed_hub", "fed_edit", "fed_rivalry_new", "fed_team_new", "fed_claude",
                      "career_slots", "career_new_caw", "career_new_legend", "career_hub", "career_dilemma", "career_recap",
                      "settings", "controls", "roster"):
@@ -4070,6 +4146,14 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         header_sub=f"{ladder_bout['event']}  \u2022  CHOOSE PROMOTION RING",
                         mouse_pos=mouse_pos,
                     )
+                elif ring_return_state == "rumble_select":
+                    rr_ids = [legends[i]["id"] for i in rr_screen.picks if i is not None] or [legends[0]["id"]]
+                    menu.draw_ring(
+                        overlay, now, ring_cursor, rr_ids[0], rr_ids[-1],
+                        mode_label=f"{rr_screen.size}-MAN ROYAL RUMBLE", header_title="ROYAL RUMBLE",
+                        header_sub=f"{rr_screen.players} PLAYER{'S' if rr_screen.players > 1 else ''}  \u2022  CHOOSE PROMOTION RING",
+                        matchup="  \u2022  ".join(menu._name(i)[0] for i in rr_ids), mouse_pos=mouse_pos,
+                    )
                 else:
                     mlbl = MATCH_TYPE_LABELS.get(match_mode, "REGULAR MATCH")
                     menu.draw_ring(
@@ -4079,6 +4163,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         header_sub="STEP 3 OF 3  \u2022  SELECT RING",
                         mouse_pos=mouse_pos,
                     )
+            elif state == "rumble_select":
+                rr_screen.draw(menu, overlay, now, len(mp_hub.pads), mouse_pos=mouse_pos)
             elif state == "ladder_select":
                 menu.draw_ladder_select(overlay, now, cursor, store, mouse_pos=mouse_pos)
             elif state == "ladder_hub":
@@ -4214,8 +4300,16 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             kx = (1.0 if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) else 0.0) - (1.0 if (keys[pygame.K_a] or keys[pygame.K_LEFT]) else 0.0)
             ky = (1.0 if (keys[pygame.K_s] or keys[pygame.K_DOWN]) else 0.0) - (1.0 if (keys[pygame.K_w] or keys[pygame.K_UP]) else 0.0)
             pad_guard = False
-            if pad is not None:
-                px, py, pad_guard = read_gamepad_axes_clean(pad, binds.deadzone)
+            # Who holds which controller. seats is None with one player: any pad is his (WRC22)
+            seats = None
+            if len(rr_humans) > 1:
+                seats = _seat_pads(len(rr_humans), len(mp_hub.pads))
+            elif len(mp_hub.pads) > 1 and any(getattr(w, "control", "") == "P2" for w in sim.wrestlers):
+                seats = [0, 1]
+            p1_pad = pad if seats is None else (mp_hub.pad_for(seats[0]) if seats[0] is not None else None)
+            p2_keys_on = len(rr_humans) > 1 or any(getattr(w, "control", "") == "P2" for w in sim.wrestlers)
+            if p1_pad is not None:
+                px, py, pad_guard = read_gamepad_axes_clean(p1_pad, binds.deadzone)
                 if abs(px) + abs(py) > abs(kx) + abs(ky):
                     kx, ky = px, py
             if pure_2d:
@@ -4306,13 +4400,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                             paused = False
                     elif go and it_p == "restart":
                         paused = False
-                        if match_mode == "tag" and len(sim.wrestlers) >= 4:
-                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
-                                      with_entrance=False,
-                                      p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
-                        else:
-                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
-                                      with_entrance=False)
+                        _free_rematch()
                         break
                     elif go and it_p == "quit":
                         paused = False
@@ -4347,7 +4435,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 elif ev.type == pygame.KEYDOWN and over_t is None and (
                         ev.key == pygame.K_ESCAPE
                         # P is P2's grapple key on the keyboard, so it only pauses when nobody plays P2 (WRC3)
-                        or (ev.key == pygame.K_p and not any(getattr(w, "control", "") == "P2" for w in sim.wrestlers))) \
+                        or (ev.key == pygame.K_p and not p2_keys_on)) \
                         and not (sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu):
                     paused, pause_cursor = True, 0
                 elif ev.type == pygame.JOYBUTTONDOWN and ev.button == 7 and over_t is None:
@@ -4392,13 +4480,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     elif in_ladder_match:
                         _finish_ladder_post_match(rematch=True)
                     else:
-                        if match_mode == "tag" and len(sim.wrestlers) >= 4:
-                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
-                                      with_entrance=False,
-                                      p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
-                        else:
-                            new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
-                                      with_entrance=False)
+                        _free_rematch()
                 elif ev.type == pygame.KEYDOWN and sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu:
                     if ev.key in (pygame.K_UP, pygame.K_w):
                         sim.rumble.menu_cursor = (sim.rumble.menu_cursor - 1) % 3
@@ -4422,9 +4504,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     else:
                         sim.push_edge("P1", "TARGET", mx, my)
                 elif ev.type == pygame.KEYDOWN:
-                    p2_act = mp_hub.p2_action_for_key(ev.key) if any(getattr(w, "control", "") == "P2" for w in sim.wrestlers) else None
+                    p2_act = mp_hub.p2_action_for_key(ev.key) if p2_keys_on else None
                     if p2_act:
-                        p2_h = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone)
+                        p2_h = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone,
+                                                   pad_idx=seats[1] if seats else 1)
                         sim.push_edge("P2", p2_act, p2_h[0], p2_h[1])
                         continue
                     act = binds.action_for_p1_key(ev.key)
@@ -4448,13 +4531,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         elif in_ladder_match:
                             _finish_ladder_post_match(rematch=True)
                         else:
-                            if match_mode == "tag" and len(sim.wrestlers) >= 4:
-                                new_match(sim.wrestlers[0].roster_id, sim.wrestlers[2].roster_id, mode="tag",
-                                          with_entrance=False,
-                                          p1_partner=sim.wrestlers[1].roster_id, p2_partner=sim.wrestlers[3].roster_id)
-                            else:
-                                new_match(sim.wrestlers[0].roster_id, sim.wrestlers[1].roster_id, mode=match_mode,
-                                          with_entrance=False)
+                            _free_rematch()
                     elif over_t is not None and now - over_t > 1.5 and ev.button in (1, 6):
                         if in_career_match:
                             state = "career_recap" if career_recap is not None else "career_hub"
@@ -4465,7 +4542,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         elif in_ladder_match:
                             _finish_ladder_post_match(rematch=False)
                         else:
-                            state, step = "select", 0
+                            _free_exit()
                     elif sim.match_mode == "ROYAL RUMBLE" and sim.rumble.p1_eliminated_menu and ev.button == 0:
                         sim.handle_rumble_elim_menu(sim.rumble.menu_cursor, sfx)
                     elif sim.match_mode == "ROYAL RUMBLE" and not sim.rumble.player_entered and not sim.rumble.spectating and ev.button == 5:
@@ -4474,7 +4551,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         act = binds.action_for_pad_button(ev.button)
                         if act == "BACK":
                             act = "TAUNT"  # BACK/View triggers Taunt & Fighting Spirit Comeback (alongside R3)
-                        if act and act != "START":
+                        who = mp_hub.player_for_event(ev, seats) if seats is not None else "P1"
+                        if who != "P1":
+                            if who and act and act not in ("START", "GUARD"):
+                                h_x, h_y, _ = mp_hub.read_pad_held(mp_hub.pad_for(seats[int(who[1]) - 1]),
+                                                                   cam=None if pure_2d else director.cam, deadzone=binds.deadzone)
+                                sim.push_edge(who, act, h_x, h_y)
+                        elif act and act != "START":
                             from combat_tactics import ensure_tactics as _etac
                             if not _etac(sim).on_p1_action(sim, act, sfx):
                                 sim.push_edge("P1", act, mx, my)
@@ -4495,7 +4578,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                         hub_cursor = 0
                         state = "ladder_champ" if (store.active_run and store.active_run.is_champion) else "ladder_hub"
                 else:
-                    state, step = "select", 0
+                    _free_exit()
             if paused != prev_paused and sfx is not None and hasattr(sfx, "set_paused"):
                 try:
                     sfx.set_paused(paused)
@@ -4520,7 +4603,13 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if not paused:
                     _pace = 1.12 if pure_2d else 1.0
                     acc += min(dt, 0.1) * SSTY.SIM3D_TIME_SCALE * _pace * SG.presentation_time_scale(sim)
-                p2_held = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone) if any(
+                sim.held_extra = {
+                    f"P{i + 1}": mp_hub.read_pad_held(mp_hub.pad_for(seats[i]) if seats[i] is not None else None,
+                                                      cam=None if pure_2d else director.cam, deadzone=binds.deadzone)
+                    for i in range(2, len(rr_humans))
+                }
+                p2_held = mp_hub.read_p2_held(keys, cam=None if pure_2d else director.cam, deadzone=binds.deadzone,
+                                              pad_idx=seats[1] if seats else 1) if any(
                     getattr(w, "control", "") == "P2" for w in sim.wrestlers
                 ) else (0.0, 0.0, False)
                 while acc >= DT:
@@ -4611,7 +4700,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 if not paused:
                     _PV.tick(sim, sfx, dt, commentary=commentary_enabled,
                              title=bool(active_banner and active_banner[2]))
-                    _rumbler.pad = pad                 # WRC11.3: impacts, reversals, kick-outs, finishers
+                    _rumbler.pad = p1_pad               # WRC11.3: impacts, reversals, kick-outs, finishers
                     _rumbler.update(sim)
                     _dj = getattr(sim, "dojo", None)
                     if _dj is not None:

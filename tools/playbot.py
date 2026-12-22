@@ -308,7 +308,7 @@ def need_scratch():
         raise BotFail("this scenario writes saves: run it in a scratch clone with PLAYBOT_SCRATCH=1")
 
 
-def title_ladder(max_bouts: int = 14):
+def title_ladder(max_bouts: int = 45):          # WRC22: 35 opponents, plus rematches
     def scenario(bot: Bot):
         pg = _pg()
         need_scratch()
@@ -929,6 +929,157 @@ def _play_to_result(bot: Bot, act, cap_s: float):
     yield from bot.snap("result")
 
 
+def rumble_mode(players: int):
+    """WRC22: title > ROYAL RUMBLE with 1-4 players (P3 / P4 on virtual controllers): pick, start, and each
+    player's button reaches his own wrestler; the pause menu's restart keeps the players."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        import exhibition3d as EX
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.snap("title")
+        pads = [VirtualPad() for _ in range(max(0, players - 2))]
+        for i, p in enumerate(pads):
+            p.get_instance_id = lambda i=i: 100 + i
+        hub = bot.L["mp_hub"]
+        hub.pads, hub.refresh_pads = pads, (lambda: pads)
+        yield from bot.cursor_to("main_cursor", [t[2] for t in EX.TITLE_TILES].index("rumble"), pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("rumble_select")
+        yield from bot.press(getattr(pg, f"K_{players}"))
+        for i in range(players):
+            yield from bot.press(pg.K_RIGHT)
+            if i == players - 1:
+                yield from bot.snap("select")
+            yield from bot.press(pg.K_RETURN)
+        yield from bot.at("ring")
+        yield from bot.snap("ring")
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("entrance", "match", seconds=20)
+        if bot.state == "entrance":
+            yield from bot.wait(60)
+            yield from bot.press(pg.K_ESCAPE, after=20)
+            yield from bot.at("match", seconds=15)
+        want = [f"P{i + 1}" for i in range(players)]
+        for round_ in ("match", "restart"):
+            yield from bot.wait_s(2.0)
+            got = sorted(w.control for w in bot.sim.wrestlers if w.control != "CPU")
+            if got != want:
+                raise BotFail(f"{round_}: players {got}, expected {want}")
+            yield from bot.snap(round_)
+            for who in want:
+                me = next(w for w in bot.sim.wrestlers if w.control == who)
+                hit = False
+                for _ in range(12):                      # he may be mid-stagger from somebody's punch
+                    if who in ("P1", "P2"):
+                        yield [pg.K_z if who == "P1" else pg.K_u]
+                    else:
+                        pg.event.post(pg.event.Event(pg.JOYBUTTONDOWN, button=0, joy=int(who[1]) - 3,
+                                                     instance_id=97 + int(who[1])))
+                    for _ in range(25):
+                        hit = hit or str(me.state) == "punch"
+                        yield []
+                    if hit:
+                        break
+                bot.note(f"{round_}: {who} punch {'landed on his own wrestler' if hit else 'never came'}")
+                if not hit:
+                    raise BotFail(f"{round_}: {who}'s punch button did nothing ({me.state})")
+            if round_ == "match":
+                yield from bot.press(pg.K_ESCAPE, after=20)
+                yield from bot.snap("pause")
+                yield from bot.press(pg.K_UP)            # QUIT is last, RESTART above it
+                yield from bot.press(pg.K_UP)
+                yield from bot.press(pg.K_RETURN, after=30)
+                yield from bot.at("match", seconds=15)
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.press(pg.K_UP)
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("rumble_select")
+        yield from bot.press(pg.K_ESCAPE)
+        yield from bot.at("main")
+    return scenario
+
+
+def two_pads():
+    """WRC22: 1P vs 2P with two controllers: each pad's button reaches only its own wrestler."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        pads = [VirtualPad(), VirtualPad()]
+        for i, p in enumerate(pads):
+            p.get_instance_id = lambda i=i: 100 + i
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        hub = bot.L["mp_hub"]
+        hub.pads, hub.refresh_pads = pads, (lambda: pads)
+        for _ in range(4):
+            if bot.L.get("ex_control_mode") == "1P_2P":
+                break
+            yield from bot.press(pg.K_F8, after=6)
+        for screen in ("select", "select", "type", "ring"):
+            yield from bot.press(pg.K_RETURN)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("entrance", "match", seconds=20)
+        if bot.state == "entrance":
+            yield from bot.press(pg.K_ESCAPE, after=20)
+            yield from bot.at("match")
+        yield from bot.wait_s(2.0)
+        sim, sent = bot.sim, []
+        orig = sim.push_edge
+        sim.push_edge = lambda player, btn, *a, **k: (sent.append((player, btn)), orig(player, btn, *a, **k))[1]
+        for i in (0, 1):
+            sent.clear()
+            pg.event.post(pg.event.Event(pg.JOYBUTTONDOWN, button=0, joy=i, instance_id=100 + i))
+            yield from bot.wait(60)
+            bot.note(f"pad {i + 1} A -> {sent}")
+            if [p for p, _ in sent] != [f"P{i + 1}"]:
+                raise BotFail(f"pad {i + 1}'s button went to {sent}")
+    return scenario
+
+
+def ladder_screens():
+    """WRC22: the Title Ladder's select, hub (scrolled both ways, late in a run) and first bout."""
+    def scenario(bot: Bot):
+        pg = _pg()
+        need_scratch()
+        yield from bot.wait(30)
+        yield from bot.at("main")
+        yield from bot.cursor_to("main_cursor", 2, pg.K_DOWN)
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("ladder_select")
+        yield from bot.press(pg.K_RIGHT)
+        yield from bot.snap("select")
+        yield from bot.press(pg.K_RETURN, after=20)
+        yield from bot.at("ladder_hub")
+        yield from bot.snap("hub_start")
+        yield from bot.click_action("ladder_scroll", 6)
+        yield from bot.press(pg.K_UP)
+        yield from bot.snap("hub_scrolled")
+        run_obj = bot.L["store"].active_run
+        if bot.L["menu"]._ladder_window(run_obj)[0] != 7:
+            raise BotFail("the ladder did not scroll by the button and the key")
+        run_obj.current_idx = run_obj.total_rungs - 1
+        for r in run_obj.rungs[:-1]:
+            r.update(completed=True, stars=3.5)
+        yield from bot.wait(10)
+        yield from bot.snap("hub_final")
+        run_obj.current_idx = 2
+        for r in run_obj.rungs[2:]:
+            r.update(completed=False, stars=0.0)
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("ring")
+        yield from bot.snap("ring")
+        yield from bot.press(pg.K_RETURN)
+        yield from bot.at("entrance", "match", seconds=20)
+        yield from bot.wait(30)
+        yield from bot.press(pg.K_ESCAPE, after=20)
+        yield from bot.at("match", seconds=15)
+        yield from bot.wait_s(3.0)
+        yield from bot.snap("bout")
+        if bot.sim.match_mode != "STEEL CAGE":
+            raise BotFail(f"match 3 should be a cage match, got {bot.sim.match_mode}")
+    return scenario
+
+
 def pad_match():
     """WRC11 gate: a controller-only player goes from the title screen to a match result and back."""
     def scenario(bot: Bot):
@@ -1145,7 +1296,8 @@ SCENARIOS: dict = {"pad_match": lambda: pad_match(), "kbm_match": lambda: kbm_ma
                    **{f"multi_menu:{m}": (lambda m=m: multi_menu(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")},
                    **{f"multi:{m}": (lambda m=m: multiman(m)) for m in ("triple", "fatal4", "chamber", "survivor", "wargames")}, "fed_shots": lambda: fed_shots(), "career_match": lambda: career_match(), "header_shots": lambda: header_shots(), "setup_toolbar": lambda: setup_toolbar(), "discover": lambda: discover, "menu_crawl": lambda: menu_crawl(), "career_promo": lambda: career_promo(),
                    "career_hub_shot": lambda: career_hub_shot(),
-                   "ladder": lambda: title_ladder(),
+                   "ladder": lambda: title_ladder(), "ladder_screens": lambda: ladder_screens(), "2p:pads": lambda: two_pads(),
+                   **{f"rumble_mode:{k}": (lambda k=k: rumble_mode(k)) for k in (1, 2, 3, 4)},
                    "career_year": lambda: career_year(),
                    "federation_year": lambda: federation_year(),
                    "2p:versus": lambda: two_player("versus"),

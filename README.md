@@ -9,7 +9,8 @@ Version: **2.0.0** (from `src/version.py`), the end of the AAA RC plan (the Clau
 - **36 wrestlers** with live 3D models, plus a referee (`build/live`).
 - **Exhibition** with 14 match types: Regular, Tag Team, Royal Rumble, Steel Cage, Ladder, No DQ / Extreme, Last Man Standing, Falls Count Anywhere, Hell in a Cell, and on the MULTI-MAN page Triple Threat, Fatal 4-Way, Elimination Chamber, Survivor Series and WarGames; custom rules on top.
 - **Career Mode**: a created rookie or one of the 36 legends, through a 12-PPV calendar to the Hall of Fame.
-- **Title Ladder**: climb the ranks to a title shot.
+- **Title Ladder**: beat every other wrestler one-on-one, through rotating shows and Steel Cage matches, to dethrone Hulk Hogan; then defend the title.
+- **Royal Rumble**: 1-4 players each pick a wrestler and start in the ring together, 10, 20 or 30 men. P1 and P2 can share the keyboard, so four players need two controllers.
 - **Federation**: book weekly TV and 12 PPVs against a rival show, with titles, contracts, feuds and ratings.
 - **Roster editor**: edit any wrestler, create your own on any of the 36 bodies, import and export them.
 - Entrances with themes, voiced commentary and a ring announcer, instant replays, a broadcast HUD.

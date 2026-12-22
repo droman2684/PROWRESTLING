@@ -17,6 +17,7 @@
 | **WRC18** | Combat Feel, Dojo & Close-Ups | **P1** | `2.1.5` | **Done** | Timing lock-up option, 3-min Tutorial Dojo, Stunner/Pin/Sharpshooter fixes, ref rig, signature poses |
 | **WRC19** | Arena Spectacle & Living Career | **P1** | `2.2.0` | **Done** | Authentic Elimination Chamber dome/pods, Titantron & crowd signs, 3D managers, 15+ dilemmas |
 | **WRC20** | Creator Suite & Engine Health | **P2** | `2.3.0` | **Done** | CAW moveset/theme/2-tone attire, modularize `exhibition3d.py`, restore 80/80 perf gate |
+| **WRC22** | The Arcade App's Game Modes, in 3D | **P1** | — | **Done** | Beat-everyone Title Ladder ending with Hogan; 1–4 player Royal Rumble mode |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -104,6 +105,17 @@
   - Add momentum-carrying knockdown skid / shoulder-roll landings in `src/render3d/recovery.py` + `src/render3d/sim_bridge.py` and deeper fatigue-scaled chest breathing heave in `src/render3d/alive.py`.
 - **Gate:** `tests/test_wrc21_gate.py` green across all 3 sub-tasks; `test_leg_realism_gate.py`, `test_wrc6_foot_lock_gate.py`, `test_wrc6_walk_gait_gate.py`, `test_wrc6_blend_gate.py`, `test_wrc6_contact_gate.py`, and 1080p HIGH `test_wrc14_perf_gate.py` all green; close-up rendered screenshots visually signed off.
   - **Done (2026-12-18):** `test_wrc21_gate.py` passed + full animation/movement/perf regression suite green (`test_leg_realism_gate` 28,656 leg-frames 0.00 knee/hip/tibia/ankle faults, `test_wrc6_foot_lock_gate` hbk `0.74 in` / bret `0.75 in` / vader `1.90 in`, `test_wrc6_walk_gait_gate`, `test_wrc6_blend_gate` `17.9 pops/1k` / `1.46 big/1k`, `test_wrc6_contact_gate` `980/980 <= 3 cm`, `test_wrc6_hand_shape_gate`, `test_human_movement_audit_gate` 7/7 scenarios, `test_p0_movement_realism_gate` 10/10, `test_wrc8_visual_baselines_gate`, and 1080p HIGH `test_wrc14_perf_gate` `singles` 151.1 fps / p95 `10.00 ms`, `tag` 105.8 fps, `fatal4` p95 `15.85 ms`, `survivor` p95 `13.81 ms`). Visual close-up sign-off completed on `screenshots/wrc21/` (Gorilla Press, Sharpshooter, Pin Cover, Foot-Roll Walk).
+
+---
+
+## WRC22 — The Arcade App's Game Modes, in 3D *(user request, 2026-12-22)*
+
+*Bring over the two modes of the arcade app in `D:\RomanWrestleFest` (`arcade/port/src/main.cpp`), played in the 3D ring. The arcade engine itself is not used.*
+
+- [x] **WRC22.1 — Beat-Everyone Title Ladder:** The 7-rung ladder becomes the arcade's: every other wrestler on the roster 1-on-1 (created ones too), its 10-match ring rotation with Steel Cage matches, a cage match before the end, and Champion Hulk Hogan last (`src/title_ladder3d.py`). The ladder hub scrolls. Title defenses stay; a run saved earlier keeps its 7 rungs.
+- [x] **WRC22.2 — Royal Rumble Mode for 1–4 Players:** New title tile and select screen (`src/ui3d/rumble_select.py`); every player starts in the ring; P3 / P4 on controllers (`src/multiplayer3d.py` `seat_pads`); the match goes on until the last player is out. Also fixed: with two pads connected, player 2's pad buttons drove player 1 in every 2P mode.
+- **Gate:** `tests/test_wrc22_gate.py` green; `tools/playbot.py rumble_mode:1`–`rumble_mode:4` and `ladder_screens` pass in the real game; screenshots looked at.
+  - **Done (2026-12-22):** `test_wrc22_gate.py`, `test_title_ladder3d_gate.py` and `test_federation_rumble3d_gate.py` pass; playbot `rumble_mode:1`-`4`, `ladder_screens` and `2p:pads` pass. Full suite 78/87. Eight of the nine failures also fail on the commit before (0b489b7): classic_feel, difficulty_tools, wrc7_ai_bench, wrc8_ref_count, chain_wrestling, render3d_phase2, render3d_phase10, wrc14_perf (Fatal 4-Way / Survivor p95 over 16.7 ms). The ninth, wrc11_bots, is intermittent: its pad match sometimes runs past 420 s, on that commit too. Real controllers not tried.
 
 ---
 

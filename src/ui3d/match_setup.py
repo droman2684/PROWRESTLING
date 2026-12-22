@@ -225,13 +225,13 @@ class MatchSetupMixin:
         self.hits.clear()
         self.mouse_pos = mouse_pos
         UI.veil(surf, 158)
-        UI.header(surf, TL.CHAMPIONSHIP_NAME, "CHOOSE YOUR CHALLENGER  \u2022  7-RUNG LADDER")
+        UI.header(surf, TL.CHAMPIONSHIP_NAME, "CHOOSE YOUR CHALLENGER  \u2022  BEAT EVERY WRESTLER ON THE ROSTER")
         bk_r = pg.Rect(28, 54, 96, 26)
         draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
         self.hits.add(bk_r, "ex_back_main", None, priority=5, tooltip="Return to Main Menu")
         st_r = pg.Rect(1252 - 168, 54, 168, 26)
         draw_pill_button(surf, pg, UI, st_r, "START LADDER >", hovered=st_r.collidepoint(mouse_pos), accent=(42, 146, 78), text_size=11)
-        self.hits.add(st_r, "ladder_start", None, priority=5, tooltip="Begin 7-Rung Title Ladder with selected Legend")
+        self.hits.add(st_r, "ladder_start", None, priority=5, tooltip="Begin the Title Ladder with the selected Legend")
         if store.active_run is not None and not store.active_run.reign_ended:
             res_r = pg.Rect(st_r.left - 148, 54, 140, 26)
             draw_pill_button(surf, pg, UI, res_r, "RESUME RUN", hovered=res_r.collidepoint(mouse_pos), accent=(184, 132, 20), text_size=10)
@@ -244,7 +244,7 @@ class MatchSetupMixin:
         # Left panel: selected challenger
         for side, lid, x, label, col in (
             (0, p1_id, 228, "CHALLENGER (P1)", UI.BLUE),
-            (1, champ_id, 1052, "WWF CHAMPION (RUNG 7)", (192, 138, 22)),
+            (1, champ_id, 1052, f"WWF CHAMPION (MATCH {len(opps)})", (192, 138, 22)),
         ):
             box = pg.Rect(0, 0, 340, 290)
             box.midtop = (x, 84)
@@ -262,8 +262,8 @@ class MatchSetupMixin:
         # Center: Winged Eagle belt + ladder overview
         UI.winged_eagle_belt(surf, (640, 194), 300, t=t, glow=True)
         UI.text(surf, 640, 276, "THE WINGED EAGLE", 24, UI.GOLD, "ExtraBold", anchor="center")
-        UI.text(surf, 640, 304, f"DEFEAT ALL {len(opps)} LEGENDS TO WIN THE BELT", 15, UI.INK, "SemiBold", anchor="center")
-        UI.text(surf, 640, 326, "INCLUDES SURVIVOR SERIES STEEL CAGE & WRESTLEMANIA MAIN EVENT", 13,
+        UI.text(surf, 640, 304, f"{len(opps)} MATCHES, 1-ON-1, TO WIN THE BELT", 15, UI.INK, "SemiBold", anchor="center")
+        UI.text(surf, 640, 326, "ROTATING RINGS & STEEL CAGE  •  THE CHAMPION WAITS AT WRESTLEMANIA", 13,
                 UI.MUTED, "SemiBold", anchor="center", shadow=False)
         titles = store.champion_titles_for(p1_id)
         if titles > 0:
@@ -278,7 +278,25 @@ class MatchSetupMixin:
         hints.append(("ESC", "Back"))
         UI.hint_bar(surf, hints)
 
-    # ---- WWF Title Ladder Hub (7-rung climb) ------------------------------------------------
+    # ---- WWF Title Ladder Hub (the climb, LADDER_ROWS rungs at a time) ----------------------
+    LADDER_ROWS = 7
+
+    def scroll_ladder(self, d: int) -> None:
+        """Up (+) / down (-) the ladder list; it follows the current rung again once a bout is over."""
+        self._ladder_scroll = getattr(self, "_ladder_scroll", 0) + int(d)
+
+    def _ladder_window(self, run) -> tuple[int, int]:
+        """[first, last) rung index on screen: the next bout second from the bottom, plus the scroll."""
+        n = len(run.rungs)
+        key = (run.reign_id, run.current_idx)
+        if getattr(self, "_ladder_key", None) != key:
+            self._ladder_key, self._ladder_scroll = key, 0
+        top = max(0, n - self.LADDER_ROWS)
+        base = max(0, min(top, run.current_idx - 1))
+        lo = max(0, min(top, base + self._ladder_scroll))
+        self._ladder_scroll = lo - base
+        return lo, min(n, lo + self.LADDER_ROWS)
+
     def draw_ladder_hub(self, surf, t, run, btn_cursor, mouse_pos=(-1, -1)):
         import title_ladder3d as TL
         from ui_mouse import draw_pill_button
@@ -291,12 +309,22 @@ class MatchSetupMixin:
         draw_pill_button(surf, pg, UI, bk_r, "< MENU", hovered=bk_r.collidepoint(mouse_pos), accent=(56, 68, 102), text_size=10)
         self.hits.add(bk_r, "ex_back_main", None, tooltip="Return to Main Menu")
 
-        # Left column: 7-rung championship ladder (top = Rung 7 WrestleMania, bottom = Rung 1)
+        # Left column: the championship ladder (top = the champion at WrestleMania, bottom = match 1)
         lx, lw = 34, 588
-        rungs = list(run.rungs)
-        n = max(1, len(rungs))
-        rh = 68 if n <= 7 else max(52, 520 // n)
+        lo, hi = self._ladder_window(run)
+        rungs = list(run.rungs)[lo:hi]
+        rh = 68
         gap = 8
+        if len(run.rungs) > self.LADDER_ROWS:
+            UI.text(surf, lx + lw - 76, 66, f"{lo + 1}-{hi} OF {len(run.rungs)}", 12, UI.MUTED, "ExtraBold",
+                    anchor="topright", shadow=False)
+            for k, (lbl, d, on) in enumerate((("^", 1, hi < len(run.rungs)), ("v", -1, lo > 0))):
+                sr = pg.Rect(lx + lw - 66 + k * 34, 60, 30, 22)
+                draw_pill_button(surf, pg, UI, sr, lbl, hovered=on and sr.collidepoint(mouse_pos),
+                                 accent=(62, 68, 84) if on else (36, 38, 46), text_size=11, radius=4)
+                if on:
+                    self.hits.add(sr, "ladder_scroll", d * (self.LADDER_ROWS - 1), priority=3,
+                                  tooltip="Scroll the ladder (Up / Down, mouse wheel)")
         y_start = 86
         UI.text(surf, lx + 4, 66, "CHAMPIONSHIP LADDER  (CLIMB BOTTOM TO TOP)", 13, UI.MUTED, "SemiBold", shadow=False)
 
@@ -333,7 +361,7 @@ class MatchSetupMixin:
             # Rank + Opponent name + Event
             tx = thumb.right + 12
             rank_col = UI.GOLD if is_title else (UI.GREEN if is_done else (UI.WHITE if is_curr else UI.MUTED))
-            UI.text(surf, tx, rect.top + 8, rung["rank"], 13, rank_col, "ExtraBold", shadow=False)
+            UI.text(surf, tx, rect.top + 8, f"MATCH {idx + 1}  •  {rung['rank']}", 13, rank_col, "ExtraBold", shadow=False)
             opp_name = self._name(rung["opp_id"])[0]
             UI.text(surf, tx, rect.top + 24, opp_name, 24, UI.WHITE if (is_curr or is_done or is_title) else UI.INK, "ExtraBold")
             mode_txt = "STEEL CAGE" if rung["mode"] == "cage" else "SINGLES"
@@ -410,7 +438,8 @@ class MatchSetupMixin:
             UI.text(surf, brect.centerx, brect.top + 22, bt, 21, UI.GOLD if sel else UI.WHITE, "ExtraBold", anchor="center")
             UI.text(surf, brect.centerx, brect.bottom - 17, bs, 13, UI.MUTED, "SemiBold", anchor="center", shadow=False)
 
-        UI.hint_bar(surf, [("CLICK / ENTER", "Confirm"), ("LEFT/RIGHT", "Choose Action"), ("ESC", "Main Menu")])
+        UI.hint_bar(surf, [("CLICK / ENTER", "Confirm"), ("LEFT/RIGHT", "Choose Action"),
+                           ("UP/DOWN", "Scroll Ladder"), ("ESC", "Main Menu")])
 
     # ---- WWF Heavyweight Champion Coronation & Defense Hub ----------------------------------
     def draw_ladder_champion(self, surf, t, run, store, btn_cursor, mouse_pos=(-1, -1)):
@@ -647,7 +676,7 @@ class MatchSetupMixin:
     # ---- ring select (pre-match: WWF / WCW / nWo / ECW / TNA / AEW with live 3D preview) ----
     def draw_ring(self, surf, t, ring_cursor, p1_id, cpu_id, mode_label="REGULAR MATCH",
                   header_title="SELECT RING", header_sub="STEP 3 OF 3  \u2022  CHOOSE PROMOTION RING",
-                  mouse_pos=(-1, -1)):
+                  mouse_pos=(-1, -1), matchup: str | None = None):
         from render3d.ring_themes import RING_THEMES
         from ui_mouse import draw_tooltip
         pg, UI = self.pg, self.UI
@@ -664,7 +693,11 @@ class MatchSetupMixin:
         top_bar = pg.Rect(240, 88, 800, 48)
         UI.panel(surf, top_bar, alpha=224, radius=8, edge=active["accent"], top_rule=active["accent"])
         a, b = self._name(p1_id)[0], self._name(cpu_id)[0]
-        UI.text(surf, top_bar.left + 18, top_bar.centery, f"{a}  VS  {b}", 22, UI.WHITE, "ExtraBold", anchor="midleft")
+        vs = matchup or f"{a}  VS  {b}"
+        vpx = 22
+        while vpx > 11 and UI.text_w(vs, vpx, "ExtraBold") > (480 if matchup is None else 440):
+            vpx -= 1
+        UI.text(surf, top_bar.left + 18, top_bar.centery, vs, vpx, UI.WHITE, "ExtraBold", anchor="midleft")
         UI.tag(surf, top_bar.right - 14, top_bar.centery, f"{active['name']}  •  {mode_label}",
                active["secondary"] if sum(active["secondary"]) > 180 else UI.CRIMSON, 13, anchor="midright")
 

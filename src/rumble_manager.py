@@ -222,6 +222,9 @@ class RopeElimination:
         pygame.draw.line(screen, (255, 255, 255), (bx + danger_w, by - 3), (bx + danger_w, by + bh + 2), 3)
 
 
+MAX_RUMBLE_HUMANS = 4
+
+
 class RumbleManager:
     """Orchestrates a 24-Legend Royal Rumble with hard 6-man active ring cap, buzzer entrances & stats."""
 
@@ -243,6 +246,8 @@ class RumbleManager:
         self.eliminations_total = 0
         self.active_elims: list[RopeElimination] = []
         self.player_id = "bret"
+        self.humans: dict[str, str] = {}      # WRC22: roster id -> "P1".."P4", the players in this Rumble
+        self.last_human_out = "P1"            # whose controls the takeover menu hands a wrestler to
         self.player_entry_no = 1
         self.player_entered = False
         self.p1_eliminated_menu = False
@@ -264,24 +269,37 @@ class RumbleManager:
         max_active: int | None = None,
         roster_pool: list[str] | tuple[str, ...] | None = None,
         spectate_all: bool = False,
+        human_ids: list[str] | tuple[str, ...] | None = None,
     ) -> list[tuple[int, str, str]]:
-        """Build a 10 / 20 / 30-man shuffled queue & return the opening 2 entrants [(entry_no, wid, ctrl), ...]."""
+        """Build a 10 / 20 / 30-man shuffled queue & return the opening entrants [(entry_no, wid, ctrl), ...].
+
+        `human_ids` (WRC22) seats 1-4 players, P1 first: they draw #1, #2, ... and all start in the ring."""
         self.reset()
+        humans = [] if spectate_all else list(dict.fromkeys(str(h) for h in (human_ids or ()) if h))[:MAX_RUMBLE_HUMANS]
+        if humans:
+            player_id = humans[0]
         pool = [str(w) for w in roster_pool if str(w) in ROSTER_BY_ID] if roster_pool else [r["id"] for r in ROSTER]
         if player_id and player_id in ROSTER_BY_ID and player_id not in pool:
             pool.insert(0, player_id)
+        for h in humans[1:]:
+            if h in ROSTER_BY_ID and h not in pool:
+                pool.insert(0, h)
+        humans = [h for h in humans if h in pool]
         if max_active is not None:
             self.max_active = max(2, int(max_active))
         else:
             self.max_active = 5 if roster_pool else 6
+        self.max_active = max(self.max_active, len(humans))
         self.size = coerce_rumble_size(size, pool_len=len(pool))
         self.active = True
         self.spectating = bool(spectate_all)
         self.player_id = "" if spectate_all else (player_id or (pool[0] if pool else "hogan"))
+        self.humans = {h: f"P{i + 1}" for i, h in enumerate(humans)} or (
+            {self.player_id: "P1"} if self.player_id else {})
         self.interval = parse_rumble_interval(interval_label)
         self.countdown = self.interval
 
-        if entry_slot_label.startswith("#1 "):
+        if len(humans) > 1 or entry_slot_label.startswith("#1 "):
             p_slot = 1
         elif entry_slot_label.startswith("#10"):
             p_slot = min(10, self.size)
@@ -291,7 +309,11 @@ class RumbleManager:
             p_slot = self.rng.randint(1, self.size)
         self.player_entry_no = p_slot
 
-        if self.player_id:
+        if len(humans) > 1:
+            others = [w for w in pool if w not in humans]
+            self.rng.shuffle(others)
+            order = (humans + others)[: self.size]
+        elif self.player_id:
             others = [w for w in pool if w != self.player_id]
             self.rng.shuffle(others)
             others = others[: max(0, self.size - 1)]
@@ -320,17 +342,20 @@ class RumbleManager:
                 "eliminated": False,
             }
 
-        # Pop opening 2 Legends (#1 and #2)
+        # Pop the opening Legends (#1 and #2, and every player when 3-4 play)
         openers: list[tuple[int, str, str]] = []
-        for _ in range(min(2, len(self.queue))):
+        for _ in range(min(max(2, len(humans)), len(self.queue))):
             eno, wid = self.queue.pop(0)
-            ctrl = "P1" if (self.player_id and wid == self.player_id and not self.spectating) else "CPU"
+            ctrl = self.control_for(wid)
             if ctrl == "P1":
                 self.player_entered = True
             self.stats[wid]["enter_time"] = 0.0
             self.entrants_entered += 1
             openers.append((eno, wid, ctrl))
         return openers
+
+    def control_for(self, wid: str) -> str:
+        return "CPU" if self.spectating else self.humans.get(wid, "CPU")
 
     def active_fighters(self, wrestlers: list) -> list:
         return [w for w in wrestlers if w.role == "active"]
@@ -474,17 +499,19 @@ class RumbleManager:
             self.countdown = 3.0
             self.last_beep_sec = 4
 
-        # Player Early-Elimination Menu if P1 was tossed while match continues!
-        if victim.control == "P1" and rem >= 2 and not self.spectating:
+        # Player Early-Elimination Menu once the last player was tossed while the match continues!
+        if victim.control != "CPU" and rem >= 2 and not self.spectating:
+            self.last_human_out = victim.control
             victim.control = "CPU"
-            self.p1_eliminated_menu = True
-            self.menu_cursor = 0
+            if not any(w.control != "CPU" for w in self.active_fighters(wrestlers)):
+                self.p1_eliminated_menu = True
+                self.menu_cursor = 0
 
     def pop_next_entrant(self, elapsed: float) -> tuple[int, str, str] | None:
         if not self.queue:
             return None
         eno, wid = self.queue.pop(0)
-        ctrl = "P1" if (wid == self.player_id and not self.spectating) else "CPU"
+        ctrl = self.control_for(wid)
         if ctrl == "P1":
             self.player_entered = True
         self.stats[wid]["enter_time"] = elapsed

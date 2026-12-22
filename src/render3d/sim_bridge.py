@@ -1168,8 +1168,9 @@ def draw_name_tags(surface, sim, cam: Camera) -> bool:
             z -= RS.MAT_H
         px, py = project(cam, (w, h), x, y, RS.MAT_H + z + 84.0)
         name = str(getattr(wr, "name", "")).upper()
-        side = wr.control if wr.control in ("P1", "P2") else "CPU"
-        side_col = {"P1": UI.BLUE, "P2": (60, 200, 220), "CPU": UI.RED}[side]
+        from render3d.hud3d import SIDE_COL, _side
+        side = _side(wr)
+        side_col = SIDE_COL[side]
         n_px, c_px = int(17 * u), int(11 * u)
         tw = UI.text_w(name, n_px, "ExtraBold")
         cw = UI.text_w(side, c_px, "ExtraBold") + int(c_px * 0.9)
