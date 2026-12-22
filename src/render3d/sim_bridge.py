@@ -2219,6 +2219,11 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                 prev_t, prev_at, prev_st = st.__dict__.get("down_clock", (None, None, None))
                 if prev_t is not None and prev_st == wst and tt >= prev_t and 0.0 <= _LIVE_T - prev_at < 0.1:
                     tt = min(tt, prev_t + (_LIVE_T - prev_at) * recovery.DOWN_CATCHUP)
+                elif prev_t is not None and prev_st == wst and 0.0 <= _LIVE_T - prev_at < 0.1 \
+                        and prev_t - tt < DOWN_REWIND_MAX_S:
+                    # WRC25.3: a stomp or a drop on him winds that clock back: he sinks back down
+                    # (his hands jumped up to 19 in in one frame)
+                    tt = max(tt, prev_t - (_LIVE_T - prev_at) * recovery.DOWN_CATCHUP)
                 st.down_clock = (tt, _LIVE_T, wst)
             joints = recovery.down_pose(who, wear_of(who), tt)
         elif clip == "getup":
@@ -2352,11 +2357,20 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
             ground_on = ("L", "R") if st.__dict__.get("locks") else ()
         else:
             st.__dict__.pop("run_dz", None)
-    from render3d.live_rig import aimed_kick
+    from render3d.live_rig import aimed_kick, hip_cap
     import contextlib
     # an aimed kick (render3d.strikes) keeps its authored path to the contact point: the hip range cap
     # would land the boot inches short of the man it hits (its chamber reaches ~170 deg of hip flexion)
-    with (aimed_kick() if clip == "kick" else contextlib.nullcontext()):
+    if st is not None:
+        if clip == "kick":
+            st.kick_t = _LIVE_T
+        # WRC25.3: out of a kick the hip's range cap comes on over the blend (at once, it dropped a
+        # raised boot 17 in in one frame)
+        since = _LIVE_T - st.__dict__.get("kick_t", -9.0)
+        cap = max(0.0, min(1.0, since / FW.FADE_DEFAULT)) if since >= 0.0 else 1.0
+    else:
+        cap = 1.0
+    with (aimed_kick() if clip == "kick" else hip_cap(cap) if cap < 1.0 else contextlib.nullcontext()):
         skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                              state=st.__dict__ if st is not None else None, now=_LIVE_T,
                              limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
@@ -2492,6 +2506,8 @@ def rig_sprite(w, cam: Camera):
     return _rig_sprite(legend, clip, u, loop, to_3d_facing(w.facing_angle), foot, floor, cam, who=w)
 
 
+DOWN_REWIND_MAX_S = 0.6         # WRC25.3: a hit on the mat rewinds the down clock by up to 0.38 s
+WHIP_FOLLOW_S = 0.22             # WRC25.3: the thrower's arm coming back after he lets go
 WHIP_TIME = 0.45                 # seconds of the whip itself (the sim's throw phase)
 ROPE_BOUNCE_TIME = 0.28          # a runner leaning back into the ropes after hitting them
 
@@ -2968,10 +2984,22 @@ def _live_whip(it):
     vw = FW.to_world(vj, (vf[0], vf[1], vfloor), v_face)
     wrist = np.asarray(vw["haL"], float)
     Rt = FW._rot(a_face).T
-    hands = {"R": Rt @ (wrist - np.asarray((af[0], af[1], floor), float))}
+    grip = Rt @ (wrist - np.asarray((af[0], af[1], floor), float))
+    let_go = bool(getattr(it, "defender_released", False))
+    if let_go:
+        # WRC25.3: he is off and running on his own (drawn there): the thrower's arm follows through
+        # from where it let go (drawing him here too showed two of him for a fifth of a second)
+        g0, t0 = it.__dict__.setdefault("_whip_let", (it.__dict__.get("_whip_grip", grip), _LIVE_T))
+        x = max(0.0, min(1.0, (_LIVE_T - t0) / WHIP_FOLLOW_S))
+        grip = g0 + (np.asarray(aj["haR"], float) - g0) * (x * x * (3.0 - 2.0 * x))
+    else:
+        it._whip_grip = grip
+    hands = {"R": grip}
     out = []
     for w, j, foot, fl, face, extra in ((att, aj, (af[0], af[1], floor), floor, a_face, {"hands": hands, "fist": _grip_fists(hands)}),
                                         (vic, vj, (vf[0], vf[1], vfloor), vfloor, v_face, {})):
+        if w is vic and let_go:
+            continue
         sp = _live_item(w.roster_id, "whip", u, False, face, foot, fl, who=w,
                         override=dict({"joints": j, "look": (0.0, 0.0)}, **extra))
         if sp is not None:

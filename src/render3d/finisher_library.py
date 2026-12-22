@@ -232,10 +232,10 @@ def build_batch3_to_12_finishers(GrappleDef, GrappleKeyframe) -> Dict[str, objec
                 KF(0.22, "atk_squat", "vic_bent_deep", (0, 2, None), (0, 0), (0, 20, None), (0, 0, 180),
                    grip="powerbomb_lift", grip_w=1.0, ease="out", aground=True, vic_standing=True),
                 # Beat 2 — Towering High Crucifix Hoist (arms spread wide in T-pose at z=76"!)
-                KF(0.52, "atk_press_overhead", "vic_crucifix", (0, 0, None), (-6, 0), (0, 8, 76), (-18, 0, 180),
+                KF(0.52, "atk_press_overhead", "vic_crucifix", (0, 0, None), (-6, 0), (0, 0, 84), (-18, 0, 180),
                    grip="crucifix_lift", grip_w=1.0, ease="out", aground=True),
                 # Dramatic 2-step Bad Guy stalk forward carrying them high in crucifix!
-                KF(0.78, "atk_press_overhead", "vic_crucifix", (0, 10, None), (-8, 0), (0, 18, 78), (-24, 0, 180),
+                KF(0.78, "atk_press_overhead", "vic_crucifix", (0, 10, None), (-8, 0), (0, 10, 86), (-24, 0, 180),
                    grip="crucifix_lift", grip_w=1.0, aground=True),
                 # Beat 3 — Explosive Forward Crucifix Powerbomb Launch!
                 KF(1.00, "atk_slam", "vic_flat", (0, 10, None), (0, 0), (0, 46, 8), (-90, 0, 180),
@@ -939,17 +939,17 @@ def build_batch3_to_12_finishers(GrappleDef, GrappleKeyframe) -> Dict[str, objec
                    grip=None, grip_w=0.0, aground=True, vic_standing=True),
                 KF(0.28, "atk_squat", "vic_bent", (0, 2, None), (0, 0), (0, 18, None), (0, 0, 180),
                    grip="shoulder_carry", grip_w=1.0, ease="out", aground=True, vic_standing=True),
-                KF(0.56, "atk_shoulder_carry", "vic_tuck", (0, 4, None), (0, 0), (0, 6, 66), (-90, 0, 90),
+                KF(0.56, "atk_shoulder_carry", "vic_tuck", (0, 4, None), (0, 0), (0, 14, 66), (-90, 0, 90),
                    grip="shoulder_carry", grip_w=1.0, ease="out", aground=True),
                 # Beat 2 — High-Apex Backward Arch Leap ("End of the Trail!")
-                KF(0.82, "atk_bridge", "vic_flat", (0, -2, 48), (-42, 0), (0, -10, 62), (-142, 0, 90),
+                KF(0.82, "atk_bridge", "vic_flat", (0, -2, 48), (-42, 0), (0, -2, 62), (-142, 0, 90),
                    grip="shoulder_carry", grip_w=0.90, ease="in", aground=False),
                 # Beat 3 — Explosive Samoan Drop Crash!
-                KF(1.00, "atk_lying", "vic_flat", (-8, -10, 6), (-90, 0), (12, -26, 8), (-90, 0, 90),
+                KF(1.00, "atk_lying", "vic_flat", (-8, -10, 6), (-90, 0), (12, -34, 8), (-90, 0, 90),
                    grip=None, grip_w=0.0, ease="snap", aground=True, vground=True),
-                KF(1.18, "atk_lying", "vic_flat", (-10, -12, 6), (-90, 0), (14, -28, 8), (-90, 0, 90),
+                KF(1.18, "atk_lying", "vic_flat", (-10, -12, 6), (-90, 0), (14, -36, 8), (-90, 0, 90),
                    grip=None, grip_w=0.0, aground=True, vground=True, bounce=1.35),
-                KF(1.34, "atk_crouch_ready", "vic_flat", (-14, -12, None), (0, 0), (14, -28, 8), (-90, 0, 90),
+                KF(1.34, "atk_crouch_ready", "vic_flat", (-14, -12, None), (0, 0), (14, -36, 8), (-90, 0, 90),
                    grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
             ),
         ),

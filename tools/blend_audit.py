@@ -51,7 +51,7 @@ def audit(seeds: int = 3, frames: int = 3600, pairs=PAIRS, verbose: bool = True)
     from render3d.camera import CameraDirector
     from render3d.live_rig import get_live_rig
     pops = []
-    measured = 0
+    measured = doubles = 0
     pair_frames: Counter = Counter()
     for si in range(seeds):
         p1, p2 = pairs[si % len(pairs)]
@@ -71,6 +71,7 @@ def audit(seeds: int = 3, frames: int = 3600, pairs=PAIRS, verbose: bool = True)
             SB.scene(sim, cam)
             items = SB.take_live()
             by_leg = {it["legend"]: it for it in items}
+            doubles += len(items) - len(by_leg)            # WRC25: one man drawn twice in one frame
             for w in sim.wrestlers[:2]:
                 leg = str(w.roster_id)
                 it = by_leg.get(leg)
@@ -116,7 +117,7 @@ def audit(seeds: int = 3, frames: int = 3600, pairs=PAIRS, verbose: bool = True)
         ch = p["change"]
         by_pair[f"{ch[0]}->{ch[1]}" if ch else f"(in {p['state']})"] += 1
         by_mode[f"{ch[2]}->{ch[3]}" if ch else f"(in {p['mode']})"] += 1
-    res = {"frames": measured, "pops": len(pops), "pops_per_1000": round(1000.0 * len(pops) / max(1, measured), 2),
+    res = {"frames": measured, "doubles": doubles, "pops": len(pops), "pops_per_1000": round(1000.0 * len(pops) / max(1, measured), 2),
            "by_state_pair": by_pair.most_common(), "by_mode_pair": by_mode.most_common(),
            "worst": sorted(pops, key=lambda p: -p["jump_in"])[:15], "all": pops}
     if verbose:

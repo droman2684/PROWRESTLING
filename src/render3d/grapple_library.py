@@ -133,6 +133,7 @@ def _mesh_min_z_world(rig: LiveRig, skin: np.ndarray, foot: Tuple[float, float, 
 
 
 SKIN_GRIP = True           # WRC6.5 switch (diagnostics)
+HEAD_CLEAR = True          # WRC25.2 switch (diagnostics)
 PULL_RATE = 350.0          # in per whole move: how fast the grip may pull his body in
 PULL_PASSES = 5
 HAND_SURFACE_IN = 1.2      # WRC6.5: wrist bone to palm skin: a gripping hand's bone sits this far off the body
@@ -159,12 +160,52 @@ def surface_world(rig: LiveRig, skin: np.ndarray, foot, facing: float, step: int
 GRIP_SOFT_IN = 0.6          # soft-min width: the grip point glides over the skin instead of hopping
 
 
-GRIP_REPICK_IN = 2.5        # a held spot this far from the wanted one is let go of, for the new one
+GRIP_REPICK_IN = 5.0        # a held spot this far from the wanted one is let go of, for the new one
+GRIP_MOVE_P_PER_IN = 0.003  # WRC25.1: ... and longer for a long way (13 in took 3 frames)
 GRIP_MOVE_P = 0.025         # progress over which a hand slides to a new hold
 
 
+SWAP_P = 0.08               # WRC25.1: progress over which two holding hands trade sides
+HEAD_CLEAR_IN = 4.0         # WRC25.2: the lifter's head centre stays this far outside the other man's skin
+HEAD_CLEAR_MAX_IN = 11.0    # ... by moving him at most this far
+HEAD_UP_IN = 3.0            # the middle of the skull above the head bone
+
+
+def _clear_of_head(rig: LiveRig, skin: np.ndarray, foot, facing: float, head_w: np.ndarray, fwd: np.ndarray,
+                   stand_w: float) -> np.ndarray:
+    """WRC25.2: how far to move the held man so the lifter's head is beside him, not inside him.
+
+    He is moved along the skin's own outward direction where the head is, leaning to forward and up
+    (where a carried man lies) when the head is so deep that no side is nearest."""
+    pts, nrm = surface_world(rig, skin, foot, facing)
+    off = np.zeros(3)
+    lean = np.array((-0.8 * fwd[0], -0.8 * fwd[1], -0.35 * (1.0 - stand_w)))
+    for _ in range(4):
+        d = pts + off - head_w
+        dist = np.linalg.norm(d, axis=1)
+        d0 = float(dist.min())
+        if d0 > HEAD_CLEAR_IN + 1.0:
+            break
+        w = np.exp(-(dist - d0) / 1.2)
+        w /= w.sum()
+        side = float(np.einsum("i,ij,ij->", w, d, nrm)) / max(1e-6, float(w @ dist))   # > 0: under the skin
+        depth = d0 * (1.0 if side > 0.0 else -1.0)
+        need = HEAD_CLEAR_IN + depth
+        if need <= 0.05:
+            break
+        n = (w[:, None] * nrm).sum(axis=0)
+        u_in = max(0.0, min(1.0, 0.5 + 0.25 * depth))
+        n = n + lean * (0.3 + 0.5 * u_in)
+        n[2] *= 1.0 - stand_w                    # a standing man's boots stay on the mat
+        n = _unit(n, fallback=(-float(fwd[0]), -float(fwd[1]), 0.0))
+        off = off - n * need
+    k = float(np.linalg.norm(off))
+    return off * (HEAD_CLEAR_MAX_IN / k) if k > HEAD_CLEAR_MAX_IN else off
+
+
 def _tracked_grip(state: dict, side: str, want: np.ndarray, surf, p: float,
-                  sh_w: Optional[np.ndarray] = None, reach: float = 1e9) -> np.ndarray:
+                  sh_w: Optional[np.ndarray] = None, reach: float = 1e9,
+                  key_p: Optional[float] = None) -> np.ndarray:
     """The hand keeps hold of one skin vertex (it moves with the body, so it never hops). When the
     wanted spot drifts GRIP_REPICK_IN away, the hand slides to the new spot over GRIP_MOVE_P."""
     pts, nrm = surf
@@ -176,13 +217,15 @@ def _tracked_grip(state: dict, side: str, want: np.ndarray, surf, p: float,
         e = state[side] = {"idx": i_new, "from": None, "k": 1.0}
     else:
         if e["from"] is not None:
-            e["k"] = min(1.0, e["k"] + max(0.0, p - last_p) / GRIP_MOVE_P)
+            gap = float(np.linalg.norm(tgt[e["idx"]] - tgt[e["from"]]))
+            e["k"] = min(1.0, e["k"] + max(0.0, p - last_p) / max(GRIP_MOVE_P, min(e.get("room", 1.0), GRIP_MOVE_P_PER_IN * gap)))
             if e["k"] >= 1.0:
                 e["from"] = None
         held = tgt[e["idx"]]
         out_of_reach = sh_w is not None and float(np.linalg.norm(held - sh_w)) > reach * 1.02
         if e["from"] is None and (float(np.linalg.norm(held - want)) > GRIP_REPICK_IN or out_of_reach):
-            e.update({"from": e["idx"], "idx": i_new, "k": 0.0})
+            # (the hand has its hold by the next key pose)
+            e.update({"from": e["idx"], "idx": i_new, "k": 0.0, "room": (key_p - p) if key_p is not None and key_p > p else 1.0})
     state["_p_next"] = p
     if e["from"] is not None:
         u = e["k"] * e["k"] * (3.0 - 2.0 * e["k"])
@@ -487,7 +530,8 @@ def _attacker_grip_hands(
     # Two-handed body grips: the hand on the attacker's left takes the left socket. Decided for each
     # grip on its own before the blend (deciding on the outgoing grip alone swapped the hands, 20 in,
     # at the keyframe where the grip changed).
-    _two_hand = ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four")
+    _two_hand = ("waist", "rear_waist", "powerbomb_lift", "piledriver_lock", "ankles", "figure_four",
+                 "cradle", "overhead_press", "shoulder_carry", "crucifix_lift")          # WRC25: a carried man lies either way across him; crossed arms
 
     def _side_fix(grip, pts):
         if pts is None or grip not in _two_hand:
@@ -499,12 +543,24 @@ def _attacker_grip_hands(
             # hysteresis: the hands change sides only once the sockets have crossed by 4 in (a turning
             # victim's sockets cross the attacker's middle; deciding each frame swapped hands 13 in)
             key = ("_swap", grip)
+            fresh = key not in memo
             swap = memo.get(key, dx > 0.0)
             if swap and dx < -4.0:
                 swap = False
             elif not swap and dx > 4.0:
                 swap = True
             memo[key] = swap
+            # WRC25.1: the hands change over in SWAP_P of the move, one passing the other (not in one frame)
+            wk, last = ("_swap_w", grip), memo.get("_swap_p", {}).get(grip)
+            sw = memo.get(wk, 1.0 if swap else 0.0)
+            now = memo.get("_tp", 0.0)
+            if not fresh and last is not None and now > last:
+                step = (now - last) / SWAP_P
+                sw = min(1.0, sw + step) if swap else max(0.0, sw - step)
+            memo[wk] = sw
+            memo.setdefault("_swap_p", {})[grip] = now
+            u = sw * sw * (3.0 - 2.0 * sw)
+            return (_lerp(pts[0], pts[1], u), _lerp(pts[1], pts[0], u))
         return (pts[1], pts[0]) if swap else pts
     pts_a, pts_b = _side_fix(grip_a, pts_a), _side_fix(grip_b, pts_b)
     if pts_a is None:
@@ -906,7 +962,7 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
         phases=(
             GrappleKeyframe(0.00, "atk_stance", "vic_stand", (0, 0, None), (0, 0), (0, 24, None), (0, 0, 180),
                             grip="waist", grip_w=1.0, aground=True, vic_standing=True),
-            GrappleKeyframe(0.24, "atk_squat", "vic_tuck", (0, 4, None), (0, 0), (0, 15, 44), (-16, 0, 165),
+            GrappleKeyframe(0.24, "atk_squat", "vic_tuck", (0, 4, None), (0, 0), (0, 20, 44), (-16, 0, 165),
                             grip="waist", grip_w=1.0, ease="out", aground=True),
             # High explosive pivot scoop
             GrappleKeyframe(0.62, "atk_carry", "vic_tuck", (0, 6, None), (0, 0), (0, 14, 54), (-48, 0, 115),
@@ -1665,6 +1721,22 @@ def evaluate_grapple_pair(
             memo=grip_state,
         )
 
+    # WRC25.2: his weight lies beside the lifter's head, never through it
+    if HEAD_CLEAR and grip_w > 0.05:
+        head_w = _bone_world_pos(atk_rig, pre_skin, atk_foot, af, "Head") + np.array((0.0, 0.0, HEAD_UP_IN * sc_a * stand_a))
+        clr = _clear_of_head(vic_rig, vic_skin, vic_foot, vf, head_w, R_atk @ np.array((0.0, 1.0, 0.0)), stand_w)
+        clr = clr * min(1.0, grip_w / 0.4)
+        if float(np.linalg.norm(clr)) > 0.05:
+            cand_vf = tuple(float(x) for x in np.asarray(vic_foot, dtype=np.float64) + clr)
+            min_z2 = _mesh_min_z_world(vic_rig, vic_skin, cand_vf, vf)
+            if min_z2 < floor_z:
+                cand_vf = (cand_vf[0], cand_vf[1], cand_vf[2] + (floor_z - min_z2))
+            vic_foot = cand_vf
+            atk_hands, raw_sockets = _attacker_grip_hands(
+                atk_rig, a_j, atk_foot, af, a.grip, b.grip, kh, grip_w,
+                vic_rig, vic_skin, vic_foot, vf, atk_ground_dz=atk_gdz, atk_sh_fig=atk_sh_fig,
+                nat_hands=nat_hands, memo=grip_state)
+
     # WRC6.5: a full grip holds skin: each hand goes to the reachable skin point nearest its socket
     # (an out-of-reach socket left the hand hanging short of the body)
     if grip_state is not None:
@@ -1699,7 +1771,7 @@ def evaluate_grapple_pair(
                 surf = surface_world(vic_rig, vic_skin, vic_foot, vf)
             g = _reachable_grip(raw_sockets[side], sh_w, reach, surf)
             if g is not None and grip_state is not None:
-                g = _tracked_grip(grip_state, side, g, surf, p, sh_w, reach)
+                g = _tracked_grip(grip_state, side, g, surf, p, sh_w, reach, b.p)
             if g is not None:
                 # the socket's spot, moved onto the skin (sockets are authored a little off the body);
                 # faded by the grip's weight so letting go is not a jump

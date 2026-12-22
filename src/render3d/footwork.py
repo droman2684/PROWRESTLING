@@ -173,6 +173,7 @@ def track_velocity(st: State, foot, dt: float) -> None:
         if np.linalg.norm(v) > 600.0:            # teleport (move end, ring entry): ignore
             v = np.zeros(2)
         st.vel += (v - st.vel) * min(1.0, dt / 0.08)
+    st.hop_in = float(np.linalg.norm(f[:2] - np.asarray(st.last_foot, float)[:2]))
     st.last_foot = f
 
 
@@ -181,6 +182,7 @@ LEG_JOINTS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
 GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
 
 
+STRIDE_TAU = 0.12                # WRC25.3: seconds for the stride length to follow the speed
 RUN_FROM_IN, RUN_FULL_IN = 86.0, 128.0   # inches / second: walk -> run blend
 
 
@@ -259,6 +261,10 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     # so walking in CLASSIC doesn't peg stride at max cap and buzz-step!
     ref_walk_spd = max(WALK_SPEED_IN, float(_SS.SIM3D_WALK_SPEED) / float(_SS.PX_PER_IN))
     amp = max(0.32, min(1.08, speed / ref_walk_spd)) if speed < ref_walk_spd * 0.55 else max(0.85, min(1.08, speed / ref_walk_spd))
+    # WRC25.3: the stride grows and shrinks over a step (it switched from 0.55 to 0.85 of its length at
+    # one speed, and moved both boots up to 14 in in one frame)
+    amp_s = amp if fresh_loco else float(st.__dict__.get("amp_s", amp))
+    amp = st.amp_s = amp_s + (amp - amp_s) * min(1.0, max(0.0, dt) / STRIDE_TAU)
     stride = style.get(rig.legend, "stride") if run_cycle_in is not None else 1.0
     run_k = max(0.0, min(1.0, (speed - RUN_FROM_IN) / (RUN_FULL_IN - RUN_FROM_IN)))
     # Calibrate run cycle to actual clip stride & sprinting speed (~86 in on 74 in wrestler), scaled by rig height
@@ -770,6 +776,7 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
 
 STEP_LIFT_PER_IN = 0.18     # a catch-up step lifts this much per inch it travels ...
 STEP_LIFT_LONG_MAX = 4.5    # ... up to this (in)
+HAND_HOP_IN = 4.0            # WRC25.3: root moved this far in the frame of a change: hands fade from the world spot
 FADE_STEP_FREE_IN = 2.0      # a boot moved less than this in a cross-fade may shuffle on the mat
 FADE_STEP_LOW_IN = 6.0       # ankle height (in) under which a boot counts as on the mat
 
@@ -805,7 +812,9 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
                         pinned.add(s_)
                         locks[s_] = (np.array((ba[0], ba[1], la[2])), np.array((bt[0], bt[1], lt[2])))
                     la, lt = locks[s_]
-                    ba, bt = np.array((la[0], la[1], na[2])), np.array((lt[0], lt[1], nt[2]))
+                    # WRC25.3: it comes down to the mat over the blend (a boot raised in a leg drop fell
+                    # 22 in in one frame and hopped the body)
+                    ba, bt = np.array((la[0], la[1], ba[2])), np.array((lt[0], lt[1], bt[2]))
                 elif gait:
                     pinned.discard(s_)                # it lifted: its next plant re-anchors where it lands
                     # a boot leaving the old pose's spot for the gait's lifts clear of the mat on the way
@@ -869,7 +878,8 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
         st.hands_from_fig = st.__dict__.get("last_hands_fig")
         st.poles_from = last_poles
         lhw = st.__dict__.get("last_hands_world")
-        if st.mode in ("tie", "whip") and lhw is not None:
+        if lhw is not None and (st.mode in ("tie", "whip") or st.__dict__.get("hop_in", 0.0) > HAND_HOP_IN):
+            # (WRC25.3: and wherever a paired hold ends and he is drawn from his own spot again)
             # WRC6.4: the lock-up solver re-places the body (up to 6 in): reach from where the hands
             # really were in the world, not from the old body's figure frame
             Rt, f0 = _rot(facing).T, np.asarray(foot, float)

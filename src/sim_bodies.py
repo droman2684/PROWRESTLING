@@ -17,6 +17,7 @@ DOWN_STATES = ("down", "floor_flat", "kneel", "fall", "bumped", "getup")
 MOVING_STATES = ("idle", "walk", "block", "taunt")
 HEAD_IN, FEET_IN = 26.0, 40.0          # lying body from the pelvis: toward the head / the feet (legs splay)
 SEATED_LEGS_IN, SEATED_RADIUS_IN = 30.0, 12.0   # sitting up: pelvis + legs out front
+STEP_OUT_IN = 1.6                      # WRC25.3: most a man is moved per tick (above walking pace: 1.05), not a hop
 RADIUS_IN = 17.0                       # body half-width incl. spread limbs + the standing wrestler's feet
 
 
@@ -73,7 +74,9 @@ def keep_off_downed(wrestlers, ring=None) -> int:
                 ax, ay = b[0] - a[0], b[1] - a[1]
                 n = math.hypot(ax, ay) or 1.0
                 dx, dy, dist = -ay / n, ax / n, 1.0
-            push = r - dist
+            # sitting up or rolling over changes the lying shape in one tick: step out of it over a few
+            # ticks (it threw a bystander up to 6 in, boots and all, in one frame)
+            push = min(r - dist, STEP_OUT_IN * PX_PER_IN)
             s.x += dx / dist * push
             s.y += dy / dist * push
             moved += 1

@@ -20,7 +20,7 @@
 | **WRC22** | The Arcade App's Game Modes, in 3D | **P1** | — | **Done** | Beat-everyone Title Ladder ending with Hogan; 1–4 player Royal Rumble mode |
 | **WRC23** | Human Timing (Dreamcast study) | **P1** | — | **Done** | Strike timing, throw weight, knockdowns and get-ups, breath and groggy, in every 3D mode |
 | **WRC24** | Joints | **P1** | — | **Done** | Elbows fold only on their hinge; arm, spine and neck ranges measured and gated |
-| **WRC25** | Contact | **P1** | — | Open | Grips that follow the skin, blends into the ropes, the last pops |
+| **WRC25** | Contact | **P1** | — | **Done** | One hand each side of a lifted man, heads clear of bodies, clean blends |
 | **WRC26** | Moves | **P2** | — | Open | Missing animations, situational moves, every wrestler's own kit |
 | **WRC27** | Mocap | **P2** | — | Open | Captured motion for more actions |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
@@ -151,9 +151,20 @@
 
 ---
 
-## WRC25–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+## WRC25 — Contact *(2026-12-22)*
 
-- [ ] **WRC25 — Contact:** Grip points that don't pull an arm across the chest; sliding grips follow the skin; clean blends into the ropes, the run and groggy; clear the last pops.
+*Hands hold, heads clear, and one action flows into the next.*
+
+- [x] **WRC25.1 — Grips:** In a carry each hand takes its own side of the lifted man, and two hands trade sides over several frames (`grapple_library._side_fix`). A hand going to a new hold has it by the next key pose. Arms pulled across the chest in paired moves: 18.3 to about 1 per 1,000.
+- [x] **WRC25.2 — Heads:** The lifter's head no longer sits inside the man he lifts (`_clear_of_head`; `tools/head_clearance.py` measures it): 1,049 to 149 of 11,750 frames. Razor's Edge, Samoan Drop and Spinebuster re-keyed.
+- [x] **WRC25.3 — Blends:** A whipped man was drawn twice for about 0.2 s after the throw; he is now drawn once and the thrower's arm follows through. Kicks into groggy or the lock-up, hits on a downed man, stride changes, and stepping round a man who sits up no longer jump. Joint jumps 14.9 to 10.6 per 1,000 frames; jumps of 8 in or more from 1.2 to 0.2 per 1,000.
+- **Gate:** `tests/test_wrc25_gate.py` green (it also tightened WRC24's arm limits); contact and review-sheet gates green; carries looked at.
+  - **Done (2026-12-22):** SUITE25
+
+---
+
+## WRC26–WRC27 — Remaining animation phases *(open; from the animation audit of 2026-12-22)*
+
 - [ ] **WRC26 — Moves:** Animate Eye Rake; more moves on groggy and whipped men; a kit for every wrestler without one.
 - [ ] **WRC27 — Mocap:** Use captured motion for more get-ups, bumps and strikes.
 

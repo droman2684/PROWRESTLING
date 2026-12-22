@@ -190,6 +190,23 @@ class aimed_kick(paired_pose):
         return super().__exit__(*exc)
 
 
+_HIP_CAP = [1.0]                 # WRC25.3: how much of the hip range cap applies (coming out of a kick)
+
+
+class hip_cap:
+    """Context: the hip range cap at weight `k` (0 = off, 1 = whole)."""
+
+    def __init__(self, k: float):
+        self.k = float(k)
+
+    def __enter__(self):
+        self.was, _HIP_CAP[0] = _HIP_CAP[0], self.k * self.k * (3.0 - 2.0 * self.k)
+
+    def __exit__(self, *exc):
+        _HIP_CAP[0] = self.was
+        return False
+
+
 AUTO_LEG_IK = True               # every pose places the model's feet through leg IK (not bone angles)
 STANCE_UPRIGHT_DEG = 11.0       # live stance: less forward lean than the baked crouch
 
@@ -1190,7 +1207,7 @@ class LiveRig:
                     knee_n = hip_arm + u * l1
                     ankle_n = knee_n + (u * math.cos(beta) - f0 * math.sin(beta)) * l2
                     w_ = min(1.0, tw_ex / math.radians(20.0))
-                    w_ = w_ * w_ * (3.0 - 2.0 * w_)
+                    w_ = w_ * w_ * (3.0 - 2.0 * w_) * _HIP_CAP[0]
                     ankle_n = ankle + (ankle_n - ankle) * w_
                     if toe_a is not None:
                         toe_a = toe_a + (ankle_n - ankle)
@@ -1220,7 +1237,7 @@ class LiveRig:
             rt = _unit(rt - dn * (float(rt[0]) * float(dn[0]) + float(rt[1]) * float(dn[1]) + float(rt[2]) * float(dn[2])))
             fw = _cross(rt, dn)
             cone_frame = (dn, rt if side == "R" else -rt, fw)
-            for _it in range(3):
+            for _it in range(3 if _HIP_CAP[0] >= 1.0 else 1):     # (each pass would apply the eased cap again)
                 knee2, ankle2, toe2, pole2 = self._hip_cone(hip_arm, knee, ankle, toe_a, pole, cone_frame, cone_w)
                 if knee2 is knee:
                     break
@@ -1336,6 +1353,9 @@ class LiveRig:
         else:
             flex_c = f_lo
         abd_c = max(-math.radians(HIP_ADD_MAX), min(math.radians(HIP_ABD_MAX), abd))
+        k_cap = _HIP_CAP[0]
+        if k_cap < 1.0:
+            flex_c, abd_c = flex + (flex_c - flex) * k_cap, abd + (abd_c - abd) * k_cap
         if abs(flex_c - flex) < 1e-4 and abs(abd_c - abd) < 1e-4:
             return knee, ankle, toe_a, pole
         r = math.cos(abd_c)
