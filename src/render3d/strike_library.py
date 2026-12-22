@@ -549,6 +549,9 @@ def evaluate_strike(
     # Torso lean (pitch) & lateral counterbalance (roll)
     if abs(lean_rad) > 1e-5:
         _pitch_about(j, UPPER, pelvis, lean_rad)
+        if strike.kick_leg == "BOTH" and lean_rad < 0.0:
+            # WRC30.5: off his feet the hips lie back with the chest (upright hips bent the back 53 degrees)
+            _pitch_about(j, ("belly",), pelvis, lean_rad * 0.6)
     if abs(roll_rad) > 1e-5:
         _roll_joints(j, UPPER, pelvis, roll_rad)
 

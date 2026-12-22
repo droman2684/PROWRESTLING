@@ -25,6 +25,7 @@
 | **WRC27** | Mocap | **P2** | — | **Done** | Captured motion for more actions |
 | **WRC28** | Look fixes from play | **P2** | — | **Done** | A whole cage; no parachute under a raised arm |
 | **WRC29** | TV camera | **P2** | — | **Done** | A second, 18° camera angle on F8 |
+| **WRC30** | Moves match their names; fair levels | **P1** | — | **Done** (4b open) | The announced move is shown; Normal is an even fight |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -212,6 +213,23 @@
 - Checked, no change needed: aiming. From a neutral stick a punch or a lock-up finds the man in all 12 directions.
 - **Gate:** `tests/test_wrc29_gate.py` green; the real game driven through F8 and the pause menu; pins, throws, dives and a four-man match looked at.
   - **Done (2026-12-22):** Full suite for WRC28 and WRC29: 86/94, no new failures; wrc19 and wrc20 then passed when run alone. Still failing, all older: difficulty_tools, wrc7_ai_bench, wrc8_ref_count, render3d_phase2, render3d_phase10, and wrc14_perf (fatal4 p95 18.2 ms at 1080p against 16.7).
+
+---
+
+## WRC30 — The move announced, fairer levels, the last open checks *(2026-12-22)*
+
+*The user: the grappling animations "don't correspond to the move being announced". About 330 of 1,300 throws in CPU matches showed another move or an old animation without grips.*
+
+- [x] **WRC30.1 — Moves match their names:** Eleven throws have their own animation (`render3d/named_throws.py`): Back Drop, Belly-to-Belly, Snap Suplex, Headbutt, Atomic Drop, Swinging Neckbreaker, Russian Leg Sweep, Headlock Takedown, Running Bulldog, Sidewalk Slam, Scoop Powerslam. The Camel Clutch no longer shows a sleeper. An exact name is matched before any pattern.
+- [x] **WRC30.2 — Referee:** Goes to the man being pinned, not where the cover began, and sprints from across the ring (worst 103 px at a count; was 128).
+- [x] **WRC30.3 — Difficulty:** Normal played like Easy. A casual test player now wins about 100 / 40 / 0 % on Easy / Normal / Hard; a strong one 100 / 100 / about 45 / 0-20 % up to Legend. The older "Hard is easier" reading came from the test player being disqualified for eye rakes.
+- [x] **WRC30.4 — Frame time:** The gait solves only the legs when it asks where the feet are; pose blending is 4x and skin sampling 3x faster, with the same poses. Building a four-man scene: 16.1 to 11.6 ms p95.
+- [ ] **WRC30.4b — Confirm four-man at 60 fps:** `wrc14_perf`, `wrc19` and `wrc20` must be rerun alone on an idle PC. On 2026-12-22 the PC was about 50 % busy with other programs and the previous version failed as well.
+- [x] **WRC30.5 — Dropkick:** The hips lie back with the chest; the back bent 53 degrees, now 28 at most.
+- [x] **WRC30.6 — Outdated checks:** The mat colour and ladder-prop tests match the present game; Hard matches in the chain-wrestling test run to their end; the triple-threat reference picture was looked at and re-recorded.
+- Not covered: Superplex, Full Nelson Slam and Hair-Pull Mat Slam still borrow another animation; the 3D game cannot reach them.
+- **Gate:** `tests/test_wrc30_gate.py` green (55 announced throws, 36 wrestlers, 7 holds); the eleven moves and the dropkick looked at.
+  - **Done (2026-12-22), except WRC30.4b:** Full suite 88/95. Of the seven, wrc24, chain_wrestling, rc12 and ratings_impact pass after the fixes above; the three frame-time gates are WRC30.4b.
 
 ---
 

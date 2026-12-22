@@ -241,7 +241,7 @@ def test_matches() -> None:
             return sim, sfx
         play3d.make_match = mm
         try:
-            r = DB.play_match("HARD", 900 + i, a, b)
+            r = DB.play_match("HARD", 900 + i, a, b, max_seconds=1200.0)   # WRC30: even fights run past 7 min
         finally:
             play3d.make_match = orig
         finished += r.bot_won is not None
