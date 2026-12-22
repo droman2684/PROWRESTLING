@@ -802,6 +802,7 @@ SPACING_IN = 40.0                     # centre to centre: room for a punch to tr
 STRIKE_REACH_PLUS = {"punch": 24.0, "kick": 26.0}   # px added to the sim's strike reach to match
 STEP_IN_FROM_PX = 150.0               # a strike steps in from this far (about 55 in)
 STEP_IN_MAX_V = 330.0                 # ... at most this fast (px/s): one quick step
+CPU_FIN_FROM_DMG = 50.0               # WRC32: the CPU keeps its finisher for a dazed man this beaten
 CPU_LOCKUP_GAP = (7.0, 12.0)          # seconds between CPU lock-up attempts
 HIT_KNOCKBACK = {"punch": 1.4, "kick": 3.2}   # x the sim's hit push (about 4 in): punch ~6 in, kick ~13 in
 CIRCLE_PERIOD, CIRCLE_TICKS = 480, 230   # later in the match: circle ~4 s of every 8 s (when in range)
@@ -2016,7 +2017,8 @@ def filter_action(sim, actor, btn: str):
             and not sim.match.is_busy(e)
         ), None)
         if stunned is not None:
-            if btn == "X" and float(getattr(actor, "momentum", 0.0)) >= 100.0:
+            if btn == "X" and float(getattr(actor, "momentum", 0.0)) >= 100.0 \
+                    and (actor.control != "CPU" or float(getattr(stunned, "damage", 0.0)) >= CPU_FIN_FROM_DMG):
                 return "stun_finisher", btn
             if btn == "X" and is_signature_ready(actor):
                 return "signature_move", btn

@@ -1052,14 +1052,14 @@ class Wrestler:
     def trigger_stomp(self, target: "Wrestler", sfx: SoundBank) -> None:
         if target is None:
             return
-        self.facing = "R" if target.x >= self.x else "L"
+        self.face_toward(target.x, target.y)
         self.start_state("stomp")
 
     def trigger_elbow_drop(self, target: "Wrestler", sfx: SoundBank) -> None:
         """Sega Genesis WWF Royal Rumble 0x088 Leaping Elbow Drop (7f x 11, oy=-46)."""
         if target is None:
             return
-        self.facing = "R" if target.x >= self.x else "L"
+        self.face_toward(target.x, target.y)
         self.start_state("elbow_drop")
         self.record_attack("elbow_drop")
         dx = target.x - self.x
@@ -1072,7 +1072,7 @@ class Wrestler:
         """Sega Genesis WWF Royal Rumble 0x08E Leaping Knee Drop (7f x 11, oy=-16)."""
         if target is None:
             return
-        self.facing = "R" if target.x >= self.x else "L"
+        self.face_toward(target.x, target.y)
         self.start_state("knee_drop")
         self.record_attack("knee_drop")
         dx = target.x - self.x
@@ -1085,7 +1085,7 @@ class Wrestler:
         """Pack 05 Move 21: Standing / Running Leg Drop (44t, peak z=46, distinct from Hogan's Atomic Leg Drop!)."""
         if target is None or not can_use_pack05_ground_attack(self, "LEG DROP"):
             return False
-        self.facing = "R" if target.x >= self.x else "L"
+        self.face_toward(target.x, target.y)
         self.start_state("leg_drop")
         self.record_attack("leg_drop")
         dx = target.x - self.x
@@ -1099,7 +1099,7 @@ class Wrestler:
         """Pack 05 Move 22: Bionic Elbow / Theatrical Fist Drop (46t, windup + z=34 hop, universal across 25 legends!)."""
         if target is None:
             return False
-        self.facing = "R" if target.x >= self.x else "L"
+        self.face_toward(target.x, target.y)
         self.start_state("fist_drop")
         self.record_attack("fist_drop")
         dx = target.x - self.x

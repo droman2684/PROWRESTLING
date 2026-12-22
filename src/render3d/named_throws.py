@@ -21,18 +21,23 @@ def poses(mk) -> dict:
         # Headbutt
         "atk_butt_back":     lambda: mk(lean=-14, legs=((16, 26), (-8, 18)), arms=((80, 20, 66), (80, 20, 66)), stance_w=9, head_pitch=-16),
         "atk_butt_hit":      lambda: mk(lean=26, legs=((28, 38), (-6, 20)), arms=((74, 22, 84), (74, 22, 84)), stance_w=10, head_pitch=20),
+        # Swinging Neckbreaker: bent back over the shoulder, hips sinking under him
+        "vic_neck_bow":      lambda: mk(lean=-26, legs=((34, 54), (26, 48)), arms=((98, 56, 32), (96, 54, 30)), stance_w=8, head_pitch=-34),
+        # rocked by a blow to the head: the knees give, the hips stay under him
+        "vic_rocked":        lambda: mk(lean=-8, legs=((22, 32), (4, 26)), arms=((54, 40, 60), (54, 40, 60)), stance_w=8, head_pitch=-22),
+        "vic_reel":          lambda: mk(lean=-14, legs=((24, 38), (8, 32)), arms=((78, 52, 34), (74, 48, 30)), stance_w=9, head_pitch=-28),
         # Knee Lift: the head pulled down, the knee driven up into the ribs
-        "atk_knee_load":     lambda: mk(lean=8, legs=((22, 32), (-22, 30)), arms=((78, 18, 58), (78, 18, 58)), stance_w=9),
+        "atk_knee_load":     lambda: mk(lean=8, legs=((22, 32), (-10, 26)), arms=((78, 18, 58), (78, 18, 58)), stance_w=9),
         "atk_knee_drive":    lambda: mk(lean=-8, legs=((2, 10), (96, 98)), arms=((66, 18, 74), (66, 18, 74)), stance_w=7),
         "vic_knee_held":     lambda: mk(lean=44, legs=((22, 30), (4, 24)), arms=((40, 20, 52), (40, 20, 52)), stance_w=8, head_pitch=10),
         "vic_knee_sell":     lambda: mk(lean=58, legs=((26, 40), (10, 32)), arms=((26, 10, 104), (26, 10, 104)), stance_w=9, head_pitch=4),
         # Clubbing Forearm: wound up high, brought down across the shoulder blades
-        "atk_club_up":       lambda: mk(lean=-8, legs=((22, 28), (-10, 20)), arms=((60, 22, 56), (152, 26, 58)), stance_w=10, twist=-22, head_pitch=6),
+        "atk_club_up":       lambda: mk(lean=-4, legs=((22, 28), (-4, 18)), arms=((60, 22, 56), (152, 26, 58)), stance_w=10, twist=-22, head_pitch=6),
         "atk_club_down":     lambda: mk(lean=22, legs=((30, 44), (-6, 24)), arms=((50, 26, 60), (72, 14, 44)), stance_w=11, twist=20),
         "vic_club_sell":     lambda: mk(lean=54, legs=((34, 54), (18, 44)), arms=((48, 34, 40), (48, 34, 40)), stance_w=9, head_pitch=26),
         # European Uppercut: dips, then the forearm comes up under the chin
         "atk_upper_load":    lambda: mk(lean=24, legs=((34, 50), (4, 36)), arms=((66, 18, 60), (-14, 16, 84)), stance_w=10, twist=-26),
-        "atk_upper_hit":     lambda: mk(lean=-4, legs=((22, 22), (-14, 14)), arms=((30, 26, 70), (118, 6, 104)), stance_w=10, twist=26, head_pitch=-6),
+        "atk_upper_hit":     lambda: mk(lean=-2, legs=((22, 22), (-6, 14)), arms=((30, 26, 70), (118, 6, 104)), stance_w=10, twist=26, head_pitch=-6),
         # Atomic Drop: sat up on the knee, then walking it off holding the seat of his trunks
         "vic_atomic_seat":   lambda: mk(lean=-8, legs=((72, 58), (66, 54)), arms=((60, 50, 40), (60, 50, 40)), stance_w=9, head_pitch=-20, ground=False),
         "vic_atomic_sell":   lambda: mk(lean=-12, legs=((22, 30), (-6, 20)), arms=((-34, 20, 44), (-34, 20, 44)), stance_w=9, head_pitch=-24),
@@ -100,8 +105,8 @@ def build(GD, KF, lib: dict) -> dict:
         "headbutt": d("headbutt", "Headbutt", "strike", "weak", r"HEAD ?BUTT", 1.00, 5.0, 0.6, (
             KF(0.00, "atk_stance", "vic_stand", (0, 0, U), N, (0, 24, U), (0, 0, 180), grip="collar", grip_w=1.0, **st),
             KF(0.55, "atk_butt_back", "vic_stand", (0, -1, U), N, (0, 22, U), (0, 0, 180), grip="head_clasp", grip_w=1.0, ease="out", **st),
-            KF(1.00, "atk_butt_hit", "vic_face_back", (0, 1, U), N, (0, 25, U), (0, 0, 180), grip="head_clasp", grip_w=1.0, ease="snap", **st),
-            KF(1.40, "atk_stance", "vic_boot_stagger", (0, 0, U), N, (0, 34, U), (0, 0, 180), grip=None, grip_w=0.0, ease="out", **st),
+            KF(1.00, "atk_butt_hit", "vic_rocked", (0, 1, U), N, (0, 25, U), (0, 0, 180), grip="head_clasp", grip_w=1.0, ease="snap", **st),
+            KF(1.40, "atk_stance", "vic_reel", (0, 0, U), N, (0, 34, U), (0, 0, 180), grip=None, grip_w=0.0, ease="out", **st),
             KF(2.00, "atk_stance", "vic_dazed_turn", (0, -1, U), N, (0, 38, U), (0, 0, 180), grip=None, grip_w=0.0, **st)), False, "punch_1", 3),
         # WRC32: set-up blows from the clinch. Both men stay up.
         "knee_lift": d("knee_lift", "Knee Lift", "strike", "weak", r"KNEE LIFT", 1.00, 4.6, 0.7, (
@@ -119,8 +124,8 @@ def build(GD, KF, lib: dict) -> dict:
         "european_uppercut": d("european_uppercut", "European Uppercut", "strike", "weak", r"EUROPEAN UPPERCUT", 1.00, 4.8, 0.7, (
             KF(0.00, "atk_stance", "vic_stand", (0, 0, U), N, (0, 24, U), (0, 0, 180), grip="collar", grip_w=1.0, **st),
             KF(0.55, "atk_upper_load", "vic_stand", (0, -1, U), N, (0, 25, U), (0, 0, 180), grip=None, grip_w=0.0, ease="out", **st),
-            KF(1.00, "atk_upper_hit", "vic_face_back", (0, 3, U), N, (0, 24, U), (0, 0, 180), grip=None, grip_w=0.0, ease="snap", **st),
-            KF(1.35, "atk_stance", "vic_boot_stagger", (0, 0, U), N, (0, 33, U), (0, 0, 180), grip=None, grip_w=0.0, ease="out", **st),
+            KF(1.00, "atk_upper_hit", "vic_rocked", (0, 3, U), N, (0, 24, U), (0, 0, 180), grip=None, grip_w=0.0, ease="snap", **st),
+            KF(1.35, "atk_stance", "vic_reel", (0, 0, U), N, (0, 33, U), (0, 0, 180), grip=None, grip_w=0.0, ease="out", **st),
             KF(2.00, "atk_stance", "vic_dazed_turn", (0, -1, U), N, (0, 38, U), (0, 0, 180), grip=None, grip_w=0.0, **st)), False, "punch_1", 3),
         # from behind: hoisted, tailbone down across the knee, hobbles away
         "atomic_drop": d("atomic_drop", "Atomic Drop", "breaker", "medium", r"^(INVERTED )?ATOMIC DROP|MANHATTAN DROP", 1.35, 7.6, 1.6, (
@@ -134,7 +139,7 @@ def build(GD, KF, lib: dict) -> dict:
         "swinging_neckbreaker": d("swinging_neckbreaker", "Swinging Neckbreaker", "breaker", "strong", r"NECK ?BREAKER", 1.40, 9.0, 2.0, (
             KF(0.00, "atk_stance", "vic_bent", (0, 0, U), N, (0, 25, U), (0, 0, 180), grip="facelock", grip_w=1.0, **st),
             KF(0.32, "atk_neck_lock", "vic_bent", (0, 1, U), N, (2, 21, U), (0, 0, 200), grip="facelock", grip_w=1.0, ease="out", turn=20.0, **st),
-            KF(0.68, "atk_neck_lock", "vic_inverted_arch", (0, 0, U), (-6, 0), (4, 15, U), (-16, 0, 360), grip="neckbreaker_lock", grip_w=1.0, turn=130.0, **st),
+            KF(0.68, "atk_neck_lock", "vic_neck_bow", (0, 0, U), (-6, 0), (4, 15, U), (-16, 0, 360), grip="neckbreaker_lock", grip_w=1.0, turn=130.0, aground=True),
             KF(1.00, "atk_lying", "vic_flat", (-12, -10, 6), (-90, 0), (12, 20, 8), (-90, 0, 360), grip="neckbreaker_lock", grip_w=0.35, ease="snap", vground=True, turn=180.0),
             KF(1.30, "atk_lying", "vic_flat", (-14, -12, 6), (-90, 0), (14, 22, 8), (-90, 0, 360), grip=None, grip_w=0.0, vground=True, turn=180.0, bounce=1.0))),
         # side by side, near leg hooked, both straight back

@@ -62,6 +62,7 @@ def groggy(args):
     sim, sfx, a, b = _match(legend, "hogan", 90.0)
     b.start_state("dizzy")
     b.dizzy_timer = 3.0
+    b.flow_setup, b.flow_t = 3.0, b.proto_clock      # WRC32: the big move needs him set up
     a.momentum = 20.0
     sim.handle_action(a, "X", stick, 0.0, sfx)
     got, it = _moves(sim), sim.match.interactions[-1]

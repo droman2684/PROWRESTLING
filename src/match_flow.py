@@ -14,7 +14,7 @@ with a fall every seven seconds.
 """
 from __future__ import annotations
 
-SET_UP = 2.8                  # set-up needed for a big move
+SET_UP = (2.8, 2.4, 1.8)      # set-up needed for a big move on a fresh / worn / beaten man: matches build
 SETUP_MAX = 4.0
 SETUP_FADE_S = 12.0            # it is gone this long after the last blow
 CPU_TAKEDOWN = 0.4            # the CPU goes through with this share of its light takedowns
@@ -65,7 +65,8 @@ def setup_of(w) -> float:
 
 
 def is_set_up(w) -> bool:
-    return setup_of(w) >= SET_UP
+    import prototype as PR
+    return setup_of(w) >= SET_UP[PR.damage_phase(w)]
 
 
 def announce(w, manager) -> None:

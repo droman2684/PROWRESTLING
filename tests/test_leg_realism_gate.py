@@ -49,7 +49,8 @@ MOVES_MAX = {"knee_hyper": 0.5, "knee_side": 1.0, "hip_twist": 1.0, "tibia_rot":
 def main() -> int:
     import leg_audit as LA
     print("LEG REALISM GATE")
-    r = LA.audit(seeds=1, frames=2400, modes=("singles", "tag"), verbose=False)
+    # WRC32: three matches a mode, not one: a single match full of rope runs decided the hip range on its own
+    r = LA.audit(seeds=3, frames=1600, modes=("singles", "tag"), verbose=False)
     n = r["leg_frames"]
     check(n > 15000, f"{n} leg-frames measured (> 15000)")
     rate = dict(r["per_1000"])

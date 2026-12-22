@@ -38,7 +38,7 @@ SIM3D_BLOCK_BRAKE_TAU = 0.032     # s: fast combat guard plant exp(-dt/tau) (~0.
 SIM3D_STOP_SNAP_VEL = 22.0        # px/s (~8.0 in/s) clean idle settle threshold after braking
 SIM3D_TIME_SCALE = 1.15          # SIM 3D pace: the match clock runs 15% faster than real time
 SIM3D_RUMBLE_DAMAGE_MULT = 0.95  # Royal Rumble entrants (snappy damage build for eliminations)
-SIM3D_DAMAGE_MULT = 0.64          # crisp 3-5 minute match pacing (2x faster than legacy 0.32)
+SIM3D_DAMAGE_MULT = 0.48          # crisp 3-5 minute match pacing (2x faster than legacy 0.32)
 
 # Selling (Phase 6): knockdowns last longer and get-ups slow down as a wrestler wears out, so
 # damage reads from the body and gives real time to climb turnbuckles, set up finishers, or pin.

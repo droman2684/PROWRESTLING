@@ -107,13 +107,13 @@ TUNING: dict[str, dict[str, float]] = {
                "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
     "HARD":    {"act_gap": 0.4, "cpu_damage": 1.68, "human_damage": 0.62, "mash": 1.09, "cpu_leverage": 0.89,
                "move_shift": -0.28, "human_zone": 0.55, "cpu_zone": 2.45, "cpu_rev_prob": 0.63,
-               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.56,
-               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.10, "guard_whiff": 0.68,
+               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.68,
+               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.088, "guard_whiff": 0.68,
                "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "ctr_rest": 7.0},
-    "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.95, "human_damage": 0.55, "mash": 1.13, "cpu_leverage": 0.93,
+    "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.90, "human_damage": 0.58, "mash": 1.13, "cpu_leverage": 0.93,
                "move_shift": -0.36, "human_zone": 0.43, "cpu_zone": 2.9, "cpu_rev_prob": 0.74,
-               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.82,
-               "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.075, "guard_whiff": 0.78,
+               "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.78,
+               "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.08, "guard_whiff": 0.78,
                "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "ctr_rest": 4.0},
 }
 
