@@ -275,6 +275,7 @@
 - [x] **WRC33.5 — The CPU leaves later:** It climbs out only once its opponent is badly hurt (62 damage, was 38).
 - [x] **WRC33.6 — Side effects:** No corner whips for the Superplex in crowds (hurt men ended up by the ropes). The hip bends 4° less at most: some get-ups went past the human range. The tag gate judges 12 matches, not 6: at least 11 inside 8 minutes, all inside 10.
 - **Gate:** `tests/test_wrc33_gate.py` green; the climb, the escape and the three moves looked at.
+  - **Done (2026-12-22):** Full suite 96/98 on `85490f4`; `wrc19` and `wrc20` (frame time under load) passed run alone. Visual regression: 34 scenes, none changed.
 
 ---
 
