@@ -320,6 +320,8 @@
 - [x] **WRC36.3 — The ropes:** He turns as he gets there (the pivot takes two thirds of the brace, `src/main.py`), his back goes into the ropes with his arms along them, and they throw him into his first stride.
 - [x] **WRC36.4 — In stride:** A running clothesline or spear keeps the run under it (his legs held a lunge and slid 55 in). Entrance runs down the ramp use the same run.
 - **Gate:** `tests/test_wrc36_gate.py` green; the run, the start, the ropes, the clothesline, the spear and the ramp looked at.
+  - **Done (2026-12-23):** Full suite 97/101 on `789859b`. `wrc24` was a real fault (a clothesline twisted the waist 63°), fixed in `7dc5b68` with 23 affected gates rerun and passing; `wrc19` and `wrc20` (frame time under load) passed run alone.
+  - Open: `wrc14_perf` still fails on a busy PC: four-man matches at 17–20 ms (limit 16.67), once a stalled entrance. The new run costs about the same as the old one (4–5 ms a scene for either). Rerun it on an idle PC.
   - Known: a running big boot still slides on its standing leg. Setting off while spinning round to a new direction, the trailing knee can jolt 12 in/frame² for one frame (the old run: up to 13).
 
 ---
