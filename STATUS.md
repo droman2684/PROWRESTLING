@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC35 complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC36 complete)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC35`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC36`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -328,6 +328,10 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 ## Done: WRC29 — TV camera
 
 - Done: a second camera angle, 18°, on F8 and in the pause menu (CLASSIC, 40°, stays the default); near stands cleared and the far crowd dimmed in it; the referee works from the far side in both views (`tests/test_wrc29_gate.py`).
+
+## Done: WRC36 — A full body run
+
+A new run from the push off the mat to the arms (`src/render3d/run_gait.py`), a real rope hit, and clotheslines and spears thrown in stride. Gate: `tests/test_wrc36_gate.py`. Known: the running big boot still slides on its standing leg.
 
 ## Done: WRC35 — Walking from the hips
 

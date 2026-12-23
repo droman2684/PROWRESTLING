@@ -1990,6 +1990,8 @@ def _live_strike(who, clip, rig, st, foot, facing):
         d["last_punch_t"] = t
         base, bfeet = FW._base_feet(rig)
         j, hands, feet, _ = SK.strike_pose(move_id, base, bfeet, u, tgt, whiff=whiff, rig_height=rig.height)
+        if FW.HUMAN_GAIT and move_id in RUN_THROUGH and getattr(who, "attack_momentum", False):
+            j, feet = _run_through(rig, st, facing, dt, j)
         return j, hands, feet
     if clip == "kick":
         rnd = d.get("sk_round", False)
@@ -2068,6 +2070,26 @@ def _live_strike(who, clip, rig, st, foot, facing):
     rkind, rdur, rdir, pwr = d["sk_react"]
     return SK.hit_reaction_pose(rkind, min(1.0, te / rdur), base, bfeet, hit_side=rdir, intensity=pwr,
                                 rig_height=rig.height)
+
+
+RUN_THROUGH = ("running_lariat", "running_spear")
+
+
+def _run_through(rig, st, facing: float, dt: float, sj: dict):
+    """WRC36: a clothesline or a spear is thrown on the run: the blow above the hips, his stride under it
+    (his legs held one lunge while he slid 55 in across the mat)."""
+    from render3d import run_gait as RG
+    rj, feet = RG.run(rig, st, facing, dt, math.hypot(*st.vel))
+    rp, sp = rj["pelvis"], sj["pelvis"]
+    dz = min(0.0, sp[2] + RG.body(rig)["dz"] / rig._hip_s - rp[2])            # a spear goes in low
+    out = {}
+    for n, p in rj.items():
+        q = p if n in FW_LEGS or n == "pelvis" else [rp[i] + sj[n][i] - sp[i] for i in range(3)]
+        out[n] = [float(q[0]), float(q[1]), float(q[2]) + dz]
+    return out, feet
+
+
+FW_LEGS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
 
 
 def _punch_style(who, opp, step: int, d: dict) -> str:
@@ -2302,7 +2324,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
             elif str(getattr(who, "state", "")) == "rope_brace":
                 # WRC6.1: the 180-degree turn off the ropes: quick pivot steps, lifted clear of the mat
                 # (a slow 2.2 in catch-up step dragged each boot round the turn)
-                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.07, trigger_in=2.5,
+                feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, step_dur=0.11, trigger_in=2.5,
                                      width=wid, lift=5.5)
             else:
                 feet = FW.plant_feet(st, rig, joints, foot_used, facing3d, _LIVE_T, width=wid)
@@ -2363,10 +2385,11 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         ground = True
     ground_on = None
     if st is not None:
-        if mode == "run":
+        if mode == "run" or st.__dict__.get("r_t") == st.t:       # (a running clothesline runs too)
             # WRC6.1: ground the run only while a boot is pinned (both boots, so neither dips under the
             # mat); with both feet up the body holds that height, a real flight phase
-            ground_on = ("L", "R") if st.__dict__.get("locks") else ()
+            # (WRC36: the run of render3d.run_gait stands on its own legs, the mat at height 0)
+            ground_on = ("L", "R") if st.__dict__.get("locks") and st.__dict__.get("r_t") != st.t else ()
         else:
             st.__dict__.pop("run_dz", None)
     from render3d.live_rig import aimed_kick, hip_cap
@@ -2643,30 +2666,35 @@ def _ring_pose(who, rig, u, facing, foot, st):
                                             stance_w=6.0, head_pitch=22.0 + 6.0 * sway, ground=True).items()}
         return j, None
     if wst == "rope_brace":
-        # Authentic pro-wrestling rope hit: solid wide athletic plant, back compresses into the cables
-        # with arms reaching wide & BACK (-24 deg) to grip the top rope, then smoothly driving forward
-        # into an athletic sprint posture for rope_rebound (no zombie arms, no double-bounce).
+        # WRC36: he turns as he gets there and puts his back into the ropes, arms out along the top one; they
+        # give, and throw him into his first stride. He leans towards the ropes, whichever way he faces yet.
         bdur = max(0.05, float(getattr(who, "rope_brace_dur", 0.22)))
         u_b = max(0.0, min(1.0, 1.0 - float(getattr(who, "rope_brace_timer", 0.0)) / bdur))
-        comp = math.sin(math.pi * min(1.0, u_b * 1.15))
-        d_raw = max(0.0, min(1.0, (u_b - 0.56) / 0.44))
-        drive = d_raw * d_raw * (3.0 - 2.0 * d_raw)
-        lean_deg = -18.0 * comp + 20.0 * drive
-        twist_deg = 16.0 * (1.0 - u_b) * (1.0 - drive)
-        # Arms reach back & wide onto the top rope during compression, then tuck into sprint drive on launch
-        sh_pitch_l = -24.0 * comp + 16.0 * drive
-        sh_pitch_r = -24.0 * comp - 10.0 * drive
-        arm_abd = 50.0 * comp + 14.0 * (1.0 - comp)
-        el_flex = 28.0 + 38.0 * drive
+        nrm = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "top": (0.0, -1.0), "bottom": (0.0, 1.0)}.get(
+            str(getattr(who, "rope_contact_side", "")), None)
+        out_w = to_3d_facing(math.atan2(nrm[1], nrm[0])) if nrm is not None else facing + math.pi
+        rel = out_w - facing                                        # 0: facing the ropes, pi: his back to them
+        ox, oy = -math.sin(rel), math.cos(rel)                      # towards the ropes, in his own frame
+        sink = math.sin(math.pi * min(1.0, 0.10 + 0.90 * u_b))
+        back = sink * max(0.0, min(1.0, 0.35 - oy))                 # how far his back is into them
+        drive = max(0.0, min(1.0, (u_b - 0.62) / 0.38))
+        drive = drive * drive * (3.0 - 2.0 * drive)
+        arm = (-4.0 - 24.0 * back, 20.0 + 32.0 * back, 70.0 - 22.0 * back, 0.10 * (1.0 - back))
         j = {n: list(v) for n, v in P.pose(
-            lean=lean_deg,
-            twist=twist_deg,
-            legs=((18.0 + 10.0 * comp, 34.0 + 14.0 * comp), (14.0 + 8.0 * drive, 28.0 + 10.0 * drive)),
-            arms=((sh_pitch_l, arm_abd, el_flex, 0.08), (sh_pitch_r, arm_abd, el_flex, 0.08)),
-            stance_w=10.5,
-            head_pitch=-6.0 * comp + 4.0 * drive,
-            ground=True,
-        ).items()}
+            lean=3.0 + 11.0 * drive,
+            legs=((20.0 + 8.0 * sink, 30.0 + 14.0 * sink), (4.0 + 6.0 * sink, 22.0 + 12.0 * sink)),
+            arms=((arm[0] + 14.0 * drive,) + arm[1:], (arm[0] - 6.0 * drive,) + arm[1:]),
+            stance_w=11.0, head_pitch=-4.0 + 10.0 * back, ground=True).items()}
+        tilt, pz = math.radians(30.0) * sink * (1.0 - 0.8 * drive), j["pelvis"][2]
+        ct, sn = math.cos(tilt), math.sin(tilt)
+        for n in ("belly", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+            x, y, z = j[n]
+            along, h = x * ox + y * oy, z - pz
+            d = along * ct + h * sn - along
+            j[n] = [x + d * ox, y + d * oy, pz + h * ct - along * sn]
+        for n in ("pelvis", "hipL", "hipR", "belly", "chest", "neck", "head", "shL", "shR", "elL", "elR", "haL", "haR"):
+            j[n][0] += 2.5 * sink * ox
+            j[n][1] += 2.5 * sink * oy
         return j, None, facing
     if wst == "dizzy":
         # Unmistakable groggy STUN state: knees buckled, shoulders slumped, woozy sway & dangling arms!

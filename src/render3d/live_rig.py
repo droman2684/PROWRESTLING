@@ -955,7 +955,7 @@ class LiveRig:
 
     def _step_memory(self, state, now):
         """WRC35: what a walking or standing man's leg solve carries from frame to frame (None: nothing)."""
-        if state is None or now is None or state.get("mode") not in ("walk", "backpedal", "stance"):
+        if state is None or now is None or state.get("mode") not in ("walk", "backpedal", "stance", "run", "ring:rope_brace"):
             if state is not None:
                 state.pop("step_mem", None)
             return None

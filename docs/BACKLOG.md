@@ -31,6 +31,7 @@
 | **WRC33** | Cage climb and escape; three moves of their own | **P1** | — | **Done** | Over the top and down to the floor wins; hands on the bars |
 | **WRC34** | Match music, 30 s entrances, own songs, the big screen | **P1** | — | **Done** | Every step of the walk planted; the player's own music and pictures |
 | **WRC35** | Walking from the hips | **P1** | — | **Done** | A real stride in every direction; knees that straighten; boots that stay put |
+| **WRC36** | A full body run | **P1** | — | **Done** | Long strides off the mat, arms against legs, a real rope hit, clotheslines thrown in stride |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -299,7 +300,7 @@
 
 *The walk never straightened its knees (35–46° bent on the standing leg), and going sideways was a crab shuffle.*
 
-- [x] **WRC35.1 — The stride:** Hip, knee and ankle follow a person's walking curves; the boot on the mat is pinned by its ball and rolls heel to toe (`src/render3d/gait.py`). Runs still use the captured clip.
+- [x] **WRC35.1 — The stride:** Hip, knee and ankle follow a person's walking curves; the boot on the mat is pinned by its ball and rolls heel to toe (`src/render3d/gait.py`). (Runs: WRC36.)
 - [x] **WRC35.2 — Every direction:** The hips turn into the way he goes while chest and eyes stay on the other man (the waist twists 40° at most); going away from him he backs up with the same stride in reverse.
 - [x] **WRC35.3 — Turns and stops:** The shift that keeps boots from crossing eases in and is at most 9 in (it threw a boot up to 27 in during sharp turns), and a knee swings round to a new direction instead of flicking over in one frame.
 - [x] **WRC35.4 — At the ropes:** Walking against them he stands on both boots; one hung in the air.
@@ -307,6 +308,19 @@
   - **Done (2026-12-23):** Full suite 97/100 just before a last speed-up that leaves the motion unchanged; `wrc19` and `wrc20` (frame time under load) passed run alone. On `f1e9181` the 20 movement and visual gates rerun pass.
   - Open: `wrc14_perf` passed twice with this walk, then failed on a busy PC: the four-man match at 17.9 ms (the old walk missed too, 18–19 ms; the new one costs up to about 0.4 ms more), and one 120 ms stall in an entrance. Rerun it on an idle PC.
   - Known: the sharpest turns jolt the legs slightly more than the old walk (3.8 against 3.6 in/frame², p99).
+
+---
+
+## WRC36 — A full body run *(2026-12-23)*
+
+*From play: "a full body run ... kind of a showstopper". The run was a captured clip on 40 in steps, four a second, the standing knee always bent 45°.*
+
+- [x] **WRC36.1 — The stride:** Three steps a second of 50–62 in, off the mat about half the time; the boot lands under him, stays pinned by its ball and drives off the toes, the heel folds up, the knee drives through (`src/render3d/run_gait.py`). Every man runs on his own leg length.
+- [x] **WRC36.2 — The body:** Arms pump against the legs, shoulders turn against the hips, he leans into his start and his turns, the head stays on its line. Light men spring, super heavyweights pound; a worn-out man sags and shortens.
+- [x] **WRC36.3 — The ropes:** He turns as he gets there (the pivot takes two thirds of the brace, `src/main.py`), his back goes into the ropes with his arms along them, and they throw him into his first stride.
+- [x] **WRC36.4 — In stride:** A running clothesline or spear keeps the run under it (his legs held a lunge and slid 55 in). Entrance runs down the ramp use the same run.
+- **Gate:** `tests/test_wrc36_gate.py` green; the run, the start, the ropes, the clothesline, the spear and the ramp looked at.
+  - Known: a running big boot still slides on its standing leg. Setting off while spinning round to a new direction, the trailing knee can jolt 12 in/frame² for one frame (the old run: up to 13).
 
 ---
 

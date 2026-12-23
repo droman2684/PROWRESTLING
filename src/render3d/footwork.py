@@ -26,7 +26,8 @@ import math
 import numpy as np
 
 FADE_DEFAULT = 0.14
-FADE = {"punch": 0.07, "kick": 0.07, "hit": 0.07, "body_hit": 0.07, "fall": 0.07, "getup": 0.1}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
+FADE = {"punch": 0.07, "kick": 0.07, "hit": 0.07, "body_hit": 0.07, "fall": 0.07, "getup": 0.1,
+        "ring:rope_brace": 0.12}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
 TURN_TAU = 0.065                 # seconds: snappy facing spring
 SIDESTEP_IN = 34.0               # body travel per full side-step cycle (calm circling glide)
 STEP_DUR = 0.17                  # seconds for a catch-up step
@@ -267,10 +268,17 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
             yr_s += (yaw_rate - yr_s) * min(1.0, dt / 0.14)
     st.yaw_rate_s = yr_s
 
-    # WRC35: a walk in any direction is a stride from the hips (render3d.gait); only a run stays on the clip
+    # WRC35: a walk in any direction is a stride from the hips (render3d.gait); a run is render3d.run_gait's
     # (a shove or a lunge may move him faster for a moment: he stays in his stride)
     was = st.t - float(st.__dict__.get("g_t", -99.0)) <= 0.08
     human = HUMAN_GAIT and not running and speed < (HUMAN_KEEP_IN if was else RUN_FROM_IN)
+    if HUMAN_GAIT and not human:
+        # WRC36: ... and so is a run, from the push off the mat to the arms (render3d.run_gait)
+        from render3d import run_gait as RG
+        bank = max(-11.0, min(11.0, -yr_s * 4.2 * min(1.0, speed / 90.0) * style.get(rig.legend, "bank_gain")))
+        joints, feet = RG.run(rig, st, facing, dt, speed, max(0.0, (wear - 0.45) / 0.55), bank)
+        st.ran_s, st.prev_fwd, st.acc_s, st.brake_s = 0.0, fwd, 0.0, 0.0
+        return "run", joints, feet
     if not human and not running and sb >= 0.96 and abs(lat) > MOVE_EPS:
         _seed_start(st)
         ph_s = (st.s_lat / SIDESTEP_IN) % 1.0
@@ -805,6 +813,15 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
         st.fade_t0 = t
         st.fade_dur = FADE.get(mode, FADE_DEFAULT)
         st.fade_root = np.asarray(foot, float).copy()
+        st.fade_face = facing
+    if st.fade_from is not None and mode == "ring:rope_brace" and facing != st.fade_face:
+        # WRC36: he spins half round on the ropes in a few frames: the pose he arrived in turns with him
+        # (held as it was, the blend threw a hand round his body)
+        d, o = _wrap(facing - st.fade_face), np.asarray(foot, float)
+        c, s = math.cos(d), math.sin(d)
+        T = np.array(((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0)))
+        st.fade_from = {n: T @ (np.asarray(p, float) - o) + o for n, p in st.fade_from.items()}
+        st.fade_face = facing
     st.mode = mode
     out = world
     # The pose being faded from travels with the body. Held in world space it stayed where the change
@@ -854,6 +871,8 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
             new = feet if feet is not None else rig.model_feet(joints)
             Rt = R.T
             out = {}
+            if feet is not None and st.__dict__.get("r_t") == t:
+                return feet                           # WRC36: a run brings its boots along from where they are
             if feet is not None and st.__dict__.get("g_t") == t:
                 # WRC35: a stride sets off from where his boots are by itself; only their height blends
                 for s_ in ("L", "R"):

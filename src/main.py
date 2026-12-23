@@ -2223,7 +2223,9 @@ class Wrestler:
                     sink = _SS.SIM3D_ROPE_SINK * math.sin(math.pi * u_b) * min(1.3, getattr(self, "mass", 1.0) ** 0.5)
                     self.x, self.y = cpos[0] + nrm[0] * sink, cpos[1] + nrm[1] * sink
                 # Smooth athletic shoulder-pivot across the cable brace so launch faces rebound cleanly!
-                e_b = u_b * u_b * (3.0 - 2.0 * u_b)
+                # (WRC36: round by two thirds of it, so it is his back that meets the ropes)
+                u_t = min(1.0, u_b / 0.66)
+                e_b = u_t * u_t * (3.0 - 2.0 * u_t)
                 ang_b = float(getattr(self, "rope_in_angle", 0.0)) + float(getattr(self, "rope_pivot_delta", math.pi)) * e_b
                 self.set_facing_angle(ang_b)
             if self.rope_brace_timer <= 0.0:

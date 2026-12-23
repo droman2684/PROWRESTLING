@@ -288,9 +288,11 @@ class Body:
         ground = True
         if slope or kind in ("climb", "cross"):
             # not flat: how far the flat pose sits off the floor, then every boot at its own height
-            flat = feet if slope else None
+            flat, reach = (feet if slope else None), rig.walk_reach
             rig.skin_mats(j if slope else P.stance(0.0), ground=True, feet=flat)
-            dz = float(getattr(rig, "last_ground_dz", 0.0))
+            rig.walk_reach = reach                              # (the measuring solve used it up)
+            # WRC36: a runner stands on his own legs, and between steps on nothing
+            dz = 0.0 if st.__dict__.get("r_t") == now else float(getattr(rig, "last_ground_dz", 0.0))
             j = {k: [p[0], p[1], p[2] + dz] for k, p in j.items()}
             if hands is not None:
                 hands = {k: (h[0], h[1], h[2]) for k, h in hands.items()}
@@ -302,7 +304,7 @@ class Body:
                 feet = {k: tuple(np.asarray(q, float) + (0.0, 0.0, dz) for q in v[:2]) for k, v in feet.items()}
             ground = False
         skin = rig.skin_mats(j, ground=ground, look=look, feet=feet, hands=hands, state=st.__dict__, now=now,
-                             limit=True)
+                             limit=True, ground_on=() if st.__dict__.get("r_t") == now else None)
         if not ground:
             rig.last_ground_dz = 0.0
         FW.remember_feet(st, rig, foot, facing)
