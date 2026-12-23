@@ -856,6 +856,8 @@ class Wrestler:
         prev = self.momentum
         if delta > 0.0:
             delta = float(delta) * float(getattr(self, "career_mom_mult", 1.0))
+            if self.is_sim3d:
+                delta *= match_flow.METER_GAIN
         self.momentum = max(0.0, min(100.0, self.momentum + delta))
         if prev < 100.0 and self.momentum >= 100.0:
             self.finisher_ready_cue = True

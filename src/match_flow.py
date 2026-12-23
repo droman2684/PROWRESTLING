@@ -19,6 +19,7 @@ SETUP_MAX = 4.0
 SETUP_FADE_S = 12.0            # it is gone this long after the last blow
 CPU_TAKEDOWN = 0.4            # the CPU goes through with this share of its light takedowns
 TAKEDOWN_REST_S = 24.0         # A gives a takedown only when he has not been down this lately
+METER_GAIN = 0.75             # the special meter fills slower: the set-up moves give it more chances to
 DAZE_S = 1.45                 # a set-up move leaves him dazed on his feet this long
 SHAKE_OFF_S = 0.12            # a player's button press while dazed takes this off it
 DAZE_STRIKE_S = 0.95          # a light blow on a dazed man keeps him so at least this long

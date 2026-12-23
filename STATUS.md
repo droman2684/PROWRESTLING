@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC32 complete, except the WRC30.4b frame-time check)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC32 complete)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC32`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
@@ -334,10 +334,11 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 - Strikes reach a man who is up and step in; the CPU on Normal counters rarely.
 - A few set-up moves that keep a man on his feet, then a big move, then the other man fights back (`src/match_flow.py`).
 - About 7 falls a minute instead of 9, a slower walk, more circling; levels retuned.
-- Open: WRC30.4b (frame-time gates on an idle PC); Hard is still out of reach for a casual test player.
+- The WRC30.4b frame-time gates pass on an idle PC.
+- Open: Hard is still out of reach for a casual test player.
 
 ## Done: WRC30 — Moves match their names, fairer levels
 
 - Done: eleven throws and the Camel Clutch have their own animation, so the move shown is the move announced.
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
-- Open: WRC30.4b, the three frame-time gates need a run alone on an idle PC.
+- WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).

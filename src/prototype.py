@@ -802,7 +802,7 @@ SPACING_IN = 40.0                     # centre to centre: room for a punch to tr
 STRIKE_REACH_PLUS = {"punch": 24.0, "kick": 26.0}   # px added to the sim's strike reach to match
 STEP_IN_FROM_PX = 150.0               # a strike steps in from this far (about 55 in)
 STEP_IN_MAX_V = 330.0                 # ... at most this fast (px/s): one quick step
-CPU_FIN_FROM_DMG = 50.0               # WRC32: the CPU keeps its finisher for a dazed man this beaten
+CPU_FIN_FROM_DMG = 50.0               # WRC32: the CPU keeps its finisher for a man this beaten
 CPU_LOCKUP_GAP = (7.0, 12.0)          # seconds between CPU lock-up attempts
 HIT_KNOCKBACK = {"punch": 1.4, "kick": 3.2}   # x the sim's hit push (about 4 in): punch ~6 in, kick ~13 in
 CIRCLE_PERIOD, CIRCLE_TICKS = 480, 230   # later in the match: circle ~4 s of every 8 s (when in range)
@@ -2237,7 +2237,7 @@ def install() -> None:
             other = it.p2 if w is it.p1 else it.p1
             # the CPU saves its finisher for a worn opponent (where it lands); until then, X is only an X move
             ready = (float(getattr(w, "momentum", 0.0)) >= 100.0
-                     and float(getattr(other, "damage", 0.0)) >= FINISHER_SURE_DMG)
+                     and float(getattr(other, "damage", 0.0)) >= CPU_FIN_FROM_DMG)
             b = "X" if ready else _cpu_button(it.rng, w)
             # difficulty (D3): a harder CPU goes with its planned tier (match psychology, cap lifted
             # by level) instead of a random button - the way a player picks his best move

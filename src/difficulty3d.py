@@ -105,7 +105,7 @@ TUNING: dict[str, dict[str, float]] = {
                "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.1, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.12, "cpu_comeback": 0.87, "counter_window": 0.24, "guard_whiff": 0.3,
                "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
-    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.68, "human_damage": 0.62, "mash": 1.09, "cpu_leverage": 0.89,
+    "HARD":    {"act_gap": 0.4, "cpu_damage": 1.72, "human_damage": 0.60, "mash": 1.09, "cpu_leverage": 0.89,
                "move_shift": -0.28, "human_zone": 0.55, "cpu_zone": 2.45, "cpu_rev_prob": 0.63,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.68,
                "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.088, "guard_whiff": 0.68,

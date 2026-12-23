@@ -38,7 +38,7 @@ CLASSIC_TUNING: dict[str, dict[str, object]] = {
         "SIM3D_ACCEL_RATE": 17.0,                  # WRC32: he leans into the first step
         "SIM3D_BRAKE_TAU": 0.080,                  # ~0.17 s catch-step stop
         "SIM3D_TIME_SCALE": 1.0,
-        "SIM3D_DAMAGE_MULT": 0.33,                 # WRC23.3: 4-5.5 min matches at the slower, heavier pace
+        "SIM3D_DAMAGE_MULT": 0.38,                 # WRC23.3: 4-5.5 min matches at the slower, heavier pace
         "SIM3D_DOWN_MULT": 1.15,
         "SIM3D_DOWN_ADD": 0.75,                    # WRC23.3: about 1.2 s down when fresh, after the mash
         "SIM3D_GETUP_FRESH": 1.15,                 # WRC23.3: a big man gets up in stages, not in 0.5 s

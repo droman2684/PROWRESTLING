@@ -25,7 +25,7 @@
 | **WRC27** | Mocap | **P2** | — | **Done** | Captured motion for more actions |
 | **WRC28** | Look fixes from play | **P2** | — | **Done** | A whole cage; no parachute under a raised arm |
 | **WRC29** | TV camera | **P2** | — | **Done** | A second, 18° camera angle on F8 |
-| **WRC30** | Moves match their names; fair levels | **P1** | — | **Done** (4b open) | The announced move is shown; Normal is an even fight |
+| **WRC30** | Moves match their names; fair levels | **P1** | — | **Done** | The announced move is shown; Normal is an even fight |
 | **WRC31** | Strikes connect; fewer counters | **P1** | — | **Done** | Normal counters at most 15 % of attacks |
 | **WRC32** | Match flow: set-up, big move, his turn | **P1** | — | **Done** | At most 7.8 falls a minute; both men land big moves |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
@@ -226,12 +226,12 @@
 - [x] **WRC30.2 — Referee:** Goes to the man being pinned, not where the cover began, and sprints from across the ring (worst 103 px at a count; was 128).
 - [x] **WRC30.3 — Difficulty:** Normal played like Easy. A casual test player now wins about 100 / 40 / 0 % on Easy / Normal / Hard; a strong one 100 / 100 / about 45 / 0-20 % up to Legend. The older "Hard is easier" reading came from the test player being disqualified for eye rakes.
 - [x] **WRC30.4 — Frame time:** The gait solves only the legs when it asks where the feet are; pose blending is 4x and skin sampling 3x faster, with the same poses. Building a four-man scene: 16.1 to 11.6 ms p95.
-- [ ] **WRC30.4b — Confirm four-man at 60 fps:** `wrc14_perf`, `wrc19` and `wrc20` must be rerun alone on an idle PC. On 2026-12-22 the PC was about 50 % busy with other programs and the previous version failed as well.
+- [x] **WRC30.4b — Confirm four-man at 60 fps:** Rerun alone on an idle PC on 2026-12-22: `wrc14_perf`, `wrc19` and `wrc20` pass. At 1080p High, p95 is 7.4 ms for singles, 9.9 ms for tag and 13.0 ms for the chamber (budget 16.7).
 - [x] **WRC30.5 — Dropkick:** The hips lie back with the chest; the back bent 53 degrees, now 28 at most.
 - [x] **WRC30.6 — Outdated checks:** The mat colour and ladder-prop tests match the present game; Hard matches in the chain-wrestling test run to their end; the triple-threat reference picture was looked at and re-recorded.
 - Not covered: Superplex, Full Nelson Slam and Hair-Pull Mat Slam still borrow another animation; the 3D game cannot reach them.
 - **Gate:** `tests/test_wrc30_gate.py` green (55 announced throws, 36 wrestlers, 7 holds); the eleven moves and the dropkick looked at.
-  - **Done (2026-12-22), except WRC30.4b:** Full suite 88/95. Of the seven, wrc24, chain_wrestling, rc12 and ratings_impact pass after the fixes above; the three frame-time gates are WRC30.4b.
+  - **Done (2026-12-22):** Full suite 88/95. Of the seven, wrc24, chain_wrestling, rc12 and ratings_impact pass after the fixes above; the three frame-time gates passed later the same day on an idle PC (WRC30.4b).
 
 ---
 
@@ -253,8 +253,9 @@
 - [x] **WRC32.1 — Set-up, then the big move:** Strikes, holds and clinch blows build a man up while he stays on his feet, dazed. After about three, X gives a big move, a class above what his damage alone allows. Three new moves with their own animation: Knee Lift, Clubbing Forearm, European Uppercut. A banner says when he is set up; pressing buttons shakes off a daze.
 - [x] **WRC32.2 — Back and forth:** The man who took the big move starts the next lock-up well ahead ("FIGHTS BACK!") and the CPU goes at once. Landing anything halves what the other man had built.
 - [x] **WRC32.3 — Fewer falls:** About 7 a minute (was 9). A blow only floors a man who is well set up; a man who has just been down is not taken straight down again; every other strike counter hurts him on his feet.
-- [x] **WRC32.4 — Pace:** Walking 1.6 m/s (was 1.9), slower turns and first steps, more circling, longer gaps between CPU actions. Matches about 3.5-4 minutes.
+- [x] **WRC32.4 — Pace:** Walking 1.6 m/s (was 1.9), slower turns and first steps, more circling, longer gaps between CPU actions. CPU matches average about 4.2 minutes.
 - [x] **WRC32.5 — Levels retuned** for the new flow; Normal stays an even fight for a casual player.
+- [x] **WRC32.6 — Building to the finish:** Worn men need less set-up; the special meter fills a quarter slower and the CPU keeps its finisher for a beaten man (3.5 finishers a match). Ground attacks turn him to the man on the mat first.
 - Known: a casual test player still loses every match on Hard.
 - **Gate:** `tests/test_wrc32_gate.py` green; the new moves looked at from the side and in a match.
   - **Done (2026-12-22):** @RESULT@
