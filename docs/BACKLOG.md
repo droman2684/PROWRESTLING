@@ -259,7 +259,7 @@
 - [x] **WRC32.7 — No jumps into a set-up move:** A move on a dazed man eases both men in from where they stood; hands travel to their grip; the lock-up's shove builds; the dazed sway no longer restarts with each blow. Joint jumps 3.2 per 1000 frames (13.2 before). Career head-start momentum is not slowed by the meter rate.
 - Known: a casual test player still loses every match on Hard.
 - **Gate:** `tests/test_wrc32_gate.py` green; the new moves looked at from the side and in a match.
-  - **Done (2026-12-22):** @RESULT@
+  - **Done (2026-12-22):** Full suite 94/97 on `21b0cd2`; the other three passed run alone: `wrc19` and `wrc20` (frame time under load) and `wrc13_roster` (over its 15-minute limit in the busy run, 9 minutes alone).
 
 ---
 
