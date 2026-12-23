@@ -280,14 +280,6 @@
 
 ---
 
-## Deferred to v3.0 (Out of Scope for This Cycle)
-
-- **True Twin-Ring WarGames** — Requires dual-ring collision, rope-gap traversal, and wide camera refactoring.
-- **Facial Blendshape Rigging** — Requires re-authoring/re-exporting all 36 Blender meshes and re-baking Git LFS rigs.
-- **Online Multiplayer / Netcode** — Out of scope for the personal-use desktop build.
-
----
-
 ## WRC34 — Music, entrances and the big screen *(2026-12-23)*
 
 *From play: music in the background, 30 second entrances, the player's own music for each wrestler, a titantron.*
@@ -297,4 +289,13 @@
 - [x] **WRC34.3 — Own music:** Roster > a wrestler > ADD A SONG FROM THIS PC, or drop a file on the window; SONG STARTS AT skips a quiet opening. A song in `music/wrestlers` named after a wrestler also works (`src/my_media.py`). mp3, ogg, wav, flac.
 - [x] **WRC34.4 — The big screen:** Live picture above the stage: name, picture, logo, pin counts, finishers, the winner (`src/render3d/titantron.py`). The player's own picture or GIF per wrestler, from the roster screen or `titantron/`. No video files.
 - **Gate:** `tests/test_wrc34_gate.py`; `test_entrances3d_gate.py` rewritten for the 30 s walk.
+  - **Done (2026-12-23):** Full suite 97/99 on `6f77fae`; `wrc19` and `wrc20` (frame time under load) passed run alone.
   - Known: the normal match cameras look away from the stage, so in a match the big screen is seen mainly in entrances.
+
+---
+
+## Deferred to v3.0 (Out of Scope for This Cycle)
+
+- **True Twin-Ring WarGames** — Requires dual-ring collision, rope-gap traversal, and wide camera refactoring.
+- **Facial Blendshape Rigging** — Requires re-authoring/re-exporting all 36 Blender meshes and re-baking Git LFS rigs.
+- **Online Multiplayer / Netcode** — Out of scope for the personal-use desktop build.
