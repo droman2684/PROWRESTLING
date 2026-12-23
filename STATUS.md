@@ -1,6 +1,6 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC37 complete; WRC38 proposed)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC37 complete; WRC38.1–38.2, the referee, done; 38.3–38.4 proposed)
 
 **Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC38`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
@@ -368,3 +368,9 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done: eleven throws and the Camel Clutch have their own animation, so the move shown is the move announced.
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
 - WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).
+
+## In progress: WRC38 — More frames: the referee, then the moves
+
+- Done (38.1, 38.2): the referee walks, runs, falls and gets up with the wrestlers' movement system, and the rope break, warning, count-out, submission check and raised hand are drawn (`src/render3d/ref_body.py`, `tests/test_wrc38_gate.py`).
+- Open: his worst single jolts (setting off, the fall) are over the 6 in/frame² target; he costs about 0.9 ms more a frame; `wrc14_perf` still fails on four-man matches (p95 17.6 ms, budget 16.67).
+- Proposed, not started: 38.3 (a body layer on every move) and 38.4 (the big moves by hand).

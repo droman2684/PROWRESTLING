@@ -88,6 +88,7 @@ GATES = (
     "test_wrc35_gate.py",             # WRC35: walking from the hips, in every direction
     "test_wrc36_gate.py",             # WRC36: the run, the whole body, ropes included
     "test_wrc37_gate.py",             # WRC37: the arcade's own music, whole tunes in its own order
+    "test_wrc38_gate.py",             # WRC38: the referee: his stride, his count, his scenes
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy
     "test_wrc22_gate.py",             # WRC22: the arcade app's Title Ladder & 1-4 player Royal Rumble

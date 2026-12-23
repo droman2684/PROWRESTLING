@@ -1501,25 +1501,27 @@ def _live_ref_item(sim):
         return None
     if rig is None:
         return None
-    rx, ry, _ = to_inches(ref.x, ref.y)
-    act = [w for w in sim.wrestlers if w.role == "active"]
-    if act:
-        mx = sum(w.x for w in act) / len(act)
-        my = sum(w.y for w in act) / len(act)
-        fa = math.atan2(my - ref.y, mx - ref.x)
-    else:
-        fa = 0.0
-    rj = ref_pose(sim, ref)
-    floor = float(RS.MAT_H)
-    foot = (rx, ry, floor)
-    facing3d = to_3d_facing(fa)
-    # Use _live_item with open hands (fist=(0,0)) so the referee slaps the mat and checks holds naturally
-    return _live_item(
-        "referee", "stance", 0.0, True, facing3d, foot, floor,
-        who=None, override={"joints": rj, "fist": (0.0, 0.0), "ground": True},
-    )
+    # WRC38: he has a body of his own, drawn by the same machinery as the wrestlers (render3d.ref_body)
+    from render3d import ref_body as RB
+    global _REF_BODY
+    if _REF_BODY is None:
+        _REF_BODY = RB.Body()
+    rj = ref_pose(sim, ref)                      # the count and the check keep their timing (WRC8.2)
+    d = RB.update(_REF_BODY, sim, ref, _LIVE_T, to_inches(ref.x, ref.y)[:2], float(RS.MAT_H), to_3d_facing,
+                  lambda: rj, lambda: rj, to_inches)
+    # standing about he only breathes: a new pose every third tick, like the men on the apron
+    b, tick = _REF_BODY, int(round(_LIVE_T * 60.0))
+    calm = b.state == "ref:stand" and b.state_time > 0.6
+    hit = b.__dict__.get("drawn")
+    if calm and hit is not None and 0 <= tick - hit[0] < 3:
+        _LIVE_ITEMS.append(hit[1])
+        return hit[2]
+    spr = _live_item("referee", d["clip"], d["u"], False, d["facing"], d["foot"], d["foot"][2], who=b, override=d["override"])
+    b.drawn = (tick, _LIVE_ITEMS[-1], spr) if calm and spr is not None else None
+    return spr
 
 
+_REF_BODY = None
 _CUR_SIM = None              # weakref to the match the per-wrestler caches belong to
 _SEED_SEQ = [0]
 
@@ -1541,6 +1543,8 @@ def reset_match_caches() -> None:
     for d in (_LOCO, _FEET, _SEEDS, _SMOOTH, _LAST_GROUP, _ENTERED, _POP, _MOVE_P, _CALM, _WINDED, _LIVE_FW, _WEAPON_HAND):
         d.clear()
     _REF.update({"x": None, "y": None, "dist": 0.0, "v": 0.0})
+    global _REF_BODY
+    _REF_BODY = None
     _SEED_SEQ[0] = 0
     _KICK.update({"t0": -99.0, "amp": 0.0})
     try:
@@ -1879,7 +1883,7 @@ HIT_STOP = 0.055              # seconds both bodies hold at the moment of contac
 def _guard_up(w) -> float:
     """0..1: smooth pro-wrestling fighting readiness across ring engagement (< 136 in, full by 72 in),
     never while sprinting/running ropes! Prevents snapping into a stiff pedestrian walk 8 ft away."""
-    if _LIVE_SIM is None or str(getattr(w, "state", "")) in ("rope_run", "rope_rebound", "run"):
+    if _LIVE_SIM is None or getattr(w, "is_referee", False) or str(getattr(w, "state", "")) in ("rope_run", "rope_rebound", "run"):
         return 0.0
     near = min((math.hypot(o.x - w.x, o.y - w.y) / PX_PER_IN for o in _LIVE_SIM.wrestlers if o is not w),
                default=999.0)

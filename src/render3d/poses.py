@@ -1317,28 +1317,35 @@ def corner_slump(t: float, k: float = 0.5) -> Joints:
 REF_SWING_S = 0.16      # WRC8.2: the hand's trip down to the mat, ending on the count
 
 
-def ref_count(t_since_slap: float, slapping: bool = True, t_to_next: float | None = None) -> Joints:
-    """Referee down on one knee beside the cover, counting. The hand comes down over REF_SWING_S
-    so it meets the mat on the count (t_to_next = seconds to the next count), then rises again
-    (t_since_slap = seconds since the last one); he leans into each slap."""
-    legs = ((95, 120), (-20, 100))
-    if not slapping:
-        return pose(lean=38, legs=legs, arms=((30, 30, 40), (150, 20, 10)), stance_w=7.0, head_pitch=30.0)
+def ref_slap(t_since_slap: float, t_to_next: float | None = None) -> float:
+    """1 while the counting hand is on the mat, 0 with the arm up."""
     k = max(0.0, t_since_slap - 0.06) / 0.55     # the palm stays on the mat a moment
     d = math.exp(-k * 4.0)                       # 1 on the count, falling away as the arm rises
     if t_to_next is not None and t_to_next < REF_SWING_S:
         u = 1.0 - max(0.0, t_to_next) / REF_SWING_S
         d = max(d, u * u)                        # accelerating down into the slap
-    return pose(lean=38 + 17 * d, legs=legs,
-                arms=((30, 30, 40), (10 + 150 * (1 - d), 20, 10 * (1 - d))),
-                stance_w=7.0, head_pitch=30.0 + 6 * d)
+    return d
+
+
+def ref_count(t_since_slap: float, slapping: bool = True, t_to_next: float | None = None) -> Joints:
+    """Referee down on both knees beside the cover, counting. The hand comes down over REF_SWING_S
+    so it meets the mat on the count (t_to_next = seconds to the next count), then rises again
+    (t_since_slap = seconds since the last one); he goes down with each slap (WRC38: on one knee his front
+    hip was out of range, and the hand stopped 15 in over the mat)."""
+    legs = ((22, 140), (12, 130))
+    if not slapping:
+        return pose(lean=28, legs=legs, arms=((34, 24, 40), (150, 20, 10)), stance_w=8.0, head_pitch=26.0)
+    d = ref_slap(t_since_slap, t_to_next)
+    return pose(lean=28 + 35 * d, legs=legs,
+                arms=((34 + 18 * d, 24, 40), (20 + 138 * (1 - d), 10 + 10 * (1 - d), 10)),
+                stance_w=8.0, head_pitch=26.0 - 34 * d)
 
 
 def ref_check(t: float) -> Joints:
-    """Referee crouched by a submission, asking if he gives up."""
+    """Referee down on his knees by a submission, bent to the held man, asking if he gives up."""
     b = math.sin(t * 3.0)
-    return pose(lean=42, legs=((60, 90), (40, 80)), arms=((40, 30, 60), (70 + 10 * b, 30, 80)), stance_w=10.0,
-                head_pitch=34.0)
+    return pose(lean=44 + 3 * b, legs=((22, 140), (12, 130)), arms=((40, 22, 34), (62 + 9 * b, 14, 38 - 8 * b)),
+                stance_w=9.0, head_pitch=12.0)
 
 
 def ref_walk(phase: float) -> Joints:
