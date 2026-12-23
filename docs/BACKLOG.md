@@ -30,6 +30,7 @@
 | **WRC32** | Match flow: set-up, big move, his turn | **P1** | — | **Done** | At most 7.8 falls a minute; both men land big moves |
 | **WRC33** | Cage climb and escape; three moves of their own | **P1** | — | **Done** | Over the top and down to the floor wins; hands on the bars |
 | **WRC34** | Match music, 30 s entrances, own songs, the big screen | **P1** | — | **Done** | Every step of the walk planted; the player's own music and pictures |
+| **WRC35** | Walking from the hips | **P1** | — | **Done** | A real stride in every direction; knees that straighten; boots that stay put |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -291,6 +292,18 @@
 - **Gate:** `tests/test_wrc34_gate.py`; `test_entrances3d_gate.py` rewritten for the 30 s walk.
   - **Done (2026-12-23):** Full suite 97/99 on `6f77fae`; `wrc19` and `wrc20` (frame time under load) passed run alone.
   - Known: the normal match cameras look away from the stage, so in a match the big screen is seen mainly in entrances.
+
+---
+
+## WRC35 — Walking from the hips *(2026-12-23)*
+
+*The walk never straightened its knees (35–46° bent on the standing leg), and going sideways was a crab shuffle.*
+
+- [x] **WRC35.1 — The stride:** Hip, knee and ankle follow a person's walking curves; the boot on the mat is pinned by its ball and rolls heel to toe (`src/render3d/gait.py`). Runs still use the captured clip.
+- [x] **WRC35.2 — Every direction:** The hips turn into the way he goes while chest and eyes stay on the other man (the waist twists 40° at most); going away from him he backs up with the same stride in reverse.
+- [x] **WRC35.3 — Turns and stops:** The shift that keeps boots from crossing eases in and is at most 9 in (it threw a boot up to 27 in during sharp turns), and a knee swings round to a new direction instead of flicking over in one frame.
+- [x] **WRC35.4 — At the ropes:** Walking against them he stands on both boots; one hung in the air.
+- **Gate:** `tests/test_wrc35_gate.py` green; the walk looked at in five directions and at the ropes.
 
 ---
 

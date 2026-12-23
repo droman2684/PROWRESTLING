@@ -436,7 +436,8 @@ def test_9_walk_cadence_arms_circling_backpedal_and_entrance_arms() -> None:
     st_ss.t += dt
     st_ss.vel = (36.0, 0.0)
     mode_ss, j_ss, _ = FW.locomotion(rig, st_ss, math.pi / 2.0, dt, walk_cyc, guard=0.5, wear=0.0, run_cycle_in=run_cyc, running=False)
-    assert mode_ss == "sidestep" and j_ss["haL"][2] > 46.0
+    # WRC35: sideways is a stride too (hips turned along the way he goes), not a crab shuffle
+    assert mode_ss == "walk" and j_ss["haL"][2] > 40.0 and abs(st_ss.g_path) > math.radians(60.0)
 
     # Live opening Act-1 circling hold & opponent eye tracking (circles before opening grapple)
     SB._LIVE_FW.clear()
@@ -451,7 +452,7 @@ def test_9_walk_cadence_arms_circling_backpedal_and_entrance_arms() -> None:
         SB.scene(sim, cam)
         _ = SB.take_live()
         for st_fw in SB._LIVE_FW.values():
-            if st_fw.mode == "sidestep":
+            if st_fw.mode in ("walk", "backpedal") and abs(math.sin(st_fw.__dict__.get("g_path", 0.0))) > 0.7:
                 sidestep_frames += 1
         for w, opp in ((sim.wrestlers[0], sim.wrestlers[1]), (sim.wrestlers[1], sim.wrestlers[0])):
             dx, dy = opp.x - w.x, opp.y - w.y

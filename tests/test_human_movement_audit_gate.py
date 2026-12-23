@@ -127,7 +127,7 @@ def test_4_live_movement_scenarios_regression() -> None:
         ("B06", dict(neck_max=200.0, arm_max=1800.0, elb_min=40.0, drift95=60.0)),
         ("B07", dict(neck_max=100.0, arm_max=3650.0, elb_min=40.0, drift95=65.0)),
         ("B11", dict(neck_p95=80.0, neck_max=545.0, elb_min=40.0)),
-        ("B18_owen", dict(neck_max=120.0, arm_max=1200.0, elb_min=40.0, drift95=10.0)),
+        ("B18_owen", dict(neck_max=120.0, arm_max=1200.0, elb_min=40.0, drift95=13.0)),      # WRC35: the ankle rolls over a pinned ball of the foot
         ("B18_vader", dict(neck_max=100.0, arm_max=800.0, elb_min=40.0, drift95=15.0)),
     ]
     for sid, lims in checks:

@@ -71,14 +71,14 @@ def _check_wrc21_1_locomotion() -> None:
         pos = (60.0 * t, 0.0, 0.0)
         FW.track_velocity(st, pos, 1.0 / 60.0)
         mode, j, feet = FW.locomotion(rig, st, 0.0, 1.0 / 60.0, cyc)
-        mf = rig.model_feet(j)
+        base = FW._base_feet(rig)[1]
         for s_ in ("L", "R"):
-            if s_ in st.__dict__.get("locks", {}):
-                # Ankle higher than base mf ankle when trailing -> push-off heel lift
-                dh = float(feet[s_][0][2]) - float(mf[s_][0][2])
-                dt_ = float(feet[s_][1][2]) - float(mf[s_][1][2])
+            if s_ in st.__dict__.get("g_pins", {}):
+                # WRC35: ankle against ball of the foot, compared with standing flat
+                flat = float(base[s_][0][2]) - float(base[s_][1][2])
+                dh = float(feet[s_][0][2]) - float(feet[s_][1][2]) - flat
                 max_heel_lift = max(max_heel_lift, dh)
-                max_toe_lift = max(max_toe_lift, dt_)
+                max_toe_lift = max(max_toe_lift, -dh)
     check(max_heel_lift > 0.35, f"Forward walk trailing ball push-off lifts heel cleanly ({max_heel_lift:.2f} in)")
     check(max_toe_lift > 0.15, f"Forward walk heel-strike lifts toe softly ({max_toe_lift:.2f} in)")
 

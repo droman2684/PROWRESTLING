@@ -85,6 +85,7 @@ GATES = (
     "test_wrc32_gate.py",             # WRC32: set-up, big move, his turn; fewer falls
     "test_wrc33_gate.py",             # WRC33: cage climb and escape; Superplex, Full Nelson Slam, Hair-Pull
     "test_wrc34_gate.py",             # WRC34: match music, 30 s entrances, own songs and pictures, the big screen
+    "test_wrc35_gate.py",             # WRC35: walking from the hips, in every direction
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy
     "test_wrc22_gate.py",             # WRC22: the arcade app's Title Ladder & 1-4 player Royal Rumble

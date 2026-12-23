@@ -156,6 +156,9 @@ HIP_EXT_MAX = 40.0               # thigh behind the hips (a run's push-off: ~30,
 HIP_ABD_MAX = 50.0               # leg out to the side
 HIP_ADD_MAX = 25.0               # leg across the body
 FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side to side (feet never cross)
+CLEAR_MOST_IN = 9.0              # WRC35: the most a walking man's boot is moved aside for that
+CLEAR_W = 16.0                   # ... and how fast it comes on (1 / s)
+KNEE_TURN_RATE = 9.0             # WRC35: radians a second: how fast a knee swings to a new direction, on his feet
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
 ARM_ROT_MAX = 80.0                # WRC24: upper arm turned about its axis (shoulder internal / external rotation)
 ARM_ROT_HIGH = 30.0               # ... with the arm straight overhead: more wrings the skin of the armpit
@@ -904,8 +907,9 @@ class LiveRig:
         # WRC14.1: footwork asks for the same plain pose several times a frame (model_feet / hands /
         # the skin): remember the last few results with no foot / hand targets
         memo_key = None
-        if feet is None and hands is None:
-            memo_key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes())
+        # (WRC35: not a pose eased from his last frame, and never one solved with another knee reach)
+        if feet is None and hands is None and self._step_mem is None:
+            memo_key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes()) + b"%f" % self.walk_reach
             memo = self.__dict__.setdefault("_bm_memo", {})
             hit = memo.get(memo_key)
             if hit is not None:
@@ -947,6 +951,69 @@ class LiveRig:
             out[side] = (np.asarray(f[0], float) + sh, None if f[1] is None else np.asarray(f[1], float) + sh) + tuple(f[2:])
         return out
 
+    _step_mem = None        # WRC35: (state, seconds since its last drawn frame) for one solve, on his feet only
+
+    def _step_memory(self, state, now):
+        """WRC35: what a walking or standing man's leg solve carries from frame to frame (None: nothing)."""
+        if state is None or now is None or state.get("mode") not in ("walk", "backpedal", "stance"):
+            if state is not None:
+                state.pop("step_mem", None)
+            return None
+        mem = state.get("step_mem")
+        dt = now - mem["t"] if mem is not None else -1.0
+        if not -1e-6 <= dt <= 0.25:
+            mem, dt = {}, 0.0
+            state["step_mem"] = mem
+        mem["t"] = now
+        return mem, max(0.0, dt)
+
+    def _ease_clear(self, feet: dict, clear: dict) -> dict:
+        """WRC35: the shift that keeps the boots from crossing comes on and goes off with a boot's weight
+        (a sharp turn threw a boot up to 27 in in a few frames), and is never more than a short side step."""
+        mem, dt = self._step_mem
+        out = dict(feet)
+        for side in ("L", "R"):
+            f = feet.get(side)
+            if f is None or f[0] is None:
+                continue
+            want = np.asarray(clear[side][0], float) - np.asarray(f[0], float)
+            n = _norm(want)
+            if n > CLEAR_MOST_IN:
+                want = want * (CLEAR_MOST_IN / n)
+            now = mem.get("clr" + side)
+            if now is None:
+                now = [want, np.zeros(3)]
+            elif dt > 0.0:
+                sh, vel = now
+                acc = (want - sh) * CLEAR_W * CLEAR_W - vel * 2.0 * CLEAR_W
+                vel = (vel + acc * dt) / (1.0 + CLEAR_W * CLEAR_W * dt * dt)
+                now = [sh + vel * dt, vel]
+            mem["clr" + side] = now
+            sh = now[0]
+            out[side] = (np.asarray(f[0], float) + sh, None if f[1] is None else np.asarray(f[1], float) + sh) + tuple(f[2:])
+        return out
+
+    def _ease_pole(self, side: str, pole, u):
+        """WRC35: the knee comes round to a new direction at a leg's speed (it flicked over in one frame
+        when a stride became a stance)."""
+        mem, dt = self._step_mem
+        o = mem.get("pole" + side)
+        if o is not None:
+            o = o - u * float(np.dot(o, u))
+            n = _norm(o)
+            if n > 0.2:
+                o = o / n
+                q = _cross(u, o)
+                a = math.atan2(float(np.dot(pole, q)), float(np.dot(pole, o)))
+                m = KNEE_TURN_RATE * dt
+                if abs(a) > m:
+                    a = math.copysign(m, a)
+                    pole = o * math.cos(a) + q * math.sin(a)
+        mem["pole" + side] = pole
+        return pole
+
+    walk_reach = 0.0        # WRC35: a stride straightens the knee (the usual limit leaves 19 degrees); one solve
+
     def _leg_mats(self, joints: dict, look=None) -> np.ndarray:
         """WRC30.4: bone_mats for the hips and legs only (the other rows are not filled in): the gait asks
         where the feet are every frame before the whole body is solved. Same numbers, half the work."""
@@ -954,7 +1021,7 @@ class LiveRig:
             self._prep(list(joints.keys()))
         jn = self._jn
         Jw = np.array([joints[n] for n in jn], float)
-        key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes())
+        key = Jw.tobytes() + (b"" if look is None else np.asarray(look, float).tobytes()) + b"%f" % self.walk_reach
         hit = self.__dict__.setdefault("_bm_memo", {}).get(key)
         if hit is not None:
             return hit
@@ -981,7 +1048,8 @@ class LiveRig:
 
     def _bone_mats(self, joints, jn, Jw, look, feet, hands, plan=None) -> np.ndarray:
         if feet:
-            feet = self._feet_clear(feet, Jw, jn)
+            clear = self._feet_clear(feet, Jw, jn)
+            feet = clear if self._step_mem is None else self._ease_clear(feet, clear)
         Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
         hip_head = (self.Ainv @ np.append(Jw[jn["pelvis"]] * self._hip_s, 1.0))[:3]
         posed = np.empty_like(self.rest)
@@ -1230,7 +1298,7 @@ class LiveRig:
                 pole_hint = AiR @ tgt[2]
         d_vec = ankle - hip_arm
         d = _norm(d_vec)
-        reach = L["reach"]
+        reach = L["reach"] if not self.walk_reach else (l1 + l2) * self.walk_reach
         min_reach = L["min_reach"]
         if d > reach:
             ankle = hip_arm + d_vec * (reach / d)
@@ -1267,6 +1335,8 @@ class LiveRig:
                 pole, _ = perp(ua)
         if pole is None:
             pole = np.array((0.0, 0.0, 1.0))
+        if self._step_mem is not None:
+            pole = self._ease_pole(side, pole, u)
         a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
         h = math.sqrt(max(0.0, l1 * l1 - a * a))
         hip_axes = None
@@ -1693,7 +1763,11 @@ class LiveRig:
         state / now: per-wrestler memory for the joint speed limit (None: no limit).
         ground_on (WRC6.1, the run): the planted boots ("L", "R") to ground on; () = both feet are in
         the air, so the body keeps the last grounded height (a run's flight)."""
-        posed = self.bone_mats(joints, look, feet, hands)
+        self._step_mem = self._step_memory(state, now)
+        try:
+            posed = self.bone_mats(joints, look, feet, hands)
+        finally:
+            self.walk_reach, self._step_mem = 0.0, None
         if state is not None and MAX_JOINT_DEG_PER_S:
             posed = self.limit_speed(posed, state, now, limit)
         self._ensure_skin_cache()

@@ -196,6 +196,8 @@ def track_velocity(st: State, foot, dt: float) -> None:
     st.last_foot = f
 
 
+HUMAN_GAIT = True                # WRC35: render3d.gait
+HUMAN_KEEP_IN = 150.0            # a man already walking keeps his stride up to this (in/s)
 WALK_SPEED_IN = 54.5             # sim_style.SIM3D_WALK_SPEED in inches / second (150 px/s)
 LEG_JOINTS = ("hipL", "hipR", "knL", "knR", "anL", "anR", "toL", "toR")
 GUARD_JOINTS = ("shL", "shR", "elL", "elR", "haL", "haR", "head")
@@ -265,7 +267,11 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
             yr_s += (yaw_rate - yr_s) * min(1.0, dt / 0.14)
     st.yaw_rate_s = yr_s
 
-    if not running and sb >= 0.96 and abs(lat) > MOVE_EPS:
+    # WRC35: a walk in any direction is a stride from the hips (render3d.gait); only a run stays on the clip
+    # (a shove or a lunge may move him faster for a moment: he stays in his stride)
+    was = st.t - float(st.__dict__.get("g_t", -99.0)) <= 0.08
+    human = HUMAN_GAIT and not running and speed < (HUMAN_KEEP_IN if was else RUN_FROM_IN)
+    if not human and not running and sb >= 0.96 and abs(lat) > MOVE_EPS:
         _seed_start(st)
         ph_s = (st.s_lat / SIDESTEP_IN) % 1.0
         joints, feet = sidestep(rig, ph_s, guard=guard, t=st.t, dir_sign=(1.0 if lat >= 0.0 else -1.0))
@@ -319,6 +325,21 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     st.walk_ph = ph
     u = ph % 1.0
     is_back = (not running) and (fwd < -MOVE_EPS)
+    hurt = max(0.0, (wear - 0.45) / 0.55)
+    if human:
+        from render3d import gait as G
+        g_fresh = st.t - float(st.__dict__.get("g_t", -99.0)) > 0.08
+        st.g_t = st.t
+        g_path, g_turn, is_back = G.steer(st, lat, fwd, dt, g_fresh)
+        g_amp = G.amp_for(speed) * (0.35 + 0.65 * stride) * (G.BACK_AMP if is_back else 1.0) * (1.0 - 0.18 * hurt)
+        if not g_fresh:
+            g_amp = st.g_amp + (g_amp - st.g_amp) * min(1.0, max(0.0, dt) / 0.20)
+        else:
+            st.g_u = G.seed_phase(rig, st, facing, g_path, is_back)
+        st.g_amp = g_amp
+        st.g_u = (st.g_u + (-1.0 if is_back else 1.0) * speed * dt / (G.stride_in(rig) * g_amp)) % 1.0
+        u = (st.g_u + G.CLIP_PHASE) % 1.0                 # the captured arms and shoulders keep time with the legs
+        st.walk_ph = u
     walk_spd = amp * (0.72 if is_back else 1.0)
     walkj = P.walk(u, speed=walk_spd)
     if wear > 0.45 and not running:
@@ -343,7 +364,7 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
         # soft ball-of-foot reach back (never rewound heel-strike)
         py_bp = j["pelvis"][1]
         fl_bp = min(j["anL"][2], j["anR"][2])
-        for side in ("L", "R"):
+        for side in () if human else ("L", "R"):        # (WRC35: a stride poses its own legs)
             an = j["an" + side]
             rel_y = an[1] - py_bp
             lift = max(0.0, an[2] - fl_bp)
@@ -379,6 +400,8 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
         # AND add subtle athletic crouch + forward fighting carriage so wrestlers don't pop bolt-upright
         # into a casual stroll the moment they take a step!
         g = 0.44 * guard
+        if human:                                     # circling his man: hands up, as in his stance
+            g = min(0.86, g + 0.75 * guard * max(0.0, abs(math.sin(g_path)) - 0.25))
         j = blend_pose_hierarchy(j, base, g, subset=set(GUARD_JOINTS))
         crouch_k = guard * (1.0 - run_k)
         if crouch_k > 0.02:
@@ -416,6 +439,12 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
     bank_deg = max(-8.0, min(8.0, -yr_s * 2.8 * spd_bank_k * style.get(rig.legend, "bank_gain")))
     if abs(bank_deg) > 0.2:
         _roll_about(j, UPPER, j["pelvis"], math.radians(bank_deg))
+    if human:
+        limp = (0.72, 1.0) if hurt > 0.0 and sell_zone in ("leg", "legs") else (1.0, 1.0)
+        w_h = style.get(rig.legend, "walk_w") * rig.height * 0.92
+        j, g_feet = G.walk(rig, st, j, facing, st.g_u, g_amp, 5.0 * guard + 6.0 * hurt, g_path, g_turn, w_h,
+                           _base_feet(rig)[1], g_fresh, limp)
+        return ("backpedal" if is_back else "walk"), j, g_feet
     # WRC21.1: Smooth diagonal blend with sidestep in the transitional 0.80..1.45 lateral band
     base_w = style.get(rig.legend, "walk_w")
     eff_w = (base_w + 0.042 * guard * (1.0 - run_k)) * rig.height * (1.0 - 0.3 * run_k)
@@ -825,6 +854,16 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
             new = feet if feet is not None else rig.model_feet(joints)
             Rt = R.T
             out = {}
+            if feet is not None and st.__dict__.get("g_t") == t:
+                # WRC35: a stride sets off from where his boots are by itself; only their height blends
+                for s_ in ("L", "R"):
+                    fa, ft = st.feet_from[s_]
+                    na, nt = R @ np.asarray(feet[s_][0], float) + f, R @ np.asarray(feet[s_][1], float) + f
+                    if s_ in st.__dict__.get("g_far", ()):
+                        na, nt = fa + (na - fa) * sm, ft + (nt - ft) * sm
+                    na[2], nt[2] = fa[2] + (na[2] - fa[2]) * sm, ft[2] + (nt[2] - ft[2]) * sm
+                    out[s_] = (Rt @ (na - f), Rt @ (nt - f)) + tuple(feet[s_][2:])
+                return out
             gait = st.mode in ("walk", "run", "backpedal", "sidestep")
             locks = st.__dict__.get("locks", {}) if gait else {}
             pinned = st.__dict__.setdefault("fade_pinned", set())
