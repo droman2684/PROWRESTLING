@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC33 complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC34 complete)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC33`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC34`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -328,6 +328,12 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 ## Done: WRC29 — TV camera
 
 - Done: a second camera angle, 18°, on F8 and in the pause menu (CLASSIC, 40°, stays the default); near stands cleared and the far crowd dimmed in it; the referee works from the far side in both views (`tests/test_wrc29_gate.py`).
+
+## Done: WRC34 — Music, entrances and the big screen
+
+Quiet rock under matches (Settings > MATCH MUSIC), 30 second entrances with every boot planted from the
+curtain to the corner, the player's own song and big-screen picture for each wrestler (Roster screen, or the
+`music/` and `titantron/` folders beside the saves), and a live titantron. Details: `docs/BACKLOG.md`.
 
 ## Done: WRC33 — Out of the cage, and three moves of their own
 

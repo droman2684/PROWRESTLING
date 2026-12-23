@@ -97,6 +97,10 @@ class Ropes:
             # Classic pro-wrestling ring entry between 2nd & 3rd ropes: ~25.5 in .. ~64.5 in window!
             z_targets = {0: -2.0 * amt, 1: -8.5 * amt, 2: 16.5 * amt}
             xy_targets = {1: push_dir * 3.5 * amt, 2: push_dir * 5.0 * amt}
+        elif style == "straddle":
+            # WRC34: astride the middle rope: his thigh presses it (and the bottom one) well down
+            z_targets = {0: -8.0 * amt, 1: -14.5 * amt, 2: 16.5 * amt}
+            xy_targets = {1: push_dir * 3.5 * amt, 2: push_dir * 5.0 * amt}
         elif style == "under_bot":
             z_targets = {0: 14.5 * amt, 1: 4.5 * amt}
             xy_targets = {0: push_dir * 5.0 * amt}

@@ -1,9 +1,8 @@
-"""Live 3D Ring Entrances for Exhibition & WWF Title Ladder (10.0 seconds per wrestler).
+"""Live 3D ring entrances (WRC34: 30 seconds per wrestler or team).
 
-Choreographs each wrestler from the backstage entrance archway down the carpeted aisle,
-up the steel ring steps, through the ropes into the ring, into a legend-specific signature
-pose, and finally to their starting corner—driven by real stride-matched LiveRig animation,
-dynamic broadcast camera work, alignment-matched crowd audio, and an optional theme_hook slot.
+Out through the curtain under the big screen, down the ramp, up the steel ring steps, through the ropes,
+a signature pose and on to his corner (the walk itself is render3d.entrance_walk), with television
+camera cuts, crowd noise by alignment, pyro and each man's own music (theme_hook).
 """
 from __future__ import annotations
 
@@ -14,12 +13,11 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from render3d import alive, arena, camera as CAM, poses as P, ring_spec as RS
+from render3d import alive, arena, camera as CAM, entrance_walk as EW, poses as P, ring_spec as RS
 from render3d.live_rig import get_live_rig
 
 
-ENTRANCE_DURATION_S: float = 10.0
-RING_CUT_TIME_S: float = 5.60
+ENTRANCE_DURATION_S: float = EW.DURATION
 HANDOFF_DURATION_S: float = 0.65
 
 
@@ -383,16 +381,18 @@ class EntranceActorSlot:
     corner_facing: float
     is_champion: bool = False
     entered: bool = False
-    dist_traveled: float = 0.0
-    last_xy: Optional[Tuple[float, float]] = None
     # Optional Tag Team partner who walks down the ramp & poses side-by-side!
     partner: Optional["EntranceActorSlot"] = None
     lane_y: float = 0.0
     title_ribbon: str = ""
+    first_out: bool = True
+    on_apron: bool = False          # a tag partner who starts on the apron
+    timeline: Optional[list] = None
+    body: Optional[EW.Body] = None
 
 
 class EntranceDirector:
-    """Deterministic 60 Hz 3D ring entrance choreographer (10 s per entrant/team + 0.65 s handoff)."""
+    """Deterministic 60 Hz 3D ring entrance choreographer (30 s per entrant/team + 0.65 s handoff)."""
 
     def __init__(
         self,
@@ -405,6 +405,7 @@ class EntranceDirector:
         custom_teams: Optional[dict[frozenset[str], tuple[str, str]]] = None,
         rivalry_banner: Optional[Tuple[str, int]] = None,
         title_ribbon: Optional[str] = None,
+        match_cam=None,
     ) -> None:
         from render3d import sim_bridge as SB
 
@@ -413,6 +414,7 @@ class EntranceDirector:
         self.rivalry_banner: Optional[Tuple[str, int]] = rivalry_banner
         self.theme_hook = theme_hook
         self.target_half_h = float(dict(CAM.ZOOM_PRESETS).get(str(zoom_preset).upper(), 148.0))
+        self.match_cam = match_cam            # the match's own opening view: the last shot, so the bell has no jump
         self.done: bool = False
         self.bell_rung: bool = False
         self.excite: float = 0.68 if (rivalry_banner and rivalry_banner[1] >= 70) else 0.55
@@ -450,6 +452,7 @@ class EntranceDirector:
                 corner_facing=f3,
                 is_champion=(champ_id is not None and lid == champ_id),
                 lane_y=lane_y,
+                on_apron=str(getattr(w, "role", "active")) == "apron",
                 title_ribbon=str(title_ribbon or "").upper() if (champ_id is not None and lid == champ_id) else "",
             )
 
@@ -502,6 +505,13 @@ class EntranceDirector:
             else:
                 self.slots = [s0, s1]
 
+        # the bars of a cage are shut: television cuts from ringside to the ring
+        self.caged = bool(SB.scene_props(sim)[0])
+        for n, slot in enumerate(self.slots):
+            slot.first_out = n == 0
+            for k, mem in enumerate([slot] + ([slot.partner] if slot.partner is not None else [])):
+                mem.timeline = EW.plan(mem, self.caged, apron=mem.on_apron, lag=0.9 * k)
+        self._shot: Optional[str] = None
         self.active_idx: int = 0
         self.phase: str = "entrance"      # "entrance" | "handoff" | "done"
         self.t: float = 0.0               # elapsed time inside current wrestler's 10s entrance (or handoff)
@@ -510,12 +520,20 @@ class EntranceDirector:
         self._crowd_bed_on: bool = False
         self._ropes = None
         self.audio_log: List[Tuple[float, str]] = []
-        self.cam = CAM.Camera(
-            target=(-365.0, 0.0, arena.entrance_ramp_z(-400.0) + 40.0),
-            azimuth_deg=-62.0,
-            elevation_deg=24.0,
-            half_height=104.0,
-        )
+        self.cam = CAM.Camera(target=(-428.0, 0.0, 168.0), azimuth_deg=-9.0, elevation_deg=3.0, half_height=122.0,
+                              projection="perspective", fov_deg=50.0, tv=1.0)
+
+    def piece_time(self, name: str, slot: Optional[EntranceActorSlot] = None) -> float:
+        """When a piece of the walk ("stage", "steps", "ring_pose" ...) starts, in entrance seconds."""
+        slot = slot or self.slots[min(self.active_idx, len(self.slots) - 1)]
+        return next((p["t0"] for p in slot.timeline if p["name"] == name), ENTRANCE_DURATION_S)
+
+    @property
+    def house_light(self) -> float:
+        """The arena lights: down for the screen as he is announced, up as he comes out."""
+        if self.phase != "entrance":
+            return 0.50
+        return 0.16 + 0.32 * _smoothstep((self.t - 1.4) / 2.5)
 
     @property
     def active_slot(self) -> Optional[EntranceActorSlot]:
@@ -528,23 +546,19 @@ class EntranceDirector:
         """0..1 opacity of the broadcast lower-third nameplate during an entrance."""
         if self.phase != "entrance":
             return 0.0
-        if self.t < 0.35 or self.t > 9.10:
-            return 0.0
-        if self.t < 0.75:
-            return (self.t - 0.35) / 0.40
-        if self.t > 8.65:
-            return (9.10 - self.t) / 0.45
-        return 1.0
+        a0 = self.piece_time("stage")
+        r0 = self.piece_time("ring_pose")
+        for lo, hi in ((a0, a0 + 7.0), (r0 + 0.3, r0 + 4.0)):       # as he poses on the stage, then in the ring
+            if lo < self.t < hi:
+                return min(1.0, (self.t - lo) / 0.40, (hi - self.t) / 0.45)
+        return 0.0
 
     @property
     def cut_alpha(self) -> float:
-        """0..1 crisp TV broadcast camera-cut transition centered at RING_CUT_TIME_S (0.20 s total)."""
-        if self.phase != "entrance":
+        """The dip of the cut from ringside into the cage (0.2 s; the other cuts are straight ones)."""
+        if self.phase != "entrance" or not self.caged:
             return 0.0
-        dt_cut = abs(self.t - RING_CUT_TIME_S)
-        if dt_cut >= 0.11:
-            return 0.0
-        return 1.0 - (dt_cut / 0.11)
+        return max(0.0, 1.0 - abs(self.t - self.piece_time("ring_pose")) / 0.11)
 
     def _emit_crowd(self, sfx, alignment: str, peak: float, beat_key: str) -> None:
         key = (self.active_idx, beat_key)
@@ -638,55 +652,15 @@ class EntranceDirector:
         self.done = True
 
     def _eval_actor_motion(self, slot: EntranceActorSlot, t: float) -> Tuple[Tuple[float, float, float], float, str, float]:
-        """Return (foot_xyz, facing_rad, mode, pose_t) at entrance time `t` in [0 .. 10.0].
-
-        Broadcast TV entrance structure:
-          0.00 .. 1.25 s : Stage arch reveal at top of elevated ramp
-          1.25 .. 5.60 s : Approach down ramp & aisle toward ringside (stops cleanly before steps/ropes)
-          5.60 s         : Crisp TV camera cut straight into the ring!
-          5.60 .. 9.15 s : Signature in-ring taunt pose facing the broadcast camera
-          9.15 .. 10.0 s : Walk to exact match-start corner
-        """
-        F = float(RS.MAT_H)
-        stage_x = -402.0
-        approach_end_x = -194.0   # ringside approach before steps/ropes (never walks through ropes or cage!)
-        pose_x = -18.0
-        cx, cy, _cz = slot.corner_foot
-
-        reveal_end = 1.25
-        cut_t = RING_CUT_TIME_S
-        pose_end = 9.15
-
-        if t < reveal_end:
-            return (stage_x, slot.lane_y, arena.entrance_ramp_z(stage_x)), 0.0, "reveal", t
-        if t < cut_t:
-            u = _smoothstep((t - reveal_end) / max(0.1, cut_t - reveal_end))
-            # Warrior sprints rapidly down the ramp and slows slightly only right before the cut
-            if slot.profile.walk_style == "sprint":
-                u = min(1.0, u * 1.12)
-            x = _lerp(stage_x, approach_end_x, u)
-            y = slot.lane_y + math.sin(u * math.pi * 2.0) * (3.0 if slot.profile.walk_style == "strut" else 1.2)
-            mode = "run" if slot.profile.walk_style == "sprint" else "walk"
-            return (x, y, arena.entrance_ramp_z(x)), 0.0, mode, t - reveal_end
-        if t < pose_end:
-            # TV cut straight inside the ring: signature taunt pose facing the hard camera!
-            px_slot = pose_x + (8.0 if slot.lane_y > 0 else (-6.0 if slot.lane_y < 0 else 0.0))
-            return (px_slot, slot.lane_y * 1.2, F), -0.78, "pose", t - cut_t
-        # Final settle to exact match-start corner (or apron corner for tag partners)
-        u = _smoothstep((t - pose_end) / max(0.1, ENTRANCE_DURATION_S - pose_end))
-        px_slot = pose_x + (8.0 if slot.lane_y > 0 else (-6.0 if slot.lane_y < 0 else 0.0))
-        x = _lerp(px_slot, cx, u)
-        y = _lerp(slot.lane_y * 1.2, cy, u)
-        walk_dir = math.atan2(cy - slot.lane_y * 1.2, cx - px_slot) if math.hypot(cx - px_slot, cy - slot.lane_y * 1.2) > 2.0 else slot.corner_facing
-        face = _lerp_angle(walk_dir, slot.corner_facing, _smoothstep(max(0.0, (u - 0.55) / 0.45)))
-        return (x, y, F), face, "walk", t - pose_end
+        """(foot xyz, facing, what he is doing, seconds into it) at entrance time t: see entrance_walk."""
+        foot, face, seg, u = EW.at(slot.timeline, t)
+        return foot, face, seg["kind"], u
 
     def update(self, dt: float, sfx=None, ropes=None) -> None:
         if self.done:
             return
         dt = max(0.0, min(0.05, float(dt)))
         self.total_t += dt
-        prev_t = self.t
         self.t += dt
         if self.phase == "entrance":
             self._set_crowd_bed(sfx, True)
@@ -700,103 +674,52 @@ class EntranceDirector:
                 self._fired_beats.add((self.active_idx, "theme"))
                 if self.theme_hook is not None:
                     self.theme_hook(slot.legend_id)
-            # Beat 1: stage reveal crowd pop / heel heat + Stage Pyro + Howard Finkel ring intro!
+            from render3d.impact_vfx import global_vfx
+
+            def once(key: str, when: float) -> bool:
+                if self.t < when or (self.active_idx, key) in self._fired_beats:
+                    return False
+                self._fired_beats.add((self.active_idx, key))
+                return True
+            col = slot.profile.accent_rgb
+            # Beat 1: the screen bursts on: the crowd, and Howard Finkel
             if self.t >= 0.15:
                 self._emit_crowd(sfx, slot.profile.alignment, 0.85, "reveal")
-                if (self.active_idx, "pyro_reveal") not in self._fired_beats:
-                    self._fired_beats.add((self.active_idx, "pyro_reveal"))
+                if once("intro", 0.15) and sfx is not None and hasattr(sfx, "play"):
                     try:
-                        from render3d.impact_vfx import global_vfx
-                        global_vfx().spawn_stage_pyro((-388.0, slot.lane_y - 38.0, 26.0), color=slot.profile.accent_rgb, count=24)
-                        global_vfx().spawn_stage_pyro((-388.0, slot.lane_y + 38.0, 26.0), color=slot.profile.accent_rgb, count=24)
+                        sfx.play(f"intro_{slot.legend_id}")
                     except Exception:
                         pass
-                    if sfx is not None and hasattr(sfx, "play"):
-                        try:
-                            sfx.play(f"intro_{slot.legend_id}")
-                        except Exception:
-                            pass
-            # Beat 1b: physical rope parting as wrestler approaches apron before TV cut
-            if ropes is not None and (RING_CUT_TIME_S - 0.45) <= self.t < RING_CUT_TIME_S:
-                ropes.part(-RS.RING_HALF, slot.lane_y, style="between_top_mid", amount=0.85, push_dir=-1.0)
-            # Beat 2: TV cut to in-ring signature pose crowd pop / heel heat + ring corner pyro
-            if self.t >= RING_CUT_TIME_S + 0.10:
+            # Beat 2: fire on the stage as he comes through the curtain, and again on his pose
+            stage_t = self.piece_time("stage")
+            for key, when, n in (("pyro_reveal", EW.HIDE_S, 24), ("pyro_stage", stage_t + 0.5, 34)):
+                if once(key, when):
+                    for sy in (-1.0, 1.0):
+                        global_vfx().spawn_stage_pyro((-424.0, sy * 60.0, 58.0), color=col, count=n)
+            # Beat 3: the pose in the ring: the biggest noise, and fire at the corners
+            pose_t = self.piece_time("ring_pose")
+            if self.t >= pose_t + 0.25:
                 self._emit_crowd(sfx, slot.profile.alignment, 1.0, "pose")
-                if (self.active_idx, "pyro_pose") not in self._fired_beats:
-                    self._fired_beats.add((self.active_idx, "pyro_pose"))
-                    try:
-                        from render3d.impact_vfx import global_vfx
-                        global_vfx().spawn_stage_pyro((-RS.RING_HALF, -RS.RING_HALF, RS.MAT_H + 56.0), color=slot.profile.accent_rgb, count=18)
-                        global_vfx().spawn_stage_pyro((-RS.RING_HALF, RS.RING_HALF, RS.MAT_H + 56.0), color=slot.profile.accent_rgb, count=18)
-                    except Exception:
-                        pass
+                if once("pyro_pose", pose_t + 0.25):
+                    for sy in (-1.0, 1.0):
+                        global_vfx().spawn_stage_pyro((-RS.RING_HALF, sy * RS.RING_HALF, RS.MAT_H + 56.0), color=col, count=18)
 
-            foot, _face, _mode, _pt = self._eval_actor_motion(slot, self.t)
-
-            # Dynamic broadcast camera: track ramp approach, then HARD TV CUT into tight ring hero shot!
-            fx, fy, fz = foot
-            just_started = (prev_t <= 0.0 and self.t > 0.0)
-            just_cut_to_ring = (prev_t < RING_CUT_TIME_S <= self.t)
-
-            if self.t < 1.25:
-                tgt = (fx + 32.0, fy, fz + 42.0)
-                hh, az = 102.0, -60.0
-                self.excite = 0.82
-            elif self.t < RING_CUT_TIME_S:
-                tgt = (fx + 32.0, fy, fz + 40.0)
-                hh, az = 112.0, -62.0
-                self.excite = 0.88
-            elif self.t < 9.15:
-                orbit = math.sin((self.t - RING_CUT_TIME_S) * 0.85) * 8.0
-                tgt = (fx + 8.0, fy, float(RS.MAT_H) + 42.0)
-                hh, az = 88.0, -56.0 + orbit
-                self.excite = 1.00
-            else:
-                tgt = (0.0, 0.0, float(RS.MAT_H) + 34.0)
-                hh, az = 132.0, -62.0
-                self.excite = 0.78
-
-            if just_started or just_cut_to_ring:
-                # Instant broadcast camera switch (no sliding across ropes or bleachers!)
-                self.cam = CAM.Camera(target=tgt, azimuth_deg=az, elevation_deg=24.0, half_height=hh)
-                if just_cut_to_ring:
-                    slot.last_xy = (fx, fy)
-            else:
-                k = min(1.0, dt * 4.5)
-                ox, oy, oz = self.cam.target
-                self.cam = CAM.Camera(
-                    target=(_lerp(ox, tgt[0], k), _lerp(oy, tgt[1], k), _lerp(oz, tgt[2], k)),
-                    azimuth_deg=_lerp(self.cam.azimuth_deg, az, k),
-                    elevation_deg=24.0,
-                    half_height=_lerp(self.cam.half_height, hh, k),
-                )
+            foot, _face, seg, u = EW.at(slot.timeline, self.t)
+            self._point_camera(slot, seg, u, foot, dt)
+            self.excite = {"hidden": 0.75, "curtain": 0.95, "stage": 1.0, "play": 0.95, "ring_pose": 1.0,
+                           "ring_pose2": 0.95, "to_corner": 0.72, "corner": 0.65}.get(seg["name"], 0.84)
 
             if self.t >= ENTRANCE_DURATION_S:
                 slot.entered = True
+                self._shot = None
+                self.t = 0.0
                 if self.active_idx + 1 < len(self.slots):
                     self.active_idx += 1
-                    self.t = 0.0
-                    # Snap camera immediately back to backstage arch for Wrestler 2's reveal!
-                    s2 = self.slots[self.active_idx]
-                    f2 = self._eval_actor_motion(s2, 0.0)[0]
-                    self.cam = CAM.Camera(
-                        target=(f2[0] + 32.0, f2[1], f2[2] + 42.0),
-                        azimuth_deg=-60.0,
-                        elevation_deg=24.0,
-                        half_height=102.0,
-                    )
                 else:
                     self.phase = "handoff"
-                    self.t = 0.0
         elif self.phase == "handoff":
             u = _smoothstep(self.t / max(0.05, HANDOFF_DURATION_S))
-            ox, oy, oz = self.cam.target
-            self.cam = CAM.Camera(
-                target=(_lerp(ox, 0.0, u), _lerp(oy, 0.0, u), _lerp(oz, float(RS.MAT_H) + 32.0, u)),
-                azimuth_deg=_lerp(self.cam.azimuth_deg, -62.0, u),
-                elevation_deg=24.0,
-                half_height=_lerp(self.cam.half_height, self.target_half_h, u),
-            )
+            self.cam = self._match_view()
             self.excite = _lerp(0.85, 0.55, u)
             if self.t >= HANDOFF_DURATION_S * 0.65:
                 self._ring_bell(sfx)
@@ -817,6 +740,32 @@ class EntranceDirector:
             except Exception:
                 pass
 
+    def _match_view(self):
+        """The view the match opens with."""
+        import copy
+        if self.match_cam is not None:
+            return copy.copy(self.match_cam)
+        return CAM.Camera(target=(0.0, 0.0, float(RS.MAT_H) + 32.0), azimuth_deg=-62.0, elevation_deg=24.0,
+                          half_height=self.target_half_h)
+
+    def _point_camera(self, slot, seg: dict, u: float, foot, dt: float) -> None:
+        """Television: a straight cut when the shot changes, a smooth follow inside one."""
+        if seg["name"] in ("to_corner", "corner"):
+            self._shot, self.cam = "match", self._match_view()
+            return
+        mid = slot.lane_y + 16.0 if slot.partner is not None else foot[1]       # a team: aim between them
+        name, tgt, az, el, fov, hh, tv = EW.shot(seg, u, (foot[0], mid, foot[2]), self.caged)
+        if slot.partner is not None:
+            hh *= 1.18
+        if name == self._shot:
+            k = 1.0 - math.exp(-dt * 5.0)
+            c = self.cam
+            tgt = tuple(_lerp(a, b, k) for a, b in zip(c.target, tgt))
+            az, el, hh = _lerp(c.azimuth_deg, az, k), _lerp(c.elevation_deg, el, k), _lerp(c.half_height, hh, k)
+        self._shot = name
+        self.cam = CAM.Camera(target=tgt, azimuth_deg=az, elevation_deg=el, half_height=hh, projection="perspective",
+                              fov_deg=fov, tv=tv)
+
     def build_live_items(self, ropes=None, include_referee: bool = True) -> List[dict]:
         """Build LiveDrawer items for all visible 3D wrestlers and the 3D referee during the entrance."""
         items: List[dict] = []
@@ -830,9 +779,9 @@ class EntranceDirector:
             except Exception:
                 ref_rig = None
             if ref_rig is not None:
-                ref_foot = (56.0, 52.0, float(RS.MAT_H))
+                ref_foot = (98.0, 98.0, float(RS.MAT_H))        # in a neutral corner, out of the shot
                 ref_facing = math.pi * 1.15
-                rj = alive.apply(P.stance(0.0), "stance", self.total_t, "ent-referee", wear=0.0)
+                rj = alive.apply(P.ref_idle(math.sin(self.total_t * 1.3)), "stance", self.total_t, "ent-referee", wear=0.0)
                 ref_look = None
                 if active_foot is not None:
                     dx = active_foot[0] - ref_foot[0]
@@ -856,40 +805,15 @@ class EntranceDirector:
             for m_i, mem in enumerate(members):
                 rig = get_live_rig(mem.legend_id)
                 if is_cur:
-                    foot, facing, mode, pt = self._eval_actor_motion(mem, self.t)
-                    if mem.last_xy is not None:
-                        d_step = math.hypot(foot[0] - mem.last_xy[0], foot[1] - mem.last_xy[1])
-                        if d_step < 40.0:   # ignore instant TV cut jump from ringside to center ring
-                            mem.dist_traveled += d_step
-                    mem.last_xy = (foot[0], foot[1])
-                    if mode == "run":
-                        base_rc = rig.cycle_in("run") if rig.clips.get("run") else 72.0
-                        cyc = max(58.0, min(96.0, base_rc * (rig.height / 74.0)))
-                        j = P.run((mem.dist_traveled / cyc) % 1.0)
-                    elif mode == "walk":
-                        cyc = max(44.0, rig.cycle_in("walk") * (rig.height / 74.0))
-                        j = P.walk((mem.dist_traveled / cyc) % 1.0)
-                    elif mode == "pose":
-                        base_st = P.stance(0.0)
-                        sig_j = _signature_pose_joints(mem.profile.pose_style, pt)
-                        k_in = _smoothstep(min(1.0, pt / 0.25))
-                        j = _lerp_joints(base_st, sig_j, k_in)
-                    else:
-                        base_st = P.stance(0.0)
-                        j = alive.apply(base_st, "stance", self.total_t, f"ent-{mem.legend_id}-{m_i}", wear=0.0)
-
-                    skin = rig.skin_mats(j, ground=True)
-                    items.append({
-                        "legend": mem.legend_id,
-                        "skin": skin,
-                        "foot": foot,
-                        "facing": facing,
-                        "fist": (0.2, 0.2) if mode == "pose" else (0.7, 0.7),
-                        "joints": j,
-                    })
+                    foot, facing, seg, u = EW.at(mem.timeline, self.t)
+                    if seg["name"] == "hidden":
+                        continue                      # still behind the curtain
+                    if mem.body is None:
+                        mem.body = EW.Body(rig, mem.legend_id, seed=m_i)
+                    items.append(mem.body.item(foot, facing, seg, u, self.total_t, ropes=ropes, prof=mem.profile))
                 else:
                     # Already-entered wrestler (and tag partner on apron!) stands ready watching the aisle!
-                    j = alive.apply(P.stance(0.0), "stance", self.total_t, f"wait-{mem.legend_id}-{m_i}", wear=0.0)
+                    j = alive.apply(P.apron_hold(self.total_t) if mem.on_apron else P.stance(0.0), "stance", self.total_t, f"wait-{mem.legend_id}-{m_i}", wear=0.0)
                     look = None
                     if active_foot is not None:
                         dx = active_foot[0] - mem.corner_foot[0]

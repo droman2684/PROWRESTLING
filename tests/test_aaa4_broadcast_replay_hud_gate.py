@@ -57,12 +57,13 @@ def test_aaa4_broadcast_replay_hud() -> None:
     vfx.clear()
     ropes = Ropes()
     ent = EntranceDirector(sim, is_title_match=True, champ_id="hogan")
-    for _ in range(15):
+    for _ in range(45):                       # he comes through the curtain at 1.2 s (WRC34)
         ent.update(1.0 / 30.0, sfx=sfx, ropes=ropes)
     assert len(vfx.particles) > 0, "Entrance stage reveal should spawn pyro particles"
     # Advance to rope-parting window on Challenger (slot 0), then check Champion's belt prop (slot 1, Champion enters last!)
-    while not ent.done and ent.active_idx == 0 and ent.t < 5.35:
+    while not ent.done and ent.active_idx == 0 and ent.t < ent.piece_time("ropes") + 0.8:
         ent.update(1.0 / 30.0, sfx=sfx, ropes=ropes)
+        ent.build_live_items(ropes=ropes)
     assert ropes.energy() > 0.1, "Entrance approach should physically part ring ropes"
     ent.skip_current(sfx)
     ent.update(1.0 / 30.0, sfx=sfx, ropes=ropes)

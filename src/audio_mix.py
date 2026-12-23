@@ -14,9 +14,11 @@ DEFAULTS = {
     "crowd_volume": 1.00,
     "commentary_volume": 1.00,
     "music_style": "CLASSIC",        # CLASSIC = the WrestleFest pack; ORIGINAL = tools/bake_music.py
+    "match_music": "",               # WRC34: ROCK, ARCADE, MY MUSIC or OFF; "" = not chosen (audio3d.match_style)
 }
 LEVELS = ("music_volume", "effects_volume", "crowd_volume", "commentary_volume")
 STYLES = ("CLASSIC", "ORIGINAL")
+MATCH_STYLES = ("ROCK", "ARCADE", "MY MUSIC", "OFF")
 CROWD_BASE = 0.72                    # the sound bank's crowd bus level at 100 %
 STEP = 0.10
 
@@ -39,6 +41,8 @@ def load() -> dict:
             pass
     if str(data.get("music_style", "")).upper() in STYLES:
         out["music_style"] = str(data["music_style"]).upper()
+    if str(data.get("match_music", "")).upper() in MATCH_STYLES:
+        out["match_music"] = str(data["match_music"]).upper()
     return out
 
 
@@ -53,6 +57,8 @@ def save(mix: dict) -> dict:
             data[k] = round(max(0.0, min(1.0, float(mix[k]))), 2)
     if str(mix.get("music_style", "")).upper() in STYLES:
         data["music_style"] = str(mix["music_style"]).upper()
+    if str(mix.get("match_music", "")).upper() in MATCH_STYLES:
+        data["match_music"] = str(mix["match_music"]).upper()
     try:
         p.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:

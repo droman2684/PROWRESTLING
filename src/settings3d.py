@@ -28,6 +28,8 @@ class SettingsScreen:
             {"key": "commentary_volume", "label": "COMMENTARY", "kind": "slider", "value": mix["commentary_volume"]},
             {"key": "music_style", "label": "MENU MUSIC", "kind": "choice", "value": mix["music_style"],
              "choices": AM.STYLES},
+            {"key": "match_music", "label": "MATCH MUSIC", "kind": "choice", "value": audio3d.match_style(),
+             "choices": AM.MATCH_STYLES},
         ]
         rows += self.extra_rows()
         rows.append({"key": "back", "label": "BACK", "kind": "action"})
@@ -82,6 +84,8 @@ class SettingsScreen:
             if key == "music_style":
                 AM.save({"music_style": ch[i]})
                 audio3d.restart_music()
+            elif key == "match_music":
+                AM.save({"match_music": ch[i]})
             else:
                 self._extra_set(row, ch[i])
         AM.apply(self.sfx)

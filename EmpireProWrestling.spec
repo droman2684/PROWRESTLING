@@ -59,6 +59,8 @@ hiddenimports = (
     + [
         "app_paths",
         "audio3d",
+        "my_media",
+        "cage_escape",
         "crowd3d",
         "chain_wrestling",
         "combat_tactics",

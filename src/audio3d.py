@@ -93,10 +93,9 @@ def handle_key(key: int, sfx=None) -> str | None:
 
 
 # --- S4: menu and entrance music ---------------------------------------------------------------
-# The 3D app had no music outside matches (its sound bank only exists during a match, and the match
-# stays music-free by design: the crowd is the soundtrack). This streams the WrestleFest pack's
-# loops through pygame.mixer.music: the title rock on the main menu, the select loop on the other
-# menus, the attract theme under the ring entrances; it fades out when the bell rings.
+# Streamed through pygame.mixer.music: the title rock on the main menu, the select loop on the other
+# menus, each wrestler's own theme under his entrance, and (WRC34) music under the match, low, below
+# the crowd, and lower still during a pin or a hold.
 MUSIC_FOR_SCENE = {
     "title": "wf_bgm_title.wav",
     "menu": "wf_bgm_menu.wav",
@@ -110,7 +109,7 @@ _vol_cache = [-1.0, 1.0, False]          # (read at, volume, muted): the setting
 
 def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
     if state == "match":
-        return "victory" if is_victory else None
+        return "victory" if is_victory else "match"
     if state == "entrance":
         return "entrance"
     return "title" if state == "main" else "menu"
@@ -119,8 +118,11 @@ def music_scene_for(state: str, *, is_victory: bool = False) -> str | None:
 # WRC9.3 / WRC17.3: 14 distinct entrance theme clusters with anti-repeat guard (tools/bake_music.py)
 _entrance_theme: str | None = None
 _last_entrance_theme: str | None = None
+_theme_start = 0               # WRC34: the second his own song starts at
 _theme_gen = 0                 # bumps each walk-out, so the same theme restarts when needed
-THEME_GAIN = 0.40
+THEME_GAIN = 0.58             # WRC34: the entrance is his music (was 0.40)
+MATCH_GAIN = 0.24             # under the crowd and the bumps
+DUCK_PIN = 0.45               # a pin, a hold or the pause menu: the music steps back
 
 THEME_CLUSTERS: tuple[str, ...] = (
     "theme_patriotic_rock",
@@ -191,6 +193,10 @@ def theme_for(roster_id: str, ai_style: str = "", *, avoid: str | None = None) -
     """Return the entrance theme stem for a legend or CAW, honoring WRC20.1 custom entrance_theme."""
     rid = str(roster_id or "").strip().lower()
     try:
+        import my_media                      # WRC34: his own song beats every built-in theme
+        own = my_media.song_of(rid)
+        if own is not None:
+            return my_media.FILE + own.name
         import roster
         ent = roster.ROSTER_BY_ID.get(rid) or {}
         custom = str(ent.get("entrance_theme") or "").strip()
@@ -215,7 +221,8 @@ def theme_for(roster_id: str, ai_style: str = "", *, avoid: str | None = None) -
 
 def set_entrance_theme(roster_id: str | None, ai_style: str = "") -> str | None:
     """The theme under the entrance from now on (anti-repeat guard prevents back-to-back duplicates)."""
-    global _entrance_theme, _last_entrance_theme, _theme_gen
+    global _entrance_theme, _last_entrance_theme, _theme_gen, _theme_start
+    _theme_start = 0
     if not roster_id:
         _entrance_theme = None
         _last_entrance_theme = None
@@ -223,6 +230,9 @@ def set_entrance_theme(roster_id: str | None, ai_style: str = "") -> str | None:
         picked = theme_for(roster_id, ai_style, avoid=_last_entrance_theme)
         _entrance_theme = picked
         _last_entrance_theme = picked
+        if picked.startswith("file:"):
+            import my_media
+            _theme_start = my_media.start_of(str(roster_id).strip().lower())
     _theme_gen += 1
     return _entrance_theme
 
@@ -233,6 +243,9 @@ def _music_path(scene: str) -> str:
     import os
     from app_paths import get_resource_root
     root = get_resource_root()
+    if scene.startswith("file:"):
+        import my_media
+        return str(my_media.songs_dir() / scene[5:])
     if scene.startswith("theme_"):
         return os.path.join(root, "assets", "music", f"{scene}.wav")
     try:
@@ -258,8 +271,116 @@ def music_gain(scene: str | None) -> float:
         mv = float(audio_mix.cached()["music_volume"])
     except Exception:
         mv = 1.0
-    is_theme = str(scene).startswith("theme_")
-    return 0.0 if muted else vol * mv * (THEME_GAIN if is_theme else MUSIC_GAIN.get(scene or "", 0.0))
+    if muted:
+        return 0.0
+    if str(scene).startswith("theme_"):
+        k = THEME_GAIN
+    elif str(scene).startswith("file:"):
+        k = THEME_GAIN * _song_level(_music_path(str(scene)))
+    elif scene == "match":
+        k = MATCH_GAIN * _match_level * _duck[0]
+    else:
+        k = MUSIC_GAIN.get(scene or "", 0.0)
+    return min(1.0, vol * mv * k)
+
+
+def _song_level(path: str) -> float:
+    import my_media
+    if path not in _levels:
+        _levels[path] = my_media.level(Path(path))
+    return _levels[path]
+
+
+_levels: dict[str, float] = {}
+
+
+# --- WRC34: music under the match ---------------------------------------------------------------
+from audio_mix import MATCH_STYLES  # noqa: E402
+MATCH_TRACKS = ("match_drive", "match_groove", "match_stomp", "match_rush")   # tools/bake_music.py
+_playlist: list[str] = []
+_match_level = 1.0
+_match_t0 = 0.0
+_duck = [1.0, 1.0, 0.0]          # (now, wanted, last change)
+_winner_song: str | None = None
+
+
+def match_style() -> str:
+    """ROCK / ARCADE / MY MUSIC / OFF. Not chosen yet: the player's own songs if there are any, else ROCK."""
+    try:
+        import audio_mix
+        v = audio_mix.cached()["match_music"]
+    except Exception:
+        v = ""
+    if v in MATCH_STYLES:
+        return v
+    import my_media
+    return "MY MUSIC" if my_media.match_songs() else "ROCK"
+
+
+def match_tracks(style: str | None = None) -> list[str]:
+    """The files the match music is drawn from."""
+    import os
+    from app_paths import get_resource_root
+    style = style or match_style()
+    base = os.path.join(get_resource_root(), "assets")
+    if style == "OFF":
+        return []
+    if style == "MY MUSIC":
+        import my_media
+        own = [str(p) for p in my_media.match_songs()]
+        if own:
+            return own                       # an empty folder: the game's own rock
+    if style == "ARCADE":
+        return [os.path.join(base, "audio_wrestlefest", "wf_bgm_match.wav")]
+    return [os.path.join(base, "music", f"{n}.wav") for n in MATCH_TRACKS]
+
+
+def new_match_music(seed: int | None = None) -> None:
+    """A new match: shuffle the songs, no winner yet."""
+    import random
+    global _winner_song
+    last = _playlist[0] if _playlist else None
+    _playlist[:] = match_tracks()
+    random.Random(seed).shuffle(_playlist)
+    if len(_playlist) > 1 and _playlist[0] == last:
+        _playlist.append(_playlist.pop(0))
+    _winner_song = None
+    _duck[:] = [1.0, 1.0, 0.0]
+
+
+def duck(on: bool) -> None:
+    """Drop the match music under a pin, a hold or the pause menu (eased, call every frame)."""
+    import math
+    import time
+    now = time.perf_counter()
+    dt = min(0.1, max(0.0, now - _duck[2]))
+    _duck[1], _duck[2] = (DUCK_PIN if on else 1.0), now
+    _duck[0] += (_duck[1] - _duck[0]) * (1.0 - math.exp(-dt / 0.18))
+
+
+def set_winner(roster_id: str | None) -> None:
+    """The winner's own song, if the player gave him one, plays over his celebration."""
+    global _winner_song
+    try:
+        import my_media
+        p = my_media.song_of(str(roster_id)) if roster_id else None
+        _winner_song = f"file:{p.name}" if p is not None else None
+        if p is not None:
+            _winner_start[0] = my_media.start_of(str(roster_id))
+    except Exception:
+        _winner_song = None
+
+
+_winner_start = [0]
+_preview: list = [None, 0.0, 0]          # a theme heard in the roster editor: (theme, until, start)
+
+
+def preview(theme: str | None, seconds: float = 15.0, start: int = 0) -> None:
+    """Play a theme over the menu music for a few seconds (None: stop)."""
+    import time
+    _preview[:] = [theme, time.perf_counter() + seconds, int(start)]
+    if theme is not None:
+        restart_music()
 
 
 def restart_music() -> None:
@@ -268,16 +389,68 @@ def restart_music() -> None:
     _music_scene = "__restart__"
 
 
+def _play(path: str, gain: float, loops: int, start: int = 0) -> None:
+    import pygame
+    pygame.mixer.music.load(path)
+    pygame.mixer.music.set_volume(gain)
+    try:
+        pygame.mixer.music.play(loops=loops, start=float(start), fade_ms=80 if start else 500)
+    except pygame.error:                      # the song is shorter than its start, or can not seek
+        pygame.mixer.music.play(loops=loops, fade_ms=500)
+
+
+def _match_music() -> None:
+    """The match playlist: one song after another."""
+    global _music_scene, _match_level, _match_t0
+    import os
+    import time
+    import pygame
+    now = time.perf_counter()
+    if _music_scene == "match":
+        if now - _match_t0 < 2.0 or pygame.mixer.music.get_busy():
+            pygame.mixer.music.set_volume(music_gain("match"))
+            return
+        _playlist.append(_playlist.pop(0))    # it ended: the next one
+    _music_scene, _match_t0 = "match", now
+    import my_media
+    own = {str(p) for p in my_media.match_songs()}
+    for _ in range(len(_playlist)):
+        path = _playlist[0]
+        arcade = os.path.basename(path).startswith("wf_bgm_")          # the arcade loop is 9 dB quieter
+        try:
+            _match_level = 2.2 if arcade else _song_level(path) if path in own else 1.0
+            _play(path, music_gain("match"), -1 if len(_playlist) == 1 else 0)
+            return
+        except Exception:
+            _playlist.append(_playlist.pop(0))       # moved or unreadable: skip it
+
+
 def music(scene: str | None) -> None:
     """Play the music for `scene` (None = silence); cheap to call every frame."""
     global _music_scene
     import os
+    import time
     import pygame
     if not pygame.mixer.get_init():
         return
-    if scene == "entrance" and _entrance_theme and os.path.exists(_music_path(_entrance_theme)):
-        scene = _entrance_theme
-    is_theme = str(scene).startswith("theme_")
+    start = 0
+    if scene == "match":
+        if not _playlist and _music_scene != "match":
+            _playlist[:] = match_tracks()
+        if _playlist:
+            _match_music()
+            return
+        scene = None
+    elif scene == "entrance" and _entrance_theme and os.path.exists(_music_path(_entrance_theme)):
+        scene, start = _entrance_theme, _theme_start
+    elif scene == "victory" and _winner_song and os.path.exists(_music_path(_winner_song)):
+        scene, start = _winner_song, _winner_start[0]
+    elif scene == "menu" and _preview[0]:
+        if time.perf_counter() < _preview[1] and os.path.exists(_music_path(_preview[0])):
+            scene, start = _preview[0], _preview[2]
+        else:
+            _preview[0] = None
+    is_theme = str(scene).startswith(("theme_", "file:"))
     gain = music_gain(scene)
     key = f"{scene}#{_theme_gen}" if is_theme else scene
     if key == _music_scene:
@@ -292,10 +465,8 @@ def music(scene: str | None) -> None:
         path = _music_path(scene)
         if not os.path.exists(path):
             return
-        pygame.mixer.music.load(path)
-        pygame.mixer.music.set_volume(gain)
-        pygame.mixer.music.play(loops=0 if (scene in ("entrance", "victory") or scene.startswith("theme_")) else -1,
-                                fade_ms=500)
+        # WRC34: a 30 s entrance outlasts the shorter themes, so they loop
+        _play(path, gain, 0 if scene in ("entrance", "victory") else -1, start)
     except Exception:
         pass
 

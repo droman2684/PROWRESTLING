@@ -38,7 +38,7 @@ def _scenario(match_s: float):
         yield from bot.at("ring")
         yield from bot.click_action("ex_pick_ring", 1, after=1)
         yield from bot.at("entrance", "match", seconds=30)
-        yield from bot.at("match", seconds=90)            # the entrances play out in full
+        yield from bot.at("match", seconds=240)           # two 30 s entrances play out in full (counted in 60ths; the window runs faster)
         yield from bot.wait_s(match_s)
         bot.result["ok"] = True
         yield ["quit"]

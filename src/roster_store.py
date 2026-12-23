@@ -57,9 +57,12 @@ def finisher_library() -> list[tuple[str, str]]:
 
 
 def entrance_theme_choices() -> list[tuple[str, str]]:
-    """WRC20.1: All 14 baked entrance theme clusters as [(stem, display_label), ...]."""
+    """WRC20.1: the 14 baked entrance themes as [(stem, display_label), ...], then (WRC34) the
+    player's own songs in music/wrestlers."""
     import audio3d
-    return [(stem, stem.replace("theme_", "").replace("_", " ").upper()) for stem in audio3d.THEME_CLUSTERS]
+    import my_media
+    return ([(stem, stem.replace("theme_", "").replace("_", " ").upper()) for stem in audio3d.THEME_CLUSTERS]
+            + [(my_media.FILE + p.name, p.stem.upper()) for p in my_media.songs()])
 _ROOT = Path(__file__).resolve().parents[1]
 _PATHS: dict[str, Path] = {}            # tests point these at a temp folder
 
@@ -298,8 +301,7 @@ def current(lid: str) -> dict[str, Any]:
               str(ent.get("finisher_anim") or ent.get("finisher", "")).upper())
     e_pose = (p.entrance_pose if p is not None and p.entrance_pose else
               str(ent.get("entrance_pose") or entrance3d.get_profile(p.base_legend if p is not None else lid).pose_style))
-    e_theme = (p.entrance_theme if p is not None and p.entrance_theme else
-               str(ent.get("entrance_theme") or audio3d.theme_for(lid, m_style)))
+    e_theme = audio3d.theme_for(lid, m_style)         # what really plays, his own song included (WRC34)
     return {
         "id": lid,
         "name": str(ent.get("name", lid)).upper(),

@@ -58,6 +58,9 @@ class RosterEditorScreen:
             ("finisher_type", "FINISHER TYPE"),
             ("entrance_pose", "ENTRANCE POSE"),
             ("entrance_theme", "ENTRANCE THEME"),
+            ("music_start", "SONG STARTS AT"),
+            ("_song", "ADD A SONG FROM THIS PC..."),
+            ("_picture", "ADD A BIG SCREEN PICTURE..."),
         ]
         out += [(f"r{i}", RS.RATING_LABELS[i]) for i in range(7)]
         out += [("_export", "EXPORT"), ("_delete", "DELETE WRESTLER") if cur["created"] else ("_reset", "RESET TO ORIGINAL")]
@@ -91,15 +94,47 @@ class RosterEditorScreen:
             themes = [t[0] for t in RS.entrance_theme_choices()]
             idx = themes.index(cur["entrance_theme"]) if cur["entrance_theme"] in themes else 0
             RS.edit(wid, "entrance_theme", themes[(idx + step) % len(themes)])
+            self.listen(wid)
+        elif key == "music_start":                  # WRC34: skip a song's quiet opening
+            import my_media
+            my_media.set_start(wid, my_media.start_of(wid) + 5 * step)
+            self.listen(wid)
         elif key.startswith("r"):
             vals = list(cur["ratings"])
             i = int(key[1:])
             vals[i] = max(40, min(99, vals[i] + step))
             RS.edit(wid, "ratings", vals)
 
+    def listen(self, wid: str) -> None:
+        """Play a few seconds of his entrance music, from where it will start."""
+        import audio3d
+        import my_media
+        theme = RS.current(wid)["entrance_theme"]
+        audio3d.preview(theme, start=my_media.start_of(wid) if theme.startswith(my_media.FILE) else 0)
+
+    def add_file(self, wid: str, path: str) -> None:
+        """A song or picture picked in Windows' dialog, or dropped on the window."""
+        import my_media
+        try:
+            self.message = my_media.add_file(wid, path)
+        except (ValueError, OSError) as e:
+            self.message = str(e).upper()
+            return
+        if not self.message.startswith("ON THE BIG"):
+            self.listen(wid)
+
     def press(self, wid: str, key: str):
         if key in TEXT_FIELDS:
             self.typing, self.buf = key, RS.current(wid)[key]
+        elif key in ("entrance_theme", "music_start"):
+            self.listen(wid)
+        elif key in ("_song", "_picture"):
+            import my_media
+            song = key == "_song"
+            path = my_media.ask_file("Entrance music" if song else "Big screen picture",
+                                     my_media.SONG_TYPES if song else my_media.PICTURE_TYPES)
+            if path:
+                self.add_file(wid, path)
         elif key == "_export":
             path = RS.export_wrestler(wid)
             self.message = f"EXPORTED TO {path.parent.name}\\{path.name}".upper()
@@ -111,7 +146,7 @@ class RosterEditorScreen:
             RS.delete_wrestler(wid)
             self.focus, self.message = "list", "WRESTLER DELETED"
         elif key in ("alignment", "finisher_type", "attire_rgb", "trim_rgb",
-                     "moveset_style", "finisher_anim", "entrance_pose", "entrance_theme"):
+                     "moveset_style", "finisher_anim", "entrance_pose"):
             self.change(wid, key, 1)
 
     def do_create(self) -> None:
@@ -147,6 +182,13 @@ class RosterEditorScreen:
     # --- input --------------------------------------------------------------------------------
     def handle_event(self, ev):
         import pygame
+        if ev.type == pygame.DROPFILE:               # WRC34: a song or picture dropped on the window
+            wid = self.selected()
+            if wid is None:
+                self.message = "PICK A WRESTLER FIRST, THEN DROP THE FILE"
+            else:
+                self.add_file(wid, ev.file)
+            return None
         if self.typing is not None or (self.focus == "create" and ev.type == pygame.KEYDOWN):
             if ev.type == pygame.KEYDOWN:
                 return self._type(ev)
@@ -224,6 +266,8 @@ class RosterEditorScreen:
                 else:
                     self.focus, self.field_cur = "fields", 0
             elif kind == "back":
+                import audio3d
+                audio3d.preview(None)
                 return "back"
             return None
         wid = self.selected()
@@ -401,6 +445,12 @@ class RosterEditorScreen:
             elif key == "entrance_theme":
                 disp = theme_labels.get(cur[key], str(cur[key]).replace("theme_", "").replace("_", " ").upper())
                 UI.text(surf, vx, rr.centery, UI.fit(disp, 13, "ExtraBold", fw - 236), 13, UI.GOLD, "ExtraBold", anchor="midleft", shadow=False)
+            elif key == "music_start":
+                import my_media
+                own = str(cur["entrance_theme"]).startswith(my_media.FILE)
+                sec = my_media.start_of(wid)
+                disp = f"{sec // 60}:{sec % 60:02d}" if own else "0:00  (YOUR OWN SONGS ONLY)"
+                UI.text(surf, vx, rr.centery, disp, 13, UI.WHITE if own else UI.MUTED, "ExtraBold", anchor="midleft", shadow=False)
             elif key == "moveset_style":
                 disp = str(cur[key]).replace("_", " ").upper()
                 UI.text(surf, vx, rr.centery, UI.fit(disp, 13, "ExtraBold", fw - 236), 13, UI.WHITE, "ExtraBold", anchor="midleft", shadow=False)
@@ -425,6 +475,8 @@ class RosterEditorScreen:
             UI.text(surf, x0 + fw // 2, rp.bottom - 12,
                     f"FIELDS {self.field_scroll + 1}-{end_row} OF {len(flds)}  (UP/DOWN TO SCROLL)",
                     10, UI.MUTED, "Bold", anchor="center", shadow=False)
+        UI.text(surf, well.centerx, well.top + 14, "DROP A SONG OR PICTURE HERE", 11, UI.MUTED, "Bold",
+                anchor="center", shadow=False)
 
     def _draw_create(self, surf, rp, UI, pg, mouse_pos):
         import roster

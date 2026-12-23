@@ -2295,7 +2295,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     _ACC3.apply()                              # WRC11.4: colour mode, text size, HUD scale
     pause_cursor = 0
     pause_movelist = False
-    sim = sfx = director = entrance = None
+    sim = sfx = director = entrance = tron = None
 
     def _crash_match_text() -> str:
         """WRC2.5: what a crash report says about the match in progress."""
@@ -2390,6 +2390,11 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 w.control = "CPU"
         director = CameraDirector(aspect=SIZE[0] / SIZE[1], zoom_preset=zoom_preset, angle=_CAM.saved_angle())
         director.snap(SB.focus_points(sim))
+        import audio3d as _A3w               # WRC34: match music, the big screen
+        from render3d.titantron import Titantron
+        nonlocal tron
+        _A3w.new_match_music()
+        tron = None if pure_2d else Titantron(use_ring)
         champ_id = champ_override or (
             store.active_run.player_id
             if (is_ladder and store.active_run is not None and store.active_run.is_champion)
@@ -2404,6 +2409,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 custom_teams=custom_teams,
                 rivalry_banner=rivalry_banner,
                 title_ribbon=title_ribbon,
+                match_cam=director.cam,
                 theme_hook=_entrance_theme_hook(sim),      # WRC9.3: his own music as he walks out
             )
             if with_entrance else None
@@ -3784,6 +3790,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     smoke_ticks = 0
     smoke_rendered = False
     import audio3d as _A3m
+    import my_media as _MM
+    _MM.make_folders()                             # WRC34: music/ and titantron/ beside the saves
+    _MM.measure_all()
+    _vic_sim = None
     _flog = os.environ.get("FPSPW_FRAME_LOG")      # WRC14.2: each frame's work in ms (tools/live_fps.py)
     _flog_rows, _fw0, _fstate = [], None, None
     while running:
@@ -3791,6 +3801,12 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         _fw0, _fstate = time.perf_counter(), state
         now = time.perf_counter() - t0
         _is_vic = bool(state == "match" and sim is not None and getattr(getattr(sim, "match", None), "is_victory", False))
+        if state == "match" and sim is not None:   # WRC34: the music steps back for a pin, a hold, the pause menu
+            _m34 = getattr(sim, "match", None)
+            _A3m.duck(paused or (hasattr(_m34, "active_pin_or_sub") and _m34.active_pin_or_sub() is not None))
+            if _is_vic and _vic_sim is not sim:
+                _vic_sim = sim
+                _A3m.set_winner(getattr(getattr(_m34, "winner", None), "roster_id", None))
         _A3m.music(_A3m.music_scene_for(state, is_victory=_is_vic))  # S4: menu / entrance / victory music
         events = pygame.event.get()
         while script and script[0][0] <= frame:
@@ -3841,7 +3857,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if state == "roster":                     # WRC13.2: the roster editor types names, so raw events
             rest = []
             for ev in events:
-                if ev.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION):
+                if ev.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION, pygame.DROPFILE):
                     if roster_screen.handle_event(ev) == "back":
                         state = "main"
                         _roster_changed()
@@ -4121,6 +4137,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 else:
                     cam = Camera(target=(0.0, 0.0, arena.MAT_H + 30.0), azimuth_deg=-62.0 + orbit, half_height=170.0)
                 r.update(dt)
+                r.set_tron(None)
                 preview_props = [("table", 34.0, 28.0, arena.MAT_H, 0.25, False)] if show_table else []
                 r.render(cam, [], target=ctx.screen, cage=show_cage, props=preview_props)
             if state == "main":
@@ -4271,7 +4288,10 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                 entrance.update(step_dt, sfx=sfx, ropes=r.ropes)
                 r.update(step_dt)
                 r.excite = entrance.excite
-                r.house_light = 0.50
+                r.house_light = entrance.house_light
+                if tron is not None:
+                    tron.entrance(now, entrance)
+                    r.set_tron(tron)
                 cage, props = SB.scene_props(sim)
                 ent_belts = entrance.belt_props() if hasattr(entrance, "belt_props") else []
                 if ent_belts:
@@ -4284,7 +4304,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             hud3d.draw_entrance(overlay, entrance, now, ladder_banner=ladder_banner if (in_ladder_match or in_fed_match) else None)
             import present_voice as _PV          # WRC9.2: the ring announcer introduces them
             _PV.tick(sim, sfx, step_dt, commentary=commentary_enabled, title=bool(ladder_banner and ladder_banner[2]),
-                     in_match=False)
+                     in_match=False, entering=entrance.active_slot)
             _PV.draw(overlay, sim)
             if toast_txt and now < toast_until:
                 tr = pygame.Rect(SIZE[0] // 2 - 170, 76, 340, 34)
@@ -4682,6 +4702,9 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
                     r2d.draw_count_overlay(overlay, sim)
                 else:
                     cage, props = SB.scene_props(sim)
+                    if tron is not None:                # WRC34: the count, finishers, the winner on the big screen
+                        tron.match(now, sim)
+                    r.set_tron(tron)
                     if use_hybrid_hd2d:
                         from render3d import hybrid_hd2d as _H2D
                         bbs = _H2D.billboards_for(sim, director.cam)

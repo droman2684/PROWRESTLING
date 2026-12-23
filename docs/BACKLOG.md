@@ -29,6 +29,7 @@
 | **WRC31** | Strikes connect; fewer counters | **P1** | — | **Done** | Normal counters at most 15 % of attacks |
 | **WRC32** | Match flow: set-up, big move, his turn | **P1** | — | **Done** | At most 7.8 falls a minute; both men land big moves |
 | **WRC33** | Cage climb and escape; three moves of their own | **P1** | — | **Done** | Over the top and down to the floor wins; hands on the bars |
+| **WRC34** | Match music, 30 s entrances, own songs, the big screen | **P1** | — | **Done** | Every step of the walk planted; the player's own music and pictures |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -284,3 +285,16 @@
 - **True Twin-Ring WarGames** — Requires dual-ring collision, rope-gap traversal, and wide camera refactoring.
 - **Facial Blendshape Rigging** — Requires re-authoring/re-exporting all 36 Blender meshes and re-baking Git LFS rigs.
 - **Online Multiplayer / Netcode** — Out of scope for the personal-use desktop build.
+
+---
+
+## WRC34 — Music, entrances and the big screen *(2026-12-23)*
+
+*From play: music in the background, 30 second entrances, the player's own music for each wrestler, a titantron.*
+
+- [x] **WRC34.1 — Match music:** Four rock tracks of 75–79 s (`tools/bake_music.py`) play quietly under a match and step back for pins, holds and the pause menu. Settings > MATCH MUSIC: ROCK, ARCADE, MY MUSIC (songs in `music/match`) or OFF. The winner's own theme plays at the end.
+- [x] **WRC34.2 — 30 second entrances:** Curtain, a pose under the screen, down the ramp, a stop for the crowd, up the ring steps, through the ropes, two poses, his corner (`src/render3d/entrance_walk.py`). Every boot is planted, on the ramp and on each step. Into a cage, television cuts from ringside to the ring. The last shot is the match's own view. The ring announcer calls each man as he walks out.
+- [x] **WRC34.3 — Own music:** Roster > a wrestler > ADD A SONG FROM THIS PC, or drop a file on the window; SONG STARTS AT skips a quiet opening. A song in `music/wrestlers` named after a wrestler also works (`src/my_media.py`). mp3, ogg, wav, flac.
+- [x] **WRC34.4 — The big screen:** Live picture above the stage: name, picture, logo, pin counts, finishers, the winner (`src/render3d/titantron.py`). The player's own picture or GIF per wrestler, from the roster screen or `titantron/`. No video files.
+- **Gate:** `tests/test_wrc34_gate.py`; `test_entrances3d_gate.py` rewritten for the 30 s walk.
+  - Known: the normal match cameras look away from the stage, so in a match the big screen is seen mainly in entrances.

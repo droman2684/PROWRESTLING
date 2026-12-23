@@ -1,6 +1,7 @@
 """WRC9.3 / 10.1: bake the game's original music (procedural synthesis, at build time).
 
     python tools/bake_music.py             # write assets/music/*.wav
+    python tools/bake_music.py match_drive # only that one
 
 One entrance theme per wrestler archetype (powerhouse, technician, showstopper, brawler, dirty heel),
 plus the original title, menu and victory music. Each track is synthesized from scratch with numpy: a drum
@@ -53,6 +54,11 @@ TRACKS = {
     # WRC10.1: original title, menu and victory music (MENU MUSIC: ORIGINAL in Settings)
     "title":                  dict(bpm=132, root=40, scale=MINOR, prog=(0, -4, -2, -7), groove="anthem",  lead="saw",    bars=16, seed=61,  swing=0.0,  dens=1.0),
     "menu":                   dict(bpm=108, root=45, scale=MINOR, prog=(0, -4, -2, -5), groove="light",   lead="square", bars=16, seed=71,  swing=0.0,  dens=0.5),
+    # WRC34: music under the match: over a minute each, a new riff every 8 bars, the melody only now and then
+    "match_drive":            dict(bpm=124, root=40, scale=MINOR, prog=(0, 0, 3, 5),    groove="drive",   lead="tri",    bars=40, seed=307, swing=0.0,  dens=0.7, long=True),
+    "match_groove":           dict(bpm=102, root=42, scale=MIXO,  prog=(0, 5, 0, 7),    groove="shuffle", lead="tri",    bars=32, seed=311, swing=0.28, dens=0.7, long=True),
+    "match_stomp":            dict(bpm=92,  root=38, scale=MINOR, prog=(0, -2, -4, -2), groove="heavy",   lead="tri",    bars=28, seed=313, swing=0.0,  dens=0.6, long=True),
+    "match_rush":             dict(bpm=144, root=43, scale=MINOR, prog=(0, -4, -2, 3),  groove="anthem",  lead="tri",    bars=44, seed=317, swing=0.0,  dens=0.8, long=True),
     "victory":                dict(bpm=120, root=48, scale=MAJOR, prog=(0, 5, 7, 0),    groove="fanfare", lead="saw",    bars=6,  seed=83,  swing=0.0,  dens=0.8),
 }
 
@@ -170,6 +176,11 @@ def build(name: str, spec: dict) -> np.ndarray:
         b0 = b * bar
         chord = root + spec["prog"][b % len(spec["prog"])]
         intro = b < 2 and name != "victory"
+        long_ = bool(spec.get("long"))
+        if long_ and b and b % 8 == 0:        # a new riff, so a long match does not hear one phrase over and over
+            motif = list(rng.choice([0, 2, 4, 4, 7, 5, 3, 1], size=8))
+            rests = rng.random(8) < 0.45
+        sparse = long_ and (b // 4) % 5 == 3  # four bars of drums and bass alone
         if b % 4 == 0 and b >= 2:
             add(drums, S(b0), crash(rng), 0.9)
         fx_kind = spec.get("fx")
@@ -232,6 +243,8 @@ def build(name: str, spec: dict) -> np.ndarray:
             m = chord - 12 + (7 if (g == "anthem" and k == 6) else 0)
             add(bass, S(t), lp_fast(osc("saw", hz(m), n), 600, 1) * env(n, 0.005, 0.25, 0.4), 0.7)
         # guitar: power chords; palm-muted eighths for drive/punk, held chords for anthem/heavy
+        if sparse:
+            continue
         if g in ("drive", "punk"):
             for k in range(8):
                 n = S(beat * 0.42)
@@ -248,6 +261,8 @@ def build(name: str, spec: dict) -> np.ndarray:
             for iv in (0, 3 if 3 in sc else 4, 7):
                 add(pad, S(b0), osc("tri", hz(chord + 12 + iv), n) * env(n, 0.3, 2.0, 0.6), 0.12)
         # lead from bar 4 (AABA': the third phrase transposed up a step)
+        if long_ and (b // 4) % 2 == 0:
+            continue
         if b >= 4 or name == "victory":
             phrase = (b // 2) % 4
             shift = 2 if phrase == 2 else 0
@@ -279,7 +294,10 @@ def build(name: str, spec: dict) -> np.ndarray:
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[1:])                  # names to bake (none: all of them)
     for name, spec in TRACKS.items():
+        if only and name not in only:
+            continue
         x = build(name, spec)
         path = OUT / f"{name}.wav"
         with wave.open(str(path), "wb") as w:

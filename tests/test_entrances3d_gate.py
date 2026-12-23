@@ -1,4 +1,4 @@
-"""Automated gate for Live 3D Ring Entrances (10 s per wrestler, crowd noise, poses, skip, HUD)."""
+"""Automated gate for Live 3D Ring Entrances (30 s per wrestler, crowd noise, poses, skip, HUD)."""
 from __future__ import annotations
 
 import os as _os_feel
@@ -37,7 +37,7 @@ def _step_for(ed: EntranceDirector, seconds: float, dt: float = 1.0 / 60.0, sfx=
 
 
 def test_entrance_timing_order_and_waypoints() -> None:
-    """Two wrestlers each take 10.0s + 0.65s handoff; CPU/challenger enters first, P1/champ second."""
+    """Two wrestlers each take 30 s + 0.65 s handoff; CPU/challenger enters first, P1/champ second."""
     sim, _sfx = play3d.make_match("hogan", "dibiase", 42, headless=True, mode="singles")
     theme_calls = []
     ed = EntranceDirector(
@@ -51,32 +51,32 @@ def test_entrance_timing_order_and_waypoints() -> None:
     assert ed.slots[0].legend_id == "dibiase", "Challenger (CPU) should enter first"
     assert ed.slots[1].legend_id == "hogan" and ed.slots[1].is_champion, "Champion (P1) should enter second"
 
-    # Waypoint check on Wrestler 1 (DiBiase): stage reveal -> ramp approach -> TV cut straight to in-ring pose -> corner
-    expected_modes = [
-        (0.5, "reveal"),
-        (3.0, "walk"),
-        (5.3, "walk"),
-        (6.0, "pose"),
-        (8.5, "pose"),
-        (9.6, "walk"),
-    ]
-    prev_x = -500.0
-    for ts, exp_mode in expected_modes:
-        foot, _face, mode, _pt = ed._eval_actor_motion(ed.slots[0], ts)
-        assert mode == exp_mode, f"At t={ts}s expected mode {exp_mode}, got {mode}"
+    assert ENTRANCE_DURATION_S == 30.0
+    # Waypoints on Wrestler 1 (DiBiase): curtain, stage, ramp, crowd, steps, ropes, two poses, his corner
+    slot = ed.slots[0]
+    order = [p["name"] for p in slot.timeline]
+    assert order == ["hidden", "curtain", "stage", "ramp", "play", "ramp2", "wait", "steps", "ropes", "in_ring",
+                     "ring_pose", "ring_pose2", "to_corner", "corner"], order
+    assert abs(slot.timeline[-1]["t1"] - ENTRANCE_DURATION_S) < 1e-6
+    prev_x, last = -500.0, None
+    for i in range(int(ENTRANCE_DURATION_S * 60)):
+        ts = i / 60.0
+        foot, _face, mode, _pt = ed._eval_actor_motion(slot, ts)
         assert all(np.isfinite(c) for c in foot), f"Non-finite foot at t={ts}s: {foot}"
-        if ts < 5.6:
-            assert foot[0] > prev_x, f"Expected forward ramp progression at t={ts}s: {foot[0]} <= {prev_x}"
-            assert foot[0] <= -190.0, f"Pre-cut approach must stop cleanly before steps/ropes: x={foot[0]:.1f}"
+        if last is not None:
+            assert np.hypot(foot[0] - last[0], foot[1] - last[1]) < 2.6, f"he jumps at t={ts:.2f}s: {last} -> {foot}"
+            assert abs(foot[2] - last[2]) < 1.6, f"his height jumps at t={ts:.2f}s: {last} -> {foot}"
+        if ts < ed.piece_time("to_corner"):
+            assert foot[0] >= prev_x - 1e-6, f"he goes backwards at t={ts:.2f}s"
             prev_x = foot[0]
-        elif ts < 9.15:
-            assert abs(foot[0] - (-18.0)) < 1.0, f"Post-cut pose must be inside center ring: x={foot[0]:.1f}"
+        last = foot
+    assert np.allclose(last, slot.corner_foot, atol=0.5), (last, slot.corner_foot)
 
     # Run halfway through Wrestler 1 -> only Wrestler 1's theme hook has fired
     _step_for(ed, 5.0)
     assert theme_calls == ["dibiase"], f"Expected theme_hook for dibiase only mid-1st entrance, got {theme_calls}"
 
-    # Finish Wrestler 1's full 10.0s entrance -> Wrestler 2 (Hogan) takes over
+    # Finish Wrestler 1's full entrance -> Wrestler 2 (Hogan) takes over
     _step_for(ed, ENTRANCE_DURATION_S - 5.0 + 0.05)
     assert ed.slots[0].entered is True
     assert ed.active_idx == 1 and ed.active_slot.legend_id == "hogan"
@@ -84,7 +84,7 @@ def test_entrance_timing_order_and_waypoints() -> None:
     assert theme_calls == ["dibiase", "hogan"], f"Expected theme_hook for both once Hogan starts, got {theme_calls}"
 
     # Verify both wrestlers are visible during Wrestler 2's entrance (Wrestler 1 in corner, Wrestler 2 walking)
-    ed.update(1.0 / 60.0)
+    _step_for(ed, 1.5)                      # he is through the curtain
     items = ed.build_live_items()
     # the referee waits in the ring during the entrances too
     assert len(items) == 3, f"Expected 2 wrestlers + the referee during 2nd entrance, got {len(items)}"
@@ -175,7 +175,7 @@ def test_all_eight_legends_rig_and_arena_geometry() -> None:
     assert len(pos) > 100 and np.all(np.isfinite(pos)) and np.all(np.isfinite(nrm))
 
     # Pair up all 8 legends and sample every beat
-    beats = (0.5, 3.0, 5.8, 6.8, 8.2, 9.7)
+    beats = (0.5, 2.0, 4.0, 7.0, 9.5, 12.0, 14.5, 17.5, 20.0, 22.5, 25.5, 28.0, 29.8)
     for i in range(0, len(ids), 2):
         p1, p2 = ids[i], ids[(i + 1) % len(ids)]
         sim, _sfx = play3d.make_match(p1, p2, 100 + i, headless=True, mode="singles")
@@ -186,7 +186,7 @@ def test_all_eight_legends_rig_and_arena_geometry() -> None:
             for bt in beats:
                 ed.t = bt
                 items = ed.build_live_items()
-                assert len(items) >= 1
+                assert len(items) >= (0 if bt < 1.2 else 1)      # behind the curtain he is not drawn
                 for it in items:
                     assert np.all(np.isfinite(it["skin"])), f"NaN skin matrix for {it['legend']} at t={bt}"
             ed.slots[slot_i].entered = True
@@ -200,12 +200,12 @@ def test_hud_entrance_chyron_smoke() -> None:
     surf = pygame.Surface((1280, 720), pygame.SRCALPHA)
     sim, _sfx = play3d.make_match("hogan", "warrior", 11, headless=True, mode="cage")
     ed = EntranceDirector(sim, is_title_match=True, champ_id="hogan")
-    ed.t = 2.5
+    ed.t = ed.piece_time("stage") + 2.0
     hud3d.draw_entrance(surf, ed, 2.5, ladder_banner=("WRESTLEMANIA MAIN EVENT", "WWF CHAMPIONSHIP", True))
     # Switch to champion slot
     ed.slots[0].entered = True
     ed.active_idx = 1
-    ed.t = 4.0
+    ed.t = ed.piece_time("stage") + 2.0
     surf.fill((0, 0, 0, 0))
     hud3d.draw_entrance(surf, ed, 14.0, ladder_banner=("WRESTLEMANIA MAIN EVENT", "WWF CHAMPIONSHIP", True))
     # Verify non-transparent pixels drawn in lower-third chyron region
@@ -216,7 +216,7 @@ def test_hud_entrance_chyron_smoke() -> None:
 
 
 def test_rope_detection_and_zero_penetration() -> None:
-    """TV-cut entrances never touch/clip the ropes; live-match E ring exit/enter parts ropes cleanly."""
+    """Entrances step through the ropes cleanly; live-match E ring exit/enter parts ropes cleanly."""
     from render3d import poses as P, rope_clearance as RC, sim_bridge as SB
     from render3d.live_rig import get_live_rig
     from render3d.ropes import Ropes
@@ -228,37 +228,34 @@ def test_rope_detection_and_zero_penetration() -> None:
     bad_hits = RC.detect_rope_penetrations(wj_bad, ropes_ctl)
     assert len(bad_hits) >= 2, f"Detector failed to catch upright walk-through! hits={bad_hits}"
 
-    # 2. Full 2-wrestler TV-cut entrance (Hogan & Warrior) at 60 Hz -> ZERO rope penetrations on ANY frame!
-    sim, _sfx = play3d.make_match("hogan", "warrior", 55, headless=True, mode="singles")
-    ed = EntranceDirector(sim)
-    ropes = Ropes()
-    dt = 1.0 / 60.0
+    # 2. Two entrances through the ropes (Warrior's run, Undertaker's slow walk) and one into a cage, at 60 Hz:
+    # the legs as drawn step over the middle rope. A shin or thigh may brush it for a moment, not pass through
+    from render3d import footwork as FW
     frames_checked = 0
-    saw_cut_dip = False
-
-    for _ in range(int(21.0 / dt)):
-        ed.update(dt, ropes=ropes)
-        ropes.update(dt)
-        if ed.cut_alpha > 0.5:
-            saw_cut_dip = True
-        items = ed.build_live_items(ropes=ropes)
-        if ed.done:
-            break
-        for it in items:
-            frames_checked += 1
-            lid = it["legend"]
-            rig = get_live_rig(lid)
-            # Never stand on the rope line (-148 .. -92) at mat height during an entrance!
-            fx = float(it["foot"][0])
-            assert not (-155.0 < fx < -85.0), f"{lid} entered forbidden rope-clip band at x={fx:.1f}"
-            wj = RC._world_joints_from_figure(
-                it["joints"], it["foot"], it["facing"], scale=rig.height / 72.0,
-            )
-            hits = RC.detect_rope_penetrations(wj, ropes, body_radius=2.6)
-            assert not hits, f"{lid} penetrated rope at x={fx:.1f}: {hits}"
-
+    for foe, mode in (("warrior", "singles"), ("undertaker", "singles"), ("undertaker", "cage")):
+        sim, _sfx = play3d.make_match("hogan", foe, 55, headless=True, mode=mode)
+        ed = EntranceDirector(sim)
+        slot, ropes, dt, touching, dip = ed.slots[0], Ropes(), 1.0 / 60.0, 0, False
+        while ed.active_idx == 0:
+            ed.update(dt, ropes=ropes)
+            ropes.update(dt)
+            dip = dip or ed.cut_alpha > 0.5
+            if ed.active_idx or ed.t < ed.piece_time("ring_pose") - 7.5:
+                continue
+            for it in ed.build_live_items(ropes=ropes, include_referee=False):
+                frames_checked += 1
+                rig = get_live_rig(it["legend"])
+                M = np.eye(4)
+                M[:3, :3], M[:3, 3] = FW._rot(it["facing"]), it["foot"]
+                wj = dict(RC._world_joints_from_figure(it["joints"], it["foot"], it["facing"], scale=rig.height / 72.0))
+                for k, n in (("hipL", "LeftUpLeg"), ("hipR", "RightUpLeg"), ("knL", "LeftLeg"), ("knR", "RightLeg"),
+                             ("anL", "LeftFoot"), ("anR", "RightFoot"), ("neck", "Neck"), ("head", "Head")):
+                    wj[k] = rig.bone_world(n, it["skin"], M)
+                touching += bool(RC.detect_rope_penetrations(wj, ropes, body_radius=2.6))
+        assert touching <= 14, f"{foe} ({mode}) is in the ropes for {touching} frames"
+        assert dip == (mode == "cage"), "only a cage entrance cuts from ringside into the ring"
+        assert (ropes.energy() > 0.1 or touching > 0) == (mode != "cage")
     assert frames_checked > 1000
-    assert saw_cut_dip, "Expected crisp TV camera cut dip at RING_CUT_TIME_S"
 
     # 3. Live-match E ring exit/enter parts the 2nd & 3rd ropes via feed_ropes
     sim2, sfx2 = play3d.make_match("bret", "hogan", 91, headless=True, mode="fca")
@@ -273,7 +270,7 @@ def test_rope_detection_and_zero_penetration() -> None:
     sim2.match_elapsed = 0.30
     SB.feed_ropes(ropes2, sim2)
     assert ropes2.energy() > 1.0, "Live-match E ring exit did not part 3D ropes!"
-    print(f"[PASS] test_rope_detection_and_zero_penetration (tv_cut_frames={frames_checked}, 0 rope clips)")
+    print(f"[PASS] test_rope_detection_and_zero_penetration ({frames_checked} frames)")
 
 
 if __name__ == "__main__":

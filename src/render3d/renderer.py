@@ -580,6 +580,8 @@ uniform float u_spot_r;      // arena spotlight radius around the ring (inches)
 uniform sampler2D u_tex_mat;
 uniform sampler2D u_tex_apron;
 uniform sampler2D u_tex_banner;
+uniform sampler2D u_tex_tron;   // WRC34: the live picture on the big screen
+uniform float u_tron_on;
 uniform float u_cut_on;      // WRC8.1: 1 while drawing a cage: cut it away in front of the wrestlers
 uniform int u_ncut;
 uniform vec4 u_cuts[12];     // per wrestler: xyz his middle, w the cut radius across the view (inches)
@@ -625,8 +627,8 @@ void main() {
     } else if (t == 2) {
         if (v_world.z > 120.0) {
             // WRC19.2: Backlit wide-screen Titantron video header (crisp unpleated glowing display)
-            base *= texture(u_tex_apron, v_uv).rgb;
-            glow = 0.62;
+            base *= u_tron_on > 0.5 ? texture(u_tex_tron, v_uv).rgb : texture(u_tex_apron, v_uv).rgb;
+            glow = u_tron_on > 0.5 ? 0.95 : 0.62;
             rough = 0.28;
             f0 = 0.06;
             spec_k = 0.25;
@@ -1359,6 +1361,8 @@ class WrestlingRenderer:
         self.tex_mat = None
         self.tex_apron = None
         self.tex_banner = None
+        self.tex_tron = None
+        self._tron_seen = None
         self._rope_colors = None
         self.ropes = Ropes()
         self.set_ring_theme("wwf")
@@ -1405,6 +1409,24 @@ class WrestlingRenderer:
                 ])
         self.time = 0.0
         self.excite = 0.35
+
+    def set_tron(self, tron) -> None:
+        """WRC34: put a render3d.titantron.Titantron's picture on the big screen (None: the promotion's
+        banner). Uploaded only when it has a new one."""
+        import pygame
+        if tron is None:
+            self.tex_tron = None
+            self._tron_seen = None
+            return
+        if self._tron_seen == (id(tron), tron.version):
+            return
+        self._tron_seen = (id(tron), tron.version)
+        data = pygame.image.tobytes(tron.surf, "RGB", True)
+        if self.tex_tron is None:
+            if getattr(self, "_tron_tex", None) is None:
+                self._tron_tex = self.ctx.texture(tron.surf.get_size(), 3, data)
+            self.tex_tron = self._tron_tex
+        self.tex_tron.write(data)
 
     def set_ring_theme(self, theme_id: str | None) -> str:
         """Swap ring mat, apron, banner textures, and rope colors to one of the 6 promotion rings."""
@@ -1839,6 +1861,10 @@ class WrestlingRenderer:
             ps["u_tex_mat"].value = 2
             ps["u_tex_apron"].value = 3
             ps["u_tex_banner"].value = 4
+            ps["u_tex_tron"].value = 7
+            ps["u_tron_on"].value = 1.0 if self.tex_tron is not None else 0.0
+            if self.tex_tron is not None:
+                self.tex_tron.use(location=7)
             self._world[0].render(moderngl.TRIANGLES)
             self._ring_hardware[0].render(moderngl.TRIANGLES)
             self._entrance_set[0].render(moderngl.TRIANGLES)

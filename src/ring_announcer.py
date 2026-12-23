@@ -101,6 +101,19 @@ def intro_calls(sim, title: bool = False) -> list[Call]:
     return out
 
 
+def entrance_call(sim, slot) -> Call:
+    """WRC34: the introduction of the man (or team) walking out: first out, or the opponent."""
+    ws = {str(getattr(w, "roster_id", "")): w for w in getattr(sim, "wrestlers", ())}
+    a = ws.get(slot.legend_id, slot)
+    first = getattr(slot, "first_out", True)
+    if slot.partner is not None:
+        b = ws.get(slot.partner.legend_id, slot.partner)
+        return _call(INTRO_TEAM_1 if first else INTRO_TEAM_2, a=a.name, b=b.name)
+    nick = _nick(a)
+    return _call((INTRO_FIRST if nick else INTRO_FIRST_PLAIN) if first else (INTRO_OPP if nick else INTRO_OPP_PLAIN),
+                 nick=nick, name=a.name)
+
+
 def _how(reason: str) -> str:
     r = str(reason or "").lower()
     for key, words in (("submission", ("submi", "tap")), ("count_out", ("count", "ring-out", "ringout")),
@@ -163,8 +176,9 @@ class Announcer:
             if self.player is not None:
                 self.player.say("ANNOUNCER", self.current.parts, which="comm")   # the booth waits for him
 
-    def draw(self, surf, over: bool = False) -> bool:
-        """Lower third: RING ANNOUNCER and the call (over: above the result card, clear of its rating)."""
+    def draw(self, surf, over: bool = False, beside: bool = False) -> bool:
+        """Lower third: RING ANNOUNCER and the call (over: above the result card, clear of its rating;
+        beside: right of the nameplate, during an entrance)."""
         if self.current is None:
             return False
         try:
@@ -175,6 +189,8 @@ class Announcer:
         w, h = surf.get_size()
         u = UI.scale(surf)
         rect = pygame.Rect(int(w * 0.18), int(h - 150 * u), int(w * 0.64), int(58 * u))
+        if beside:
+            rect = pygame.Rect(int(w * 0.49), int(h - 132 * u), int(w * 0.493), int(58 * u))
         if over:
             try:
                 from render3d import hud3d

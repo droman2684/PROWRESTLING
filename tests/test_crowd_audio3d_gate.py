@@ -110,7 +110,8 @@ def main():
 
     print("6. menu / entrance music")
     import audio3d as A
-    check(A.music_scene_for("match") is None, "no music in the match")
+    check(A.music_scene_for("match") == "match" and A.MATCH_GAIN < A.THEME_GAIN,
+          "WRC34: the match has its own (quiet) music")
     check(A.music_scene_for("entrance") == "entrance" and A.music_scene_for("main") == "title"
           and A.music_scene_for("fed_hub") == "menu", "title / menu / entrance scenes")
     for scene, fn in A.MUSIC_FOR_SCENE.items():

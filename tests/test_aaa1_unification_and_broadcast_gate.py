@@ -39,7 +39,7 @@ def test_aaa1_unification_and_broadcast() -> None:
         assert PR.sound_allowed(key), f"sound_allowed blocked {key}"
 
     # 2. Victory music routing
-    assert audio3d.music_scene_for("match", is_victory=False) is None
+    assert audio3d.music_scene_for("match", is_victory=False) == "match"   # WRC34: quiet music under the match
     assert audio3d.music_scene_for("match", is_victory=True) == "victory"
     assert audio3d.MUSIC_FOR_SCENE.get("victory") == "wf_bgm_victory.wav"
 
