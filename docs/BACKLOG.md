@@ -304,6 +304,9 @@
 - [x] **WRC35.3 — Turns and stops:** The shift that keeps boots from crossing eases in and is at most 9 in (it threw a boot up to 27 in during sharp turns), and a knee swings round to a new direction instead of flicking over in one frame.
 - [x] **WRC35.4 — At the ropes:** Walking against them he stands on both boots; one hung in the air.
 - **Gate:** `tests/test_wrc35_gate.py` green; the walk looked at in five directions and at the ropes.
+  - **Done (2026-12-23):** Full suite 97/100 just before a last speed-up that leaves the motion unchanged; `wrc19` and `wrc20` (frame time under load) passed run alone. On `f1e9181` the 20 movement and visual gates rerun pass.
+  - Open: `wrc14_perf` passed twice with this walk, then failed on a busy PC: the four-man match at 17.9 ms (the old walk missed too, 18–19 ms; the new one costs up to about 0.4 ms more), and one 120 ms stall in an entrance. Rerun it on an idle PC.
+  - Known: the sharpest turns jolt the legs slightly more than the old walk (3.8 against 3.6 in/frame², p99).
 
 ---
 
