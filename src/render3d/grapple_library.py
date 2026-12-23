@@ -34,6 +34,7 @@ from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
 from render3d import finisher_library as FL
 from render3d import named_throws as NT
+from render3d import move_body as MB
 
 REF_HEIGHT_IN = 74.0
 Vec3 = Tuple[float, float, float]
@@ -1529,6 +1530,38 @@ def _victim_hands(vic_rig: LiveRig, vic_skin, vic_foot, vf: float, atk_rig: Live
     return out
 
 
+NON_GROUNDED_POSES = (
+    "atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
+    "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
+    "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
+    "atk_crouch_ready", "atk_superkick", "atk_band_stomp", "atk_knee_drive",
+) + tuple(FL.NON_GROUNDED_FINISHER_POSES)
+
+
+def _boot_path(gdef: GrappleDef, role: str, scale: float):
+    """WRC38.3: p -> (x, y, heading, on his feet, load) of the attacker / victim in the move's frame."""
+    def path(p: float):
+        a, b, k = _seg_g(gdef.phases, p)
+        c = _sample_g(gdef, p)
+        turn = math.radians(c["turn"])
+        x, y = c[role[0] + "pos"][0] * scale, c[role[0] + "pos"][1] * scale
+        ct, st = math.cos(turn), math.sin(turn)
+        if role == "atk":
+            on = (_seg_flag_w(a.aground and a.atk not in NON_GROUNDED_POSES, b.aground and b.atk not in NON_GROUNDED_POSES, k) > 0.0
+                  and abs(c["arot"][0]) < 22.0)
+            load = max(0.0, min(1.0, (c["vpos"][2] - 40.0) / 20.0))
+        else:
+            on, load = _seg_flag_w(a.vic_standing, b.vic_standing, k) > 0.0, 0.0
+            turn += math.radians(c["vrot"][2])
+        return x * ct - y * st, x * st + y * ct, turn, on, load
+    return path
+
+
+def _boots(gdef: GrappleDef, role: str, rig: LiveRig, scale: float, base: dict, p: float) -> dict:
+    path = _boot_path(gdef, role, scale)
+    return MB.boots((id(gdef), role, rig.legend, round(scale, 4)), path, base, max(0.2, gdef.duration_s), gdef.end_p, p, path(p)[:3])
+
+
 def evaluate_grapple_pair(
     gdef: GrappleDef,
     p: float,
@@ -1553,6 +1586,13 @@ def evaluate_grapple_pair(
     p = max(0.0, float(p))
     a, b, k = _seg_g(gdef.phases, p)          # k: the keys' flags and weights
     c = _sample_g(gdef, p)
+    beat = quiet = None
+    if MB.ENABLED:                             # WRC38.3: the body between the keys
+        beat = MB.Beat(gdef, min(p, gdef.end_p))
+        quiet = 1.0 - MB._sm(MB.overlap(gdef, c, beat) / MB.QUIET_IN_S)
+        if beat.since is not None:
+            quiet *= MB._sm((beat.since - 0.1) / 0.4)
+        quiet *= beat.free
     # hands take a new hold a little before the key (they need the last fifth to settle on the skin)
     kh = k
     if b.grip is not None and b.p > a.p:
@@ -1640,8 +1680,39 @@ def evaluate_grapple_pair(
                 vj_raw["kn" + s_][1] += 0.85 * air_w * (0.5 + 0.5 * (strug2 if sgn < 0 else -strug2))
                 vj_raw["an" + s_][1] -= 0.65 * air_w * (0.5 + 0.5 * (strug2 if sgn < 0 else -strug2))
 
+    atk_boots = vic_boots = None
+    if beat is not None:
+        held = 1.0 - max(vground_preview * 0.4, 0.35 * vstand_preview)
+        aj_raw = MB.strain(aj_raw, t_clock, quiet, lift_load, 0.1, 0.0,
+                           0.0 if beat.since is None else MB._sm(beat.since / 0.6))
+        vj_raw = MB.strain(vj_raw, t_clock, quiet, 0.0, 0.6, held)
+        if stand_a > 0.0:
+            gv = MB.give(beat.since) * stand_a
+            if gv > 0.01:
+                apos = (apos[0], apos[1], apos[2] - gv)
+                aj_raw = dict(aj_raw)
+                MB._shift(aj_raw, ("anL", "anR", "toL", "toR"), dz=gv)
+                MB._shift(aj_raw, ("head", "neck", "chest", "shL", "shR"), dy=0.5 * gv)
+            atk_boots = _boots(gdef, "atk", atk_rig, sc_a, FW._base_feet(atk_rig)[1], p)
+            atk_boots = MB.in_reach(atk_boots, FW._base_feet(atk_rig)[1])
+            aj_raw = MB.lean_on(aj_raw, atk_boots)
+        if vstand_preview > 0.0:
+            vic_boots = _boots(gdef, "vic", vic_rig, sc_pair, FW._base_feet(vic_rig)[1], p)
+            vj_raw = MB.lean_on(vj_raw, vic_boots)
+            # the grip pulls his body in (below): his boots stay where they stood (the pull as of the last frame)
+            off = grip_state.get("_pull_off") if grip_state is not None and dp is not None else None
+            if off is not None:
+                hv = origin_xf[3] + turn_rad + math.radians(vrot[2])
+                vic_boots = MB.moved(vic_boots, FW._rot(hv).T @ np.array((-off[0], -off[1], 0.0)) * MB._sm(p * beat.sec / 0.3))
+            vic_boots = MB.in_reach(vic_boots, FW._base_feet(vic_rig)[1])
     aj_pel = _rot_fig_about_pelvis(aj_raw, arot[0], arot[1])
     vj_pel = _rot_fig_about_pelvis(vj_raw, vrot[0], vrot[1])
+    if beat is not None:
+        if beat.since is not None and abs(arot[0]) > 50.0 and apos[2] < 24.0 * sc_a:      # he went down with him
+            aj_pel = MB.flop(aj_pel, beat.since, 0.55)
+        vj_pel = MB.drag(gdef, vj_raw, vj_pel, beat, _rot_fig_about_pelvis, (1.0 - vstand_preview) * (1.0 - vground_preview))
+        if beat.since is not None and vground_preview > 0.5 and abs(vrot[0]) > 50.0:
+            vj_pel = MB.flop(vj_pel, beat.since, vground_preview * (1.0 if gdef.heavy else 0.7))
 
     ox, oy, oz, of = origin_xf
     frame = (ox, oy, floor_z, of + turn_rad)
@@ -1674,7 +1745,7 @@ def evaluate_grapple_pair(
     vic_foot = (vx, vy, floor_z)
     if stand_w >= 1.0:
         vic_ground_flag = True
-        _, vbf = FW._base_feet(vic_rig)
+        vbf = vic_boots or FW._base_feet(vic_rig)[1]
         vic_feet = {"L": (vbf["L"][0].copy(), vbf["L"][1].copy(), None),
                     "R": (vbf["R"][0].copy(), vbf["R"][1].copy(), None)}
         vic_skin = vic_rig.skin_mats(v_j, ground=True, feet=vic_feet)
@@ -1682,7 +1753,7 @@ def evaluate_grapple_pair(
         vic_ground_flag = False
         if stand_w > 1e-3:
             fk = vic_rig.model_feet(v_j)                         # the keyed legs' boots
-            _, vbf = FW._base_feet(vic_rig)
+            vbf = vic_boots or FW._base_feet(vic_rig)[1]
             vic_feet = {s_: (np.asarray(fk[s_][0]) + (vbf[s_][0] - np.asarray(fk[s_][0])) * stand_w,
                              np.asarray(fk[s_][1]) + (vbf[s_][1] - np.asarray(fk[s_][1])) * stand_w, None)
                         for s_ in ("L", "R")}
@@ -1714,13 +1785,7 @@ def evaluate_grapple_pair(
 
     # 2. Compute ATTACKER grounded feet & continuous dual-character Surface-Socket Hand IK!
     atk_feet = None
-    _non_gnd_poses = (
-        "atk_kneel", "atk_tombstone_kneel", "atk_sit", "atk_lying",
-        "atk_legdrop_air", "atk_legdrop_land", "atk_sky_point",
-        "atk_elbow_fly", "atk_elbow_land", "atk_splash_air", "atk_splash_land",
-        "atk_crouch_ready", "atk_superkick", "atk_band_stomp", "atk_knee_drive",
-    ) + tuple(FL.NON_GROUNDED_FINISHER_POSES)
-    plant_w = (_seg_flag_w(a.aground and a.atk not in _non_gnd_poses, b.aground and b.atk not in _non_gnd_poses, k)
+    plant_w = (_seg_flag_w(a.aground and a.atk not in NON_GROUNDED_POSES, b.aground and b.atk not in NON_GROUNDED_POSES, k)
                * max(0.0, min(1.0, (22.0 - abs(arot[0])) / 6.0)))
     if grip_state is not None:
         # planted boots let go / take hold over at least 0.08 of the move: a fast pitch crossed the
@@ -1732,7 +1797,7 @@ def evaluate_grapple_pair(
         grip_state["_plant"] = plant_w
     atk_ground_flag = plant_w >= 1.0
     if plant_w > 1e-3:
-        _, abf = FW._base_feet(atk_rig)
+        abf = atk_boots or FW._base_feet(atk_rig)[1]
         # Slightly wider athletic base during heavy lifts/slams (blended smoothly with lift_load!)
         wide = ("atk_squat", "atk_slam", "atk_press_overhead", "atk_press_pump_lo")
         wid_scale = 1.0 + 0.15 * _lerp(1.0 if a.atk in wide else 0.0, 1.0 if b.atk in wide else 0.0, k) + 0.14 * lift_load

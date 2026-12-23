@@ -33,7 +33,7 @@
 | **WRC35** | Walking from the hips | **P1** | — | **Done** | A real stride in every direction; knees that straighten; boots that stay put |
 | **WRC36** | A full body run | **P1** | — | **Done** | Long strides off the mat, arms against legs, a real rope hit, clotheslines thrown in stride |
 | **WRC37** | The arcade's own music | **P1** | — | **Done** | WrestleFest's match tunes, whole, in the arcade's order, with its closing tune |
-| **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.2 done; 38.3–38.4 proposed** | A referee who moves like a man; more poses inside each move |
+| **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4 open** | A referee who moves like a man; more poses inside each move |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -340,7 +340,7 @@
 
 ---
 
-## WRC38 — More frames: the referee, then the moves *(proposed 2026-12-23; the referee is done)*
+## WRC38 — More frames: the referee, then the moves *(proposed 2026-12-23; the referee and the body layer are done)*
 
 *From play: "examine ways to add more frames for wrestling movements, and for the referee".*
 
@@ -351,11 +351,13 @@ Measured. Poses are already computed 60 times a second, so what is missing is po
 
 - [x] **WRC38.1 — The referee's legs:** The wrestlers' walk and run (`gait.py`, `run_gait.py`), planted boots, eased turns, blends between poses; no more start-stop shuffling.
 - [x] **WRC38.2 — The referee's missing scenes:** Knocked down and getting up, the slide into a count, rope break, count-out, warning, raising the winner's hand.
-- [ ] **WRC38.3 — Every move, a body layer:** Footsteps under a load, hips before shoulders, breath and strain in holds, loose limbs on the man in the air, a settle after impact; on all 61 at once.
+- [x] **WRC38.3 — Every move, a body layer:** Footsteps under a load, hips before shoulders, breath and strain in holds, loose limbs on the man in the air, a settle after impact; on all 61 at once.
 - [ ] **WRC38.4 — The big moves by hand:** Extra key poses for the sparsest and most used moves and the finishers, until no gap is over about 0.25 s.
 - **Gate:** referee jolts under 6 in/frame²; no key gap over 0.4 s in any move; frame time no worse; films looked at.
 - **Done (38.1, 38.2; 2026-12-23):** `src/render3d/ref_body.py` gives the referee the wrestlers' walk, run, fall and get-up, and the break, warning, count-out, submission check and raised-hand scenes. He sets off 16 times a minute (it was 60–70); jolts are 2.5 in/frame² at p99 (it was about 18), the worst 11.7 (it was 39). He counts on both knees with his fingers on the mat (on one knee the hand stopped 15 in over it), and kneels by the held man's head in a hold. Gate `tests/test_wrc38_gate.py`; the `pin_count` reference picture was re-recorded for the new pose.
-- **Not met:** the worst single jolts are still over 6 (setting off, the fall), and he costs more to draw: 1.5 ms a frame at p50, up from 0.55. Full suite: 100 of 103, then `rc12` passes with the new picture and `wrc19` and `wrc20` pass alone; `wrc14_perf` still fails alone (four-man p95 17.6 ms, budget 16.67; it failed before this too, at 17–20).
+- **Done (38.3; 2026-12-23):** `src/render3d/move_body.py`, laid over all 61 grapples: real steps, hips before chest, head and arms, trailing limbs in the air, breath and strain in holds, a settle after impact. Boots glide 8.6 in a move for the thrower (it was 31.8) and 13.7 for the thrown man (22.8); the thrown man is still for 8 % of the frames (14 %). It fades out at each landing, so contacts and landing spots stay within 1 in. No measurable frame time in a match. Gate `tests/test_wrc38_moves_gate.py`. Full suite 102 of 104; `wrc20` passes alone and so does `wrc14_perf` now; `wrc19` passes on some runs and misses on others (p95 15-20 ms), no slower with the layer than without.
+- **Open:** the key poses are the same, so the "no key gap over 0.4 s" part of the gate waits for 38.4.
+- **Not met (38.1, 38.2):** the worst single jolts are still over 6 (setting off, the fall), and he costs more to draw: 1.5 ms a frame at p50, up from 0.55. Full suite: 100 of 103, then `rc12` passes with the new picture and `wrc19` and `wrc20` pass alone; `wrc14_perf` still fails alone (four-man p95 17.6 ms, budget 16.67; it failed before this too, at 17–20).
 
 ---
 
