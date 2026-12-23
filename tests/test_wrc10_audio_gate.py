@@ -122,7 +122,7 @@ def test_music_styles():
         for scene in ("title", "menu", "entrance", "victory"):
             p = Path(audio3d._music_path(scene))
             assert p.exists(), (style, scene, p)
-            assert ("audio_wrestlefest" in str(p)) == (style == "CLASSIC") or scene == "entrance", (style, scene, p)
+            assert ("audio_wrestlefest" in str(p) or p.name.startswith("arcade_")) == (style == "CLASSIC") or scene == "entrance", (style, scene, p)
     AM.save({"music_style": "CLASSIC"})
     print("2 music styles OK")
 

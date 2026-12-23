@@ -2393,7 +2393,7 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         import audio3d as _A3w               # WRC34: match music, the big screen
         from render3d.titantron import Titantron
         nonlocal tron
-        _A3w.new_match_music()
+        _A3w.new_match_music(title=bool(banner and banner[2]))
         tron = None if pure_2d else Titantron(use_ring)
         champ_id = champ_override or (
             store.active_run.player_id
@@ -3804,6 +3804,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         if state == "match" and sim is not None:   # WRC34: the music steps back for a pin, a hold, the pause menu
             _m34 = getattr(sim, "match", None)
             _A3m.duck(paused or (hasattr(_m34, "active_pin_or_sub") and _m34.active_pin_or_sub() is not None))
+            _A3m.match_clock(float(getattr(sim, "match_elapsed", 0.0)),
+                             60.0 * float(getattr(getattr(sim, "rules", None), "time_limit_mins", 0) or 0))
             if _is_vic and _vic_sim is not sim:
                 _vic_sim = sim
                 _A3m.set_winner(getattr(getattr(_m34, "winner", None), "roster_id", None))

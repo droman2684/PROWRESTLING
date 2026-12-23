@@ -18,7 +18,7 @@ DEFAULTS = {
 }
 LEVELS = ("music_volume", "effects_volume", "crowd_volume", "commentary_volume")
 STYLES = ("CLASSIC", "ORIGINAL")
-MATCH_STYLES = ("ROCK", "ARCADE", "MY MUSIC", "OFF")
+MATCH_STYLES = ("ARCADE", "ROCK", "MY MUSIC", "OFF")
 CROWD_BASE = 0.72                    # the sound bank's crowd bus level at 100 %
 STEP = 0.10
 

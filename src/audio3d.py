@@ -257,6 +257,9 @@ def _music_path(scene: str) -> str:
         orig = os.path.join(root, "assets", "music", f"{scene}.wav")
         if os.path.exists(orig):
             return orig
+    whole = os.path.join(root, "assets", "music", {"title": "arcade_title", "menu": "arcade_select"}.get(scene, "") + ".wav")
+    if os.path.exists(whole):                 # WRC37: the whole tune, not one phrase of it
+        return whole
     return os.path.join(root, "assets", "audio_wrestlefest", MUSIC_FOR_SCENE[scene])
 
 
@@ -297,6 +300,14 @@ _levels: dict[str, float] = {}
 # --- WRC34: music under the match ---------------------------------------------------------------
 from audio_mix import MATCH_STYLES  # noqa: E402
 MATCH_TRACKS = ("match_drive", "match_groove", "match_stomp", "match_rush")   # tools/bake_music.py
+# WRC37: WrestleFest's own tunes, whole (tools/bake_arcade_music.py). As in the arcade's program: one tune a
+# match, in this order, the fifth for a title match, and the last on the match clock's final stretch.
+ARCADE_TRACKS = ("arcade_match_1", "arcade_match_2", "arcade_match_3", "arcade_match_4", "arcade_match_5")
+ARCADE_TITLE, ARCADE_FINAL = "arcade_match_5", "arcade_final"
+FINAL_AFTER_S = 200.7         # no time limit: the arcade's 25 clock minutes, in seconds
+FINAL_SHARE = 5.0 / 6.0       # with a time limit: 25 of its 30 minutes
+_arcade_n = -1                # matches played with the arcade's music
+_final = False
 _playlist: list[str] = []
 _match_level = 1.0
 _match_t0 = 0.0
@@ -305,7 +316,7 @@ _winner_song: str | None = None
 
 
 def match_style() -> str:
-    """ROCK / ARCADE / MY MUSIC / OFF. Not chosen yet: the player's own songs if there are any, else ROCK."""
+    """ROCK / ARCADE / MY MUSIC / OFF. Not chosen yet: the player's own songs if there are any, else ARCADE."""
     try:
         import audio_mix
         v = audio_mix.cached()["match_music"]
@@ -314,7 +325,7 @@ def match_style() -> str:
     if v in MATCH_STYLES:
         return v
     import my_media
-    return "MY MUSIC" if my_media.match_songs() else "ROCK"
+    return "MY MUSIC" if my_media.match_songs() else "ARCADE"
 
 
 def match_tracks(style: str | None = None) -> list[str]:
@@ -331,14 +342,26 @@ def match_tracks(style: str | None = None) -> list[str]:
         if own:
             return own                       # an empty folder: the game's own rock
     if style == "ARCADE":
-        return [os.path.join(base, "audio_wrestlefest", "wf_bgm_match.wav")]
+        return [os.path.join(base, "music", f"{n}.wav") for n in ARCADE_TRACKS]
     return [os.path.join(base, "music", f"{n}.wav") for n in MATCH_TRACKS]
 
 
-def new_match_music(seed: int | None = None) -> None:
-    """A new match: shuffle the songs, no winner yet."""
+def new_match_music(seed: int | None = None, title: bool = False) -> None:
+    """A new match: shuffle the songs, no winner yet. ARCADE: the next of its tunes, all match long."""
+    import os
     import random
-    global _winner_song
+    global _winner_song, _arcade_n, _final
+    _final = False
+    if match_style() == "ARCADE":
+        if title:
+            pick = ARCADE_TITLE
+        else:
+            _arcade_n += 1
+            pick = ARCADE_TRACKS[_arcade_n % len(ARCADE_TRACKS)]
+        _playlist[:] = [p for p in match_tracks("ARCADE") if os.path.basename(p) == f"{pick}.wav"]
+        _winner_song = None
+        _duck[:] = [1.0, 1.0, 0.0]
+        return
     last = _playlist[0] if _playlist else None
     _playlist[:] = match_tracks()
     random.Random(seed).shuffle(_playlist)
@@ -346,6 +369,19 @@ def new_match_music(seed: int | None = None) -> None:
         _playlist.append(_playlist.pop(0))
     _winner_song = None
     _duck[:] = [1.0, 1.0, 0.0]
+
+
+def match_clock(elapsed: float, limit_s: float = 0.0) -> None:
+    """The match clock, every frame. ARCADE: the closing tune takes over for the final stretch."""
+    import os
+    global _final, _music_scene
+    if _final or not _playlist or not os.path.basename(_playlist[0]).startswith("arcade_match_"):
+        return
+    if elapsed >= (limit_s * FINAL_SHARE if limit_s > 0.0 else FINAL_AFTER_S):
+        _final = True
+        _playlist[:] = [os.path.join(os.path.dirname(_playlist[0]), f"{ARCADE_FINAL}.wav")]
+        if _music_scene == "match":
+            _music_scene = "__final__"
 
 
 def duck(on: bool) -> None:
@@ -416,9 +452,8 @@ def _match_music() -> None:
     own = {str(p) for p in my_media.match_songs()}
     for _ in range(len(_playlist)):
         path = _playlist[0]
-        arcade = os.path.basename(path).startswith("wf_bgm_")          # the arcade loop is 9 dB quieter
         try:
-            _match_level = 2.2 if arcade else _song_level(path) if path in own else 1.0
+            _match_level = _song_level(path) if path in own else 1.0
             _play(path, music_gain("match"), -1 if len(_playlist) == 1 else 0)
             return
         except Exception:

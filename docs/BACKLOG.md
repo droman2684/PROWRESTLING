@@ -32,6 +32,8 @@
 | **WRC34** | Match music, 30 s entrances, own songs, the big screen | **P1** | — | **Done** | Every step of the walk planted; the player's own music and pictures |
 | **WRC35** | Walking from the hips | **P1** | — | **Done** | A real stride in every direction; knees that straighten; boots that stay put |
 | **WRC36** | A full body run | **P1** | — | **Done** | Long strides off the mat, arms against legs, a real rope hit, clotheslines thrown in stride |
+| **WRC37** | The arcade's own music | **P1** | — | **Done** | WrestleFest's match tunes, whole, in the arcade's order, with its closing tune |
+| **WRC38** | More frames: the referee, then the moves | **P1** | — | **Proposed** | A referee who moves like a man; more poses inside each move |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -323,6 +325,35 @@
   - **Done (2026-12-23):** Full suite 97/101 on `789859b`. `wrc24` was a real fault (a clothesline twisted the waist 63°), fixed in `7dc5b68` with 23 affected gates rerun and passing; `wrc19` and `wrc20` (frame time under load) passed run alone.
   - Open: `wrc14_perf` still fails on a busy PC: four-man matches at 17–20 ms (limit 16.67), once a stalled entrance. The new run costs about the same as the old one (4–5 ms a scene for either). Rerun it on an idle PC.
   - Known: a running big boot still slides on its standing leg. Setting off while spinning round to a new direction, the trailing knee can jolt 12 in/frame² for one frame (the old run: up to 13).
+
+---
+
+## WRC37 — The arcade's own music *(2026-12-23)*
+
+*From play: "the music in game should match the WrestleFest in game music (the MAME version)". Matches played rock of our own by default; ARCADE looped one 6 s phrase of a 49 s tune.*
+
+- [x] **WRC37.1 — Whole tunes:** Eight tunes recorded from the arcade game in MAME and cut at their real loop points, 33 to 76 s a round; an opening that plays once plays once (`tools/bake_arcade_music.py`, `assets/music/arcade_*.wav`). The title and menu tunes were cut short too (14 s of 60, 6 s of 36).
+- [x] **WRC37.2 — In the arcade's order:** Read from its program: one tune a match, five in turn (`04 0A 0C 0F 06`), the fifth for a title match, and `0B` for the last five of the clock's thirty minutes. Here that is after 200 s, or five sixths of a time limit. (`src/audio3d.py`)
+- [x] **WRC37.3 — The default:** Matches play ARCADE unless the player chose otherwise or has songs in `music\match`; ROCK is still in Settings > MATCH MUSIC.
+- **Gate:** `tests/test_wrc37_gate.py` green; the game's output captured and compared with the MAME recording.
+  - **Done (2026-12-23):** the 21 gates that touch the music, settings and match screens pass. The full suite was not rerun: nothing in the ring or the drawing changed.
+
+---
+
+## WRC38 — More frames: the referee, then the moves *(proposed 2026-12-23, not started)*
+
+*From play: "examine ways to add more frames for wrestling movements, and for the referee".*
+
+Measured. Poses are already computed 60 times a second, so what is missing is poses to move between:
+
+- **Referee:** no blending at all. He swaps between standing and walking 60–70 times a minute, with a jolt of about 18 in/frame² each time (worst 39; a wrestler's run is under 6). He is drawn walking when he sprints (up to 186 in/s). The sim knocks him down, has him break holds at the ropes, count men out and raise the winner's hand, and none of that is drawn.
+- **Moves:** 61 paired moves have a median of 6 key poses over 2.2 s, with a longest gap of 0.56 s; 50 of 61 have a gap over 0.4 s. The attacker is nearly still for 18% of a move (35% in the eye rake). Strikes are denser: 7 or more keys in a much shorter time.
+
+- [ ] **WRC38.1 — The referee's legs:** The wrestlers' walk and run (`gait.py`, `run_gait.py`), planted boots, eased turns, blends between poses; no more start-stop shuffling.
+- [ ] **WRC38.2 — The referee's missing scenes:** Knocked down and getting up, the slide into a count, rope break, count-out, warning, raising the winner's hand.
+- [ ] **WRC38.3 — Every move, a body layer:** Footsteps under a load, hips before shoulders, breath and strain in holds, loose limbs on the man in the air, a settle after impact; on all 61 at once.
+- [ ] **WRC38.4 — The big moves by hand:** Extra key poses for the sparsest and most used moves and the finishers, until no gap is over about 0.25 s.
+- **Gate:** referee jolts under 6 in/frame²; no key gap over 0.4 s in any move; frame time no worse; films looked at.
 
 ---
 
