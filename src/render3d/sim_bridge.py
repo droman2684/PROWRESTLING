@@ -2073,6 +2073,7 @@ def _live_strike(who, clip, rig, st, foot, facing):
 
 
 RUN_THROUGH = ("running_lariat", "running_spear")
+THROUGH_WAIST = math.radians(38.0)
 
 
 def _run_through(rig, st, facing: float, dt: float, sj: dict):
@@ -2086,6 +2087,15 @@ def _run_through(rig, st, facing: float, dt: float, sj: dict):
     for n, p in rj.items():
         q = p if n in FW_LEGS or n == "pelvis" else [rp[i] + sj[n][i] - sp[i] for i in range(3)]
         out[n] = [float(q[0]), float(q[1]), float(q[2]) + dz]
+    # the arm brings the hips round with it once the waist has turned as far as a waist does
+    hl, sl = (math.atan2(out[b][1] - out[a][1], out[b][0] - out[a][0]) for a, b in (("hipL", "hipR"), ("shL", "shR")))
+    over = (sl - hl + math.pi) % (2.0 * math.pi) - math.pi
+    over -= max(-THROUGH_WAIST, min(THROUGH_WAIST, over))
+    if over:
+        c, s, o = math.cos(over), math.sin(over), out["pelvis"]
+        for n in ("hipL", "hipR", "knL", "knR"):
+            x, y = out[n][0] - o[0], out[n][1] - o[1]
+            out[n] = [o[0] + c * x - s * y, o[1] + s * x + c * y, out[n][2]]
     return out, feet
 
 

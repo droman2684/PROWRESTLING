@@ -18,6 +18,7 @@ import sys
 import numpy as np
 
 import test_wrc35_gate as W
+import joint_audit as JA
 from test_wrc35_gate import CAM, CENTER_X, CENTER_Y, FW, PX_PER_IN, SB, bones, get_live_rig, pair, play3d, step
 
 FAILS: list[str] = []
@@ -168,19 +169,21 @@ class _Quiet:
 
 
 def through(lg: str, btn: str, name: str) -> None:
-    prev, skate, alt = None, [], set()
+    prev, skate, alt, twist, ref = None, [], set(), 0.0, JA.Ref(get_live_rig(lg))
     for f, w, st, it, P, sim in frames(lg, 0.0, 44):
         if f == 14:
             sim.handle_action(w, btn, 1.0, 0.0, _Quiet())
         if w.state == "punch" and prev is not None and math.hypot(*st.vel) > 100.0:
             now = {s for s in ("Left", "Right") if st.r_leg[s[0]]["pin"] is not None}
             alt |= now
+            twist = max(twist, max(v for k, v in JA.measure(it["skin"], ref).items() if "spine_twist" in k))
             skate += [float(np.hypot(*(P[s + "ToeBase"] - prev[0][s + "ToeBase"])[:2])) for s in now & prev[1]]
             prev = (P, now)
         else:
             prev = (P, set())
     med = float(np.median(skate)) if skate else 99.0
     check(len(alt) == 2 and med <= 0.5, f"{lg}: {name} in stride, a boot on the mat moves {med:.2f} in a frame (<= 0.5; it slid 2.5)")
+    check(twist <= JA.LIMITS["spine_twist"], f"{lg}: {name}, the waist twists {twist:.0f} deg (<= {JA.LIMITS['spine_twist']:.0f})")
 
 
 def held(lg: str) -> None:
@@ -233,6 +236,7 @@ def main() -> int:
         ropes(lg)
     through("hogan", "A", "clothesline")
     through("hogan", "X", "spear")
+    through("undertaker", "A", "clothesline")
     for lg in ("hogan", "hbk"):
         joins(lg)
     match("hogan", "bret", 3)
