@@ -487,8 +487,10 @@ def _cage(surf, sim, w, t):
     u = UI.scale(surf)
     r = _bottom_panel(surf, 0.40, 70)
     top = str(w.state) == "cage_top"
+    out = float(getattr(w, "cage_out_t", 0.0)) > 0.0
+    can_win = bool(getattr(getattr(sim, "rules", None), "win_cage_escape", True))
     UI.text(surf, r.centerx, r.top + int(8 * u),
-            f"{str(w.name).upper()} {'IS ON TOP OF THE CAGE!' if top else 'IS CLIMBING THE CAGE!'}",
+            f"{str(w.name).upper()} {'IS OVER THE TOP!!' if out else 'IS ON TOP OF THE CAGE!' if top else 'IS CLIMBING THE CAGE!'}",
             int(20 * u), UI.GOLD, "ExtraBold", anchor="midtop")
     bar = pygame.Rect(r.left + int(24 * u), r.top + int(42 * u), r.w - int(48 * u), int(14 * u))
     if top:
@@ -496,8 +498,10 @@ def _cage(surf, sim, w, t):
     else:
         UI.pill_bar(surf, bar, max(0.0, min(1.0, float(w.z) / 138.0)), UI.BLUE)
     hints = []
-    if w.control in HUMANS:
-        hints = [("Y", "climb / escape (mash)"), ("A", "dive")] if top else [("Y", "climb (mash)"), ("B", "drop down")]
+    if out:
+        pass
+    elif w.control in HUMANS:
+        hints = ([("Y", "escape and win (mash)")] if can_win else []) + [("A", "dive")] if top else [("Y", "climb (mash)"), ("B", "drop down")]
     else:
         humans = [o for o in sim.wrestlers if o.control in HUMANS and o is not w]
         if humans:
@@ -1217,7 +1221,7 @@ def _draw_action_hud(surface: pygame.Surface, sim, ws, t: float) -> None:
             if climber is not None:
                 UI.tag(surface, W // 2, H - int(94 * u), "[X] PULL OFF STEEL CAGE!!", UI.AMBER, int(16 * u), anchor="center")
             elif str(getattr(p1_w, "state", "")) in ("idle", "walk", "run") and sim.ring.nearest_cage_wall(p1_w.x, p1_w.y) is not None:
-                UI.tag(surface, W // 2, H - int(94 * u), "[Y] CLIMB CAGE WALL", UI.BLUE, int(13 * u), anchor="center")
+                UI.tag(surface, W // 2, H - int(94 * u), "[Y] CLIMB OUT TO WIN" if sim.rules.win_cage_escape else "[Y] CLIMB CAGE WALL", UI.BLUE, int(13 * u), anchor="center")
 
     # 4. Active Submission Rope-Crawl prompt
     sc = ad.sub_crawl

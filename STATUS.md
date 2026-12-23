@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC32 complete)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-22 (WRC16–WRC33 complete)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC32`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC33`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -328,6 +328,11 @@ The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, si
 ## Done: WRC29 — TV camera
 
 - Done: a second camera angle, 18°, on F8 and in the pause menu (CLASSIC, 40°, stays the default); near stands cleared and the far crowd dimmed in it; the referee works from the far side in both views (`tests/test_wrc29_gate.py`).
+
+## Done: WRC33 — Out of the cage, and three moves of their own
+
+- Cage: a real climb up the bars, over the top and down to the floor to win; CAGE ESCAPE switch in the match setup.
+- Superplex, Full Nelson Slam and Hair-Pull Mat Slam have their own animations and come up in matches (`tests/test_wrc33_gate.py`).
 
 ## Done: WRC31–WRC32 — Fewer counters and a natural match flow
 

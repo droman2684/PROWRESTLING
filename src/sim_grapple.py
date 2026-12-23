@@ -504,7 +504,7 @@ THROW_FULL_S = {
     "russian_leg_sweep": 1.00, "running_bulldog": 1.00, "headlock_takedown": 0.95, "headbutt": 0.70,
 }
 THROW_FULL_BY_NAME = {"SNAP SUPLEX": 1.00, "SCOOP POWERSLAM": 1.10, "HAIR-PULL MAT SLAM": 0.85,
-                      "BACK DROP": 1.10, "SUPERPLEX": 2.40}
+                      "BACK DROP": 1.10, "SUPERPLEX": 2.60, "FULL NELSON SLAM": 1.40}
 
 
 def throw_time_scale(it) -> float:

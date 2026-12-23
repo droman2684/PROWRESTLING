@@ -44,6 +44,25 @@ def poses(mk) -> dict:
         # Russian Leg Sweep: his near leg hooked and swept from under him
         "atk_leg_hook":      lambda: mk(lean=-6, legs=((8, 16), (30, 16)), arms=((60, 6, 80), (88, 62, 20)), stance_w=6),
         "vic_leg_hooked":    lambda: mk(lean=-10, legs=((40, 26), (6, 18)), arms=((40, 50, 30), (60, 60, 30)), stance_w=6),
+        # Full Nelson Slam: arms under his and hands locked behind the neck; hoisted, thrown down flat
+        "atk_nelson":        lambda: mk(lean=4, legs=((24, 38), (10, 30)), arms=((104, 30, 92), (104, 30, 92)), stance_w=11),
+        "atk_nelson_up":     lambda: mk(lean=-14, legs=((16, 24), (0, 16)), arms=((122, 32, 74), (122, 32, 74)), stance_w=12, head_pitch=6),
+        "atk_nelson_throw":  lambda: mk(lean=44, legs=((50, 74), (14, 58)), arms=((74, 24, 22), (74, 24, 22)), stance_w=12),
+        "vic_nelson":        lambda: mk(lean=10, legs=((14, 24), (0, 18)), arms=((66, 96, 52), (66, 96, 52)), stance_w=8, head_pitch=26),
+        "vic_nelson_up":     lambda: mk(lean=4, legs=((48, 52), (30, 46)), arms=((70, 104, 40), (70, 104, 40)), stance_w=9, head_pitch=22),
+        # Hair-Pull Mat Slam: a fistful of hair, wrenched up on his toes, then dragged down on his face
+        "atk_hair_grab":     lambda: mk(lean=8, legs=((22, 30), (-2, 18)), arms=((92, 14, 62), (92, 14, 62)), stance_w=9),
+        "atk_hair_wrench":   lambda: mk(lean=-10, legs=((14, 20), (-8, 16)), arms=((112, 14, 66), (112, 14, 66)), stance_w=10, twist=-14),
+        "atk_hair_slam":     lambda: mk(lean=62, legs=((62, 92), (30, 84)), arms=((58, 14, 14), (58, 14, 14)), stance_w=12, head_pitch=-14),
+        "vic_hair_held":     lambda: mk(lean=-6, legs=((14, 22), (-2, 16)), arms=((104, 24, 96), (104, 24, 96)), stance_w=8, head_pitch=-24),
+        "vic_hair_dragged":  lambda: mk(lean=30, legs=((10, 26), (-10, 34)), arms=((82, 34, 40), (82, 34, 40)), stance_w=8, head_pitch=10),
+        # Superplex: slumped on the pads, sat on the top turnbuckle, hung upside down off the second rope
+        "vic_corner_slump":  lambda: mk(lean=-12, legs=((26, 44), (18, 38)), arms=((56, 84, 24), (56, 84, 24)), stance_w=8, head_pitch=20),
+        "vic_top_seat":      lambda: mk(lean=22, legs=((82, 82), (76, 78)), arms=((34, 40, 40), (34, 40, 40)), stance_w=10, head_pitch=16, ground=False),
+        "atk_corner_climb":  lambda: mk(lean=20, legs=((74, 92), (30, 50)), arms=((84, 22, 60), (84, 22, 60)), stance_w=9, ground=False),
+        "atk_rope_stand":    lambda: mk(lean=8, legs=((26, 44), (20, 40)), arms=((104, 24, 66), (104, 24, 66)), stance_w=11, ground=False),
+        "atk_rope_hoist":    lambda: mk(lean=-8, legs=((12, 20), (6, 16)), arms=((156, 20, 18), (156, 20, 18)), stance_w=11, ground=False),
+        "atk_plex_fall":     lambda: mk(lean=-12, legs=((22, 34), (10, 28)), arms=((150, 22, 22), (150, 22, 22)), stance_w=9, ground=False),
         # Running Bulldog: off his feet with the head tucked, landing sat down
         "atk_bulldog_air":   lambda: mk(lean=10, legs=((62, 50), (40, 60)), arms=((60, 50, 30), (70, 30, 60)), stance_w=8, ground=False),
     }
@@ -61,12 +80,18 @@ def sockets(grip, vb, sc, sp1, sp2, neck, head, right, fwd, up, near_sign):
         return head - right * (3.6 * sc), head + right * (3.6 * sc)
     if grip == "side_hug":                  # beside him: one arm behind the neck to the far shoulder, one across the chest
         return sp2 - right * (4.0 * sc) + fwd * (5.0 * sc), vb("RightArm") - fwd * (2.6 * sc) + up * (1.0 * sc)
+    if grip == "full_nelson":               # from behind: hands locked on the back of the neck
+        back = neck + up * (2.2 * sc) - fwd * (3.6 * sc)
+        return back - right * (1.8 * sc), back + right * (1.8 * sc)
+    if grip == "hair":                      # a fist either side of the crown
+        crown = head + up * (6.2 * sc) - fwd * (1.0 * sc)
+        return crown - right * (2.0 * sc), crown + right * (2.0 * sc)
     if grip == "chinlock":                  # Camel Clutch: hands clasped under the chin
         return neck - right * (1.8 * sc) + fwd * (4.0 * sc) + up * (2.4 * sc), neck + right * (1.8 * sc) + fwd * (4.0 * sc) + up * (2.4 * sc)
     return None
 
 
-TWO_HAND = ("bearhug", "backdrop", "head_clasp", "chinlock")
+TWO_HAND = ("bearhug", "backdrop", "head_clasp", "chinlock", "full_nelson", "hair")
 
 
 def build(GD, KF, lib: dict) -> dict:
@@ -156,6 +181,35 @@ def build(GD, KF, lib: dict) -> dict:
             KF(0.68, "atk_turn", "vic_tuck", (0, 2, U), N, (-2, 15, 44), (150, 0, 0), grip="head_clasp", grip_w=0.7, ease="out"),
             KF(1.00, "atk_kneel", "vic_flat", (0, 0, U), N, (0, 36, 8), (270, 0, 0), grip="head_clasp", grip_w=0.4, ease="in", vground=True),
             KF(1.28, "atk_kneel", "vic_flat", (0, 0, U), N, (0, 37, 8), (270, 0, 0), grip=None, grip_w=0.0, vground=True, bounce=0.6)), False, "slam", 3),
+        # WRC33: spun round, both arms threaded under his, lifted off the mat and thrown down on his back
+        "full_nelson_slam": d("full_nelson_slam", "Full Nelson Slam", "slam", "strong", r"FULL NELSON", 1.55, 10.0, 2.3, (
+            KF(0.00, "atk_stance", "vic_stand", (0, 0, U), N, (0, 24, U), (0, 0, 180), grip="collar", grip_w=1.0, **st),
+            KF(0.24, "atk_stance", "vic_stand", (0, 0, U), N, (0, 18, U), (0, 0, 0), grip="full_nelson", grip_w=0.5, ease="out", **st),
+            KF(0.42, "atk_nelson", "vic_nelson", (0, 1, U), N, (0, 13, U), (0, 0, 0), grip="full_nelson", grip_w=1.0, ease="out", **st),
+            KF(0.68, "atk_nelson_up", "vic_nelson_up", (0, 1, U), N, (0, 13, 58), (-10, 0, 0), grip="full_nelson", grip_w=1.0, ease="out"),
+            KF(0.78, "atk_nelson_up", "vic_nelson_up", (0, 1, U), N, (0, 14, 58), (-18, 0, 0), grip="full_nelson", grip_w=1.0),
+            KF(1.00, "atk_nelson_throw", "vic_flat", (0, 0, U), N, (0, 46, 8), (-90, 0, 0), grip=None, grip_w=0.0, ease="in", vground=True),
+            KF(1.32, "atk_stance", "vic_flat", (0, -2, U), N, (0, 47, 8), (-90, 0, 0), grip=None, grip_w=0.0, ease="out", vground=True, bounce=1.1))),
+        # a fistful of hair, up on his toes, then dragged down as he backs away: his face goes into the mat
+        "hair_pull_mat_slam": d("hair_pull_mat_slam", "Hair-Pull Mat Slam", "driver", "weak", r"HAIR.PULL|MAT SLAM", 1.05, 6.2, 1.4, (
+            KF(0.00, "atk_stance", "vic_stand", (0, 0, U), N, (0, 24, U), (0, 0, 180), grip="collar", grip_w=1.0, **st),
+            KF(0.34, "atk_hair_grab", "vic_hair_held", (0, 0, U), N, (0, 21, U), (0, 0, 180), grip="hair", grip_w=1.0, ease="out", **st),
+            KF(0.56, "atk_hair_wrench", "vic_hair_held", (-3, -2, U), N, (0, 20, U), (0, 0, 180), grip="hair", grip_w=1.0, **st),
+            KF(0.80, "atk_hair_slam", "vic_hair_dragged", (-4, -13, U), N, (0, 22, 28), (40, 0, 180), grip="hair", grip_w=1.0, ease="in"),
+            KF(1.00, "atk_hair_slam", "vic_prone", (-5, -24, U), N, (0, 26, 8), (90, 0, 180), grip="hair", grip_w=0.8, ease="in", vground=True),
+            KF(1.34, "atk_stance", "vic_prone", (-6, -27, U), N, (0, 26, 8), (90, 0, 180), grip=None, grip_w=0.0, ease="out", vground=True, bounce=0.7)), True, "slam", 4),
+        # in the corner: sat up top, up after him, both over backwards into the ring
+        "superplex": d("superplex", "Superplex", "suplex", "strong", r"SUPER ?PLEX", 2.40, 12.5, 3.0, (
+            KF(0.00, "atk_stance", "vic_corner_slump", (0, 0, U), N, (0, 28, U), (0, 0, 180), grip="collar", grip_w=0.6, **st),
+            KF(0.10, "atk_squat", "vic_corner_slump", (0, 8, U), N, (0, 30, U), (0, 0, 180), grip="waist", grip_w=1.0, ease="out", **st),
+            KF(0.26, "atk_carry", "vic_top_seat", (0, 25, U), N, (0, 45, 55), (0, 0, 180), grip="waist", grip_w=1.0, ease="out"),
+            KF(0.40, "atk_corner_climb", "vic_top_seat", (0, 28, 58), N, (0, 46, 55), (6, 0, 180), grip="facelock", grip_w=0.8, aground=False),
+            KF(0.52, "atk_rope_stand", "vic_top_seat", (0, 29, 72), N, (0, 45, 58), (16, 0, 180), grip="facelock", grip_w=1.0, ease="out", aground=False),
+            KF(0.68, "atk_rope_hoist", "vic_piked", (0, 27, 76), (-6, 0), (0, 31, 112), (172, 0, 180), grip="facelock", grip_w=1.0, ease="out", aground=False),
+            KF(0.76, "atk_rope_hoist", "vic_piked", (0, 23, 76), (-16, 0), (0, 23, 114), (186, 0, 180), grip="facelock", grip_w=1.0, aground=False),
+            KF(0.90, "atk_plex_fall", "vic_piked", (0, 3, 48), (-62, 0), (4, -21, 70), (238, 0, 180), grip="facelock", grip_w=0.8, ease="in", aground=False),
+            KF(1.00, "atk_lying", "vic_flat", (-9, -8, 6), (-90, 0), (14, -46, 6), (270, 0, 180), grip=None, grip_w=0.0, ease="in", vground=True),
+            KF(1.22, "atk_lying", "vic_flat", (-10, -8, 6), (-90, 0), (16, -48, 6), (270, 0, 180), grip=None, grip_w=0.0, vground=True, bounce=1.4))),
         # run alongside, head tucked, jump and sit out: his face goes into the mat
         "running_bulldog": d("running_bulldog", "Running Bulldog", "driver", "medium", r"BULLDOG", 1.20, 8.6, 1.9, (
             KF(0.00, "atk_stance", "vic_stand", (0, 0, U), N, (12, 6, U), (0, 0, 0), grip="head_clasp", grip_w=0.6, **st),

@@ -28,6 +28,7 @@
 | **WRC30** | Moves match their names; fair levels | **P1** | — | **Done** | The announced move is shown; Normal is an even fight |
 | **WRC31** | Strikes connect; fewer counters | **P1** | — | **Done** | Normal counters at most 15 % of attacks |
 | **WRC32** | Match flow: set-up, big move, his turn | **P1** | — | **Done** | At most 7.8 falls a minute; both men land big moves |
+| **WRC33** | Cage climb and escape; three moves of their own | **P1** | — | **Done** | Over the top and down to the floor wins; hands on the bars |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -260,6 +261,19 @@
 - Known: a casual test player still loses every match on Hard.
 - **Gate:** `tests/test_wrc32_gate.py` green; the new moves looked at from the side and in a match.
   - **Done (2026-12-22):** Full suite 94/97 on `21b0cd2`; the other three passed run alone: `wrc19` and `wrc20` (frame time under load) and `wrc13_roster` (over its 15-minute limit in the busy run, 9 minutes alone).
+
+---
+
+## WRC33 — Out of the cage, and three moves of their own *(2026-12-22)*
+
+*The user: fix the three moves (Superplex, Full Nelson Slam, Hair-Pull Mat Slam) and the cage climb; bring back escape from the cage as a way to win.*
+
+- [x] **WRC33.1 — The climb:** Hand over hand up the bars, fingers closed, facing the wall, all the way to the top rail (`src/render3d/cage_climb.py`). The camera goes up with him.
+- [x] **WRC33.2 — The escape:** Fill the bar on top and he goes over the rail, down the outside and wins on the floor (`src/cage_escape.py`). Nobody can pull him back once he is over. Y with the stick toward the wall climbs even with a man down beside him.
+- [x] **WRC33.3 — CAGE ESCAPE rule:** A switch in the match setup, on by default. Off: pin or submission only, and the CPU climbs only to dive.
+- [x] **WRC33.4 — Three moves:** Each has its own animation and comes up in play: the Full Nelson Slam for powerhouses, the Hair-Pull Mat Slam for dirty heels, the Superplex with X on a worn man slumped in the corner (not for super-heavyweights). The CPU whips a worn man into the corner for it.
+- [x] **WRC33.5 — The CPU leaves later:** It climbs out only once its opponent is badly hurt (62 damage, was 38).
+- **Gate:** `tests/test_wrc33_gate.py` green; the climb, the escape and the three moves looked at.
 
 ---
 

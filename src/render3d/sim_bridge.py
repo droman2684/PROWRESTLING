@@ -1028,6 +1028,9 @@ def focus_points(sim) -> list[tuple[float, float, float]]:
     for w in sim.wrestlers:
         if w.role == "active":
             x, y, z = to_inches(w.x, w.y, 0.0)
+            if str(w.state) in CAGE.STATES:
+                pts.append(CAGE.focus(w))                    # WRC33: the camera goes up the cage with him
+                continue
             pts.append((x, y, 0.0 if w.outside_ring else RS.MAT_H))
     return pts
 
@@ -2129,12 +2132,16 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     return _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who, override)
 
 
+from render3d import cage_climb as CAGE  # noqa: E402
+
 DROP_STATES = ("elbow_drop", "leg_drop", "knee_drop", "fist_drop")
 
 
 def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
     rig = _live_rig(legend)
     override = override or {}
+    if who is not None and "joints" not in override and (str(getattr(who, "state", "")) in CAGE.STATES or "_cage_last" in who.__dict__):
+        foot, facing3d = CAGE.spot(who, foot, facing3d, _LIVE_T)       # WRC33
     if "joints" not in override and not rig.clips.get(clip):
         return None
     # baked paired-move victims carry their lift height in their joints (tools/export_pose_set.py)
@@ -2386,6 +2393,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
     want = override.get("fist")
     if want is not None:
         want_pair = want if isinstance(want, tuple) else (float(want), float(want))
+    elif who is not None and str(getattr(who, "state", "")) in CAGE.STATES:
+        want_pair = (CAGE.GRIP, CAGE.GRIP)                  # WRC33: fingers closed on the bars
     elif strike_fist is not None:
         want_pair = (float(strike_fist[0]), float(strike_fist[1]))
     elif clip == "walk" and (who is None or _guard_up(who) < 0.65):
@@ -2568,22 +2577,11 @@ def _ring_pose(who, rig, u, facing, foot, st):
     wst = str(getattr(who, "state", ""))
     t = float(getattr(who, "state_time", 0.0))
     z = float(getattr(who, "z", 0.0))
-    if wst in ("cage_climb", "cage_top"):
-        # on the steel: climbing faces the wall (his back to the ring), hand over hand, a knee up
-        # with every pull; on top he crouches facing the ring, and swings a leg over as he escapes
-        out_dir = math.atan2(foot[1], foot[0]) if math.hypot(foot[0], foot[1]) > 1.0 else facing
-        if wst == "cage_climb":
-            ph = (z / 28.0) % 1.0
-            s_ = math.sin(2.0 * math.pi * ph)
-            j = P.pose(lean=6, legs=((58 + 30 * s_, 88 + 20 * s_), (58 - 30 * s_, 88 - 20 * s_)),
-                       arms=((158 + 14 * s_, 12, 30), (158 - 14 * s_, 12, 30)), stance_w=7.0,
-                       head_pitch=10.0, ground=False)
-            return j, None, out_dir
-        esc = max(0.0, min(1.0, float(getattr(who, "cage_escape_prog", 0.0))))
-        j = P.pose(lean=22 - 10 * esc, legs=((64 - 50 * esc, 96 - 60 * esc), (52, 84)),
-                   arms=((70 + 40 * esc, 70, 40), (70, 70, 40)), stance_w=7.0 + 10.0 * esc,
-                   head_pitch=-8.0, ground=True)
-        return j, None, out_dir + math.pi * (1.0 - 0.5 * esc)
+    if wst in CAGE.STATES:
+        jc, fc, hc = CAGE.pose(who, foot, facing)              # WRC33: every hand and boot on a bar
+        if hc is not None:
+            who.live_ring_hands = hc
+        return jc, fc, facing
     if wst == "top_rope":
         # crouched on the second rope in the corner, hands on the top rope either side, sizing him up
         climb = max(0.0, float(getattr(who, "corner_climb_t", 0.0)) / 0.24)

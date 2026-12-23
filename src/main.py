@@ -180,6 +180,7 @@ from sim_style import (CENTER_X as SQ_CENTER_X, CENTER_Y as SQ_CENTER_Y, CLASSIC
 from sim_style import PX_PER_IN as SIM_PX_PER_IN
 import sim_style as _SS      # tuning constants are read live: feel_profile swaps them
 from sim_positions import handle_ground_action, sim_seated_window
+import cage_escape
 import match_flow
 import sim_ai
 import sim_bodies
@@ -626,6 +627,7 @@ class Wrestler:
         # Classic Blue Steel Cage, Ladder & Royal Rumble state
         self.cage_wall: str = ""
         self.cage_escape_prog: float = 0.0
+        self.cage_out_t: float = 0.0            # WRC33: seconds since he went over the top rail
         self.cage_dive: bool = False
         self.cage_hit_event: bool = False
         self.ladder_side: str = ""
@@ -753,6 +755,7 @@ class Wrestler:
         if new_state not in ("cage_climb", "cage_top", "cage_door"):
             self.cage_wall = ""
             self.cage_escape_prog = 0.0
+            self.cage_out_t = 0.0
         if new_state not in ("ladder_climb", "ladder_top"):
             self.ladder_side = ""
             self.ladder_hits_taken = 0
@@ -2043,7 +2046,7 @@ class Wrestler:
             self.vx = self.vy = 0.0
             if target is not None:
                 self.facing = "R" if target.x >= self.x else "L"
-            if move_y > 0.45:
+            if move_y > 0.45 and not cage_escape.is_out(self):
                 top_z = 116.0 if self.cage_wall == "back" else 138.0
                 self.state = "cage_climb"
                 self.z = top_z - 18.0
@@ -4483,6 +4486,8 @@ class MatchSimulation:
                     return
 
         if actor.state == "cage_top":
+            if cage_escape.is_out(actor):
+                return                         # over the rail: he is on his way down
             if btn in ("A", "B"):
                 tgt_dive = resolve_target(actor, self.wrestlers, self.match, stick_x=stick_x, stick_y=stick_y)
                 actor.trigger_dive(sfx, from_cage=True, target=tgt_dive)
@@ -4498,15 +4503,7 @@ class MatchSimulation:
                 self.ring.trigger_cage_shake(14.0)
                 sfx.play("cage_climb", x=actor.x)
                 if actor.cage_escape_prog >= 1.0:
-                    sfx.play_bell_finish()
-                    sfx.play_crowd_pop(1.0)
-                    sfx.set_mode("victory")
-                    opp_c = next((e for e in active_enemies(actor, self.wrestlers)), None)
-                    self.telemetry.record_moment(f"{actor.name} ESCAPES OVER THE TOP OF THE STEEL CAGE!!", 90)
-                    self.match.finalize_victory(
-                        actor, opp_c, f"CAGE ESCAPE!!  {actor.name} CLIMBS OVER THE TOP!",
-                        self.wrestlers, sfx, elapsed=self.match_elapsed, reason="cage_escape",
-                    )
+                    cage_escape.over_the_top(self, actor, sfx)
             elif btn == "X":
                 top_z = 116.0 if actor.cage_wall == "back" else 138.0
                 actor.state = "cage_climb"
@@ -4557,7 +4554,8 @@ class MatchSimulation:
             if self.ring.steel_cage:
                 self.ring.trigger_cage_shake(14.0)
                 sfx.play("cage_clang", x=actor.x, volume=0.75)
-                self.callouts.append(FloatingCallout("NO ESCAPE! PIN OR SUBMIT!", actor.x, actor.y - 118.0, (116, 194, 255)))
+                if not self.rules.win_cage_escape:
+                    self.callouts.append(FloatingCallout("NO ESCAPE! PIN OR SUBMIT!", actor.x, actor.y - 118.0, (116, 194, 255)))
                 return
             if self.match_mode == "ROYAL RUMBLE":
                 self.callouts.append(FloatingCallout("STAY INSIDE THE ROPES!", actor.x, actor.y - 118.0, (255, 182, 82)))
@@ -4621,7 +4619,7 @@ class MatchSimulation:
 
         if self.ring.steel_cage and btn in ("X", "A"):
             for e in active_enemies(actor, self.wrestlers):
-                if e.state in ("cage_climb", "cage_top") and abs(e.x - actor.x) <= 98.0 and abs(e.y - actor.y) <= 68.0:
+                if e.state in ("cage_climb", "cage_top") and not cage_escape.is_out(e) and abs(e.x - actor.x) <= 98.0 and abs(e.y - actor.y) <= 68.0:
                     e.start_state("fall")
                     e.damage = min(100.0, e.damage + e.sim_dmg_scale * (7.5))
                     e.vz = 120.0
@@ -5155,18 +5153,11 @@ class MatchSimulation:
                     self.shake_timer, self.shake_mag = 0.18, 9.5
 
                 if self.ring.steel_cage and self.rules.win_cage_escape and not self.match.is_victory:
-                    if w.state == "cage_top" and my < -0.25:
+                    if w.state == "cage_top" and my < -0.25 and not cage_escape.is_out(w):
                         w.cage_escape_prog = min(1.0, w.cage_escape_prog + 0.34 * dt)
                         if w.cage_escape_prog >= 1.0:
-                            sfx.play_bell_finish()
-                            sfx.play_crowd_pop(1.0)
-                            sfx.set_mode("victory")
-                            opp_ce = next((e for e in active_enemies(w, self.wrestlers)), None)
-                            self.telemetry.record_moment(f"{w.name} ESCAPES OVER THE TOP OF THE STEEL CAGE!!", 90)
-                            self.match.finalize_victory(
-                                w, opp_ce, f"CAGE ESCAPE!!  {w.name} CLIMBS OVER THE TOP!",
-                                self.wrestlers, sfx, elapsed=self.match_elapsed, reason="cage_escape",
-                            )
+                            cage_escape.over_the_top(self, w, sfx)
+                    cage_escape.step(self, w, dt, sfx)
 
                 if is_ladder and not self.match.is_victory:
                     if w.state == "ladder_top" and self.ladder.under_belt() and my < -0.25 and self.ladder.other_climber(w) is None:

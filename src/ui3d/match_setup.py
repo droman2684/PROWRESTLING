@@ -608,9 +608,10 @@ class MatchSetupMixin:
             ("2/3 FALLS", "two_of_three", bool(cr is not None and cr.falls_to_win >= 2)),
             ("5M IRON MAN", "iron_man", bool(cr is not None and cr.iron_man_mins > 0)),
             ("FINISHER START", "finisher_start", bool(cr is not None and cr.starting_momentum >= 100.0)),
+            ("CAGE ESCAPE", "cage_escape", bool(cr is None or cr.win_cage_escape)),
             ("STANDARD", "reset", bool(cr is None or cr.is_default())),
         ]
-        rp_w, rp_g = 118, 8
+        rp_w, rp_g = 116, 8
         rp_x0 = 640 - (len(rule_pills) * rp_w + (len(rule_pills) - 1) * rp_g) // 2
         UI.text(surf, 640, rule_y - 12, "CUSTOM MATCH RULES (OPTIONAL)", 11, UI.MUTED, "ExtraBold", anchor="center", shadow=False)
         for ri, (rlbl, rkey, ractive) in enumerate(rule_pills):
@@ -618,10 +619,10 @@ class MatchSetupMixin:
             draw_pill_button(
                 surf, pg, UI, pr, rlbl,
                 hovered=pr.collidepoint(mouse_pos), active=ractive,
-                accent=UI.CRIMSON if (ractive and rkey != "reset") else ((46, 138, 76) if ractive else (54, 60, 76)),
+                accent=UI.CRIMSON if (ractive and rkey not in ("reset", "cage_escape")) else ((46, 138, 76) if ractive else (54, 60, 76)),
                 text_size=10, radius=5,
             )
-            self.hits.add(pr, "ex_rule_toggle", rkey, priority=3, tooltip=f"Toggle rule: {rlbl}")
+            self.hits.add(pr, "ex_rule_toggle", rkey, priority=3, tooltip="Steel Cage: climbing out over the top wins (on / off)" if rkey == "cage_escape" else f"Toggle rule: {rlbl}")
 
         UI.controller_footer(surf, [("A", "Choose Ring"), ("LEFT/RIGHT", "Select Type"), ("B", "Back")])
         hz = self.hits.hit(mouse_pos[0], mouse_pos[1])

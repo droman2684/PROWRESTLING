@@ -3164,6 +3164,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
             elif rkey == "nodq":
                 ex_custom_rules.dq_enabled = not ex_custom_rules.dq_enabled
                 ex_custom_rules.countout_enabled = ex_custom_rules.dq_enabled
+            elif rkey == "cage_escape":
+                ex_custom_rules.win_cage_escape = not ex_custom_rules.win_cage_escape
             elif rkey == "ko_only":
                 if ex_custom_rules.win_ko and not ex_custom_rules.win_pin and not ex_custom_rules.win_sub:
                     ex_custom_rules.win_pin = True

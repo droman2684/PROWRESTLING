@@ -22,6 +22,7 @@ Drawn as live skinned models (render3d.live_rig) with the render3d.alive breathi
 """
 from __future__ import annotations
 
+import cage_escape
 import match_flow
 
 SLAM = "BODY SLAM"
@@ -91,7 +92,7 @@ LEGEND_GRAPPLE_OVERRIDES: dict[str, dict[tuple[str, int], str]] = {
 # WRC26.2: X on a groggy man throws him at once, and X on a man coming back off the whip catches him.
 # (stick neutral, stick toward him, stick any other way) by archetype; no fouls in either table.
 GROGGY_MOVES: dict[str, tuple[str, str, str]] = {
-    "powerhouse": ("SIDEWALK SLAM", "SCOOP POWERSLAM", "CHOKESLAM"),
+    "powerhouse": ("SIDEWALK SLAM", "SCOOP POWERSLAM", "FULL NELSON SLAM"),
     "technician": ("RUSSIAN LEG SWEEP", "DDT", "BELLY-TO-BELLY SUPLEX"),
     "showstopper": ("SWINGING NECKBREAKER", "DDT", "VERTICAL SUPLEX"),
     "brawler": ("DDT", "HEADBUTT", "SPINEBUSTER"),
@@ -104,7 +105,8 @@ WHIP_CATCHES: dict[str, tuple[str, str, str]] = {
     "brawler": ("BACK DROP", "SPINEBUSTER", "SCOOP POWERSLAM"),
     "dirty_heel": ("BACK DROP", "RUSSIAN LEG SWEEP", "SWINGING NECKBREAKER"),
 }
-_SITUATION_LIFTS = {"SCOOP POWERSLAM", "SIDEWALK SLAM", "BELLY-TO-BELLY SUPLEX", "SPINEBUSTER", "VERTICAL SUPLEX", "CHOKESLAM"}
+_SITUATION_LIFTS = {"SCOOP POWERSLAM", "SIDEWALK SLAM", "BELLY-TO-BELLY SUPLEX", "SPINEBUSTER", "VERTICAL SUPLEX", "CHOKESLAM",
+                    "FULL NELSON SLAM"}
 
 
 def stick_side(actor, target, stick_x, stick_y) -> str:
@@ -192,10 +194,10 @@ def archetype_moves(w) -> dict:
 ARCHETYPE_GRAPPLE_TABLE: dict[str, dict[str, tuple[str, str, str]]] = {
     "powerhouse": {
         "A":  ("BODY SLAM",       "SCOOP POWERSLAM",      "SPINEBUSTER"),
-        "B":  ("HEADBUTT",        "SIDEWALK SLAM",        "POWERBOMB"),
+        "B":  ("HEADBUTT",        "FULL NELSON SLAM",     "POWERBOMB"),
         "X":  ("BODY SLAM",       "BACKBREAKER",          "CHOKESLAM"),
         "TA": ("HEADBUTT",        "SCOOP POWERSLAM",      "DDT"),
-        "TB": ("BODY SLAM",       "SPINEBUSTER",          "POWERBOMB"),
+        "TB": ("BODY SLAM",       "SIDEWALK SLAM",        "FULL NELSON SLAM"),
         "TX": ("SIDEWALK SLAM",   "BACKBREAKER",          "CHOKESLAM"),
     },
     "technician": {
@@ -223,11 +225,11 @@ ARCHETYPE_GRAPPLE_TABLE: dict[str, dict[str, tuple[str, str, str]]] = {
         "TX": ("EYE RAKE",        "BACKBREAKER",          "PILEDRIVER"),
     },
     "dirty_heel": {
-        "A":  ("EYE RAKE",        "SNAPMARE",             "BACKBREAKER"),
+        "A":  ("EYE RAKE",        "HAIR-PULL MAT SLAM",   "BACKBREAKER"),
         "B":  ("SNAPMARE",        "ATOMIC DROP",          "SWINGING NECKBREAKER"),
         "X":  ("HIP TOSS",        "BACKBREAKER",          "PILEDRIVER"),
         "TA": ("EYE RAKE",        "DDT",                  "CHOKEHOLD"),
-        "TB": ("SNAPMARE",        "ATOMIC DROP",          "BACK DROP"),
+        "TB": ("HAIR-PULL MAT SLAM", "ATOMIC DROP",          "BACK DROP"),
         "TX": ("EYE RAKE",        "BACKBREAKER",          "PILEDRIVER"),
     },
 }
@@ -240,6 +242,7 @@ ALLOWED = (
     | set(TOWARD_TABLE)
     | {WHIP}
     | RUNNING_MOVES
+    | {"SUPERPLEX"}                         # WRC33: X on a worn man slumped in the corner
     | set(CORNER_MOVES.values()) | set(CORNER_STYLES)
     | match_flow.STANDING                   # WRC32: set-up moves that leave him on his feet
     | {"HEADLOCK TAKEDOWN"}                 # chain wrestling: the side headlock's takedown (3D choreography)
@@ -1246,7 +1249,7 @@ def whip_direction(sim) -> None:
         it.proto_whip_set = True
         att, vic = it.winner, it.loser
         sx, sy = getattr(it, "proto_stick", {}).get(id(att), (0.0, 0.0))
-        if att.control == "CPU" and it.rng.random() < CPU_WHIP_CORNER:
+        if att.control == "CPU" and it.rng.random() < (0.9 if superplex_ready(att, vic) else CPU_WHIP_CORNER):
             cs = [(cx, cy) for _, cx, cy in getattr(sim.ring, "corner_points", lambda: [])()] if hasattr(sim.ring, "corner_points") else []
             if not cs:
                 from sim_style import CENTER_X, CENTER_Y, ROPE_HALF
@@ -1277,6 +1280,34 @@ CPU_SPLASH_PER_S = 1.5                # chance per second of charging a man slum
 CPU_PERCH_WAIT = 2.0                  # seconds on top before he gives up and climbs down
 
 
+SUPERPLEX_FROM_DMG = 40.0             # a man slumped in the corner this beaten gets the superplex ...
+CPU_SUPERPLEX_TRY = 0.45              # a set-up man this worn: the CPU whips him into the corner for it
+SUPERPLEX_REST_S = 45.0               # ... at most this often
+
+
+def superplex_ready(attacker, victim) -> bool:
+    from combat_rules import can_use_pack06_move
+    now = float(getattr(attacker, "proto_clock", 0.0))
+    return (float(getattr(victim, "damage", 0.0)) >= SUPERPLEX_FROM_DMG
+            and can_use_pack06_move(attacker, "SUPERPLEX") and can_use_pack06_move(victim, "SUPERPLEX")
+            and now >= float(getattr(attacker, "proto_superplex_at", -1.0)))
+
+
+def _square_up_in_corner(attacker, victim) -> None:
+    """In front of him, facing out over the turnbuckle: the climb and the fall back into the ring follow
+    the corner's diagonal."""
+    import math as _m
+    from sim_style import CENTER_X, CENTER_Y, PX_PER_IN, ROPE_HALF
+    ax, ay = (1.0 if victim.x > CENTER_X else -1.0), (1.0 if victim.y > CENTER_Y else -1.0)
+    k = ROPE_HALF - 24.0
+    victim.x, victim.y = CENTER_X + ax * k, CENTER_Y + ay * k
+    u = 26.0 * PX_PER_IN / _m.sqrt(2.0)
+    attacker.x, attacker.y = victim.x - ax * u, victim.y - ay * u
+    attacker.set_facing_angle(_m.atan2(ay, ax))
+    victim.set_facing_angle(_m.atan2(-ay, -ax))
+    attacker.proto_superplex_at = float(getattr(attacker, "proto_clock", 0.0)) + SUPERPLEX_REST_S
+
+
 def corner_move(manager, attacker, victim, sfx, kind="grapple", callouts=None, stick_y=0.0) -> bool:
     """On a man slumped in the corner: the archetype's running corner move, or its X / X + stick move
     (WRC5.3: three per archetype)."""
@@ -1293,13 +1324,17 @@ def corner_move(manager, attacker, victim, sfx, kind="grapple", callouts=None, s
         mv = corner[2] if third_charges else corner[0]
     else:                                      # X, X + stick
         mv = corner[2] if (abs(float(stick_y)) > 0.35 and not third_charges) else corner[1]
-    style = CORNER_STYLES.get(mv, ("charge", ""))[0]
+    if kind == "grapple" and superplex_ready(attacker, victim) and d <= 46.0:
+        mv = "SUPERPLEX"
+    style = "stand" if mv == "SUPERPLEX" else CORNER_STYLES.get(mv, ("charge", ""))[0]
     if d > (64.0 if style == "charge" else 46.0):
         return False
     it = Interaction("grapple", manager.paired_anims, manager.grapple_mode, rng=manager.rng)
     it.winner = it.p1 = attacker
     it.loser = it.p2 = victim
     attacker.stamina = max(0.0, float(getattr(attacker, "stamina", 100.0)) - 6.0)
+    if mv == "SUPERPLEX":
+        _square_up_in_corner(attacker, victim)
     it.start_throw(mv, sfx, manager, callouts=callouts, allow_reverse=False)
     manager.interactions.append(it)
     return True
@@ -1380,6 +1415,14 @@ def cpu_top_rope(w, dec, ring, rng=None):
         if st in ("rope_run", "rope_rebound") and dist < 60.0:
             dec.btn, dec.move_x, dec.move_y = "A", 0.0, 0.0
             return dec
+        if st in ("idle", "walk") and superplex_ready(w, t):
+            # WRC33: a worn man in the corner: walk in on him and take him up top
+            if dist < 40.0:
+                dec.btn, dec.move_x, dec.move_y = "X", 0.0, 0.0
+            else:
+                m = _m.hypot(t.x - w.x, t.y - w.y) or 1.0
+                dec.btn, dec.move_x, dec.move_y = "", (t.x - w.x) / m, (t.y - w.y) / m
+            return dec
         if st in ("idle", "walk") and 70.0 < dist < 220.0 and not dec.btn and r.random() < CPU_SPLASH_PER_S / 60.0:
             dec.btn = "Y"
             w.proto_run_at = (t.x - w.x, t.y - w.y)
@@ -1416,8 +1459,8 @@ def cpu_top_rope(w, dec, ring, rng=None):
 
 
 _ENGINE_ROPE_OR_CORNER: dict = {}
-CPU_CAGE_CLIMB_DMG = 38.0             # the opponent at least this hurt (and down) before the CPU climbs
-CPU_CAGE_CLIMB_CHANCE = 0.55          # per knockdown that qualifies
+CPU_CAGE_CLIMB_DMG = 62.0             # the opponent at least this hurt (and down) before the CPU climbs
+CPU_CAGE_CLIMB_CHANCE = 0.45          # per knockdown that qualifies
 CPU_CAGE_DIVE_CHANCE = 0.2            # on top with the man down below: sometimes dive instead of escaping
 CPU_ESCAPE_PRESS_PER_S = 2.2          # escape presses per second on top (a human mashes to beat it)
 ESCAPE_PER_PRESS = 0.06               # escape progress per press on top (plus 0.34/s holding up)
@@ -1528,13 +1571,21 @@ def cpu_cage(w, dec, ring, rng=None):
     t = getattr(w, "target", None)
     st = str(w.state)
     now = float(getattr(w, "proto_clock", 0.0))
+    if cage_escape.is_out(w):
+        dec.btn, dec.move_x, dec.move_y = "", 0.0, 0.0      # over the rail and on his way down
+        return dec
+    escape_on = bool(getattr(ring, "cage_escape_on", True))
+    if st in ("cage_climb", "cage_top") and not escape_on and w.state_time > 0.4 \
+            and (t is None or str(t.state) not in ("down", "floor_flat")):
+        dec.btn, dec.move_x, dec.move_y = ("B" if st == "cage_climb" else "X"), 0.0, 0.0     # nothing to win up here
+        return dec
     if st == "cage_climb":
         dec.btn, dec.move_x, dec.move_y = ("Y" if r.random() < CPU_CLIMB_PRESS_PER_S / 60.0 else ""), 0.0, -1.0
         return dec
     if st == "cage_top":
         if getattr(w, "proto_cage_dive", None) is None:
             down_below = t is not None and str(t.state) in ("down", "floor_flat")
-            w.proto_cage_dive = bool(down_below and r.random() < CPU_CAGE_DIVE_CHANCE)
+            w.proto_cage_dive = bool(down_below and (not escape_on or r.random() < CPU_CAGE_DIVE_CHANCE))
         if w.proto_cage_dive and t is not None and str(t.state) in ("down", "floor_flat") and w.state_time > 0.5:
             dec.btn, dec.move_x, dec.move_y = "A", 0.0, 0.0
         else:
@@ -1723,6 +1774,16 @@ def _interaction_of(match, w):
     return None
 
 
+def _pushes_wall(sim, actor, ring) -> bool:
+    """The stick (or his feet) points at the cage wall he stands by."""
+    wall = ring.nearest_cage_wall(actor.x, actor.y)
+    if wall is None:
+        return False
+    nx, ny = {"left": (-1, 0), "right": (1, 0), "back": (0, -1), "front": (0, 1)}[wall[0]]
+    sx, sy = actor.__dict__.get("proto_stick", (0.0, 0.0))
+    return sx * nx + sy * ny > 0.35
+
+
 def _downed_near(sim, actor):
     from main import active_enemies
     for e in active_enemies(actor, sim.wrestlers):
@@ -1893,7 +1954,7 @@ def filter_action(sim, actor, btn: str):
             return None, btn                          # mid-move: nothing to press
         return "pass", btn                            # pins: kick-out presses
     if str(actor.state) in ("cage_climb", "cage_top"):
-        if str(actor.state) == "cage_top" and btn in ("Y", "RING"):
+        if str(actor.state) == "cage_top" and btn in ("Y", "RING") and not cage_escape.is_out(actor):
             # each press over the top counts for less than the engine's (0.16): an escape takes a few
             # seconds of mashing, long enough for the other man to get there and pull him down
             from sim_grapple import wear
@@ -1902,12 +1963,13 @@ def filter_action(sim, actor, btn: str):
         return "pass", btn                            # the cage: Y / A climb and escape, A / B dive, X down
     ring = getattr(sim, "ring", None)
     if ring is not None and getattr(ring, "steel_cage", False):
-        if btn == "X" and any(str(e.state) in ("cage_climb", "cage_top") for e in sim.wrestlers
-                              if e is not actor and e.team_id != actor.team_id):
+        if btn == "X" and any(str(e.state) in ("cage_climb", "cage_top") and not cage_escape.is_out(e)
+                              for e in sim.wrestlers if e is not actor and e.team_id != actor.team_id):
             return "pass", btn                        # X: yank the climber off the cage
         if btn == "Y" and ring.nearest_cage_wall(actor.x, actor.y) is not None \
                 and ring.nearest_corner(actor.x, actor.y) is None \
-                and (getattr(actor, "proto_climb_now", False) or _downed_near(sim, actor) is None):
+                and (getattr(actor, "proto_climb_now", False) or _downed_near(sim, actor) is None
+                     or _pushes_wall(sim, actor, ring)):    # WRC33: a man down beside him did a leg drop instead
             actor.proto_climb_now = False
             return "ropes", btn                       # Y at the wall: climb the cage
     lad = getattr(sim, "ladder", None)
@@ -2248,6 +2310,8 @@ def install() -> None:
                 b = "A"
             if b in ("A", "TA") and not match_flow.is_set_up(other) and it.rng.random() > match_flow.CPU_TAKEDOWN:
                 b = "X"                           # WRC32: it works him over on his feet instead
+            if not ready and match_flow.is_set_up(other) and superplex_ready(w, other) and it.rng.random() < CPU_SUPERPLEX_TRY:
+                b = "Y"                           # WRC33: into the corner, then up top with him
             plan[k] = (p_[0], b, 0.0, 0.0)
         it.sim_cpu_plan = plan
         it.sim_cpu_move = {}
@@ -2315,6 +2379,7 @@ def install() -> None:
     orig_handle = main.MatchSimulation.handle_action
 
     def handle_action(self, actor, btn, stick_x, stick_y, sfx, *args, **kwargs):
+        actor.proto_stick = (float(stick_x or 0.0), float(stick_y or 0.0))
         if btn == "GUARD":
             it = _interaction_of(self.match, actor)
             if it is not None and getattr(it, "proto_hold", None) is not None and getattr(it, "phase", "") == "tie":
@@ -2440,6 +2505,9 @@ def install() -> None:
                 # WRC32: the big move once he is set up; until then another blow that keeps him on his feet
                 mv_g = (situational_move(GROGGY_MOVES, actor, tgt_g, stick_side(actor, tgt_g, stick_x, stick_y), self.match.rng)
                         if match_flow.is_set_up(tgt_g) else match_flow.setup_move(actor))
+                if (actor.control == "CPU" and match_flow.is_set_up(tgt_g) and superplex_ready(actor, tgt_g)
+                        and self.match.rng.random() < CPU_SUPERPLEX_TRY):
+                    mv_g = WHIP                       # WRC33: into the corner, then up top with him
                 it_g.start_throw(mv_g, sfx, self.match, whip_dir=0.0, callouts=self.callouts, allow_reverse=False, input_btn="X")
         elif kind == "signature_move":
             from main import active_enemies
@@ -3079,6 +3147,7 @@ def install() -> None:
         cpu_throw_reversals(self, sfx_arg)
         out = orig_step(self, *args, **kwargs)
         whip_direction(self)
+        self.ring.cage_escape_on = bool(getattr(self.rules, "win_cage_escape", True))      # for cpu_cage
         for it in bridging:
             # Perfect-plex: the suplex rolls straight into a bridging pin
             if it.done and it.loser is not None and str(it.loser.state) in ("down", "floor_flat") \

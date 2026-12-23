@@ -389,7 +389,7 @@ def try_cage_wall_pulldown(sim, actor, sfx) -> bool:
             continue
         if getattr(e, "team_id", 0) == getattr(actor, "team_id", 1):
             continue
-        if str(getattr(e, "state", "")) in ("cage_climb", "cage_top"):
+        if str(getattr(e, "state", "")) in ("cage_climb", "cage_top") and not float(getattr(e, "cage_out_t", 0.0)):
             if math.hypot(e.x - actor.x, e.y - actor.y) <= 115.0:
                 from sim_style import CENTER_X, CENTER_Y
                 dx = float(CENTER_X) - e.x
