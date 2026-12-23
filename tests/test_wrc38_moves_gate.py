@@ -5,7 +5,7 @@ with the layer off and on.
   still     neither man is a still picture
   smooth    nothing the layer adds is thrown about
   keys      at each landing both men are where the move puts them
-  beats     (WRC38.4) no finisher goes 0.4 s without a new pose; its hand-posed beats leave its own keys alone
+  beats     (WRC38.4) no move goes 0.4 s without a new pose; its hand-posed beats leave its own keys alone
             and throw nobody about
   cost      a frame, and the first frame of a move (when the steps are planned)
 """
@@ -31,7 +31,7 @@ FLOOR = 48.0
 
 
 def beats(gid):
-    """A finisher's longest wait for a new pose (s), how far its beats move its own keys, jolts without / with them."""
+    """A move's longest wait for a new pose (s), how far its beats move its own keys, jolts without / with them."""
     from render3d import grapple_library as GL, key_beats as KB, sim_bridge as SB
     g = GL.GRAPPLE_LIBRARY[gid]
     ps = sorted([q.p for q in g.phases] + [b.p for b in KB.BEATS.get(gid, ())])
@@ -94,7 +94,7 @@ def main() -> int:
     jobs = [(gid, pr, on) for gid in GL.GRAPPLE_LIBRARY for pr in PAIRS for on in (False, True)]
     with ProcessPoolExecutor(5) as ex:
         R = list(ex.map(play, jobs, chunksize=4))
-        F = list(ex.map(beats, [k for k, g in GL.GRAPPLE_LIBRARY.items() if g.tier == "finisher"]))
+        F = list(ex.map(beats, list(GL.GRAPPLE_LIBRARY)))
     off, on = ([r for r in R if r[2] is w] for w in (False, True))
     bad = []
 
@@ -116,9 +116,9 @@ def main() -> int:
     f0, f1 = (np.median([r[5][0] for r in x]) for x in (off, on))
     check(f1 < f0 + 8.0, f"cost: {f1:.1f} ms for a move's first frame (off: {f0:.1f}; < +8)")
     f = max(F, key=lambda x: x[1])
-    check(f[1] <= 0.4, f"beats: no finisher waits over {f[1]:.2f} s for a new pose ({f[0]}; <= 0.4, it was 0.79)")
+    check(f[1] <= 0.4, f"beats: no move waits over {f[1]:.2f} s for a new pose ({f[0]}; <= 0.4, it was 0.79)")
     f = max(F, key=lambda x: x[2])
-    check(f[2] < 1e-6, f"beats: the finishers' own keys are where they were ({f[2]:.1e})")
+    check(f[2] < 1e-6, f"beats: the moves' own keys are where they were ({f[2]:.1e})")
     f = max(F, key=lambda x: x[4] - max(x[3], 9.0))
     check(f[4] <= max(f[3], 9.0) + 2.5, f"beats: the worst added jolt is {f[0]}'s: {f[3]:.1f} -> {f[4]:.1f} in/frame2 (< +2.5)")
     print(f"WRC38 MOVES GATE: {'ALL CHECKS PASSED' if not bad else f'{len(bad)} FAILURE(S)'}")
