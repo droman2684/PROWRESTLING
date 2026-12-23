@@ -737,7 +737,7 @@ def apply_career_modifiers_to_sim(st: CareerState, sim, player_w, opp_w=None) ->
     if "giant_killer" in st.equipped_perks:
         player_w.power *= 1.12
     if "second_wind" in st.equipped_perks:
-        player_w.add_momentum(14.0)
+        player_w.add_momentum(14.0, flat=True)
     if "hardcore_legend" in st.equipped_perks and st.next_match is not None and st.next_match.mode in ("nodq", "cage", "ladder", "tables", "hiac", "fca"):
         player_w.power *= 1.18
     if "dirty_strategist" in st.equipped_perks and opp_w is not None:
@@ -748,21 +748,21 @@ def apply_career_modifiers_to_sim(st: CareerState, sim, player_w, opp_w=None) ->
     if sim is not None:
         sim.career_manager = mgr if mgr != "NONE" else "NONE"
     if mgr == "ELIZABETH":
-        player_w.add_momentum(15.0)
+        player_w.add_momentum(15.0, flat=True)
     elif mgr == "JIMMY_HART" and opp_w is not None:
         opp_w.damage = min(99.0, float(getattr(opp_w, "damage", 0.0)) + 8.0)
     elif mgr == "HEENAN":
-        player_w.add_momentum(12.0)
+        player_w.add_momentum(12.0, flat=True)
     elif mgr == "MR_FUJI" and opp_w is not None:
         opp_w.damage = min(99.0, float(getattr(opp_w, "damage", 0.0)) + 12.0)
     elif mgr == "PAUL_BEARER":
-        player_w.add_momentum(18.0)
+        player_w.add_momentum(18.0, flat=True)
         player_w.career_toughness_mult *= 1.12
 
     # 4. Pre-Match Weekly Action Bonuses (Promo Momentum / Ambush Damage)
     if st.next_match is not None:
         if st.next_match.player_start_mom > 0.0:
-            player_w.add_momentum(float(st.next_match.player_start_mom))
+            player_w.add_momentum(float(st.next_match.player_start_mom), flat=True)
         if st.next_match.opp_start_dmg > 0.0 and opp_w is not None:
             opp_w.damage = min(99.0, float(getattr(opp_w, "damage", 0.0)) + float(st.next_match.opp_start_dmg))
         if st.next_match.rivalry_heat > 0 and getattr(sim.match, "atmosphere", None) is not None:

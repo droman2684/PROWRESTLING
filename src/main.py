@@ -852,11 +852,12 @@ class Wrestler:
                 return math.hypot(self.x - cx, self.y - cy) <= (sim_bodies.radius_for(other) + 9.0) * SIM_PX_PER_IN
         return check_ground_interaction_overlap(self, other)
 
-    def add_momentum(self, delta: float) -> None:
+    def add_momentum(self, delta: float, flat: bool = False) -> None:
+        # flat: a head start given before the bell, not slowed by the 3D meter rate
         prev = self.momentum
         if delta > 0.0:
             delta = float(delta) * float(getattr(self, "career_mom_mult", 1.0))
-            if self.is_sim3d:
+            if self.is_sim3d and not flat:
                 delta *= match_flow.METER_GAIN
         self.momentum = max(0.0, min(100.0, self.momentum + delta))
         if prev < 100.0 and self.momentum >= 100.0:

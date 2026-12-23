@@ -901,12 +901,12 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
     prev_ik = bool(st.__dict__.get("had_hand_ik", False))
     if st.__dict__.get("hands_fade_t0") != st.fade_t0 and st.fade_from is not None:
         st.hands_fade_t0 = st.fade_t0
-        # Skip IK fade on paired grapple/throw modes (they own exact contact grips directly)
-        st.hands_fade_active = (has_ik or prev_ik) and not str(st.mode).startswith("mv-")
+        # WRC32: paired moves too: the hands travel to their grip over the blend (they jumped up to 15 in)
+        st.hands_fade_active = has_ik or prev_ik
         st.hands_from_fig = st.__dict__.get("last_hands_fig")
         st.poles_from = last_poles
         lhw = st.__dict__.get("last_hands_world")
-        if lhw is not None and (st.mode in ("tie", "whip") or st.__dict__.get("hop_in", 0.0) > HAND_HOP_IN):
+        if lhw is not None and (str(st.mode).startswith(("tie", "mv-")) or st.mode == "whip" or st.__dict__.get("hop_in", 0.0) > HAND_HOP_IN):
             # (WRC25.3: and wherever a paired hold ends and he is drawn from his own spot again)
             # WRC6.4: the lock-up solver re-places the body (up to 6 in): reach from where the hands
             # really were in the world, not from the old body's figure frame

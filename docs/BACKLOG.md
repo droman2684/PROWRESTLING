@@ -256,6 +256,7 @@
 - [x] **WRC32.4 — Pace:** Walking 1.6 m/s (was 1.9), slower turns and first steps, more circling, longer gaps between CPU actions. CPU matches average about 4.2 minutes.
 - [x] **WRC32.5 — Levels retuned** for the new flow; Normal stays an even fight for a casual player.
 - [x] **WRC32.6 — Building to the finish:** Worn men need less set-up; the special meter fills a quarter slower and the CPU keeps its finisher for a beaten man (3.5 finishers a match). Ground attacks turn him to the man on the mat first.
+- [x] **WRC32.7 — No jumps into a set-up move:** A move on a dazed man eases both men in from where they stood; hands travel to their grip; the lock-up's shove builds; the dazed sway no longer restarts with each blow. Joint jumps 3.2 per 1000 frames (13.2 before). Career head-start momentum is not slowed by the meter rate.
 - Known: a casual test player still loses every match on Hard.
 - **Gate:** `tests/test_wrc32_gate.py` green; the new moves looked at from the side and in a match.
   - **Done (2026-12-22):** @RESULT@

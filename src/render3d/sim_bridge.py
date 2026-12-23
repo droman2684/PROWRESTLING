@@ -2142,7 +2142,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
     foot_used = (foot[0], foot[1], z)
     solo = who is not None and not clip.startswith("mv-")
     st = None
-    mode = clip
+    mode = override.get("mode", clip)
     joints = override.get("joints")
     feet = override.get("feet")
     if who is not None and LIVE_FOOTWORK:
@@ -2672,8 +2672,10 @@ def _ring_pose(who, rig, u, facing, foot, st):
         return j, None, facing
     if wst == "dizzy":
         # Unmistakable groggy STUN state: knees buckled, shoulders slumped, woozy sway & dangling arms!
-        sway = math.sin(t * 4.4)
-        bob = math.sin(t * 2.9)
+        # on the running clock: every new blow restarts state_time, and the sway jumped with it
+        td = _LIVE_T + (_seed_of(who) % 97) * 0.13
+        sway = math.sin(td * 4.4)
+        bob = math.sin(td * 2.9)
         j = {n: list(v) for n, v in P.pose(
             lean=18.0 + 6.0 * bob,
             twist=16.0 * sway,
@@ -3497,6 +3499,10 @@ def _live_lockup(it, parts):
         lead = prev_l + (lead - prev_l) * min(1.0, max(0.0, t - prev_t) / 0.09)
         it._lock_lead = (lead, t)
         push = 1.7 * lead + 0.30 * math.sin(2.0 * math.pi * 3.1 * t + seed) + 0.25 * push
+    # WRC32: the shove builds: when the struggle began, both men snapped 7 in to the leader's lean
+    prev_p, prev_pt = getattr(it, "_lock_push", (push, t))
+    push = prev_p + (push - prev_p) * min(1.0, max(0.0, t - prev_pt) / 0.07)
+    it._lock_push = (push, t)
     hold = getattr(it, "proto_hold", None)
     if hold is not None and getattr(it, "phase", "") == "tie" and hold.get("holder") in (w1, w2):
         # chain wrestling (C5): the hold's own two-man pose. The victim stays where the pair stands;
@@ -3516,6 +3522,8 @@ def _live_lockup(it, parts):
         res = GL.evaluate_lockup_pair(_live_rig(w1.roster_id), _live_rig(w2.roster_id),
                                       (mx, my), ang, floor1, t, push=push)
     out = []
+    # each hold is its own mode, so going from the tie-up into one is blended like any change
+    tie_mode = "tie" if hold is None or getattr(it, "phase", "") != "tie" else "tie:" + str(hold.get("name", ""))
     lp = getattr(it, "_lockup_pose", None)
     if lp is None:
         lp = it._lockup_pose = {}
@@ -3523,10 +3531,21 @@ def _live_lockup(it, parts):
         d = res[key]
         lp[id(w)] = (tuple(float(v) for v in d["foot"]), float(d["facing"]))
         sp = _live_item(w.roster_id, "tie", 0.0, True, d["facing"], d["foot"], fl, who=w,
-                        override={"joints": d["joints"], "feet": d["feet"], "hands": d["hands"],
+                        override={"joints": d["joints"], "feet": d["feet"], "hands": d["hands"], "mode": tie_mode,
                                   "ground": True, "look": d["look"], "fist": _grip_fists(d["hands"])})
         if sp is not None:
             out.append(sp)
+    return out
+
+
+def _drawn_spots(men) -> dict:
+    """WRC32: where each man was last drawn, for a move that starts without a lock-up (a set-up blow on
+    a dazed man): he eases from there into the move's spot, as he does out of a tie-up."""
+    out = {}
+    for w in men:
+        st = _LIVE_FW.get(id(w))
+        if st is not None and 0.0 <= _LIVE_T - st.t <= STALE_GAP:
+            out[id(w)] = (tuple(float(v) for v in st.last_foot), float(st.facing))
     return out
 
 
@@ -3642,6 +3661,8 @@ def rig_pair_sprites(it, cam: Camera):
                             pass
                     u = min(1.0, prog / max(1e-4, gdef.end_p))
                     lp_map = getattr(it, "_lockup_pose", None)
+                    if lp_map is None:
+                        lp_map = it._lockup_pose = _drawn_spots((it.winner, it.loser))
                     entry_w = max(0.0, min(1.0, prog / 0.16)) if lp_map else 1.0
                     entry_k = entry_w * entry_w * (3.0 - 2.0 * entry_w)
                     for w, role, j, ft, face, h_ik, f_ik, gnd, fl in (

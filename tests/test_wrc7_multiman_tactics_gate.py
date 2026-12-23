@@ -84,8 +84,8 @@ def _worker() -> None:
 def main() -> int:
     import match_harness
     match_harness.setup()
-    with ProcessPoolExecutor(3, initializer=_worker) as ex:      # two were too few: the share swung 13-17 vs 25-32 %
-        rum = list(ex.map(play, ["rumble"] * 6, range(6)))
+    with ProcessPoolExecutor(6, initializer=_worker) as ex:      # six matches swung 36-55 % (WRC32.7); 24 give 43-45 %
+        rum = list(ex.map(play, ["rumble"] * 24, range(24)))
     f4 = [play("fatal4", s) for s in range(3)]
     for name, rs in (("rumble", rum), ("fatal4", f4)):
         for i, c in enumerate(rs):
