@@ -34,7 +34,7 @@ from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
 from render3d import finisher_library as FL
 from render3d import named_throws as NT
-from render3d import move_body as MB
+from render3d import key_beats as KB, move_body as MB
 
 REF_HEIGHT_IN = 74.0
 Vec3 = Tuple[float, float, float]
@@ -323,6 +323,7 @@ _POSES_FN = {
 }
 _POSES_FN.update(FL._make_finisher_poses(_mk_pose))
 _POSES_FN.update(NT.poses(_mk_pose))
+_POSES_FN.update(KB.poses(_mk_pose))
 _POSE_CACHE: Dict[str, dict] = {}
 
 
@@ -1473,17 +1474,53 @@ def _g_curves(gdef: GrappleDef):
         if _is_landing(ph[i - 1], ph[i]):
             # after the move's own impact the bodies only settle: a topple, not a second slam
             left[i] = (LANDING_SLOPE if t[i] <= 1.0 + 1e-6 else 1.0) * (y[i] - y[i - 1]) / (t[i] - t[i - 1])
-    c = _G_CURVES[id(gdef)] = (gdef, t, y, left, right, an, vn)
+    c = (gdef, t, y, left, right, an, vn)
+    c = _G_CURVES[id(gdef)] = c + (_beat_curves(gdef, c),)
     return c
+
+
+def _beat_curves(gdef: GrappleDef, c):
+    """WRC38.4: the hand-posed beats as offsets from the move's curves, zero at each of its own keys, or None."""
+    beats = KB.BEATS.get(gdef.move_id) if KB.ENABLED else None
+    if not beats or gdef is not GRAPPLE_LIBRARY.get(gdef.move_id):
+        return None
+    _, t, y, left, right, an, vn = c[:7]
+    pts = {float(q): np.zeros(y.shape[1]) for q in t}
+    na, m = 3 * len(an), 3 * (len(an) + len(vn))
+    for b in beats:
+        i = min(len(t) - 2, max(0, int(np.searchsorted(t, b.p, side="left")) - 1))
+        h = t[i + 1] - t[i]
+        at = hermite(y[i], y[i + 1], right[i], left[i + 1], h, (b.p - t[i]) / h)
+        d = np.zeros(y.shape[1])
+        for name, w, order, o in ((b.atk, b.aw, an, 0), (b.vic, b.vw, vn, na)):
+            if name and w:
+                P_ = _base_pose(name)
+                now, to = at[o:o + 3 * len(order)], np.array([x for n in order for x in P_[n]])
+                k = 3 * order.index("pelvis") + 2            # the pose, on the pelvis height the curve has
+                lift = np.zeros(len(to))
+                lift[2::3] = now[k] - to[k]
+                d[o:o + len(to)] = w * (to + lift - now)
+        d[m:m + 3], d[m + 3:m + 5], d[m + 5:m + 8], d[m + 8:m + 11] = b.apos, b.arot, b.vpos, b.vrot
+        pts[float(b.p)] = d
+    bt = np.array(sorted(pts))
+    by = np.array([pts[q] for q in bt])
+    return bt, by, pchip_tangents(bt, by)
 
 
 def _sample_g(gdef: GrappleDef, p: float) -> dict:
     """Both poses, pelvis positions, pitches and the turn at progress p."""
-    _, t, y, left, right, an, vn = _g_curves(gdef)
+    c = _g_curves(gdef)
+    _, t, y, left, right, an, vn, beats = c
     p = max(float(t[0]), min(float(t[-1]), float(p)))
     i = min(len(t) - 2, max(0, int(np.searchsorted(t, p, side="left")) - 1))
     h = t[i + 1] - t[i]
-    v = hermite(y[i], y[i + 1], right[i], left[i + 1], h, max(0.0, min(1.0, (p - t[i]) / max(1e-9, h)))).tolist()
+    v = hermite(y[i], y[i + 1], right[i], left[i + 1], h, max(0.0, min(1.0, (p - t[i]) / max(1e-9, h))))
+    if beats is not None:
+        bt, by, bs = beats
+        i = min(len(bt) - 2, max(0, int(np.searchsorted(bt, p, side="left")) - 1))
+        h = bt[i + 1] - bt[i]
+        v = v + hermite(by[i], by[i + 1], bs[i], bs[i + 1], h, max(0.0, min(1.0, (p - bt[i]) / h)))
+    v = v.tolist()
     na, m = 3 * len(an), 3 * (len(an) + len(vn))
     return {"atk": {n: (v[3 * j], v[3 * j + 1], v[3 * j + 2]) for j, n in enumerate(an)},
             "vic": {n: (v[na + 3 * j], v[na + 3 * j + 1], v[na + 3 * j + 2]) for j, n in enumerate(vn)},

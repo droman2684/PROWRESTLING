@@ -1,10 +1,12 @@
-"""WRC38.3 gate: the body between a paired move's key poses (render3d.move_body), on every grapple at 60 fps,
+"""WRC38.3 / WRC38.4 gate: the body between a paired move's key poses (render3d.move_body), on every grapple at 60 fps,
 with the layer off and on.
 
   boots     a planted boot stays where it was put (they glided 25 in a move)
   still     neither man is a still picture
   smooth    nothing the layer adds is thrown about
   keys      at each landing both men are where the move puts them
+  beats     (WRC38.4) no finisher goes 0.4 s without a new pose; its hand-posed beats leave its own keys alone
+            and throw nobody about
   cost      a frame, and the first frame of a move (when the steps are planned)
 """
 from __future__ import annotations
@@ -26,6 +28,30 @@ import numpy as np
 BONES = ("Hips", "Spine2", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot")
 PAIRS = (("hogan", "bret"), ("bret", "vader"))
 FLOOR = 48.0
+
+
+def beats(gid):
+    """A finisher's longest wait for a new pose (s), how far its beats move its own keys, jolts without / with them."""
+    from render3d import grapple_library as GL, key_beats as KB, sim_bridge as SB
+    g = GL.GRAPPLE_LIBRARY[gid]
+    ps = sorted([q.p for q in g.phases] + [b.p for b in KB.BEATS.get(gid, ())])
+    gap = max(b - a for a, b in zip(ps, ps[1:])) * g.duration_s
+    A, V = SB._live_rig("hogan"), SB._live_rig("bret")
+    n = int(g.duration_s * 60 * g.end_p)
+    keys, jolt = [], []
+    for on in (False, True):
+        KB.ENABLED = on
+        GL._G_CURVES.clear()
+        GL.MB._PLANS.clear()
+        c = [GL._sample_g(g, q.p) for q in g.phases]
+        keys.append(np.array([[x for w in ("atk", "vic") for v in k[w].values() for x in v] + list(k["apos"]) + list(k["vpos"]) for k in c]))
+        st, X = {}, []
+        for i in range(n + 1):
+            r = GL.evaluate_grapple_pair(g, i / n * g.end_p, A, V, (0.0, 0.0, FLOOR, 0.5), FLOOR, t_clock=i / 60, grip_state=st)
+            X.append([GL._bone_world_pos(rig, r[q + "_skin"], r[q + "_foot"], r[q + "_facing"], b)
+                      for rig, q in ((A, "atk"), (V, "vic")) for b in BONES])
+        jolt.append(float(np.linalg.norm(np.diff(np.array(X), 2, axis=0), axis=2).max()))
+    return gid, gap, float(np.abs(keys[1] - keys[0]).max()), jolt[0], jolt[1]
 
 
 def play(job):
@@ -68,6 +94,7 @@ def main() -> int:
     jobs = [(gid, pr, on) for gid in GL.GRAPPLE_LIBRARY for pr in PAIRS for on in (False, True)]
     with ProcessPoolExecutor(5) as ex:
         R = list(ex.map(play, jobs, chunksize=4))
+        F = list(ex.map(beats, [k for k, g in GL.GRAPPLE_LIBRARY.items() if g.tier == "finisher"]))
     off, on = ([r for r in R if r[2] is w] for w in (False, True))
     bad = []
 
@@ -88,7 +115,13 @@ def main() -> int:
     check(c1 < c0 + 0.9, f"cost: {c1:.2f} ms a frame (off: {c0:.2f}; < +0.9)")
     f0, f1 = (np.median([r[5][0] for r in x]) for x in (off, on))
     check(f1 < f0 + 8.0, f"cost: {f1:.1f} ms for a move's first frame (off: {f0:.1f}; < +8)")
-    print(f"WRC38.3 GATE: {'ALL CHECKS PASSED' if not bad else f'{len(bad)} FAILURE(S)'}")
+    f = max(F, key=lambda x: x[1])
+    check(f[1] <= 0.4, f"beats: no finisher waits over {f[1]:.2f} s for a new pose ({f[0]}; <= 0.4, it was 0.79)")
+    f = max(F, key=lambda x: x[2])
+    check(f[2] < 1e-6, f"beats: the finishers' own keys are where they were ({f[2]:.1e})")
+    f = max(F, key=lambda x: x[4] - max(x[3], 9.0))
+    check(f[4] <= max(f[3], 9.0) + 2.5, f"beats: the worst added jolt is {f[0]}'s: {f[3]:.1f} -> {f[4]:.1f} in/frame2 (< +2.5)")
+    print(f"WRC38 MOVES GATE: {'ALL CHECKS PASSED' if not bad else f'{len(bad)} FAILURE(S)'}")
     return 1 if bad else 0
 
 
