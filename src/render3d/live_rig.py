@@ -149,7 +149,7 @@ ANKLE_FLEX = 32.0                # ... and flex up toward the shin (a boot stops
 # toward the foot (tibial rotation, more with the knee bent); the rest of the foot's heading is the ankle's.
 HIP_ROT_MAX = 40.0               # degrees the knee may face away from the hips' front (internal / external)
 TIBIA_ROT_MAX = 30.0             # shin twist against the thigh with the knee bent (about 10 when straight)
-HIP_FLEX_MAX = 125.0             # thigh forward of the hips with the knee bent (a high knee / kick chamber)
+HIP_FLEX_MAX = 121.0             # thigh forward of the hips with the knee bent (a high knee / kick chamber)
 HIP_FLEX_STRAIGHT = 100.0        # ... with the knee straight: the hamstrings stop a straight-leg kick here
 HIP_EXT_PLANTED = 30.0           # more extension allowed for a foot on the mat (a run's push-off)
 HIP_EXT_MAX = 40.0               # thigh behind the hips (a run's push-off: ~30, plus the rig's pelvis tilt)

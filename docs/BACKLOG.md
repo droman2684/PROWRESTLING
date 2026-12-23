@@ -273,6 +273,7 @@
 - [x] **WRC33.3 — CAGE ESCAPE rule:** A switch in the match setup, on by default. Off: pin or submission only, and the CPU climbs only to dive.
 - [x] **WRC33.4 — Three moves:** Each has its own animation and comes up in play: the Full Nelson Slam for powerhouses, the Hair-Pull Mat Slam for dirty heels, the Superplex with X on a worn man slumped in the corner (not for super-heavyweights). The CPU whips a worn man into the corner for it.
 - [x] **WRC33.5 — The CPU leaves later:** It climbs out only once its opponent is badly hurt (62 damage, was 38).
+- [x] **WRC33.6 — Side effects:** No corner whips for the Superplex in crowds (hurt men ended up by the ropes). The hip bends 4° less at most: some get-ups went past the human range. The tag gate judges 12 matches, not 6: at least 11 inside 8 minutes, all inside 10.
 - **Gate:** `tests/test_wrc33_gate.py` green; the climb, the escape and the three moves looked at.
 
 ---

@@ -1281,6 +1281,7 @@ CPU_PERCH_WAIT = 2.0                  # seconds on top before he gives up and cl
 
 
 SUPERPLEX_FROM_DMG = 40.0             # a man slumped in the corner this beaten gets the superplex ...
+ONE_ON_ONE = ("SINGLES", "TAG TEAM", "STEEL CAGE", "NO DQ")     # in a crowd it only leaves hurt men by the ropes
 CPU_SUPERPLEX_TRY = 0.45              # a set-up man this worn: the CPU whips him into the corner for it
 SUPERPLEX_REST_S = 45.0               # ... at most this often
 
@@ -2310,7 +2311,8 @@ def install() -> None:
                 b = "A"
             if b in ("A", "TA") and not match_flow.is_set_up(other) and it.rng.random() > match_flow.CPU_TAKEDOWN:
                 b = "X"                           # WRC32: it works him over on his feet instead
-            if not ready and match_flow.is_set_up(other) and superplex_ready(w, other) and it.rng.random() < CPU_SUPERPLEX_TRY:
+            if not ready and match_flow.is_set_up(other) and superplex_ready(w, other) \
+                    and str(getattr(manager, "match_mode", "")) in ONE_ON_ONE and it.rng.random() < CPU_SUPERPLEX_TRY:
                 b = "Y"                           # WRC33: into the corner, then up top with him
             plan[k] = (p_[0], b, 0.0, 0.0)
         it.sim_cpu_plan = plan
@@ -2506,7 +2508,7 @@ def install() -> None:
                 mv_g = (situational_move(GROGGY_MOVES, actor, tgt_g, stick_side(actor, tgt_g, stick_x, stick_y), self.match.rng)
                         if match_flow.is_set_up(tgt_g) else match_flow.setup_move(actor))
                 if (actor.control == "CPU" and match_flow.is_set_up(tgt_g) and superplex_ready(actor, tgt_g)
-                        and self.match.rng.random() < CPU_SUPERPLEX_TRY):
+                        and str(self.match_mode) in ONE_ON_ONE and self.match.rng.random() < CPU_SUPERPLEX_TRY):
                     mv_g = WHIP                       # WRC33: into the corner, then up top with him
                 it_g.start_throw(mv_g, sfx, self.match, whip_dir=0.0, callouts=self.callouts, allow_reverse=False, input_btn="X")
         elif kind == "signature_move":
