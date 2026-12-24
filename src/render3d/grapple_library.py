@@ -1496,12 +1496,16 @@ def _beat_curves(gdef: GrappleDef, c):
         d = np.zeros(y.shape[1])
         for name, w, order, o in ((b.atk, b.aw, an, 0), (b.vic, b.vw, vn, na)):
             if name and w:
-                P_ = _base_pose(name)
+                P_ = _base_pose(name.rstrip("^"))
                 now, to = at[o:o + 3 * len(order)], np.array([x for n in order for x in P_[n]])
                 k = 3 * order.index("pelvis") + 2            # the pose, on the pelvis height the curve has
                 lift = np.zeros(len(to))
                 lift[2::3] = now[k] - to[k]
                 d[o:o + len(to)] = w * (to + lift - now)
+                if name.endswith("^"):                       # above the hips only
+                    for j, n in enumerate(order):
+                        if n.startswith(("hip", "kn", "an", "to")):
+                            d[o + 3 * j:o + 3 * j + 3] = 0.0
         d[m:m + 3], d[m + 3:m + 5], d[m + 5:m + 8], d[m + 8:m + 11] = b.apos, b.arot, b.vpos, b.vrot
         pts[float(b.p)] = d
     bt = np.array(sorted(pts))

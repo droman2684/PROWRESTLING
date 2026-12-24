@@ -5,7 +5,7 @@ with the layer off and on.
   still     neither man is a still picture
   smooth    nothing the layer adds is thrown about
   keys      at each landing both men are where the move puts them
-  beats     (WRC38.4) no move goes 0.4 s without a new pose; its hand-posed beats leave its own keys alone
+  beats     (WRC38.4) no move goes over about 0.25 s without a new pose; its hand-posed beats leave its own keys alone
             and throw nobody about
   statues   (WRC41) nobody stays within 3 in of one pose for over 0.45 s, waiting on the mat included
   cost      a frame, and the first frame of a move (when the steps are planned)
@@ -130,7 +130,7 @@ def main() -> int:
     f0, f1 = (np.median([r[5][0] for r in x]) for x in (off, on))
     check(f1 < f0 + 8.0, f"cost: {f1:.1f} ms for a move's first frame (off: {f0:.1f}; < +8)")
     f = max(F, key=lambda x: x[1])
-    check(f[1] <= 0.4, f"beats: no move waits over {f[1]:.2f} s for a new pose ({f[0]}; <= 0.4, it was 0.79)")
+    check(f[1] <= 0.256, f"beats: no move waits over {f[1]:.3f} s for a new pose ({f[0]}; about 0.25, it was 0.79)")
     f = max(F, key=lambda x: x[2])
     check(f[2] < 1e-6, f"beats: the moves' own keys are where they were ({f[2]:.1e})")
     f = max(F, key=lambda x: x[4] - max(x[3], 9.0))

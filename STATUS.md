@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-24 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-24 (WRC16–WRC45 complete; WRC46, the thrown man's head passing through the thrower in some holds, proposed)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC45`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC46`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -410,4 +410,4 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done (38.3): steps, trailing limbs, breath, strain and settle between the key poses of all 61 paired moves (`src/render3d/move_body.py`, `tests/test_wrc38_moves_gate.py`).
 - Done (38.4, finishers): hand-posed beats in the 24 sparsest finishers, no wait over 0.39 s for a new pose (`src/render3d/key_beats.py`).
 - Done (38.4, other moves): the same for the 26 other moves with a gap over 0.4 s; the gate now covers all 61.
-- Open (38.4): the aim of about 0.25 s; the longest gaps are 0.26 to 0.39 s. WRC41 measures stillness on the models instead.
+- Done (38.4, a quarter of a second): no move waits over about 0.25 s for a new pose; the gate holds it there.

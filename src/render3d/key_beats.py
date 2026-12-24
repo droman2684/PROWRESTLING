@@ -3,7 +3,8 @@
 A beat pulls both bodies towards a pose of its own part of the way between two keys, and moves them a little:
 the reach, the dip before a lift, the heave, the wobble at the top, the start of the drop, the arch on the mat.
 It is laid over the move's curves as an offset that is zero at every one of the move's own keys, so grips,
-contacts, falls and landing spots stay as they were authored.
+contacts, falls and landing spots stay as they were authored. A pose name ending in "^" moves only what is above
+the hips: a kneeling man stays on his knee, a planted boot where it is.
 """
 from __future__ import annotations
 
@@ -72,6 +73,10 @@ def poses(mk) -> dict:
         "kv_choke_r": lambda: mk(lean=-20, legs=((-6, 28), (30, 52)), arms=((100, 46, 44), (72, 18, 102)), stance_w=9, head_pitch=-6, twist=-16),
         "kb_choke_dn": lambda: mk(lean=32, legs=((46, 64), (-10, 30)), arms=((84, 12, 30), (84, 12, 30)), stance_w=11, head_pitch=10, twist=-10),
         "kb_choke_up": lambda: mk(lean=2, legs=((24, 34), (4, 22)), arms=((94, 12, 44), (94, 12, 44)), stance_w=11, head_pitch=-8, twist=12),
+        # after the impact: the jolt through the man on the mat, the thrower getting his breath
+        "kv_jolt":    lambda: mk(lean=10, legs=((40, 46), (30, 38)), arms=((48, 66, 24), (52, 62, 28)), stance_w=10, head_pitch=14),
+        "kv_prone_b": lambda: mk(lean=-4, legs=((-2, 12), (-8, 50)), arms=((38, 36, 58), (18, 60, 42)), stance_w=9),
+        "kb_pant":    lambda: mk(lean=22, legs=((26, 40), (8, 28)), arms=((22, 20, 34), (30, 24, 40)), stance_w=12, head_pitch=8, twist=6),
         "kv_neck":    lambda: mk(lean=-6, legs=((16, 34), (44, 78)), arms=((104, 40, 118), (100, 40, 116)), stance_w=9, head_pitch=10),
     }
 
@@ -419,3 +424,164 @@ BEATS = {
         B(0.82, "kb_launch", "kv_brace", 0.5, 0.6, vpos=(0, 0, 3)),
         B(1.16, "kb_push_up", "kv_arch", 0.6, 0.6)),
 }
+# The second pass: a pose for every wait still over a quarter of a second, lighter than the first ones.
+MORE = {
+    "body_slam": (B(0.28, "kb_load", "kv_resist", 0.4, 0.3),),
+    "vertical_suplex": (B(0.80, "kb_heave", "kv_brace", 0.3, 0.4),),
+    "powerbomb": (B(1.08, "kb_pant^", "kv_jolt", 0.4, 0.4),),
+    "piledriver": (
+        B(1.08, "kb_pant^", "kv_neck", 0.3, 0.25),
+        B(1.24, "kb_pant^", "kv_arch", 0.3, 0.4),),
+    "snapmare": (
+        B(0.60, None, "kv_kick_l", 0.0, 0.4),
+        B(0.86, "kb_pant^", "kv_brace", 0.3, 0.35),
+        B(1.13, "kb_glare^", "kv_neck^", 0.4, 0.4),),
+    "arm_drag": (
+        B(0.14, "kb_reach", "kv_reel", 0.5, 0.5),
+        B(0.45, "kb_load", "kv_kick_l", 0.35, 0.5),
+        B(0.81, "kb_launch^", "kv_brace", 0.35, 0.5),),
+    "spinebuster": (
+        B(0.33, "kb_heave", "kv_kick_r", 0.5, 0.5),
+        B(0.53, "kb_carry_r", "kv_kick_r", 0.5, 0.5),
+        B(0.72, "kb_heave", "kv_kick_l", 0.4, 0.5),
+        B(0.90, "kb_launch^", "kv_brace", 0.3, 0.35),),
+    "atomic_leg_drop": (
+        B(0.47, "kb_sprint_b", "kv_hurt", 0.5, 0.5),
+        B(0.63, "kb_dig", "kv_curl", 0.35, 0.35),
+        B(0.77, "kb_spring", "kv_hurt", 0.35, 0.4),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),),
+    "tombstone_piledriver": (B(1.07, "kb_pant^", "kv_pike_kick", 0.35, 0.3),),
+    "macho_elbow_drop": (
+        B(0.07, "kb_gather", "kv_reel", 0.4, 0.5),
+        B(0.22, "kb_heave", "kv_kick_l", 0.5, 0.6),
+        B(0.37, "kb_glare", "kv_hurt", 0.4, 0.5),
+        B(0.76, "kb_spring^", "kv_curl", 0.3, 0.4),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),),
+    "gorilla_press": (
+        B(0.07, "kb_glare^", "kv_reel", 0.4, 0.5),
+        B(0.21, "kb_load", "kv_resist", 0.5, 0.35),
+        B(0.55, "kb_launch", "kv_brace", 0.4, 0.5),
+        B(0.69, "kb_dig", "kv_hurt", 0.4, 0.5),
+        B(0.82, "kb_spring", "kv_curl", 0.3, 0.4),
+        B(0.94, "kb_launch^", "kv_brace", 0.25, 0.3),),
+    "sweet_chin_music": (
+        B(0.10, "kb_crowd^", "kv_stagger", 0.35, 0.5),
+        B(0.29, "kb_glare^", "kv_reel", 0.4, 0.5),
+        B(0.46, "kb_crowd^", "kv_reel", 0.35, 0.5),
+        B(0.93, "kb_cock^", "kv_reel", 0.35, 0.35),
+        B(1.09, "kb_pant^", "kv_brace", 0.4, 0.4),),
+    "eye_rake": (
+        B(1.11, "kb_crowd^", "kv_stagger^", 0.3, 0.25),
+        B(1.33, "kb_glare^", "kv_stagger^", 0.35, 0.3),
+        B(1.56, "kb_crowd^", "kv_reel^", 0.3, 0.3),
+        B(1.78, "kb_glare^", "kv_stagger^", 0.35, 0.35),),
+    "chokehold": (B(1.23, "kb_glare^", "kv_stagger", 0.4, 0.5),),
+    "scorpion_death_drop": (
+        B(0.90, "kb_pant^", "kv_brace", 0.25, 0.4),
+        B(1.08, "kv_curl", "kv_jolt", 0.35, 0.4),),
+    "vader_bomb": (
+        B(0.07, "kb_gather", "kv_reel", 0.4, 0.5),
+        B(0.21, "kb_heave", "kv_kick_l", 0.5, 0.6),
+        B(0.36, "kb_glare", "kv_hurt", 0.4, 0.5),
+        B(0.51, "kb_crowd^", "kv_curl", 0.35, 0.4),
+        B(0.77, "kb_spring^", "kv_curl", 0.3, 0.4),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),),
+    "razors_edge": (B(1.26, "kb_pant^", "kv_curl", 0.5, 0.5),),
+    "jackknife_powerbomb": (B(1.26, "kb_pant^", "kv_curl", 0.5, 0.5),),
+    "perfect_plex": (
+        B(0.90, None, "kv_brace", 0.0, 0.35),
+        B(1.08, None, "kv_jolt", 0.0, 0.3),
+        B(1.23, None, "kv_curl", 0.0, 0.3),),
+    "snake_ddt": (
+        B(0.90, "kb_pant^", "kv_brace", 0.25, 0.35),
+        B(1.09, "kv_curl", "kv_prone", 0.35, 0.5),),
+    "rude_awakening": (B(1.09, "kv_curl", "kv_jolt", 0.35, 0.4),),
+    "running_powerslam": (
+        B(0.79, "kb_spring^", "kv_kick_l", 0.3, 0.4),
+        B(0.93, "kb_launch^", "kv_brace", 0.25, 0.35),
+        B(1.08, "kb_push_up", "kv_jolt", 0.35, 0.4),),
+    "asbury_park": (
+        B(1.08, "kb_pant^", "kv_pike_kick", 0.35, 0.3),
+        B(1.25, "kb_glare^", "kv_arch", 0.4, 0.5),),
+    "avalanche_splash": (
+        B(0.37, "kb_heave", "kv_kick_l", 0.4, 0.5),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),
+        B(1.09, "kb_push_up", "kv_jolt", 0.4, 0.4),),
+    "earthquake_splash": (
+        B(0.25, "kb_glare", "kv_hurt", 0.4, 0.5),
+        B(0.38, "kb_crowd^", "kv_curl", 0.4, 0.4),
+        B(0.50, "kb_glare^", "kv_hurt", 0.4, 0.4),
+        B(0.63, "kb_dig", "kv_curl", 0.4, 0.4),
+        B(0.77, "kb_spring", "kv_hurt", 0.35, 0.4),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),),
+    "sycho_powerbomb": (B(1.09, "kb_pant^", "kv_jolt", 0.5, 0.4),),
+    "boss_man_slam": (
+        B(1.08, "kb_pant^", "kv_jolt", 0.4, 0.4),
+        B(1.24, "kb_glare", "kv_curl", 0.4, 0.5),),
+    "doomsday_device": (B(1.09, "kb_pant^", "kv_brace", 0.35, 0.4),),
+    "lod_powerslam": (
+        B(0.63, "kb_carry_r", "kv_kick_l", 0.5, 0.5),
+        B(0.79, "kb_heave", "kv_kick_l", 0.5, 0.6),
+        B(1.08, "kb_pant^", "kv_jolt", 0.5, 0.4),
+        B(1.24, "kb_glare", "kv_curl", 0.4, 0.5),),
+    "demolition_decapitation": (
+        B(1.08, "kb_push_up", "kv_jolt", 0.3, 0.4),
+        B(1.25, "kb_rise", "kv_hurt", 0.4, 0.5),),
+    "smash_powerslam": (
+        B(1.08, "kb_push_up", "kv_jolt", 0.35, 0.4),
+        B(1.24, "kb_rise", "kv_curl", 0.4, 0.5),),
+    "anvil_flattener": (
+        B(1.08, "kb_push_up", "kv_jolt", 0.35, 0.4),
+        B(1.24, "kb_rise", "kv_curl", 0.4, 0.5),),
+    "the_write_off": (
+        B(0.50, "kb_dig", "kv_reel", 0.5, 0.5),
+        B(0.67, "kb_dig", "kv_reel", 0.5, 0.5),
+        B(1.09, "kb_pant^", "kv_brace", 0.35, 0.4),),
+    "rocker_dropper": (
+        B(0.08, "kb_glare^", "kv_resist", 0.25, 0.25),
+        B(0.24, "kb_sprint_b", "kv_resist", 0.4, 0.3),
+        B(0.76, "kb_launch^", "kv_resist", 0.25, 0.3),
+        B(0.92, "kb_launch^", "kv_brace", 0.25, 0.3),
+        B(1.09, "kb_pant^", "kv_prone", 0.35, 0.5),
+        B(1.26, "kb_rise", "kv_prone_b", 0.4, 0.5),),
+    "three_point_stance": (
+        B(0.08, "kb_glare^", "kv_reel", 0.5, 0.6),
+        B(0.25, "kb_gather", "kv_reel", 0.5, 0.6),
+        B(1.09, "kb_pant^", "kv_brace", 0.4, 0.4),),
+    "shake_rattle_roll": (
+        B(0.40, "kb_hip_l^", "kv_reel", 0.35, 0.4),
+        B(0.55, "kb_neck_set^", "kv_reel", 0.4, 0.3),
+        B(1.08, "kv_curl", "kv_jolt", 0.35, 0.4),
+        B(1.25, "kb_glare", "kv_curl", 0.4, 0.5),),
+    "shock_stick_slam": (
+        B(1.08, "kb_pant^", "kv_jolt", 0.5, 0.4),
+        B(1.24, "kb_crowd^", "kv_curl", 0.4, 0.5),),
+    "samoan_drop": (
+        B(0.07, "kb_crowd^", "kv_reel", 0.4, 0.5),
+        B(0.21, "kb_gather", "kv_resist", 0.5, 0.4),
+        B(0.91, "kv_flung", "kv_brace", 0.25, 0.4),
+        B(1.09, "kv_curl", "kv_jolt", 0.35, 0.4),),
+    "roman_powerbomb": (B(1.09, "kb_pant^", "kv_jolt", 0.5, 0.4),),
+    "headbutt": (
+        B(0.14, "kb_glare", "kv_reel", 0.4, 0.4),
+        B(0.41, "kb_crowd^", "kv_reel", 0.3, 0.4),),
+    "clubbing_forearm": (
+        B(0.14, "kb_glare", "kv_reel", 0.4, 0.4),
+        B(0.41, "kb_crowd^", "kv_resist", 0.3, 0.3),),
+    "european_uppercut": (
+        B(0.14, "kb_reach", "kv_reel", 0.35, 0.4),
+        B(0.41, "kb_cock^", "kv_reel", 0.35, 0.4),),
+    "russian_leg_sweep": (
+        B(0.11, "kb_reach", "kv_stagger", 0.4, 0.4),
+        B(0.31, "kb_neck_set^", "kv_stagger", 0.35, 0.35),),
+    "full_nelson_slam": (B(0.33, "kb_gather", "kv_resist", 0.4, 0.4),),
+    "hair_pull_mat_slam": (
+        B(0.17, "kb_reach", "kv_reel", 0.5, 0.5),
+        B(1.17, "kb_pant^", "kv_prone", 0.5, 0.6),),
+    "superplex": (
+        B(0.46, "kb_climb^", "kv_reel^", 0.35, 0.3),
+        B(0.83, None, "kv_pike_kick", 0.0, 0.35),
+        B(1.05, "kv_jolt", "kv_jolt", 0.3, 0.35),
+        B(1.17, "kv_arch", "kv_curl", 0.4, 0.4),),
+}
+BEATS = {k: tuple(sorted(BEATS.get(k, ()) + MORE.get(k, ()), key=lambda b: b.p)) for k in {**BEATS, **MORE}}
