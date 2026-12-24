@@ -1,20 +1,27 @@
 {
-  "yaws": 8,
-  "poses": 3,
-  "variants": 16,
+  "yaws": 5,
+  "mirrored": true,
+  "poses": 6,
+  "variants": 12,
+  "poses_across": 3,
+  "columns": 15,
+  "rows": 24,
   "cell_px": [
-    128,
-    192
+    184,
+    336
   ],
   "cell_in": [
-    64.0,
-    96.0
+    48.0,
+    87.65
   ],
-  "origin_v": 0.08,
-  "elevation_deg": 40.0,
+  "origin_v": 0.055,
+  "elevation_deg": 24.0,
   "pose_names": [
     "sit",
+    "lean",
     "clap",
-    "cheer"
+    "clap2",
+    "cheer",
+    "cheer2"
   ]
 }

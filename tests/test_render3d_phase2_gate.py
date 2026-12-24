@@ -68,7 +68,7 @@ def main() -> int:
     to_c /= np.linalg.norm(to_c, axis=1, keepdims=True)
     face = np.stack((np.cos(inst[:, 3]), np.sin(inst[:, 3])), axis=1)
     check(float((face * to_c).sum(axis=1).min()) > 0.3, "every fan faces the ring")
-    check(meta["variants"] * meta["poses"] * meta["cell_px"][1] == pygame.image.load(
+    check(meta["rows"] * meta["cell_px"][1] == pygame.image.load(
         str(MODELS_DIR / crowd.ATLAS_PNG)).get_height(), "atlas height matches layout")
 
     print("[3/5] Ropes")

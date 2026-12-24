@@ -4,3 +4,4 @@ build/live/*.png filter=lfs diff=lfs merge=lfs -text
 build/sprites/*_poses.json filter=lfs diff=lfs merge=lfs -text
 assets/voice/*.npz filter=lfs diff=lfs merge=lfs -text
 assets/music/*.wav filter=lfs diff=lfs merge=lfs -text
+assets/models3d/crowd_*.png filter=lfs diff=lfs merge=lfs -text

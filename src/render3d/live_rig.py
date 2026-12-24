@@ -36,6 +36,7 @@ LIVE_DIR = ROOT / "build" / "live"
 LIVE_CACHE_DIR = LIVE_DIR / "cache"
 SPRITE_DIR = ROOT / "build" / "sprites"
 _RIG_CACHE: dict[str, "LiveRig"] = {}
+_MESH_LOCK = threading.Lock()
 _DERIVED_CACHE_VER = 1
 
 
@@ -147,9 +148,6 @@ CHILD_LIMBS = {"LeftForeArm", "RightForeArm", "LeftHand", "RightHand", "LeftLeg"
 ANATOMY_TARGET = {"foot": 0.152, "foot_w": 0.055 * 1.08, "hand": 0.108, "head": 0.130 * 1.08}
 # (feet: boots allowed a little extra width; head: slightly heroic)
 ANATOMY_CLAMP = (0.80, 1.20)
-FIST_KNUCKLE = 0.52             # knuckles at this fraction of the hand's length from the wrist
-FIST_CURL_DEG = 250.0            # how far the fingers wrap round toward the palm
-FIST_THUMB_DEG = 70.0            # the thumb swings across the curled fingers
 ANKLE_POINT = 55.0               # degrees the foot may point past its rest angle to the shin
 ANKLE_FLEX = 32.0                # ... and flex up toward the shin (a boot stops it there)
 # Leg joints as a human's (leg-realism pass): the knee is a hinge, so the thigh turns about its own axis
@@ -361,7 +359,7 @@ class LiveRig:
         self.anatomy = self._anatomy_scales()
         self._sub = np.arange(0, len(self.pos), 47)
 
-        # Load or compute & cache expensive per-vertex masks (ao, hair/tassel dangle, fist morph, boot subsamples)
+        # Load or compute & cache expensive per-vertex masks (ao, hair/tassel dangle, boot subsamples)
         npz_path = LIVE_DIR / f"{legend}.npz"
         npz_stat = npz_path.stat()
         src_sig = np.array([_DERIVED_CACHE_VER, int(npz_stat.st_mtime_ns), int(npz_stat.st_size)], dtype=np.int64)
@@ -374,8 +372,6 @@ class LiveRig:
                     self.ao = cd["ao"]
                     self.dangle = cd["dangle"]
                     self.dangle_ch = cd["dangle_ch"]
-                    self.fist_d = cd["fist_d"]
-                    self.fist_ch = cd["fist_ch"]
                     self._foot_sub = {}
                     for side in ("L", "R"):
                         k_fs = f"foot_sub_{side}"
@@ -397,7 +393,6 @@ class LiveRig:
             tas, tch = self._tassel_mask()
             self.dangle = np.maximum(hair, tas).astype(np.float32)
             self.dangle_ch = np.where(tas > hair, tch, 0).astype(np.float32)   # 0 hair, 1 left arm, 2 right arm
-            self.fist_d, self.fist_ch = self._fist_morph()
             self._foot_sub = {}
             for side, pre in (("L", "Left"), ("R", "Right")):
                 fids = [self.idx[nm] for nm in (pre + "Foot", pre + "ToeBase") if nm in self.idx]
@@ -417,14 +412,13 @@ class LiveRig:
                     ao=self.ao,
                     dangle=self.dangle,
                     dangle_ch=self.dangle_ch,
-                    fist_d=self.fist_d,
-                    fist_ch=self.fist_ch,
                     foot_sub_L=self._foot_sub.get("L", np.empty(0, dtype=np.int64)),
                     foot_sub_R=self._foot_sub.get("R", np.empty(0, dtype=np.int64)),
                 )
             except Exception:
                 pass
         self.bi, self.bw = self._free_flanks()
+        self._drawn = None
 
     def _free_flanks(self) -> tuple[np.ndarray, np.ndarray]:
         """(bones, weights) with the ribs let go of the upper arm. The models were bound with the arms down,
@@ -592,89 +586,14 @@ class LiveRig:
                 "hand": float(np.mean(hand)) if hand else 0.0,
                 "head": float(P[:, 2].max() - head("Neck")[2]) * 0.86}
 
-    def _fist_morph(self):
-        """The models have no finger bones (one rigid open hand). A closed fist as a rest-space
-        morph: per vertex, the offset that curls the fingers about the knuckle and middle joints in
-        toward the palm and folds the thumb across them. The GPU blends it per hand (u_fist).
-        Returns (offsets (n, 3) float32, hand channel (n,) float32: 0 none, 1 left, 2 right)."""
-        n = len(self.pos)
-        D = np.zeros((n, 3), np.float32)
-        ch = np.zeros(n, np.float32)
-        need = ("LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftToeBase", "LeftFoot", "Hips")
-        if not all(k in self.idx for k in need):
-            return D, ch
-        P = self.pos.astype(float)
-        head = lambda nm: (self.A @ self.rest[self.idx[nm]])[:3, 3]
-        fwd = head("LeftToeBase") - head("LeftFoot")
-        fwd[2] = 0.0
-        fwd = _unit(fwd)
-        mid_x = head("Hips")
-
-        def rot(v, ax, a):
-            c, s_ = math.cos(a), math.sin(a)
-            return v * c + np.cross(ax, v) * s_ + np.outer(v @ ax, ax) * (1.0 - c)
-
-        def smooth(x):
-            x = np.clip(x, 0.0, 1.0)
-            return x * x * (3.0 - 2.0 * x)
-
-        for c_, pre in ((1.0, "Left"), (2.0, "Right")):
-            hi = self.idx[pre + "Hand"]
-            w = np.zeros(n)
-            for k in range(4):
-                w += np.where(self.bi[:, k] == hi, self.bw[:, k], 0.0)
-            m = w >= 0.5
-            if m.sum() < 50:
-                continue
-            wr = head(pre + "Hand")
-            d = _unit(wr - head(pre + "ForeArm"))
-            q = P[m] - wr
-            t = q @ d
-            perp = q - np.outer(t, d)
-            ev, evec = np.linalg.eigh(np.cov(perp.T))
-            wide, thin = evec[:, 2], evec[:, 1]
-            to_mid = mid_x - wr
-            to_mid -= d * float(to_mid @ d)
-            palm = thin if float(thin @ to_mid) > 0.0 else -thin           # palms face the body
-            thumb = wide if float(wide @ fwd) > 0.0 else -wide              # thumbs forward
-            L = float(t.max())
-            u_w, u_p = perp @ thumb, perp @ palm
-            half_w = float(np.percentile(np.abs(u_w), 90))
-            thick = float(np.percentile(u_p, 95) - np.percentile(u_p, 5))
-            out = q.copy()
-            # fingers: past the knuckles they wrap round a cylinder on the palm side (a bend deformer:
-            # smooth, no tearing - the fingers have no bones to bend at)
-            tk = FIST_KNUCKLE * L
-            Lf = max(1e-3, L - tk)
-            R = Lf / math.radians(FIST_CURL_DEG)                      # bend radius: curls FIST_CURL_DEG
-            sx = t - tk
-            h = u_p - float(np.median(u_p[(t > tk - 0.1 * L) & (t < tk)])) if np.any((t > tk - 0.1 * L) & (t < tk)) else u_p
-            tips = t > 0.80 * L
-            band_hi = float(np.percentile(u_w[tips], 97)) if tips.sum() > 10 else 0.5 * half_w
-            # the thumb: beside the finger band, short of the fingertips (smooth weight at its root)
-            wt = smooth((u_w - (band_hi - 0.02 * L)) / (0.06 * L)) * (t < 0.78 * L)
-            fing = (sx > 0.0) & (wt < 0.5)
-            th = sx[fing] / R
-            rho = np.maximum(0.15 * R, R - h[fing])
-            base_p = u_p[fing] - h[fing]                              # the palm-side level at the knuckles
-            centre = d * tk + np.outer(base_p + R, palm)
-            out[fing] = (centre + np.outer(rho * np.sin(th), d) - np.outer(rho * np.cos(th), palm)
-                         + np.outer(u_w[fing], thumb))
-            # thumb: swings in across the front of the curled fingers (about the palm's normal, from
-            # its root), and closes onto them
-            tz = wt > 0.0
-            pm = float(np.median(u_p[tz])) if tz.any() else 0.0
-            piv = d * (0.22 * L) + thumb * (band_hi - 0.05 * L) + palm * pm
-            ax_t = palm if float(np.cross(palm, d) @ -thumb) > 0.0 else -palm
-            v = q[tz] - piv
-            a = math.radians(FIST_THUMB_DEG) * wt[tz]
-            c_a, s_a = np.cos(a)[:, None], np.sin(a)[:, None]
-            vr = v * c_a + np.cross(ax_t, v) * s_a + np.outer(v @ ax_t, ax_t) * (1.0 - c_a)
-            out[tz] = piv + vr + np.outer(wt[tz] * 0.55 * R * 2.0 * np.clip((t[tz] - 0.3 * L) / (0.3 * L), 0, 1), palm)
-            idx = np.nonzero(m)[0]
-            D[idx] = (out - q).astype(np.float32)
-            ch[idx] = c_
-        return D, ch
+    def drawn_mesh(self) -> tuple[np.ndarray, np.ndarray]:
+        """WRC44.1: what the GPU draws, (vertices, triangle corners): this mesh with rounder hands that close
+        finger by finger (render3d.hands). Everything measured on the man still uses `pos`."""
+        with _MESH_LOCK:
+            if self._drawn is None:
+                from render3d import hands
+                self._drawn = hands.drawn(self, LIVE_CACHE_DIR, self.legend)
+            return self._drawn
 
     def _anatomy_scales(self) -> list:
         """[(bone indices, pivot (rest world), scale)] for feet, hands and head."""
@@ -1920,8 +1839,13 @@ def _skin_mats_to_dq32(mats: np.ndarray, sc_inv: np.ndarray | None = None) -> tu
     return r[:32].astype(np.float32), d[:32].astype(np.float32)
 
 
+# WRC44.1: a hand on its way from open through half closed (0.5) to a fist (1)
+_CLOSING = """
+vec3 closing(float f, vec3 half_way, vec3 fist) { return half_way * (4.0 * f * (1.0 - f)) + fist * (f * (2.0 * f - 1.0)); }
+"""
 VS = """
 #version 330
+""" + _CLOSING + """
 uniform mat4 u_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
@@ -1933,7 +1857,7 @@ uniform mat4 u_light_vp;
 uniform vec3 u_dangle[3];
 uniform vec3 u_fist;          // fist amount per hand channel: (none, left, right)
 in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
-in float in_dch; in vec3 in_fist; in float in_fch; in float in_lin;
+in float in_dch; in vec3 in_half; in float in_fch; in float in_lin; in vec3 in_fist; in vec3 in_nhalf; in vec3 in_nfist;
 out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow; out vec3 v_world; out vec3 v_rest;
 void skin_dq32(in vec3 p, in vec3 n, in vec4 ji_f, in vec4 w, out vec3 po, out vec3 no) {
     ivec4 ji = ivec4(ji_f + 0.5);
@@ -1953,26 +1877,28 @@ void skin_dq32(in vec3 p, in vec3 n, in vec4 ji_f, in vec4 w, out vec3 po, out v
     no = n + 2.0 * cross(br.xyz, cross(br.xyz, n) + br.w * n);
 }
 void main() {
-    vec3 p0 = in_pos + in_fist * u_fist[int(in_fch + 0.5)];
+    float f = u_fist[int(in_fch + 0.5)];
+    vec3 p0 = in_pos + closing(f, in_half, in_fist);
+    vec3 n0 = (f > 0.0) ? normalize(in_norm + closing(f, in_nhalf - in_norm, in_nfist - in_norm)) : in_norm;
     vec3 sp, sn;
     if (u_use_dq > 0.5) {
         ivec4 ji = ivec4(in_bi + 0.5);
         mat4 Sc = u_scale[ji.x] * in_bw.x + u_scale[ji.y] * in_bw.y
                 + u_scale[ji.z] * in_bw.z + u_scale[ji.w] * in_bw.w;
         vec3 ps = (Sc * vec4(p0, 1.0)).xyz;
-        vec3 ns = mat3(Sc) * in_norm;
+        vec3 ns = mat3(Sc) * n0;
         skin_dq32(ps, ns, in_bi, in_bw, sp, sn);
         if (in_lin > 0.001) {      // the shoulder and armpit: blended straight (see LiveRig.linear_skin)
             mat4 S = u_bones[ji.x] * in_bw.x + u_bones[ji.y] * in_bw.y
                    + u_bones[ji.z] * in_bw.z + u_bones[ji.w] * in_bw.w;
             sp = mix(sp, (S * vec4(p0, 1.0)).xyz, in_lin);
-            sn = mix(sn, mat3(S) * in_norm, in_lin);
+            sn = mix(sn, mat3(S) * n0, in_lin);
         }
     } else {
         mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
                + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
         sp = (S * vec4(p0, 1.0)).xyz;
-        sn = mat3(S) * in_norm;
+        sn = mat3(S) * n0;
     }
     vec4 p = u_model * vec4(sp, 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
@@ -2124,19 +2050,20 @@ void main() {
 
 VS_OUTLINE = """
 #version 330
+""" + _CLOSING + """
 uniform mat4 u_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
 uniform vec3 u_dangle[3];
 uniform vec3 u_fist;
 uniform float u_width;
-in vec3 in_pos; in vec3 in_norm; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_fist; in float in_fch;
+in vec3 in_pos; in vec3 in_norm; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_half; in float in_fch; in vec3 in_fist; in vec3 in_nhalf; in vec3 in_nfist;
 void main() {
     mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
            + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
-    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
+    vec4 p = u_model * S * vec4(in_pos + closing(u_fist[int(in_fch + 0.5)], in_half, in_fist), 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
-    vec3 n = normalize(mat3(u_model) * mat3(S) * in_norm);
+    vec3 n = normalize(mat3(u_model) * mat3(S) * (in_norm + closing(u_fist[int(in_fch + 0.5)], in_nhalf - in_norm, in_nfist - in_norm)));
     p.xyz += n * u_width;
     gl_Position = u_vp * p;
 }
@@ -2151,16 +2078,17 @@ void main() { f_col = vec4(u_col, 1.0); }
 
 VS_SHADOW = """
 #version 330
+""" + _CLOSING + """
 uniform mat4 u_light_vp;
 uniform mat4 u_model;
 uniform mat4 u_bones[32];
 uniform vec3 u_dangle[3];
 uniform vec3 u_fist;
-in vec3 in_pos; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_fist; in float in_fch;
+in vec3 in_pos; in vec4 in_bi; in vec4 in_bw; in float in_dangle; in float in_dch; in vec3 in_half; in float in_fch; in vec3 in_fist;
 void main() {
     mat4 S = u_bones[int(in_bi.x)] * in_bw.x + u_bones[int(in_bi.y)] * in_bw.y
            + u_bones[int(in_bi.z)] * in_bw.z + u_bones[int(in_bi.w)] * in_bw.w;
-    vec4 p = u_model * S * vec4(in_pos + in_fist * u_fist[int(in_fch + 0.5)], 1.0);
+    vec4 p = u_model * S * vec4(in_pos + closing(u_fist[int(in_fch + 0.5)], in_half, in_fist), 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
     gl_Position = u_light_vp * p;
 }
@@ -2231,6 +2159,7 @@ def prefetch_textures(legends) -> threading.Thread | None:
     def work():
         for lid in todo:
             try:
+                get_live_rig(lid).drawn_mesh()                   # before the texture: that one says he is ready
                 _decode_texture(lid, ahead=True)
             except Exception:
                 pass
@@ -2312,17 +2241,17 @@ class LiveDrawer:
         if m is None:
             import pygame
             rig = get_live_rig(legend)
-            data = np.hstack((rig.pos, rig.nrm, rig.uv, rig.bi.astype(np.float32), rig.bw,
-                              rig.ao[:, None], rig.dangle[:, None], rig.dangle_ch[:, None],
-                              rig.fist_d, rig.fist_ch[:, None], rig.linear_skin()[:, None])).astype("f4")
-            vbo = self.ctx.buffer(data.tobytes())
-            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f 3f 1f 1f", "in_pos", "in_norm", "in_uv",
-                                                     "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch",
-                                                     "in_fist", "in_fch", "in_lin")])
-            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f 3f 1f 4x", "in_pos", "in_bi",
-                                                           "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
-            vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f 4x", "in_pos", "in_norm",
-                                                            "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
+            verts, corners = rig.drawn_mesh()
+            vbo, ibo = self.ctx.buffer(verts.tobytes()), self.ctx.buffer(corners.tobytes())
+            vao = self.ctx.vertex_array(self.prog, [(vbo, "3f 3f 2f 4f 4f 1f 1f 1f 3f 1f 1f 3f 3f 3f", "in_pos", "in_norm",
+                                                     "in_uv", "in_bi", "in_bw", "in_ao", "in_dangle", "in_dch", "in_half",
+                                                     "in_fch", "in_lin", "in_fist", "in_nhalf", "in_nfist")], ibo)
+            vao_sh = self.ctx.vertex_array(self.prog_sh, [(vbo, "3f 12x 8x 4f 4f 4x 1f 1f 3f 1f 4x 3f 24x", "in_pos", "in_bi",
+                                                           "in_bw", "in_dangle", "in_dch", "in_half", "in_fch",
+                                                           "in_fist")], ibo)
+            vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f 4x 3f 3f 3f", "in_pos",
+                                                            "in_norm", "in_bi", "in_bw", "in_dangle", "in_dch", "in_half",
+                                                            "in_fch", "in_fist", "in_nhalf", "in_nfist")], ibo)
             _k, val = _decode_texture(legend)                    # ready if prefetched
             while not self._upload(_k, val, 1024):
                 pass
@@ -2331,7 +2260,7 @@ class LiveDrawer:
             with _TEX_LOCK:
                 _TEX_READY.pop(_k, None)                         # the GPU holds it now
             _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)
-            m = self.models[key] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl, detail)
+            m = self.models[key] = (rig, vao, tex, len(corners), vao_sh, vao_out, sc_inv, sc_gl, detail)
         return m
 
     @staticmethod

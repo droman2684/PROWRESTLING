@@ -816,34 +816,41 @@ CROWD_VERT = """
 """ + _TV_FN + """
 in vec2 in_corner;
 in vec3 in_base; in float in_facing; in float in_variant; in float in_phase; in float in_scale; in float in_mode;
+in vec3 in_shirt; in vec3 in_pants; in vec3 in_hair; in vec3 in_skin;
 out vec2 v_uv; out float v_flash; out vec2 v_local; out float v_lit; out vec3 v_sweep;
+out vec3 v_shirt; out vec3 v_pants; out vec3 v_hair; out vec3 v_skin;
 uniform mat4 u_vp;
 uniform vec3 u_pop;          // WRC8.3: strength, x, y of the latest big moment
 uniform vec3 u_right; uniform vec3 u_up;
 uniform float u_view_face;   // facing angle that looks straight at the camera
 uniform float u_time; uniform float u_excite;
 uniform vec2 u_cell_in; uniform float u_origin_v;
-uniform float u_yaws; uniform float u_poses; uniform float u_rows;
+uniform float u_yaws; uniform float u_poses; uniform vec3 u_grid;    // WRC44.2: poses across, columns, rows
 uniform vec3 u_tv;           // WRC29: TV view amount, ground direction to the camera
 void main() {
     if (u_tv.x > 0.5 && near_side(in_base.xy, u_tv.yz)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float step_a = 6.28318530718 / u_yaws;
-    float rel = in_facing - u_view_face;
-    float k = mod(floor(rel / step_a + 0.5), u_yaws);
+    // which way he is turned: baked for one side, mirrored for the other
+    float step_a = 3.14159265359 / (u_yaws - 1.0);
+    float rel = mod(in_facing - u_view_face + 3.14159265359, 6.28318530718) - 3.14159265359;
+    float k = min(floor(abs(rel) / step_a + 0.5), u_yaws - 1.0);
+    float side = rel > 0.0 ? 1.0 : -1.0;
+    // poses: 0 sitting, 1 leaning in, 2-3 clapping, 4-5 on his feet
     float pose_i = 0.0;
     float bob = 0.0;
+    float cheer = 4.0 + step(0.0, sin(u_time * (4.2 + fract(in_phase * 3.3) * 2.6) + in_phase * 9.0));
     if (in_mode > 0.5) {
-        pose_i = 2.0;
+        pose_i = cheer;
         bob = abs(sin(u_time * 3.1 + in_phase)) * 1.6 * (0.4 + u_excite);
     } else {
         float clap_rate = 2.4 + fract(in_phase * 7.13) * 1.6;
         float active = step(1.0 - (0.25 + 0.6 * u_excite), fract(in_phase * 3.7));
-        pose_i = (active > 0.5 && sin(u_time * clap_rate * 6.28318 + in_phase) > 0.0) ? 1.0 : 0.0;
-        if (u_excite > 0.85 && fract(in_phase * 5.3) < (u_excite - 0.85) * 4.0) { pose_i = 2.0; }
+        pose_i = active > 0.5 ? (sin(u_time * clap_rate * 6.28318 + in_phase) > 0.0 ? 3.0 : 2.0)
+                              : step(0.55, fract(in_phase * 1.37 + floor(u_time * 0.11 + in_phase) * 0.618));   // shifts in his seat
+        if (u_excite > 0.85 && fract(in_phase * 5.3) < (u_excite - 0.85) * 4.0) { pose_i = cheer; }
         // WRC8.3: a big moment brings the section nearest it to its feet
         float near_pop = u_pop.x * exp(-length(in_base.xy - u_pop.yz) / 340.0);
         if (fract(in_phase * 2.91) < near_pop * 0.95) {
-            pose_i = 2.0;
+            pose_i = cheer;
             bob = abs(sin(u_time * 3.4 + in_phase)) * 1.8 * near_pop;
         }
     }
@@ -860,12 +867,16 @@ void main() {
     float h = fract(sin(bucket * 91.3458 + in_phase * 47.11) * 47453.5453);
     float thresh = mix(0.9965, 0.978, clamp(u_excite, 0.0, 1.0));
     v_flash = (h > thresh) ? (1.0 - fract(u_time * 9.0 + in_phase * 13.7)) : 0.0;
+    if (k > u_yaws - 2.5) v_flash = 0.0;                    // WRC44.2: his own head hides the bulb from behind
     v_local = in_corner;
-    float row = in_variant * u_poses + pose_i;
     vec3 p = in_base + vec3(0.0, 0.0, bob)
            + u_right * (in_corner.x - 0.5) * u_cell_in.x * in_scale
            + u_up * (in_corner.y - u_origin_v) * u_cell_in.y * in_scale;
-    v_uv = vec2((k + in_corner.x) / u_yaws, (row + 1.0 - in_corner.y) / u_rows);
+    float across = mod(pose_i, u_grid.x);
+    float row = in_variant * ceil(u_poses / u_grid.x) + floor(pose_i / u_grid.x);
+    float cx = side > 0.0 ? in_corner.x : 1.0 - in_corner.x;
+    v_uv = vec2((across * u_yaws + k + mix(0.01, 0.99, cx)) / u_grid.y, (row + 1.0 - in_corner.y) / u_grid.z);
+    v_shirt = pow(in_shirt, vec3(2.2)) * 1.15; v_pants = pow(in_pants, vec3(2.2)) * 1.15; v_hair = in_hair; v_skin = in_skin;
     gl_Position = u_vp * vec4(p, 1.0);
 }
 """
@@ -987,19 +998,24 @@ VISUAL_STYLES: dict[str, dict] = {
 CROWD_FRAG = """
 #version 330
 in vec2 v_uv; in float v_flash; in vec2 v_local; in float v_lit; in vec3 v_sweep;
+in vec3 v_shirt; in vec3 v_pants; in vec3 v_hair; in vec3 v_skin;
 out vec4 frag;
 uniform sampler2D u_atlas;
+uniform sampler2D u_who;     // WRC44.2: how much of each pixel is shirt, trousers, hair, skin
 uniform float u_house;       // house-light level for the seats
 uniform float u_flashes;     // WRC11.4: Settings > FLASHES (1 on, 0.35 reduced, 0 off)
 void main() {
     vec4 c = texture(u_atlas, v_uv);
     if (c.a < 0.5) discard;
-    // WRC19.2: Mute overly bright baked crowd shirts into realistic 1990s arena broadcast tones
-    float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-    vec3 muted = mix(vec3(luma), c.rgb, 0.68) * 0.92;
-    vec3 outc = muted * (u_house * v_lit + v_sweep * u_flashes);
+    // his own clothes, hair and skin over the light in the picture
+    vec4 who = texture(u_who, v_uv);
+    vec3 wear = vec3(1.0) + who.r * (v_shirt * 4.0 - 1.0) + who.g * (v_pants * 4.0 - 1.0) + who.b * (v_hair * 2.0 - 1.0) + who.a * (v_skin - 1.0);
+    vec3 lin = pow(c.rgb, vec3(2.2)) * max(wear, 0.0);
+    vec3 muted = pow(lin, vec3(1.0 / 2.2));
+    muted = mix(vec3(dot(muted, vec3(0.299, 0.587, 0.114))), muted, 0.86);
+    vec3 outc = muted * (u_house * 0.92 * v_lit + v_sweep * u_flashes);
     if (v_flash > 0.05 && u_flashes > 0.0) {
-        float d = length((v_local - vec2(0.5, 0.68)) * vec2(1.0, 1.4));
+        float d = length((v_local - vec2(0.5, 0.60)) * vec2(1.0, 1.4));
         float bulb = exp(-d * d * 26.0) * v_flash * u_flashes;
         outc += vec3(1.65, 1.62, 1.55) * bulb;
     }
@@ -1040,42 +1056,14 @@ SIGN_FRAG = """
 in vec2 v_uv; in vec3 v_col; in float v_phase; in float v_lit;
 out vec4 frag;
 uniform float u_house;
+uniform sampler2D u_signs; uniform vec2 u_sign_grid;     // WRC44.2: hand-lettered card (tools/bake_crowd_atlas.py)
 void main() {
-    vec2 uv = v_uv;
-    float border = max(max(step(uv.x, 0.055), step(0.945, uv.x)), max(step(uv.y, 0.08), step(0.92, uv.y)));
-    int style = int(mod(floor(v_phase * 5.0), 4.0));
-    float graphic = 0.0;
-    if (style == 0) {
-        // Classic bold hand-scrawled wrestling slogan + underline bar
-        float top_band = step(0.55, uv.y) * step(uv.y, 0.79) * step(0.12, uv.x) * step(uv.x, 0.88);
-        float letters = step(0.32, fract(uv.x * 6.5 + floor(uv.y * 2.0) * 0.3 + v_phase));
-        float slash = step(0.24, uv.y) * step(uv.y, 0.36) * step(0.16, uv.x) * step(uv.x, 0.84);
-        graphic = max(top_band * letters, slash);
-    } else if (style == 1) {
-        // Starburst / emblem circle in center + twin accent stripes
-        vec2 d = (uv - vec2(0.5, 0.52)) * vec2(1.45, 1.0);
-        float r = length(d);
-        float ring = step(0.22, r) * step(r, 0.34);
-        float dotc = step(r, 0.11);
-        float wing = step(0.46, uv.y) * step(uv.y, 0.58) * step(0.10, uv.x) * step(uv.x, 0.90) * step(0.34, r);
-        graphic = max(max(ring, dotc), wing);
-    } else if (style == 2) {
-        // Bold diagonal sash + giant block numeral / shout shape
-        float diag = abs((uv.y - 0.5) - (uv.x - 0.5) * 0.42);
-        float sash = step(diag, 0.13) * step(0.10, uv.x) * step(uv.x, 0.90);
-        float accent = step(0.70, uv.y) * step(uv.y, 0.82) * step(0.14, uv.x) * step(uv.x, 0.52);
-        graphic = max(sash, accent);
-    } else {
-        // Championship double-stripe chevron sign
-        float chev = abs((uv.y - 0.52) + abs(uv.x - 0.5) * 0.55);
-        float bar1 = step(chev, 0.10) * step(0.12, uv.x) * step(uv.x, 0.88);
-        float bar2 = step(0.18, uv.y) * step(uv.y, 0.28) * step(0.22, uv.x) * step(uv.x, 0.78);
-        graphic = max(bar1, bar2);
-    }
-    float ink = clamp(border * 0.88 + graphic * 0.90, 0.0, 1.0);
-    vec3 ink_col = (dot(v_col, vec3(0.333)) > 0.52) ? vec3(0.08, 0.09, 0.12) : vec3(0.96, 0.95, 0.90);
-    vec3 col = mix(v_col, ink_col, ink) * (u_house * v_lit * 0.88);
-    frag = vec4(col, 1.0);
+    float i = floor(v_col.x + 0.5);
+    vec2 at = vec2(mod(i, u_sign_grid.x), floor(i / u_sign_grid.x));
+    vec2 uv = mix(vec2(0.012), vec2(0.988), vec2(v_uv.x, 1.0 - v_uv.y));
+    vec3 col = texture(u_signs, (at + uv) / u_sign_grid).rgb;
+    float bend = 0.90 + 0.10 * sin(v_uv.x * 3.1 + v_phase);                      // card isn't quite flat
+    frag = vec4(col * bend * (u_house * v_lit * 0.86), 1.0);
 }
 """
 
@@ -1481,16 +1469,14 @@ class WrestlingRenderer:
         self.sign_count = 0
         if self.crowd_meta:
             self.crowd_atlas = self._load_tex(crowd.ATLAS_PNG, flip=False)
+            self.crowd_mask = self._load_tex(crowd.MASK_PNG, flip=False)
             inst = crowd.instances(n_variants=self.crowd_meta["variants"])
             self.crowd_count = len(inst)
             corners = np.array([(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)], dtype="f4")
             cbo = ctx.buffer(corners.tobytes())
-            ibo = ctx.buffer(inst.astype("f4").tobytes())
-            self._crowd = ctx.vertex_array(self.prog_crowd, [
-                (cbo, "2f", "in_corner"),
-                (ibo, "3f 1f 1f 1f 1f 1f/i", "in_base", "in_facing", "in_variant", "in_phase", "in_scale",
-                 "in_mode"),
-            ])
+            self._crowd_all = np.hstack((inst, crowd.outfits(inst)))
+            self._crowd = self._crowd_vao(self._crowd_all)
+            self.sign_tex = self._load_tex(crowd.SIGNS_PNG, flip=False)
             s_inst = crowd.sign_instances()
             self.sign_count = len(s_inst)
             if self.sign_count > 0:
@@ -1501,6 +1487,14 @@ class WrestlingRenderer:
                 ])
         self.time = 0.0
         self.excite = 0.35
+
+    def _crowd_vao(self, rows):
+        corners = np.array([(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)], dtype="f4")
+        return self.ctx.vertex_array(self.prog_crowd, [
+            (self.ctx.buffer(corners.tobytes()), "2f", "in_corner"),
+            (self.ctx.buffer(rows.astype("f4").tobytes()), "3f 1f 1f 1f 1f 1f 3f 3f 3f 3f/i", "in_base", "in_facing",
+             "in_variant", "in_phase", "in_scale", "in_mode", "in_shirt", "in_pants", "in_hair", "in_skin"),
+        ])
 
     def set_tron(self, tron) -> None:
         """WRC34: put a render3d.titantron.Titantron's picture on the big screen (None: the promotion's
@@ -1632,8 +1626,6 @@ class WrestlingRenderer:
         """WRC14.3 LOW preset: draw a share of the crowd (front rows stay full, the back thins out)."""
         if self._crowd is None:
             return
-        if self._crowd_all is None:
-            self._crowd_all = crowd.instances(n_variants=self.crowd_meta["variants"])
         inst = self._crowd_all
         frac = max(0.1, min(1.0, float(frac)))
         if frac < 0.999:
@@ -1643,15 +1635,7 @@ class WrestlingRenderer:
             back = z > (z.min() + 0.35 * (z.max() - z.min()))       # rows behind the first third
             keep = ~back | (rng.random(len(inst)) < (frac - 0.35) / 0.65)
             inst = inst[keep]
-        self._crowd_ibo_data = inst.astype("f4")
-        corners = np.array([(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)], dtype="f4")
-        cbo = self.ctx.buffer(corners.tobytes())
-        ibo = self.ctx.buffer(self._crowd_ibo_data.tobytes())
-        self._crowd = self.ctx.vertex_array(self.prog_crowd, [
-            (cbo, "2f", "in_corner"),
-            (ibo, "3f 1f 1f 1f 1f 1f/i", "in_base", "in_facing", "in_variant", "in_phase", "in_scale",
-             "in_mode"),
-        ])
+        self._crowd = self._crowd_vao(inst)
         self.crowd_count = len(inst)
         self.crowd_density = frac
 
@@ -2193,10 +2177,12 @@ class WrestlingRenderer:
         pc["u_origin_v"].value = m["origin_v"]
         pc["u_yaws"].value = float(m["yaws"])
         pc["u_poses"].value = float(m["poses"])
-        pc["u_rows"].value = float(m["variants"] * m["poses"])
+        pc["u_grid"].value = (float(m["poses_across"]), float(m["columns"]), float(m["rows"]))
         pc["u_house"].value = float(getattr(self, "house_light", 0.80))
         self.crowd_atlas.use(location=5)
         pc["u_atlas"].value = 5
+        self.crowd_mask.use(location=8)
+        pc["u_who"].value = 8
         self._crowd.render(moderngl.TRIANGLES, instances=self.crowd_count)
 
     def _draw_signs(self, cam, vp, to_cam) -> None:
@@ -2214,6 +2200,9 @@ class WrestlingRenderer:
         ps["u_tv"].value = _tv_uniform(cam)
         ps["u_excite"].value = float(self.excite)
         ps["u_house"].value = float(getattr(self, "house_light", 0.80))
+        self.sign_tex.use(location=8)
+        ps["u_signs"].value = 8
+        ps["u_sign_grid"].value = (float(crowd.SIGNS_ACROSS), float(math.ceil(len(crowd.SIGNS) / crowd.SIGNS_ACROSS)))
         self._signs.render(moderngl.TRIANGLES, instances=self.sign_count)
 
     def _draw_trans(self, vao, vp, to_cam, *, alpha: float, beam: bool, cuts=None) -> None:

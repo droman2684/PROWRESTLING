@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC44** | Hands that close, a crowd of people | **P1** | — | **Done** | Jointed fingers and thumbs in close-ups; fans with faces, their own clothes, chairs and signs |
 | **WRC43** | A real ring; the wrestlers' own surface detail | **P1** | — | **Done** | Turnbuckles, stitched logo pads, taped ropes; skin and gear lit like the boxing game's |
 | **WRC42** | The referee's jolts, the entrance hitches | **P1** | — | **Done** | He pulls up smoothly; entrances without a late frame |
 | **WRC41** | Nobody lies like a statue | **P1** | — | **Done** | Men waiting for a move to land on them react instead of freezing |
@@ -382,6 +383,19 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC44 — Hands that close, and a crowd of real people *(2026-12-24)*
+
+*Asked for: rounder hands for close-ups and lock-ups, and a crowd that holds up beside the new ring. The models have no finger bones, and a fist was the open hand squeezed in a straight line. The fans were faceless mannequins.*
+
+- [x] **WRC44.1 — Hands:** The four fingers and the thumb of each hand are found on the mesh, the hands get finer triangles, and each finger bends at three joints into a half-closed grip or a fist (`src/render3d/hands.py`). For drawing only: the body the game measures is unchanged. The result is cached; `tools/bake_hands.py` makes all 39 before a build.
+- [x] **WRC44.2 — Crowd:** Fans are drawn from 12 of the game's own models in T-shirts or sweatshirts, trousers and trainers, on folding chairs, in six poses (`tools/bake_crowd_atlas.py`, `src/render3d/crowd.py`). Each has their own mix of shirt, trousers, hair and skin colours. A camera flash no longer shines through a head seen from behind.
+- [x] **WRC44.3 — Signs:** 16 hand-lettered cards instead of symbols.
+- **Gate:** `tests/test_wrc44_gate.py` green.
+- **Done (2026-12-24):** looked at in the ring, TV and close views; 1,231 fans, no two the same. Full suite 108 of 109: `wrc38_moves` missed one timing check beside other tests and passes alone. p95 at 1080p HIGH: singles 8.8 ms, tag 11.8, fatal-4 13.6, survivor 14.2; no entrance frame over 33 ms. Reference pictures recorded again; only the stands had changed.
+- **Left:** tiny flaws in extreme close-ups of a few hands (Animal's left fingers, Sid's thumb, Undertaker's far glove); the fans are flat pictures and all men.
 
 ---
 
