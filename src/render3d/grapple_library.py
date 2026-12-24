@@ -1078,12 +1078,12 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
             GrappleKeyframe(0.38, "atk_sprint", "vic_flat", (0, -24, None), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
             # Beat 2 — ROPE REBOUND: full-tilt bounce off the ropes charging back in!
-            GrappleKeyframe(0.56, "atk_sprint", "vic_flat", (0, -44, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+            GrappleKeyframe(0.56, "atk_sprint", "kv_hurt", (0, -44, None), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="inout", aground=True, vground=True),
-            GrappleKeyframe(0.70, "atk_sprint", "vic_flat", (-4, -10, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+            GrappleKeyframe(0.70, "atk_sprint", "kv_daze", (-4, -10, None), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
             # Beat 3 — HIGH VERTICAL LEAP: right leg extended horizontally right over victim's throat/chest!
-            GrappleKeyframe(0.84, "atk_legdrop_air", "vic_flat", (-6, 16, 48), (0, 0), (0, 36, 8), (-90, 0, 90),
+            GrappleKeyframe(0.84, "atk_legdrop_air", "kv_guard", (-6, 16, 48), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
             # ATOMIC LEG DROP IMPACT (p=1.0): driving leg down across throat/chest with thunderous bounce!
             GrappleKeyframe(1.00, "atk_legdrop_land", "vic_flat", (-6, 20, 14), (0, 0), (0, 36, 8), (-90, 0, 90),
@@ -1169,15 +1169,15 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
             GrappleKeyframe(0.30, "atk_slam", "vic_flat", (0, 0, None), (0, 0), (0, 34, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
             # Sprint back to the corner & launch up to top-turnbuckle altitude!
-            GrappleKeyframe(0.44, "atk_sprint", "vic_flat", (0, -34, None), (0, 0), (0, 34, 8), (-90, 0, 90),
+            GrappleKeyframe(0.44, "atk_sprint", "kv_hurt", (0, -34, None), (0, 0), (0, 34, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
             # Beat 2 — Iconic Double-Finger Sky-Point Pose ("OOOOH YEAH!!")
-            GrappleKeyframe(0.56, "atk_sky_point", "vic_flat", (0, -36, 70), (0, 0), (0, 34, 8), (-90, 0, 90),
+            GrappleKeyframe(0.56, "atk_sky_point", "kv_daze", (0, -36, 70), (0, 0), (0, 34, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
-            GrappleKeyframe(0.68, "atk_sky_point", "vic_flat", (0, -34, 72), (0, 0), (0, 34, 8), (-90, 0, 90),
+            GrappleKeyframe(0.68, "atk_sky_point", "kv_look", (0, -34, 72), (0, 0), (0, 34, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, aground=False, vground=True),
             # Beat 3 — Soaring Horizontal Diving Macho Elbow Drop!
-            GrappleKeyframe(0.84, "atk_elbow_fly", "vic_flat", (-4, 4, 62), (72, 22), (0, 34, 8), (-90, 0, 90),
+            GrappleKeyframe(0.84, "atk_elbow_fly", "kv_guard", (-4, 4, 62), (72, 22), (0, 34, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
             # MACHO ELBOW IMPACT (p=1.0): elbow tucked driving straight into sternum!
             GrappleKeyframe(1.00, "atk_elbow_land", "vic_flat", (-4, 24, 14), (82, 18), (0, 34, 8), (-90, 0, 90),
@@ -1225,9 +1225,9 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
             GrappleKeyframe(0.62, "atk_slam", "vic_flat", (0, 2, None), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="in", aground=True, vground=True),
             # Beat 4 — Ultimate Rope Rebound Charge & Big Running Splash!
-            GrappleKeyframe(0.76, "atk_sprint", "vic_flat", (0, -32, None), (0, 0), (0, 36, 8), (-90, 0, 90),
+            GrappleKeyframe(0.76, "atk_sprint", "kv_hurt", (0, -32, None), (0, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=True, vground=True),
-            GrappleKeyframe(0.88, "atk_splash_air", "vic_flat", (0, 14, 44), (82, 0), (0, 36, 8), (-90, 0, 90),
+            GrappleKeyframe(0.88, "atk_splash_air", "kv_guard", (0, 14, 44), (82, 0), (0, 36, 8), (-90, 0, 90),
                             grip=None, grip_w=0.0, ease="out", aground=False, vground=True),
             # ULTIMATE SPLASH IMPACT (p=1.0)!
             GrappleKeyframe(1.00, "atk_splash_land", "vic_flat", (0, 26, 18), (86, 0), (0, 36, 8), (-90, 0, 90),
@@ -1259,13 +1259,13 @@ GRAPPLE_LIBRARY: Dict[str, GrappleDef] = {
             # Beat 1 — Tuning Up The Band (3 rhythmic stomps as groggy victim turns!)
             GrappleKeyframe(0.00, "atk_band_stomp", "vic_dazed_turn", (0, -24, None), (0, 0), (0, 26, None), (0, 0, 180),
                             grip=None, grip_w=0.0, aground=True, vic_standing=True),
-            GrappleKeyframe(0.20, "atk_band_crouch", "vic_dazed_turn", (0, -24, None), (0, 0), (0, 26, None), (0, 0, 180),
+            GrappleKeyframe(0.20, "atk_band_crouch", "kv_reel", (0, -24, None), (0, 0), (0, 26, None), (0, 0, 180),
                             grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
-            GrappleKeyframe(0.38, "atk_band_stomp", "vic_dazed_turn", (0, -22, None), (0, 0), (0, 26, None), (0, 0, 180),
+            GrappleKeyframe(0.38, "atk_band_stomp", "kv_stagger", (0, -22, None), (0, 0), (0, 26, None), (0, 0, 180),
                             grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
             GrappleKeyframe(0.54, "atk_band_crouch", "vic_dazed_turn", (0, -22, None), (0, 0), (0, 26, None), (0, 0, 180),
                             grip=None, grip_w=0.0, ease="snap", aground=True, vic_standing=True),
-            GrappleKeyframe(0.70, "atk_band_stomp", "vic_stand", (0, -16, None), (0, 0), (0, 26, None), (0, 0, 180),
+            GrappleKeyframe(0.70, "atk_band_stomp", "kv_reel", (0, -16, None), (0, 0), (0, 26, None), (0, 0, 180),
                             grip=None, grip_w=0.0, ease="out", aground=True, vic_standing=True),
             # Explosive step-in charge!
             GrappleKeyframe(0.86, "atk_sprint", "vic_stand", (0, -2, None), (0, 0), (0, 26, None), (0, 0, 180),

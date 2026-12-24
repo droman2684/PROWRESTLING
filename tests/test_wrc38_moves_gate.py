@@ -7,6 +7,7 @@ with the layer off and on.
   keys      at each landing both men are where the move puts them
   beats     (WRC38.4) no move goes 0.4 s without a new pose; its hand-posed beats leave its own keys alone
             and throw nobody about
+  statues   (WRC41) nobody stays within 3 in of one pose for over 0.45 s, waiting on the mat included
   cost      a frame, and the first frame of a move (when the steps are planned)
 """
 from __future__ import annotations
@@ -28,6 +29,15 @@ import numpy as np
 BONES = ("Hips", "Spine2", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot")
 PAIRS = (("hogan", "bret"), ("bret", "vader"))
 FLOOR = 48.0
+
+
+def longest_hold(X, n, sec):
+    """The longest time (s) in which none of a man's bones strays 3 in from where it was."""
+    best = 0
+    for i in range(len(X)):
+        far = np.linalg.norm(X[i:] - X[i], axis=2).max(1) > 3.0
+        best = max(best, int(np.argmax(far)) if far.any() else len(far) - 1)
+    return best * sec / n
 
 
 def beats(gid):
@@ -85,7 +95,8 @@ def play(job):
         for f in (5, 6):
             low = X[1:, f, 2] < X[:, f, 2].min() + 1.2
             glide += float(np.linalg.norm(np.diff(X[:, f, :2], axis=0), axis=1)[on_mat & low].sum())
-        out.append((glide, float((v.max(1) < 0.05).mean()), float(np.linalg.norm(np.diff(X, 2, axis=0), axis=2).max())))
+        out.append((glide, float((v.max(1) < 0.05).mean()), float(np.linalg.norm(np.diff(X, 2, axis=0), axis=2).max()),
+                    longest_hold(X, n, g.duration_s * g.end_p)))
     return gid, pair, on, out, np.array(at), ms
 
 
@@ -111,6 +122,9 @@ def main() -> int:
         check(j1 < 1.2 * j0 + 0.5, f"smooth, {who}: worst jolts {j1:.1f} in/frame2, p95 of the moves (off: {j0:.1f})")
     d = [(float(np.linalg.norm(a[4] - b[4], axis=2).max()), a[0]) for a, b in zip(on, off) if len(a[4])]
     check(max(d)[0] < 2.0, f"keys: at the landings nobody is more than {max(d)[0]:.1f} in from the move's own pose ({max(d)[1]}; < 2)")
+    h = max((r[3][k][3], r[0], who) for r in on for k, who in enumerate(("thrower", "thrown man"))
+            if (r[0], k) != ("perfect_plex", 0))              # his bridge is a pin: it is meant to hold
+    check(h[0] <= 0.45, f"statues: the longest anyone holds still is {h[0]:.2f} s ({h[1]}, {h[2]}; <= 0.45, it was 1.80)")
     c0, c1 = (np.median(np.concatenate([r[5][1:] for r in x])) for x in (off, on))
     check(c1 < c0 + 0.9, f"cost: {c1:.2f} ms a frame (off: {c0:.2f}; < +0.9)")
     f0, f1 = (np.median([r[5][0] for r in x]) for x in (off, on))

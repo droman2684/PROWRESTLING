@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-24 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC40`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC41`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -369,6 +369,10 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
 - WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).
 
+## Done: WRC41 — Nobody lies like a statue
+
+- Men waiting on the mat for a flying move, or standing or held in one, react instead of freezing (up to 1.8 s before, 0.40 s now; `src/render3d/key_beats.py`, gated in `tests/test_wrc38_moves_gate.py`).
+
 ## Done: WRC40 — Four-man frame time
 
 - About 2 ms less processor time on the slowest four-man frames, with nothing drawn differently (`src/render3d/fastmath.py`, `tests/test_wrc40_gate.py`).
@@ -387,4 +391,4 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done (38.3): steps, trailing limbs, breath, strain and settle between the key poses of all 61 paired moves (`src/render3d/move_body.py`, `tests/test_wrc38_moves_gate.py`).
 - Done (38.4, finishers): hand-posed beats in the 24 sparsest finishers, no wait over 0.39 s for a new pose (`src/render3d/key_beats.py`).
 - Done (38.4, other moves): the same for the 26 other moves with a gap over 0.4 s; the gate now covers all 61.
-- Open (38.4): the aim of about 0.25 s; the finishers' longest gaps are 0.26 to 0.39 s, and the snap suplex, which has no beats, waits 0.40 s.
+- Open (38.4): the aim of about 0.25 s; the longest gaps are 0.26 to 0.39 s. WRC41 measures stillness on the models instead.

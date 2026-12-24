@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC41** | Nobody lies like a statue | **P1** | — | **Done** | Men waiting for a move to land on them react instead of freezing |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -360,7 +361,7 @@ Measured. Poses are already computed 60 times a second, so what is missing is po
 - **Done (38.3; 2026-12-23):** `src/render3d/move_body.py`, laid over all 61 grapples: real steps, hips before chest, head and arms, trailing limbs in the air, breath and strain in holds, a settle after impact. Boots glide 8.6 in a move for the thrower (it was 31.8) and 13.7 for the thrown man (22.8); the thrown man is still for 8 % of the frames (14 %). It fades out at each landing, so contacts and landing spots stay within 1 in. No measurable frame time in a match. Gate `tests/test_wrc38_moves_gate.py`. Full suite 102 of 104; `wrc20` passes alone and so does `wrc14_perf` now; `wrc19` passes on some runs and misses on others (p95 15-20 ms), no slower with the layer than without.
 - **Done (38.4, finishers; 2026-12-23):** `src/render3d/key_beats.py`, 4 to 7 hand-posed beats in each of the 24 finishers that waited over 0.4 s for a new pose (the longest wait was 0.79 s, now 0.39 s): the reach, the dip before a lift, the heave, the wobble at the top, bracing for the fall, clutching the neck on the mat. The beats are zero at the moves' own keys, so contacts, landings and timed effects are unchanged. All 24 filmed and looked at; gated in `tests/test_wrc38_moves_gate.py`. Full suite 100 of 104: `wrc11_bots` (Windows had no window handles left), `wrc19` and `wrc20` pass alone. `wrc14_perf` did not pass in five tries with other programs loading the PC: entrance stalls over 100 ms in three of them, and Fatal 4-Way p95 over the 16.67 ms budget (16.9-19.6 ms without the beats, 17.1-21.4 with them). The beats cost about 0.06 ms a frame; rerun that gate on a quiet PC.
 - **Done (38.4, the other moves; 2026-12-23):** the same for the 26 other moves that waited over 0.4 s (the longest was the eye rake's 0.78 s): 2 to 7 beats each, longest gap now 0.21 to 0.34 s. All filmed and looked at. The first version added one-frame pops (92 in the review sheet's 122 runs, limit 91.5, 79 without the beats); a face-down pose for men lying prone and gentler beats in 11 moves brought them under the count without beats. In the back drop the man running in keeps his old 0.42 s without a pose of his own; a beat there made him pop. Final count 63. Full suite 102 of 104, with `wrc14_perf` passing in it; `wrc19` and `wrc20` miss frame time beside other tests and pass alone. The gate's "no key gap over 0.4 s" now holds for all 61 moves.
-- **Open:** the aim of about 0.25 s is not met everywhere: the finishers' longest gaps are 0.26 to 0.39 s, and the snap suplex, which has no beats, waits 0.40 s.
+- **Open:** the aim of about 0.25 s is not met everywhere: the longest gaps are 0.26 to 0.39 s. Time spent still on the models turned out to be the better measure; see WRC41.
 - **Not met (38.1, 38.2):** the worst single jolts are still over 6 (setting off, the fall), and he costs more to draw: 1.5 ms a frame at p50, up from 0.55. Full suite: 100 of 103, then `rc12` passes with the new picture and `wrc19` and `wrc20` pass alone; `wrc14_perf` still fails alone (four-man p95 17.6 ms, budget 16.67; it failed before this too, at 17–20).
 
 ---
@@ -379,6 +380,17 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC41 — Nobody lies like a statue *(2026-12-24)*
+
+*Follows WRC38.4's open point. The gaps between key poses were the wrong measure: a long gap can be full of movement, and a man given the same pose at key after key has no gap at all. Measured on the models instead (the longest time in which none of a man's bones strays 3 in): 19 of 122 men stood or lay still for over 0.4 s, the worst for 1.80 s.*
+
+- [x] **WRC41.1 — Under the flying moves:** The man on the mat clutches his back, drags a knee up, lifts his head and gets his hands up before the elbow, leg drop or splash lands (seven finishers).
+- [x] **WRC41.2 — Standing and held:** The man reeling before the Sweet Chin Music, both men in the chokehold, the carry in the piledrivers, the throwers lying after their suplexes, the snap suplex and the body slam.
+- **Gate:** `tests/test_wrc38_moves_gate.py`, "statues": nobody holds still for over 0.45 s in any of the 61 moves with two pairs of men. The Perfect-Plex bridge is left out: it is a pin.
+- **Done (2026-12-24):** longest 0.40 s. Landings, contacts and timed effects are unchanged (the men are back in the moves' own poses for each impact). One-frame jumps in the review sheet 66 (it was 63; limit 91), floating hands 6 as before. Films looked at. Full suite 104 of 106: `wrc20` and `wrc38_moves` missed a timing check beside other tests, and both pass alone.
 
 ---
 
