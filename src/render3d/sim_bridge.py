@@ -1519,6 +1519,7 @@ def _live_ref_item(sim):
         _LIVE_ITEMS.append(hit[1])
         return hit[2]
     spr = _live_item("referee", d["clip"], d["u"], False, d["facing"], d["foot"], d["foot"][2], who=b, override=d["override"])
+    _LIVE_FW[id(b)].__dict__.setdefault("fade_own", RB.FADE_OWN)
     b.drawn = (tick, _LIVE_ITEMS[-1], spr) if calm and spr is not None else None
     return spr
 
@@ -1948,8 +1949,8 @@ def _live_strike(who, clip, rig, st, foot, facing):
     forced_run = str(getattr(who, "live_strike_id", "") or "")
     if clip == "punch" and getattr(who, "attack_momentum", False) and forced_run not in SK.STRIKE_LIBRARY:
         u = te / 0.42
-        mode, j, feet = FW.locomotion(rig, st, facing, dt if dt > 1e-6 else (1.0 / 60.0), rig.cycle_in("walk"),
-                                      run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0)
+        mode, j, feet = FW.locomotion(rig, st, facing, dt if dt > 1e-6 else (1.0 / 60.0), FW.cycles(rig)[0],
+                                      run_cycle_in=FW.cycles(rig)[1])
         return j, SK.clothesline_hands(j, u), feet
     if clip == "kick" and getattr(who, "attack_momentum", False) and forced_run not in SK.STRIKE_LIBRARY:
         return SK.dropkick(te / 0.6), None, None
@@ -2224,9 +2225,9 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         if clip in ("walk", "run") and joints is None:
             from sim_style import wear_of
             is_run_st = str(getattr(who, "state", "")) in ("rope_run", "rope_rebound", "run")
-            mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, rig.cycle_in("walk"),
+            mode, joints, feet = FW.locomotion(rig, st, facing3d, dt, FW.cycles(rig)[0],
                                                guard=0.0 if is_run_st else _guard_up(who), wear=wear_of(who),
-                                               run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0,
+                                               run_cycle_in=FW.cycles(rig)[1],
                                                running=is_run_st, sell_zone=getattr(who, "sell_zone", None),
                                                seed=_seed_of(who))
             if str(getattr(who, "state", "")) == "rope_rebound":

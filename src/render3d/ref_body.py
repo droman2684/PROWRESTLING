@@ -41,6 +41,8 @@ TV = math.radians(-62.0)     # where the broadcast camera stands: he shows the w
 
 FW.FADE.update({"ref:stand": 0.26, "ref:count": 0.24, "ref:check": 0.34, "ref:break": 0.16, "ref:warn": 0.18,
                 "ref:out": 0.24, "ref:winner": 0.36})
+# WRC42.1: he goes over backwards a little softer than a wrestler
+FADE_OWN = {"fall": 0.13}
 
 
 def _wrap(a: float) -> float:

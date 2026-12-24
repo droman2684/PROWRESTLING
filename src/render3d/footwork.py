@@ -222,6 +222,14 @@ def _roll_about(j: dict, names, pivot, ang: float) -> None:
         j[n] = [px + dx * c + dz * s, y, pz - dx * s + dz * c]
 
 
+def cycles(rig) -> tuple:
+    """(walk, run) body travel per captured cycle. WRC42.2: render3d.gait and run_gait measure their own strides,
+    so the old measurement (45 ms a man, on the frame of his first step) is left out while they are on."""
+    if HUMAN_GAIT:
+        return 0.0, 72.0 if rig.clips.get("run") else 0.0
+    return rig.cycle_in("walk"), rig.cycle_in("run") if rig.clips.get("run") else 0.0
+
+
 def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, guard: float = 0.0,
                wear: float = 0.0, run_cycle_in: float = 0.0, running: bool = False,
                sell_zone: str | None = None, seed: int = 0):
@@ -323,7 +331,7 @@ def locomotion(rig, st: State, facing: float, dt: float, walk_cycle_in: float, g
         step_fwd = max(0.0, fwd) if fwd > 2.0 else (min(speed, 18.0) if speed > 6.0 else 0.0)
     else:
         step_fwd = fwd
-    if _seed_start(st):
+    if _seed_start(st) and not human:
         # setting off: pick up the cycle where its feet best match where his feet are, front foot down
         lfw = st.__dict__.get("last_feet_world")
         if lfw is not None:
@@ -813,7 +821,7 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
     if st.mode and mode != st.mode and st.last_world is not None:
         st.fade_from = st.last_world
         st.fade_t0 = t
-        st.fade_dur = FADE.get(mode, FADE_DEFAULT)
+        st.fade_dur = st.__dict__.get("fade_own", FADE).get(mode, FADE.get(mode, FADE_DEFAULT))
         st.fade_root = np.asarray(foot, float).copy()
         st.fade_face = facing
     if st.fade_from is not None and mode == "ring:rope_brace" and facing != st.fade_face:

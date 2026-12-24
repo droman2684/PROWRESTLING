@@ -159,6 +159,9 @@ HIP_ABD_MAX = 50.0               # leg out to the side
 HIP_ADD_MAX = 25.0               # leg across the body
 FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side to side (feet never cross)
 CLEAR_MOST_IN = 9.0              # WRC35: the most a walking man's boot is moved aside for that
+# what a man does on his feet, one pose easing into the next (WRC42.1: the referee's standing too; without it a boot
+# he had crossed over jumped to its own side in one frame as he stopped)
+STEP_EASED = ("walk", "backpedal", "stance", "run", "ring:rope_brace", "ref:stand", "ref:break", "ref:warn", "ref:out")
 CLEAR_W = 16.0                   # ... and how fast it comes on (1 / s)
 KNEE_TURN_RATE = 9.0             # WRC35: radians a second: how fast a knee swings to a new direction, on his feet
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
@@ -965,7 +968,7 @@ class LiveRig:
 
     def _step_memory(self, state, now):
         """WRC35: what a walking or standing man's leg solve carries from frame to frame (None: nothing)."""
-        if state is None or now is None or state.get("mode") not in ("walk", "backpedal", "stance", "run", "ring:rope_brace"):
+        if state is None or now is None or state.get("mode") not in STEP_EASED:
             if state is not None:
                 state.pop("step_mem", None)
             return None
@@ -2190,6 +2193,49 @@ class LiveDrawer:
         self.prog_sh = ctx.program(vertex_shader=VS_SHADOW, fragment_shader="#version 330\nvoid main() {}")
         self.prog_out = ctx.program(vertex_shader=VS_OUTLINE, fragment_shader=FS_OUTLINE)
         self.models: dict[str, tuple] = {}
+        self.tex_ahead: dict = {}                                # (legend, attire) -> [texture, rows it has]
+
+    def _upload(self, key, val, rows: int) -> bool:
+        """The next rows of a texture to the GPU; True when it is all there. (In one piece it took 35-50 ms.)"""
+        (w, h), data = val
+        at = self.tex_ahead.get(key)
+        if at is None:
+            tex = self.ctx.texture((w, h), 4)
+            tex.build_mipmaps()                                  # makes room for the smaller copies
+            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            at = self.tex_ahead[key] = [tex, 0]
+            if rows < h:
+                return False
+        tex, y = at
+        end, view = min(h, y + rows), memoryview(data)
+        while y < end:
+            n = min(128, end - y)
+            tex.write(view[y * w * 4:(y + n) * w * 4], viewport=(0, y, w, n))
+            y += n
+        at[1] = y
+        if y >= h:
+            tex.build_mipmaps()
+        return y >= h
+
+    def load_ahead(self) -> None:
+        """WRC42.2: a little of the next man's texture each frame, then his body, so that the frame he comes on
+        has nothing left to load."""
+        from render3d import attire
+        with _TEX_LOCK:
+            todo = next(((k, v) for k, v in _TEX_READY.items() if k not in self.models), None)
+        if todo is None:
+            return
+        (legend, dress), val = todo
+        if attire.attire_of(legend) != dress:                    # he has changed since
+            with _TEX_LOCK:
+                _TEX_READY.pop(todo[0], None)
+            old = self.tex_ahead.pop(todo[0], None)
+            if old is not None:
+                old[0].release()
+        elif self.tex_ahead.get(todo[0], (None, 0))[1] >= val[0][1]:
+            self.model(legend)
+        else:
+            self._upload(todo[0], val, 256)
 
     def model(self, legend: str):
         from render3d import attire
@@ -2209,12 +2255,12 @@ class LiveDrawer:
                                                            "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
             vao_out = self.ctx.vertex_array(self.prog_out, [(vbo, "3f 3f 8x 4f 4f 4x 1f 1f 3f 1f 4x", "in_pos", "in_norm",
                                                             "in_bi", "in_bw", "in_dangle", "in_dch", "in_fist", "in_fch")])
-            _k, (tsize, tbytes) = _decode_texture(legend)       # ready if prefetched
+            _k, val = _decode_texture(legend)                    # ready if prefetched
+            while not self._upload(_k, val, 1024):
+                pass
+            tex = self.tex_ahead.pop(_k)[0]
             with _TEX_LOCK:
                 _TEX_READY.pop(_k, None)                         # the GPU holds it now
-            tex = self.ctx.texture(tsize, 4, tbytes)
-            tex.build_mipmaps()
-            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)
             m = self.models[key] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl)
         return m
@@ -2248,6 +2294,7 @@ class LiveDrawer:
     def draw(self, vp: np.ndarray, cam, items: list[dict], light_vp=None, shadow_tex=None, key_dir=None,
              style: dict | None = None) -> None:
         """items: {legend, skin (n,4,4) figure-space skinning mats, foot (x,y,z), facing, tint?}"""
+        self.load_ahead()
         if not items:
             return
         from render3d.renderer import _gl

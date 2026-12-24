@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC42** | The referee's jolts, the entrance hitches | **P1** | — | **Done** | He pulls up smoothly; entrances without a late frame |
 | **WRC41** | Nobody lies like a statue | **P1** | — | **Done** | Men waiting for a move to land on them react instead of freezing |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
@@ -380,6 +381,16 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC42 — The referee's jolts, the entrance hitches *(2026-12-24)*
+
+- [x] **WRC42.1 — The referee pulls up smoothly:** 18 of his 29 jolts in 8 minutes came as he stopped from a sideways walk with his legs crossed: the wrestlers' leg easing (WRC35) did not know his poses, and the rule that legs never cross moved a boot across in one frame. He has the easing now, and goes over backwards a little softer.
+- [x] **WRC42.2 — Nothing left to load in an entrance:** Three causes. The save folder was probed by writing a file several times a frame (big screen, music, settings), so a slow disk stopped the game; it is asked once now. The old walk cycle was measured on each man's first step (45 ms) though the new walk does not use it. Each man's texture went to the GPU in one piece (35-50 ms); it goes in strips over the frames before he comes on.
+- **Gate:** `tests/test_wrc42_gate.py` green.
+- **Done (2026-12-24):** 11 referee jolts over 6 in/frame² (it was 29), the worst boot jolt on stopping 5.9 in the gate's three matches (it was 12.1). The worst entrance frame is 16-17 ms in two runs of `tools/live_fps.py` (it was 63-101), with none over 33 ms. The wrestlers' poses and the HUD are the same to the bit over a singles, tag and fatal-4 run against the last commit. Full suite 104 of 107: `wrc19`, `wrc20` and `wrc38_moves` missed timing checks beside other tests, and all three pass alone.
+- **Left:** the hand slapping the mat on a count is still sharp (11.7), as it should be; four quick changes from run to walk in 8 minutes are 7 to 10.
 
 ---
 

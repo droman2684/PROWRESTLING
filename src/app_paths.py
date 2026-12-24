@@ -30,13 +30,21 @@ def get_resource_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+_WRITABLE: set = set()
+
+
 def _dir_is_writable(path: str) -> bool:
+    """WRC42.2: a folder that took the probe file once is not asked again: the big screen, the music and the
+    settings come here several times a frame, and a slow disk stopped the entrance for up to 0.1 s."""
+    if path in _WRITABLE and os.path.isdir(path):
+        return True
     try:
         os.makedirs(path, exist_ok=True)
         probe = os.path.join(path, ".write_probe.tmp")
         with open(probe, "w", encoding="utf-8") as fh:
             fh.write("ok")
         os.remove(probe)
+        _WRITABLE.add(path)
         return True
     except OSError:
         return False

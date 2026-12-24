@@ -91,6 +91,7 @@ GATES = (
     "test_wrc38_gate.py",             # WRC38: the referee: his stride, his count, his scenes
     "test_wrc38_moves_gate.py",       # WRC38.3: steps, trailing limbs, breath and settle between a move's keys
     "test_wrc39_gate.py",             # WRC39: no slow motion on finishers; comebacks that turn a match
+    "test_wrc42_gate.py",             # WRC42: the referee stops smoothly; nothing left to load in an entrance
     "test_wrc40_gate.py",             # WRC40: the frame-time savings change nothing that is drawn
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy

@@ -135,7 +135,9 @@ class Titantron:
 
     def _entrance(self, t, ids, name, nick, col):
         import my_media
-        pic = next((p for p in (my_media.picture_of(i) for i in ids) if p is not None), None)
+        if self.__dict__.get("_pic", (None,))[0] != self.key:      # looked up once as he comes on, not every picture
+            self._pic = (self.key, next((p for p in (my_media.picture_of(i) for i in ids) if p is not None), None))
+        pic = self._pic[1]
         if pic is not None:
             fr = self._get(("pic", str(pic)), lambda: _frames(pic))
             if fr:

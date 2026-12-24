@@ -209,8 +209,8 @@ class Body:
         slope = not seg["inside"] and kind not in ("climb", "cross") and foot[0] < arena.RAMP_FLAT_X + 14.0
         want = (0.3, 0.3)
         if kind in ("walk", "run") and math.hypot(*st.vel) > 3.0:
-            mode, j, feet = FW.locomotion(rig, st, facing, dt, rig.cycle_in("walk"),
-                                          run_cycle_in=rig.cycle_in("run") if rig.clips.get("run") else 0.0,
+            mode, j, feet = FW.locomotion(rig, st, facing, dt, FW.cycles(rig)[0],
+                                          run_cycle_in=FW.cycles(rig)[1],
                                           running=kind == "run", seed=self.seed)
             if kind == "run":
                 want = (0.8, 0.8)
