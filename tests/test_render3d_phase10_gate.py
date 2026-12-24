@@ -107,7 +107,7 @@ def main_gate() -> int:
     partner = next(w for w in aprons if w.team_id == 0)
     legal.x, legal.y = main.TAG_CORNER_IN[0]
     main.execute_tag(legal, partner, sim.tag_control_mode, sim.match, sfx, sim.crowd_fx, sim.callouts)
-    step(sim, sfx, 60)
+    step(sim, sfx, 120)      # WRC45: he takes 1.3 s to come through the ropes
     inn = next((w for w in sim.wrestlers if w.team_id == 0 and w.role == "active"), None)
     check(inn is not None and lo - 1 <= inn.x <= hi + 1 and ring.min_y - 1 <= inn.y <= ring.max_y + 1,
           "tagged-in partner enters inside the square ring")

@@ -30,6 +30,7 @@ from render3d import (
     footwork as FW,
     grapple_library as GL,
     ring_spec as RS,
+    rope_contact,
     ropes as ROPES_MOD,
     sim_bridge as SB,
 )
@@ -244,7 +245,9 @@ def test_5_rope_run_brace_pivot_rebound_sync() -> None:
         SB.feed_ropes(ropes, sim)
         ropes.update(dt)
         SB.scene(sim, cam)
-        live = {it["legend"]: it for it in SB.take_live() if isinstance(it, dict) and "legend" in it}
+        items = SB.take_live()
+        rope_contact.collide(ropes, items)                 # WRC45: as the renderer does
+        live = {it["legend"]: it for it in items if isinstance(it, dict) and "legend" in it}
         st = SB._LIVE_FW.get(id(w1))
         dmax = float(np.max(np.abs(ropes.disp)))
         if w1.state == "rope_brace":

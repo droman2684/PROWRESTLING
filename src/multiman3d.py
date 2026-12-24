@@ -11,6 +11,7 @@ Supports:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import ring_cross
 import json
 from pathlib import Path
 import random
@@ -121,8 +122,8 @@ class MultiManController:
             if nxt is not None:
                 nxt.role = "active"
                 nxt.is_legal = True
-                nxt.x = 640.0 + (-140.0 if nxt.team_id == 0 else 140.0)
-                nxt.y = 360.0
+                nxt.outside_ring = False
+                ring_cross.step_in(nxt, 1.25)          # WRC45: through the ropes from his place on the apron
                 sim.match.flash_banner(f"{nxt.name} ENTERS FOR TEAM {nxt.team_id + 1}!", 1.5)
         self._check_survivor_victory(sim, sfx)
         return True

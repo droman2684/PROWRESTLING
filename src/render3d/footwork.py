@@ -29,7 +29,7 @@ from render3d.fastmath import cross3, vlen
 
 FADE_DEFAULT = 0.14
 FADE = {"punch": 0.07, "kick": 0.07, "hit": 0.07, "body_hit": 0.07, "fall": 0.07, "getup": 0.1,
-        "ring:rope_brace": 0.12}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
+        "ring:rope_brace": 0.12, "ring:cross": 0.24}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
 TURN_TAU = 0.065                 # seconds: snappy facing spring
 SIDESTEP_IN = 34.0               # body travel per full side-step cycle (calm circling glide)
 STEP_DUR = 0.17                  # seconds for a catch-up step
@@ -820,6 +820,18 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
     world = to_world(joints, foot, facing)
     if st.mode and mode != st.mode and st.last_world is not None:
         st.fade_from = st.last_world
+        hips = st.__dict__.get("last_hips")
+        if mode == "ring:cross" and hips is not None:
+            # WRC45: this one is not grounded, so it sets off with his hips as high as they were drawn (they fell
+            # 5 in in a frame). hips: (their height, and a, b: model hips = a + b * figure pelvis, over his place)
+            z, a, b = hips
+            base = float(foot[2])
+            up = np.array((0.0, 0.0, base + (z - base - a) / b - float(st.last_world["pelvis"][2])))
+            st.fade_from = {n: np.asarray(p, float) + up for n, p in st.last_world.items()}
+            gdz = st.__dict__.get("last_gdz", 0.0)
+            up = np.array((0.0, 0.0, gdz))
+            if abs(gdz) >= REMEMBER_GROUND_MAX_IN and st.__dict__.get("last_feet_world"):
+                st.last_feet_world = {s_: (a + up, b + up) for s_, (a, b) in st.last_feet_world.items()}
         st.fade_t0 = t
         st.fade_dur = st.__dict__.get("fade_own", FADE).get(mode, FADE.get(mode, FADE_DEFAULT))
         st.fade_root = np.asarray(foot, float).copy()
@@ -896,7 +908,13 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
             gait = st.mode in ("walk", "run", "backpedal", "sidestep")
             locks = st.__dict__.get("locks", {}) if gait else {}
             pinned = st.__dict__.setdefault("fade_pinned", set())
+            sm0, first = sm, "L" if st.feet_from["L"][0][2] >= st.feet_from["R"][0][2] else "R"
             for s_ in ("L", "R"):
+                if st.mode == "ring:cross":           # WRC45: one boot, then the other (both left the floor together)
+                    k_ = max(0.0, min(1.0, 2.0 * k - (0.0 if s_ == first else 1.0)))
+                    sm = k_ * k_ * (3.0 - 2.0 * k_)
+                else:
+                    sm = sm0
                 fa, ft = st.feet_from[s_]
                 na, nt = R @ np.asarray(new[s_][0], float) + f, R @ np.asarray(new[s_][1], float) + f
                 ba, bt = fa + (na - fa) * sm, ft + (nt - ft) * sm
@@ -930,10 +948,14 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
     return out
 
 
-def remember_feet(st: State, rig, foot, facing: float) -> None:
+def remember_feet(st: State, rig, foot, facing: float, skin=None) -> None:
+    if skin is not None:
+        from render3d.rope_cross import _hip_of
+        st.last_hips = (float(rig.bone_world("Hips", skin, np.eye(4))[2]) + float(foot[2]), *_hip_of(rig, None))
     # WRC6.4: where the boots and hands really were, after grounding (the model's feet are taken before
     # it; a fade starting from them began up to 3.5 in off and the grounding then hopped the body)
     gdz = float(getattr(rig, "last_ground_dz", 0.0))
+    st.last_gdz = gdz
     gz = np.array((0.0, 0.0, gdz if abs(gdz) < REMEMBER_GROUND_MAX_IN else 0.0))   # standing offsets only
     lf = getattr(rig, "last_feet", None)
     if lf is not None:

@@ -70,8 +70,9 @@ RINGOUT_STEP_SIM3D = 1.0
 
 # Tag team (SIM3D): partners wait on the apron by their team's corner (team 0 far-left, team 1
 # far-right) and tagged-in men come through just inside that corner.
-SQUARE_TAG_APRON_POS = {0: (CENTER_X - (ROPE_HALF + 14.0), CENTER_Y - ROPE_HALF + 40.0, "R"),
-                        1: (CENTER_X + (ROPE_HALF + 14.0), CENTER_Y - ROPE_HALF + 40.0, "L")}
+# (WRC45: 11 in out from the ropes, holding the top one: at 5 in his chest was through them)
+SQUARE_TAG_APRON_POS = {0: (CENTER_X - (ROPE_HALF + 30.0), CENTER_Y - ROPE_HALF + 40.0, "R"),
+                        1: (CENTER_X + (ROPE_HALF + 30.0), CENTER_Y - ROPE_HALF + 40.0, "L")}
 SQUARE_TAG_CORNER_IN = {0: (CENTER_X - ROPE_HALF + 54.0, CENTER_Y - ROPE_HALF + 54.0),
                         1: (CENTER_X + ROPE_HALF - 54.0, CENTER_Y - ROPE_HALF + 54.0)}
 

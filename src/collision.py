@@ -251,7 +251,7 @@ def check_throw_domino_hits(
 
 def _clamp_actor_zone(w, ring) -> None:
     """Constrain any free active actor to their legal zone without clipping walls or apron."""
-    if w.state in ("cage_climb", "cage_top", "ladder_climb", "ladder_top", "top_rope"):
+    if w.state in ("cage_climb", "cage_top", "ladder_climb", "ladder_top", "top_rope", "ring_cross"):
         return
     if w.state == "rope_brace" and getattr(w, "free_facing", False) and getattr(w, "rope_contact_pos", None) is not None:
         return                                       # 3D: sunk into the ropes (Wrestler.update owns the position)
@@ -478,6 +478,9 @@ def resolve_all_collisions(
     for pass_idx in range(3):
         disp: dict[int, list[float]] = {id(w): [0.0, 0.0] for w in ordered}
         layers: dict[int, str] = {id(w): get_collision_layer(w, match) for w in ordered}
+        for w in ordered:                            # WRC45: the ropes are between them and everybody else (3D)
+            if w.state == "ring_cross" or (w.role == "apron" and getattr(w, "free_facing", False)):
+                layers[id(w)] = "none"
         stiff_main = 0.82 if pass_idx < 2 else 0.90
 
         # 3a. Free Standing vs Free Standing (Axis-Separated Contact)

@@ -2,7 +2,7 @@
 
 Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-24 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC44`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC45`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -368,6 +368,11 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done: eleven throws and the Camel Clutch have their own animation, so the move shown is the move announced.
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
 - WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).
+
+## Done: WRC45 — Through the ropes, and ropes that touch
+
+- Men climb, step and slide through the ropes as a person can, in matches, tags and entrances (`src/ring_cross.py`, `src/render3d/rope_cross.py`).
+- The ropes bend round the bodies and keep them in the ring (`src/render3d/rope_contact.py`, `tests/test_wrc45_gate.py`).
 
 ## Done: WRC44 — Hands that close, and a crowd of real people
 

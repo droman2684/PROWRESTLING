@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC45** | Through the ropes, and ropes that touch | **P1** | — | **Done** | Men climb in and out as a person can; the ropes bend round bodies and hold them in |
 | **WRC44** | Hands that close, a crowd of people | **P1** | — | **Done** | Jointed fingers and thumbs in close-ups; fans with faces, their own clothes, chairs and signs |
 | **WRC43** | A real ring; the wrestlers' own surface detail | **P1** | — | **Done** | Turnbuckles, stitched logo pads, taped ropes; skin and gear lit like the boxing game's |
 | **WRC42** | The referee's jolts, the entrance hitches | **P1** | — | **Done** | He pulls up smoothly; entrances without a late frame |
@@ -383,6 +384,20 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC45 — Through the ropes, and ropes that touch *(2026-12-24)*
+
+*Asked for: getting in and out of the ring through the ropes was not humanly possible, and the ropes should meet the men during a match.*
+
+- [x] **WRC45.1 — In and out:** He walks to the ropes, takes hold, bends and puts one leg through at a time, stands on the apron and drops to the floor; hurt or chased, he slides out under the bottom rope; from the floor he hauls himself onto the apron, comes in on his belly and gets up. He keeps clear of the ring steps (`src/ring_cross.py` has the paths, `src/render3d/rope_cross.py` the body).
+- [x] **WRC45.2 — Everyone else who crosses:** Tags, partners' run-ins, Survivor Series entrants and the ring entrances go through the same way. Partners wait fully outside the ropes.
+- [x] **WRC45.3 — Contact:** The strands bend round the skin as drawn, taut between what touches them, and never pass through each other (`src/render3d/rope_contact.py`). A man thrown, pinned or lying across them is drawn as far in as they would keep him: 11 in of give, 24 for a man at a run.
+- **Gate:** `tests/test_wrc45_gate.py` green.
+- **Done (2026-12-24):** looked at on film. In 40 s CPU matches a man was over 1 in through a rope in 5.9 % (singles), 20.9 % (tag) and 8.0 % (fatal-4) of frames without the contact; with it 0, 0 and 0.2 %. It costs 0.4-1.6 ms a frame; p95 at 1080p HIGH: singles 8.6 ms, tag 11.7, chamber 11.6. Full suite 108 of 110: `wrc19` and `wrc20` missed timing checks beside other tests and pass alone.
+- **Gates changed:** `wrc25` allows 6.1 joint jumps per 1000 frames (it was 6.0): 172 without the hold, 174 with it, from moves of 2.96 in that went just over the 3 in that counts. `phase10` waits 2 s for a tagged-in partner (it was 1; he takes 1.3). The entrance, `aaa4` and `p0_movement` gates run the contact as the renderer does.
+- **Left:** a man thrown hard at the ropes in a fatal-4 can be about 8 in through one for a few frames.
 
 ---
 

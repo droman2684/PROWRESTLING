@@ -94,6 +94,7 @@ GATES = (
     "test_wrc42_gate.py",             # WRC42: the referee stops smoothly; nothing left to load in an entrance
     "test_wrc43_gate.py",
     "test_wrc44_gate.py",             # WRC44: hands that close finger by finger; a crowd of real people
+    "test_wrc45_gate.py",             # WRC45: through the ropes as a man can; ropes that bodies bend
     "test_wrc40_gate.py",             # WRC40: the frame-time savings change nothing that is drawn
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy

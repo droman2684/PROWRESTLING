@@ -181,6 +181,7 @@ from sim_style import PX_PER_IN as SIM_PX_PER_IN
 import sim_style as _SS      # tuning constants are read live: feel_profile swaps them
 from sim_positions import handle_ground_action, sim_seated_window
 import cage_escape
+import ring_cross
 import match_flow
 import sim_ai
 import sim_bodies
@@ -1184,11 +1185,21 @@ class Wrestler:
         self.facing = "R" if self.rope_dir > 0 else "L"
         self.start_state("rope_run")
 
+    def _through_the_ropes(self, inward: bool) -> None:
+        """WRC45: out between the ropes and down off the apron, or under the bottom one with a man after him or badly
+        hurt; in on his belly under the bottom rope. It takes as long as it takes (it was 0.42 s, on thin air)."""
+        side, along = ring_cross.nearest(*_SS.to_inches(self.x, self.y)[:2])
+        near = [w for w in getattr(self, "ring_mates", ()) if w is not self and w.team_id != self.team_id and w.role == "active"
+                and not w.outside_ring and w.state in ("idle", "walk", "run", "block", "rope_run", "rope_rebound", "punch", "kick")
+                and math.hypot(w.x - self.x, w.y - self.y) < 95.0 * _SS.PX_PER_IN]
+        way = "climb" if inward else ("slide" if near or self.damage >= 60.0 else "step")
+        along = ring_cross.beside_stairs(side, along)
+        ring_cross.begin(self, side, along, inward, way, rate=1.12 if way == "step" else 1.0)
+
     def toggle_ring_exit_enter(self, ring: WrestlingRing, sfx: SoundBank, stick_x: float = 0.0, stick_y: float = 0.0) -> str:
         """Physical Ring Apron & 4-Sided Ringside transitions (Genesis Zones 0 -> Apron 2/4 -> Ringside 6!)."""
         if not self.can_act():
             return ""
-        _old_xy = (float(self.x), float(self.y), bool(self.outside_ring))
         # SIM3D 4-sided rope-proximity exit / re-entry: must be near the ropes to exit, or near apron to re-enter!
         if getattr(self, "free_facing", False) and hasattr(ring, "nearest_rope_side_inside"):
             from sim_style import APRON_HALF, CENTER_X, CENTER_Y
@@ -1199,21 +1210,7 @@ class Wrestler:
                     return ""
                 self.ring_zone = "ringside"
                 self.outside_ring = True
-                lo_x, hi_x = ring.bounds_at_y(self.y)
-                if side == "left":
-                    nx, ny, ang = CENTER_X - wall_out, max(ring.min_y, min(ring.max_y, self.y)), math.pi
-                elif side == "right":
-                    nx, ny, ang = CENTER_X + wall_out, max(ring.min_y, min(ring.max_y, self.y)), 0.0
-                elif side == "top":
-                    nx, ny, ang = max(lo_x, min(hi_x, self.x)), CENTER_Y - wall_out, -math.pi * 0.5
-                else:
-                    nx, ny, ang = max(lo_x, min(hi_x, self.x)), CENTER_Y + wall_out, math.pi * 0.5
-                self.x, self.y = ring.clamp_ringside(nx, ny)
-                self.set_facing_angle(ang)
-                self.z, self.vz = 14.0, 55.0
-                self.vx = self.vy = 0.0
-                self.start_state("idle")
-                self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
+                self._through_the_ropes(False)
                 ring.trigger_rope_bounce(side, 24.0)
                 sfx.play("rope", x=self.x)
                 return "RINGSIDE"
@@ -1223,20 +1220,7 @@ class Wrestler:
                     return ""
                 self.ring_zone = "ring"
                 self.outside_ring = False
-                lo_x, hi_x = ring.bounds_at_y(self.y)
-                if side == "left":
-                    self.x, self.y, ang = lo_x + 28.0, max(ring.min_y + 20.0, min(ring.max_y - 20.0, self.y)), 0.0
-                elif side == "right":
-                    self.x, self.y, ang = hi_x - 28.0, max(ring.min_y + 20.0, min(ring.max_y - 20.0, self.y)), math.pi
-                elif side == "top":
-                    self.x, self.y, ang = max(lo_x + 20.0, min(hi_x - 20.0, self.x)), ring.min_y + 28.0, math.pi * 0.5
-                else:
-                    self.x, self.y, ang = max(lo_x + 20.0, min(hi_x - 20.0, self.x)), ring.max_y - 28.0, -math.pi * 0.5
-                self.set_facing_angle(ang)
-                self.z, self.vz = 14.0, 65.0
-                self.vx = self.vy = 0.0
-                self.start_state("idle")
-                self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
+                self._through_the_ropes(True)
                 ring.trigger_rope_bounce(side, 24.0)
                 sfx.play("rope", x=self.x)
                 return "IN RING"
@@ -1254,7 +1238,6 @@ class Wrestler:
                 self.z, self.vz = 18.0, 118.0
                 self.start_state("idle")
                 self.vx = 205.0 if from_left else -205.0
-                self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
                 ring.trigger_rope_bounce("left" if from_left else "right", 24.0)
                 sfx.play("rope", x=self.x)
                 return "IN RING"
@@ -1281,7 +1264,6 @@ class Wrestler:
                 self.facing = "L" if side_rope == "apron_l" else "R"
                 self.z, self.vz = 18.0, 105.0
                 self.start_state("idle")
-                self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
                 ring.trigger_rope_bounce("left" if side_rope == "apron_l" else "right", 24.0)
                 sfx.play("rope", x=self.x)
                 return "RING APRON!"
@@ -1291,7 +1273,6 @@ class Wrestler:
             self.x = max(140.0, min(1140.0, self.x))
             self.z, self.vz = 24.0, 90.0
             self.start_state("idle")
-            self.rope_cross_pending = ("out", _old_xy[0], _old_xy[1], _old_xy[2])
             ring.trigger_rope_bounce("bottom", 24.0)
             sfx.play("rope", x=self.x)
             return "RINGSIDE"
@@ -1310,7 +1291,6 @@ class Wrestler:
                 ring.trigger_rope_bounce("bottom", 24.0)
             self.z, self.vz = 18.0, 110.0
             self.start_state("idle")
-            self.rope_cross_pending = ("in", _old_xy[0], _old_xy[1], _old_xy[2])
             sfx.play("rope", x=self.x)
             return "IN RING"
 
@@ -1904,6 +1884,7 @@ class Wrestler:
             self.finisher_ready_cue = False
             sfx.play("finisher_ready")
 
+        ring_cross.step(self, dt)                    # WRC45: on his way through the ropes
         # Tag Team Apron Partner: stand outside team corner, slowly recover HP & stamina!
         if self.role == "apron":
             ax, ay, afac = TAG_APRON_POS.get(self.team_id, (192.0, 268.0, "R"))
@@ -2603,6 +2584,8 @@ class Wrestler:
         return mat_impact
 
     def clamp_to_ring(self, ring: WrestlingRing, sfx: SoundBank) -> None:
+        if self.state == "ring_cross":
+            return                                   # WRC45: between the ropes: the way through owns his place
         if self.outside_ring:
             self.x, self.y = ring.clamp_ringside(self.x, self.y)
             return
@@ -2787,6 +2770,7 @@ class Wrestler:
             or id(other) in self.attack_hit_ids
             or other.team_id == self.team_id
             or other.role != "active"
+            or other.state == "ring_cross"
             or self.outside_ring != other.outside_ring
             or getattr(self, "ring_zone", "ring") != getattr(other, "ring_zone", "ring")
         ):
@@ -3448,6 +3432,7 @@ def execute_tag(
     ax, ay, afac = TAG_APRON_POS[outgoing.team_id]
     ix, iy = TAG_CORNER_IN[partner.team_id]
 
+    was_at = (outgoing.x, outgoing.y)
     outgoing.is_legal = False
     outgoing.role = "apron"
     outgoing.outside_ring = False
@@ -3463,13 +3448,19 @@ def execute_tag(
     partner.is_legal = True
     partner.role = "active"
     partner.outside_ring = False
-    partner.x, partner.y, partner.z = ix, iy, 22.0
-    partner.vz = 145.0
+    if getattr(partner, "free_facing", False):
+        # WRC45: he steps in through the ropes while the other goes out beside him
+        _tag_out(outgoing, was_at)
+        ring_cross.step_in(partner, 1.25)
+    else:
+        partner.x, partner.y, partner.z = ix, iy, 22.0
+        partner.vz = 145.0
+        partner.vx = (215.0 if partner.team_id == 0 else -215.0)
     partner.facing = "R" if partner.team_id == 0 else "L"
     if getattr(partner, "free_facing", False):
         partner.set_facing_angle(0.0 if partner.team_id == 0 else math.pi)
-    partner.start_state("idle")
-    partner.vx = (215.0 if partner.team_id == 0 else -215.0)
+    else:
+        partner.start_state("idle")
     partner.snapshot_prev()
     partner.tag_cooldown = 1.6
     partner.wakeup_guard = 0.55
@@ -3508,6 +3499,18 @@ def execute_tag(
         match.flash_banner(f"TAG MADE!  {partner.name} IS LEGAL!", 0.95)
         callouts.append(FloatingCallout("TAG IN!", partner.x, partner.y - 122.0, (112, 244, 152)))
     return True
+
+
+RUN_IN_RATE = 1.45              # WRC45: a man after a save hurries through the ropes
+
+
+def _tag_out(w, was_at) -> None:
+    """Drawn only: his place is already on the apron. He goes out further along than his partner comes in."""
+    here = (w.x, w.y)
+    w.x, w.y = was_at
+    x, y, _ = _SS.to_inches(*here)
+    ring_cross.begin(w, "left" if x < 0 else "right", y - math.copysign(56.0, y), False, "step", hold=False, rate=1.12, stay=True)
+    w.x, w.y = here
 
 
 def try_corner_double_team(
@@ -4395,7 +4398,10 @@ class MatchSimulation:
                     actor.is_legal = False
                     actor.save_runin_timer = 5.0
                     actor.returning_to_apron = False
-                    actor.x, actor.y = TAG_CORNER_IN[actor.team_id]
+                    if actor.free_facing:
+                        ring_cross.step_in(actor, RUN_IN_RATE)
+                    else:
+                        actor.x, actor.y = TAG_CORNER_IN[actor.team_id]
                     actor.snapshot_prev()
                     sfx.play("partner_save", x=actor.x)
                     self.callouts.append(FloatingCallout("PARTNER SAVE!!", actor.x, actor.y - 122.0, (112, 232, 255)))
@@ -4588,6 +4594,7 @@ class MatchSimulation:
                 if self.sim_style == SIM3D:
                     self.callouts.append(FloatingCallout("MOVE TO YOUR CORNER TO TAG!", actor.x, actor.y - 118.0, (255, 214, 72)))
                     return
+            actor.ring_mates = self.wrestlers
             zone_msg = actor.toggle_ring_exit_enter(self.ring, sfx, stick_x=stick_x, stick_y=stick_y)
             if zone_msg:
                 if getattr(actor, "_heel_bailout_pending", False) and zone_msg == "RINGSIDE":
@@ -5236,20 +5243,25 @@ class MatchSimulation:
                             if pin_now is not None and pin_now.victim is prt:
                                 w.save_react_timer += dt
                                 delay = (ai_prof.pin_save_delay_s + 0.95) if (prt is not None and prt.finisher_stun_timer > 0.0) else ai_prof.pin_save_delay_s
+                                if w.free_facing:      # WRC45: he is in the ring when he always was: he sets off sooner
+                                    delay = max(0.12, delay - ring_cross.STEP_S / RUN_IN_RATE)
                                 if w.save_react_timer >= delay:
                                     w.save_react_timer = 0.0
                                     w.role = "active"
                                     w.is_legal = False
                                     w.save_runin_timer = 5.0
                                     w.returning_to_apron = False
-                                    w.x, w.y = TAG_CORNER_IN[w.team_id]
+                                    if w.free_facing:
+                                        ring_cross.step_in(w, RUN_IN_RATE)
+                                    else:
+                                        w.x, w.y = TAG_CORNER_IN[w.team_id]
                                     w.snapshot_prev()
                                     sfx.play("partner_save", x=w.x)
                                     self.callouts.append(FloatingCallout("PARTNER SAVE!!", w.x, w.y - 122.0, (112, 232, 255)))
                             else:
                                 w.save_react_timer = 0.0
 
-                        if not w.is_legal and w.role == "active":
+                        if not w.is_legal and w.role == "active" and w.state != "ring_cross":
                             w.save_runin_timer -= dt
                             if pin_now is None or pin_now.victim is not get_partner(w, self.wrestlers) or w.save_runin_timer <= 0.0:
                                 w.returning_to_apron = True
@@ -5264,6 +5276,7 @@ class MatchSimulation:
                                             it_blk.interrupt(w, sfx, self.callouts, self.match)
                                             self.match.interactions = [it for it in self.match.interactions if not it.done]
                                     ax, ay, afac = TAG_APRON_POS[w.team_id]
+                                    was_at = (w.x, w.y)
                                     w.role = "apron"
                                     w.returning_to_apron = False
                                     # WRC39: a CPU partner is good for about three saves; with one for two pins in three, tag matches ran past 8 minutes
@@ -5275,6 +5288,8 @@ class MatchSimulation:
                                     if getattr(w, "free_facing", False):
                                         w.set_facing_angle(0.0 if afac == "R" else math.pi)
                                     w.start_state("idle")
+                                    if w.free_facing:
+                                        _tag_out(w, was_at)
                                     w.snapshot_prev()
 
             self.trail_tick += dt

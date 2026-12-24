@@ -30,6 +30,7 @@ def test_aaa4_broadcast_replay_hud() -> None:
     from render3d.renderer import Camera
     from render3d.replay3d import InstantReplay3D
     from render3d.ropes import Ropes
+    from render3d import rope_contact
 
     PR.install()
 
@@ -65,7 +66,7 @@ def test_aaa4_broadcast_replay_hud() -> None:
     # Advance to rope-parting window on Challenger (slot 0), then check Champion's belt prop (slot 1, Champion enters last!)
     while not ent.done and ent.active_idx == 0 and ent.t < ent.piece_time("ropes") + 0.8:
         ent.update(1.0 / 30.0, sfx=sfx, ropes=ropes)
-        ent.build_live_items(ropes=ropes)
+        rope_contact.collide(ropes, ent.build_live_items(ropes=ropes))      # WRC45: as the renderer does
     assert ropes.energy() > 0.1, "Entrance approach should physically part ring ropes"
     ent.skip_current(sfx)
     ent.update(1.0 / 30.0, sfx=sfx, ropes=ropes)

@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+import ring_cross as X
 from render3d import arena, poses as P, ring_spec as RS
 
 DURATION = 30.0
@@ -20,8 +21,8 @@ CURTAIN_X = -476.0               # out of sight behind the curtain
 STAGE_X = -414.0                 # his pose under the screen
 PLAY_X = -316.0                  # half way down: he plays to the crowd
 RINGSIDE_X = -196.0              # at the foot of the ring steps
-APRON_X = -138.0                # on the apron, an arm from the ropes
-INSIDE_X = -99.0                 # both boots on the canvas
+APRON_X = -(X.RING_HALF + X.APRON_N)     # on the apron, an arm from the ropes
+INSIDE_X = -(X.RING_HALF + X.INSIDE_N)   # both boots on the canvas
 CENTRE_X = -18.0
 WALK = {"walk": 45.0, "strut": 41.0, "sprint": 46.0}        # inches a second
 RUN = 118.0
@@ -32,7 +33,7 @@ CROSS_S = 2.10
 HIDE_S = 1.2
 SETTLE_S = 0.9
 # ring steps (arena.build_entrance_set) then the apron: (boot, ankle x, height)
-FALLS = (("R", -174.0, 13.75), ("L", -162.0, 27.5), ("R", -150.0, 41.25), ("L", -140.0, RS.MAT_H), ("R", -139.0, RS.MAT_H))
+FALLS = (("R", -174.0, 13.75), ("L", -162.0, 27.5), ("R", -150.0, 41.25), ("L", APRON_X - 0.5, RS.MAT_H), ("R", APRON_X, RS.MAT_H))
 
 
 def _sm(u: float) -> float:
@@ -122,7 +123,10 @@ def at(tl: list[dict], t: float) -> tuple:
     if s["kind"] in ("walk", "run"):
         k = _travel(u, s["d"])
         x, y = x0 + (x1 - x0) * k, y0 + (y1 - y0) * k
-    elif s["kind"] in ("climb", "cross"):
+    elif s["kind"] == "cross":
+        c = crossing(s, u)
+        return (*X.where(c), float(RS.MAT_H)), math.pi + math.radians(X.moment(c)["yaw"]), s, u
+    elif s["kind"] == "climb":
         x, _z, _feet = _stepping(s, u)
         y = y0
         return (x, y, _z), s["face"], s, u
@@ -131,27 +135,27 @@ def at(tl: list[dict], t: float) -> tuple:
     return (x, y, float(RS.MAT_H) if s["inside"] else ground_z(x)), s["face"], s, u
 
 
-def _swing(p0, p1, k: float, lift: float, reach: float = 0.86):
+def crossing(s: dict, u: float) -> dict:
+    """WRC45: the way through the ropes (ring_cross), u seconds into it."""
+    return {"side": "left", "along": s["a"][1], "inward": True, "way": "step", "parts": X.plan("step", True), "rate": X.STEP_S / s["d"],
+            "stay": False, "mirror": False, "t": u, "lead": 0.0}
+
+
+def _swing(p0, p1, k: float, lift: float):
     """A boot going from p0 to p1: up first, then across, then down onto it."""
-    up, along = _sm(k / 0.62), _sm((k - 0.12) / reach)
+    up, along = _sm(k / 0.62), _sm((k - 0.12) / 0.86)
     arch = min(1.0, 1.55 * math.sin(math.pi * k))
     return (p0[0] + (p1[0] - p0[0]) * along, p0[1] + (p1[1] - p0[1]) * along,
             p0[2] + (p1[2] - p0[2]) * up + lift * arch)
 
 
 def _stepping(s: dict, u: float, start: dict | None = None):
-    """(hips x, height he stands at, {boot: (x, y, z)}) while he climbs the steps or steps through the ropes.
+    """(hips x, height he stands at, {boot: (x, y, z)}) while he climbs the steps.
     start: where his boots really were when this piece began."""
     y = s["a"][1]
-    if s["kind"] == "climb":
-        falls = [(side, x, z, i * STEP_S, STEP_S, 2.6) for i, (side, x, z) in enumerate(FALLS)]
-        feet = {"L": (RINGSIDE_X - 4.0, y + 5.0, ground_z(RINGSIDE_X)), "R": (RINGSIDE_X - 4.0, y - 5.0, ground_z(RINGSIDE_X))}
-        x, z = RINGSIDE_X, ground_z(RINGSIDE_X)
-    else:
-        M = float(RS.MAT_H)
-        falls = [("R", -102.0, M, 0.10, 0.92, 29.0), ("L", -101.0, M, 1.12, 0.88, 32.0)]
-        feet = {"L": (-140.0, y + 5.0, M), "R": (-139.0, y - 5.0, M)}
-        x, z = APRON_X, M
+    falls = [(side, x, z, i * STEP_S, STEP_S, 2.6) for i, (side, x, z) in enumerate(FALLS)]
+    feet = {"L": (RINGSIDE_X - 4.0, y + 5.0, ground_z(RINGSIDE_X)), "R": (RINGSIDE_X - 4.0, y - 5.0, ground_z(RINGSIDE_X))}
+    x, z = RINGSIDE_X, ground_z(RINGSIDE_X)
     if start:
         feet.update(start)
     end_x = s["b"][0]
@@ -164,10 +168,8 @@ def _stepping(s: dict, u: float, start: dict | None = None):
         stand = other[2]                                       # he rises onto the boot that is down
         last = i == len(falls) - 1
         goal = end_x if last else 0.5 * (other[0] + fx) + 3.0
-        go = _sm((k - 0.42) / 0.58) if s["kind"] == "cross" and i == 0 else _sm(k)   # the boot goes through first
-        x, z = x + (goal - x) * go, z + (stand - z) * _sm(k)
-        # through the ropes the boot is well past the middle one before it comes down
-        feet[side] = _swing(feet[side], tgt, k, lift, 0.62 if s["kind"] == "cross" else 0.86)
+        x, z = x + (goal - x) * _sm(k), z + (stand - z) * _sm(k)
+        feet[side] = _swing(feet[side], tgt, k, lift)
         if last and k >= 1.0:
             z = fz
     return x, z, feet
@@ -204,8 +206,11 @@ class Body:
         dt = max(0.0, min(0.1, now - st.t))
         st.t = now
         FW.track_velocity(st, foot, dt)
-        facing = FW.smooth_facing(st, facing, dt, max(0.16, style.get(self.legend, "turn_tau")))
-        kind, feet, hands, look = seg["kind"], None, None, None
+        kind, feet, hands, look, gap = seg["kind"], None, None, None, ""
+        if kind == "cross":
+            st.facing = facing                                  # the way through the ropes turns him itself
+        else:
+            facing = FW.smooth_facing(st, facing, dt, max(0.16, style.get(self.legend, "turn_tau")))
         slope = not seg["inside"] and kind not in ("climb", "cross") and foot[0] < arena.RAMP_FLAT_X + 14.0
         want = (0.3, 0.3)
         if kind in ("walk", "run") and math.hypot(*st.vel) > 3.0:
@@ -216,7 +221,13 @@ class Body:
                 want = (0.8, 0.8)
             else:                                               # he looks along the crowd as he comes
                 look = (0.38 * math.sin(now * 0.8 + self.seed), 0.0)
-        elif kind in ("climb", "cross"):
+        elif kind == "cross":
+            from render3d import rope_cross as RX
+            mode, c = kind, crossing(seg, u)
+            _f, _a, m = RX.place(c, rig)
+            j, feet, hands = RX.pose(c, m, rig, foot, facing, ropes)
+            want, gap = RX.fists(m), m["gap"]
+        elif kind == "climb":
             mode = kind
             if self.plan_start[0] != seg["name"]:
                 lf = st.__dict__.get("last_feet_world")
@@ -226,23 +237,9 @@ class Body:
             if start is not None and any(math.dist(p[:2], foot[:2]) > 40.0 for p in start.values()) and u > 0.1:
                 start = None
             _x, _z, world = _stepping(seg, u, start)
-            if kind == "climb":
-                sw = math.sin(math.pi * u / STEP_S)
-                j = P.pose(lean=13.0 if u < 5 * STEP_S else 6.0, legs=((24, 34), (24, 34)),
-                           arms=((16 + 16 * sw, 14, 34), (16 - 16 * sw, 14, 34)), stance_w=9.0, head_pitch=-6.0)
-            else:
-                from render3d import rope_clearance as RC
-                # the solver paces the duck and the hands by where he is: let it finish as his second boot lands
-                if ropes is not None:
-                    ropes.part(foot[0], foot[1], style="straddle", amount=_sm(u / 0.45) * _sm((2.05 - u) / 0.4), push_dir=-1.0)
-                sx = foot[0] + 5.0 * _sm(u / 0.6) + 3.0 * _sm((u - 1.0) / 1.0)
-                j, _hit, _amt, hands = RC.solve_rope_crossing((sx, foot[1], foot[2]), facing, P.stance(0.0), entering=True,
-                                                              ropes=ropes, rig_height=rig.height)
-                k = _sm((u - 1.25) / 0.65)                       # he lets go and straightens up
-                if k > 0.0:
-                    j = P.lerp_pose(j, P.walk(0.0), k)
-                    hands = None if k > 0.12 else hands
-                want = (0.75, 0.75) if hands else want
+            sw = math.sin(math.pi * u / STEP_S)
+            j = P.pose(lean=13.0 if u < 5 * STEP_S else 6.0, legs=((24, 34), (24, 34)),
+                       arms=((16 + 16 * sw, 14, 34), (16 - 16 * sw, 14, 34)), stance_w=9.0, head_pitch=-6.0)
             feet = self._boots(st, rig, j, world, foot, facing)
         elif kind == "taunt":
             mode = "taunt"
@@ -286,7 +283,9 @@ class Body:
         if kind not in ("climb", "cross"):
             feet = FW.fade_feet(st, rig, j, feet, foot, facing, now)
         ground = True
-        if slope or kind in ("climb", "cross"):
+        if kind == "cross":
+            ground = False                                      # his boots are where the way through puts them
+        elif slope or kind == "climb":
             # not flat: how far the flat pose sits off the floor, then every boot at its own height
             flat, reach = (feet if slope else None), rig.walk_reach
             rig.skin_mats(j if slope else P.stance(0.0), ground=True, feet=flat)
@@ -294,8 +293,6 @@ class Body:
             # WRC36: a runner stands on his own legs, and between steps on nothing
             dz = 0.0 if st.__dict__.get("r_t") == now else float(getattr(rig, "last_ground_dz", 0.0))
             j = {k: [p[0], p[1], p[2] + dz] for k, p in j.items()}
-            if hands is not None:
-                hands = {k: (h[0], h[1], h[2]) for k, h in hands.items()}
             if slope:
                 R = FW._rot(facing)
                 f = np.asarray(foot, float)
@@ -307,14 +304,14 @@ class Body:
                              limit=True, ground_on=() if st.__dict__.get("r_t") == now else None)
         if not ground:
             rig.last_ground_dz = 0.0
-        FW.remember_feet(st, rig, foot, facing)
+        FW.remember_feet(st, rig, foot, facing, skin)
         k = min(1.0, dt * 7.0)
         self.fist = tuple(a + (b - a) * k for a, b in zip(self.fist, want))
         M = np.eye(4)
         M[:3, :3] = FW._rot(facing)
         M[:3, 3] = foot
         item = {"legend": self.legend, "skin": skin, "foot": tuple(float(v) for v in foot), "facing": facing,
-                "fist": self.fist, "joints": j}
+                "fist": self.fist, "joints": j, "gap": gap}
         try:
             item["dangle"] = (FW.hair_spring(st, rig.head_world(skin, M), dt),
                               FW.hair_spring(st, rig.bone_world("LeftForeArm", skin, M), dt, "armL", FW.TASSEL),

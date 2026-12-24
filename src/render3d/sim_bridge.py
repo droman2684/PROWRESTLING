@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 
+import ring_cross as X
 from render3d.fastmath import vlen
 
 from render3d import poses
@@ -1033,6 +1034,11 @@ def focus_points(sim) -> list[tuple[float, float, float]]:
             if str(w.state) in CAGE.STATES:
                 pts.append(CAGE.focus(w))                    # WRC33: the camera goes up the cage with him
                 continue
+            if X.active(w) is not None and X.active(w)["hold"]:
+                c = X.active(w)
+                h = max(-RS.MAT_H, min(0.0, X.moment(c)["z"] - 40.0))
+                pts.append((x, y, RS.MAT_H + h))
+                continue
             pts.append((x, y, 0.0 if w.outside_ring else RS.MAT_H))
     return pts
 
@@ -1050,14 +1056,12 @@ def stick_to_sim(sx: float, sy: float, cam: Camera) -> tuple[float, float]:
 
 
 _LAST_ROPES = None
-ROPE_CROSS_DUR = 0.42
 
 
 def feed_ropes(ropes, sim) -> None:
     """Bodies bracing on, running into, or crossing through the ropes push & part the 3D strands."""
     global _LAST_ROPES
     _LAST_ROPES = ropes
-    now = float(getattr(sim, "match_elapsed", 0.0))
     for w in sim.wrestlers:
         if w.role == "eliminated" and w.state == "fall":
             x, y, _ = to_inches(w.x, w.y)
@@ -1065,28 +1069,16 @@ def feed_ropes(ropes, sim) -> None:
             if dist < 28.0:
                 ropes.part(x, y, style="over_top", amount=max(0.25, 1.0 - dist / 28.0), push_dir=1.0)
             continue
+        c = X.active(w)
+        if c is not None:                              # WRC45: his hands hold them open; his body does the rest
+            gap = X.moment(c)["gap"] if c["t"] > 0.0 else ""
+            if gap:
+                gx, gy = X.spot(c, 0.0)
+                ropes.part(gx, gy, style="straddle" if gap == "between" else "under_bot", amount=0.30, push_dir=0.0, width=0.10)
+            continue
         if w.role != "active":
             continue
         x, y, _ = to_inches(w.x, w.y)
-        # Live-match ring entry/exit rope parting!
-        pend = w.__dict__.get("rope_cross_pending")
-        if pend is not None and w.__dict__.get("rope_cross_active") is None:
-            direction, ox, oy, _o_out = pend
-            ox3, oy3, _ = to_inches(ox, oy)
-            w.__dict__["rope_cross_active"] = (now, direction, (ox3, oy3), (x, y))
-            w.__dict__["rope_cross_pending"] = None
-        act = w.__dict__.get("rope_cross_active")
-        if act is not None:
-            t0, direction, p0, p1 = act
-            u = (now - t0) / ROPE_CROSS_DUR
-            if 0.0 <= u <= 1.0:
-                mx = p0[0] + (p1[0] - p0[0]) * u
-                my = p0[1] + (p1[1] - p0[1]) * u
-                amt = math.sin(math.pi * u)
-                ropes.part(mx, my, style="between_top_mid", amount=amt, push_dir=(-1.0 if direction == "in" else 1.0))
-                continue
-            else:
-                w.__dict__["rope_cross_active"] = None
         if w.outside_ring or w.ring_zone != "ring":
             continue
         _side, _along, dist = ropes.side_of(x, y)
@@ -1104,8 +1096,6 @@ def feed_ropes(ropes, sim) -> None:
                 ropes.press(x, y, depth=max(0.0, (10.0 - dist) * 0.5), z=32.0)
         elif w.state in ("rope_run", "fall", "hit", "corner_stun", "bumped") and dist < 16.0:
             ropes.press(x, y, depth=16.0 - dist, z=30.0)
-        elif w.state in ("idle", "walk", "run", "grapple") and dist < 12.0:
-            ropes.press(x, y, depth=(12.0 - dist) * 0.65, z=36.0)      # leaning on / backed into the ropes
 
 
 def project(cam: Camera, size, x: float, y: float, z: float):
@@ -1758,9 +1748,30 @@ def FW_rot(a):
 
 def take_live() -> list:
     """Live characters gathered while building this frame's sprites (pass to renderer.render(live=))."""
+    from render3d import rope_contact
     out = list(_LIVE_ITEMS)
     _LIVE_ITEMS.clear()
+    rope_contact.hold_in(out, _LIVE_T)
     return out
+
+
+ROPE_STATES = ("rope_run", "rope_brace", "rope_rebound", "run")     # he hits the ropes: they give all they have
+OVER_STATES = ("dive", "top_rope", "cage_climb", "cage_top", "ladder_climb", "ladder_top")
+
+
+def _rope_side(who, cross) -> dict:
+    """WRC45: for the ropes: which side of them he belongs to, how far they give for him, and who goes with him."""
+    role, st = getattr(who, "role", "active"), str(getattr(who, "state", ""))
+    if role == "apron":
+        return {"who": id(who), "zone": "" if cross is not None or X.active(who) is not None else "out"}
+    if role != "active" or getattr(who, "outside_ring", False) or cross is not None or X.active(who) is not None or st in OVER_STATES \
+            or getattr(who, "ring_zone", "ring") != "ring":
+        return {"who": id(who), "zone": ""}
+    pair = None
+    for it in getattr(getattr(_LIVE_SIM, "match", None), "interactions", ()):
+        if not it.done and who in it.participants():
+            pair = id(it)
+    return {"who": id(who), "zone": "in", "give": 24.0 if st in ROPE_STATES else 11.0, "pair": pair}
 
 
 # ---- Phase 7: impacts ------------------------------------------------------------------------------
@@ -2155,7 +2166,8 @@ _APRON_N = 0                  # wrestlers on the apron this frame (set by scene(
 def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=None):
     """override: {"joints": figure joints (skip the clip), "hands": {"L"/"R": figure point},
     "feet": {...}, "look": (yaw, pitch)} - poses built from both bodies (lock-up, moves)."""
-    if APRON_HALF_RATE and who is not None and not override and getattr(who, "role", "") == "apron":
+    if APRON_HALF_RATE and who is not None and not override and getattr(who, "role", "") == "apron" and X.active(who) is None \
+            and "apron_from" not in who.__dict__:
         tick = int(round(_LIVE_T * 60.0))
         every = 3 if _APRON_N >= 4 else 2        # a full Survivor Series apron: 20 Hz each
         phase = (id(who) // 16) % every           # spread the bodies over the ticks
@@ -2171,7 +2183,7 @@ def _live_item(legend, clip, u, loop, facing3d, foot, floor, who=None, override=
     return _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who, override)
 
 
-from render3d import cage_climb as CAGE  # noqa: E402
+from render3d import cage_climb as CAGE, rope_cross as RX  # noqa: E402
 
 DROP_STATES = ("elbow_drop", "leg_drop", "knee_drop", "fist_drop")
 
@@ -2183,6 +2195,26 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         foot, facing3d = CAGE.spot(who, foot, facing3d, _LIVE_T)       # WRC33
     if "joints" not in override and not rig.clips.get(clip):
         return None
+    cross = X.active(who) if who is not None and "joints" not in override else None
+    if cross is not None and cross["t"] < 0.0:                         # WRC45: walking to the ropes
+        x, y = X.where(cross)
+        out_side = cross["inward"] and cross["way"] == "climb"
+        foot = (x, y, 0.0 if out_side else float(RS.MAT_H))
+        nx, ny = X.NORMALS[cross["side"]]
+        facing3d = math.atan2(ny, nx) + (math.pi if cross["inward"] else 0.0)
+        clip, cross = "walk", None
+    elif cross is not None:                                            # on his way through them
+        foot, facing3d, moment = RX.place(cross, rig)
+        clip = "stance"
+    elif who is not None and "joints" not in override and "apron_from" in who.__dict__:
+        off = who.apron_from                                           # along the apron to his place by the post
+        left = math.hypot(*off)
+        k = max(0.0, left - 42.0 * max(0.0, min(0.1, _LIVE_T - _LIVE_FW[id(who)].t if id(who) in _LIVE_FW else 0.0))) / max(left, 1e-6)
+        if left < 0.5 or getattr(who, "role", "") != "apron":
+            del who.__dict__["apron_from"]
+        else:
+            who.apron_from = [off[0] * k, off[1] * k]
+            foot, clip = (foot[0] + off[0] * k, foot[1] + off[1] * k, foot[2]), "walk"
     # baked paired-move victims carry their lift height in their joints (tools/export_pose_set.py)
     z = floor if (clip.endswith("-vic") and "joints" not in override) else foot[2]
     foot_used = (foot[0], foot[1], z)
@@ -2214,7 +2246,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         FW.track_velocity(st, foot_used, dt)
         if solo:
             wst_f = str(getattr(who, "state", ""))
-            if wst_f == "rope_brace" or (wst_f == "rope_rebound" and float(getattr(who, "state_time", 0.0)) < 0.08):
+            if cross is not None or wst_f == "rope_brace" or (wst_f == "rope_rebound" and float(getattr(who, "state_time", 0.0)) < 0.08):
                 # Rope brace already smooth-pivots in sim; lock rendered facing so launch never plays backpedal/sidestep!
                 st.facing = facing3d
             else:
@@ -2232,6 +2264,11 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                                                seed=_seed_of(who))
             if str(getattr(who, "state", "")) == "rope_rebound":
                 joints = _rope_bounce(joints, float(getattr(who, "state_time", 0.0)))
+    if cross is not None:
+        joints, feet, h_x = RX.pose(cross, moment, rig, foot_used, facing3d, _LAST_ROPES)
+        who.__dict__["live_ring_hands"] = h_x
+        mode = "ring:cross"
+        override = dict(override, ground=False, fist=RX.fists(moment))
     if joints is None and solo:
         rp = _ring_pose(who, rig, u, facing3d, foot_used, st)
         if rp is not None and len(rp) == 3:
@@ -2361,31 +2398,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         else:
             st.__dict__.pop("lock_exit_t", None)
     look = override.get("look")
-    # Live-match ring entry/exit: smoothly duck/step through the parted ropes instead of walking upright through them!
-    if solo and who is not None:
-        rc_act = who.__dict__.get("rope_cross_active")
-        if rc_act is not None:
-            t0, rc_dir, p0, p1 = rc_act
-            rc_u = (_LIVE_T - t0) / ROPE_CROSS_DUR
-            if 0.0 <= rc_u <= 1.0:
-                from render3d import rope_clearance as RC
-                mx = p0[0] + (p1[0] - p0[0]) * rc_u
-                my = p0[1] + (p1[1] - p0[1]) * rc_u
-                foot_used = (mx, my, float(RS.MAT_H))
-                j_rc, hit_rc, _amt, h_rc = RC.solve_rope_crossing(
-                    foot_used, facing3d, joints,
-                    style="between_top_mid",
-                    entering=(rc_dir == "in"),
-                    ropes=_LAST_ROPES,
-                    rig_height=rig.height,
-                )
-                if hit_rc:
-                    joints = j_rc
-                    feet = None
-                    if h_rc is not None:
-                        hands = h_rc
-                    override = dict(override, ground=False)
-    if look is None and solo and LIVE_HEADLOOK:
+    if look is None and solo and LIVE_HEADLOOK and cross is None:
         from render3d import headlook
         look = headlook.update(who, _LIVE_SIM, clip, _LIVE_T, facing3d, foot, joints, _foot_of)
     if st is not None:
@@ -2427,6 +2440,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                              state=st.__dict__ if st is not None else None, now=_LIVE_T,
                              limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
+    if cross is not None:
+        item["gap"] = moment["gap"]
     # closed fists for fighting (stance, footwork, strikes, the guard); open hands for chops, slaps,
     # knee-clinch, grabs, holds, pins, selling and working the ropes. Eased smoothly per hand.
     strike_fist = who.__dict__.pop("live_strike_fist", None) if who is not None else None
@@ -2459,7 +2474,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         want_pair = (want_pair[0], max(float(want_pair[1]), 0.85))
     item["fist"] = (float(want_pair[0]), float(want_pair[1]))
     if st is not None:
-        FW.remember_feet(st, rig, foot_used, facing3d)
+        FW.remember_feet(st, rig, foot_used, facing3d, skin)
         M = np.eye(4)
         M[:3, :3] = FW._rot(facing3d)
         M[:3, 3] = foot_used
@@ -2478,6 +2493,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                 _WEAPON_HAND.pop(id(who), None)
     if who is not None and POP_ABSORB:
         item["foot"] = _absorb_pop(who, rig, skin, foot_used, facing3d)
+    if who is not None:
+        item.update(_rope_side(who, cross))
     _LIVE_ITEMS.append(item)
     return {"shadow_only": True, "foot": foot, "floor_z": floor, "shadow": (16.0, 8.0)}
 

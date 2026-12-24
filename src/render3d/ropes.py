@@ -12,11 +12,12 @@ import numpy as np
 
 from render3d import ring_spec as RS
 
-N_NODES = 17                    # nodes per strand, including the two tied ends
-STIFFNESS = 900.0               # restoring spring toward rest (1/s^2)
-TENSION = 5200.0                # neighbour coupling (wave speed^2 / spacing^2 scale)
-DAMPING = 5.5                   # velocity damping (1/s)
-MAX_DEFLECT = 16.0              # inches a strand can be pushed outward
+N_NODES = 33                    # nodes per strand, including the two tied ends
+# WRC45: a taut rope runs straight from what pushes it towards its ends (it used to dent like foam)
+STIFFNESS = 350.0               # restoring spring toward rest (1/s^2)
+TENSION = 12600.0               # pull between neighbours (1/s^2)
+DAMPING = 6.5                   # velocity damping (1/s)
+MAX_DEFLECT = 24.0              # inches a strand can be pushed in or out (a big man at a run: about two feet)
 MAX_DEFLECT_Z = 18.0            # inches a strand can be lifted up or pushed down when parted
 DRAW_R = 1.02                   # WRC43: drawn radius (rope and its tape), and of the bound sleeve at each end
 SLEEVE_R = 1.28
@@ -136,6 +137,11 @@ class Ropes:
             heights[k] = rh - sag + dz_k - 0.18 * abs(dd_k)
         return heights
 
+    def point(self, side: int, k: int, along: float) -> np.ndarray:
+        """World position of strand `k` at `along` (0..1), as it hangs now."""
+        pts = self.strand_points(side, k)
+        return np.array([np.interp(along, self._t, pts[:, c]) for c in range(3)])
+
     def strand_height_at(self, side: int, k: int, along: float) -> float:
         """Current world-space Z of strand `k` on `side` at normalised position `along` (0..1)."""
         pts = self.strand_points(side, k)
@@ -154,15 +160,14 @@ class Ropes:
             return
         n_sub = max(1, int(math.ceil(dt * 240.0)))
         h = dt / float(n_sub)
-        inv_dx2 = 64.0 / float((N_NODES - 1) ** 2)
         for _ in range(n_sub):
             for d, v, lo, hi in (
-                (self.disp, self.vel, -10.0, MAX_DEFLECT),
+                (self.disp, self.vel, -MAX_DEFLECT, MAX_DEFLECT),
                 (self.disp_z, self.vel_z, -MAX_DEFLECT_Z, MAX_DEFLECT_Z),
             ):
                 lap = np.zeros_like(d)
                 lap[..., 1:-1] = d[..., :-2] - 2.0 * d[..., 1:-1] + d[..., 2:]
-                acc = -STIFFNESS * d + TENSION * lap * inv_dx2 - DAMPING * v
+                acc = -STIFFNESS * d + TENSION * lap - DAMPING * v
                 v += acc * h
                 d += v * h
                 d[..., 0] = d[..., -1] = 0.0

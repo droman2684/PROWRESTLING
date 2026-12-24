@@ -165,7 +165,7 @@ FEET_GAP_K = 0.45                # ankles kept this many hip widths apart side t
 CLEAR_MOST_IN = 9.0              # WRC35: the most a walking man's boot is moved aside for that
 # what a man does on his feet, one pose easing into the next (WRC42.1: the referee's standing too; without it a boot
 # he had crossed over jumped to its own side in one frame as he stopped)
-STEP_EASED = ("walk", "backpedal", "stance", "run", "ring:rope_brace", "ref:stand", "ref:break", "ref:warn", "ref:out")
+STEP_EASED = ("walk", "backpedal", "stance", "run", "ring:rope_brace", "ring:cross", "ref:stand", "ref:break", "ref:warn", "ref:out")
 CLEAR_W = 16.0                   # ... and how fast it comes on (1 / s)
 KNEE_TURN_RATE = 9.0             # WRC35: radians a second: how fast a knee swings to a new direction, on his feet
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front

@@ -217,7 +217,7 @@ def test_hud_entrance_chyron_smoke() -> None:
 
 def test_rope_detection_and_zero_penetration() -> None:
     """Entrances step through the ropes cleanly; live-match E ring exit/enter parts ropes cleanly."""
-    from render3d import poses as P, rope_clearance as RC, sim_bridge as SB
+    from render3d import poses as P, rope_clearance as RC, rope_contact, sim_bridge as SB
     from render3d.live_rig import get_live_rig
     from render3d.ropes import Ropes
 
@@ -242,7 +242,9 @@ def test_rope_detection_and_zero_penetration() -> None:
             dip = dip or ed.cut_alpha > 0.5
             if ed.active_idx or ed.t < ed.piece_time("ring_pose") - 7.5:
                 continue
-            for it in ed.build_live_items(ropes=ropes, include_referee=False):
+            items = ed.build_live_items(ropes=ropes, include_referee=False)
+            rope_contact.collide(ropes, items)                     # as the renderer does (WRC45)
+            for it in items:
                 frames_checked += 1
                 rig = get_live_rig(it["legend"])
                 M = np.eye(4)
@@ -264,12 +266,15 @@ def test_rope_detection_and_zero_penetration() -> None:
     p1.x = 340.0
     res = p1.toggle_ring_exit_enter(sim2.ring, sfx2)
     assert res != ""
-    assert p1.__dict__.get("rope_cross_pending") is not None
-    sim2.match_elapsed = 0.15
-    SB.feed_ropes(ropes2, sim2)
-    sim2.match_elapsed = 0.30
-    SB.feed_ropes(ropes2, sim2)
-    assert ropes2.energy() > 1.0, "Live-match E ring exit did not part 3D ropes!"
+    assert p1.__dict__.get("rope_cross") is not None
+    energy = 0.0
+    for tick in range(120):
+        sim2.step_fixed_tick(sim2.clock.tick + 1, (0, 0, False), (0, 0, False), sfx2)
+        sim2.clock.tick += 1
+        SB.feed_ropes(ropes2, sim2)
+        ropes2.update(1 / 60)
+        energy = max(energy, ropes2.energy())
+    assert energy > 1.0, "Live-match E ring exit did not part 3D ropes!"
     print(f"[PASS] test_rope_detection_and_zero_penetration ({frames_checked} frames)")
 
 

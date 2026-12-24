@@ -1726,7 +1726,8 @@ def keep_spacing(sim) -> None:
     """Smoothly separate free-standing wrestlers toward SPACING_IN using bounded per-tick
     inverse-mass correction, deterministic coincident-center fallback, and ring bounds clamping."""
     from sim_style import PX_PER_IN
-    ws = [w for w in sim.wrestlers if str(w.state) in FREE_STATES and w.z <= 1.0 and not sim.match.is_busy(w)]
+    # (WRC45: not a partner on the apron: a man near the ropes shoved him 16 in through them, into the ring)
+    ws = [w for w in sim.wrestlers if str(w.state) in FREE_STATES and w.z <= 1.0 and w.role != "apron" and not sim.match.is_busy(w)]
     gap = SPACING_IN * PX_PER_IN
     max_step = _SPACING_MAX_PUSH_IN * PX_PER_IN
     ring = getattr(sim, "ring", None)

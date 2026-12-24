@@ -1909,6 +1909,9 @@ class WrestlingRenderer:
         ctx.disable(moderngl.CULL_FACE)
         self.prog_static_sh["u_light_vp"].write(_gl(light_vp))
         if draw_world:
+            if live:
+                from render3d import rope_contact
+                rope_contact.collide(self.ropes, live)            # WRC45: against the bodies as they are drawn
             moving = self.ropes.energy() > 1e-3
             if moving or self._ropes_dirty:
                 self._ropes[2].write(self.ropes.vertex_data(self._rope_colors))
