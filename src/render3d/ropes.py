@@ -18,6 +18,9 @@ TENSION = 5200.0                # neighbour coupling (wave speed^2 / spacing^2 s
 DAMPING = 5.5                   # velocity damping (1/s)
 MAX_DEFLECT = 16.0              # inches a strand can be pushed outward
 MAX_DEFLECT_Z = 18.0            # inches a strand can be lifted up or pushed down when parted
+DRAW_R = 1.02                   # WRC43: drawn radius (rope and its tape), and of the bound sleeve at each end
+SLEEVE_R = 1.28
+SLEEVE_IN = 13.5                # how far the sleeve reaches from the corner (the pad covers the first 8 in)
 
 
 class Ropes:
@@ -185,48 +188,60 @@ class Ropes:
         pz = z - 0.18 * np.abs(dd)
         return np.stack((px, py, pz), axis=1)
 
-    def triangles(self, segs: int = 10, color=(0.90, 0.90, 0.92), colors=None):
-        """(pos, norm, col) float32 arrays for every strand as a taped wrestling-cable tube."""
-        if getattr(self, "_tri_idx", None) is None or self._tri_idx[1] != segs:
-            i = np.arange(N_NODES - 1)[:, None]
-            j = np.arange(segs)[None, :]
-            j1 = (j + 1) % segs
-            ii = np.stack([i, i + 1, i + 1, i, i + 1, i], axis=-1) + 0 * j[..., None]
-            jj = np.stack([j, j, j1, j, j1, j1], axis=-1) + 0 * i[..., None]
-            self._tri_idx = ((ii.reshape(-1), jj.reshape(-1)), segs)
-            self._ring = np.linspace(0.0, 2.0 * math.pi, segs + 1)[:-1]
-            # Subtle athletic-tape wrap modulation along node & circumference (gives real taped-rope depth)
-            t_node = np.linspace(0.0, 1.0, N_NODES)[:, None]
-            ang = self._ring[None, :]
-            wrap = 0.955 + 0.045 * np.sin(t_node * 54.0 + ang * 2.0)
-            # Slight dark tape-binding collar near turnbuckle ends (t < 0.08 or t > 0.92)
-            end_k = np.clip(np.minimum(t_node, 1.0 - t_node) / 0.07, 0.0, 1.0)
-            shade = wrap * (0.74 + 0.26 * end_k)
-            self._rope_shade = shade[ii.reshape(-1), jj.reshape(-1), None].astype(np.float32)
-        (ii, jj), _ = self._tri_idx
-        ring = self._ring
-        shade = self._rope_shade
-        strand_cols = colors if (colors is not None and len(colors) >= len(RS.ROPE_HEIGHTS)) else (color,) * len(RS.ROPE_HEIGHTS)
+    def triangles(self, segs: int = 12, color=(0.90, 0.90, 0.92), colors=None):
+        """(pos, norm, col, uv, material) float32 arrays: every strand as a tape-wrapped rope whose ends run into
+        thicker bound sleeves at the corner pads. The tape itself is drawn by the shader, from the uv."""
+        v = self.vertex_data(colors, segs, color)
+        return v[:, 0:3].copy(), v[:, 3:6].copy(), v[:, 6:9].copy(), v[:, 9:11].copy(), v[:, 11].copy()
+
+    def vertex_data(self, colors=None, segs: int = 12, color=(0.90, 0.90, 0.92)) -> np.ndarray:
+        """triangles() side by side, as the static shader reads them. One array, kept: only the positions and normals
+        are written again each frame."""
         nk = len(RS.ROPE_HEIGHTS)
+        L = 2.0 * RS.RING_HALF
+        if getattr(self, "_tri_key", None) != segs:
+            self._tri_key = segs
+            # draw nodes: the simulated ones, and both ends' sleeve edges
+            ends = np.array((SLEEVE_IN - 0.5, SLEEVE_IN)) / L
+            td = np.unique(np.concatenate((self._t, ends, 1.0 - ends)))
+            hi = np.clip(np.searchsorted(self._t, td, side="right"), 1, N_NODES - 1)
+            f = (td - self._t[hi - 1]) / (self._t[hi] - self._t[hi - 1])
+            self._draw_at = (hi, f[None, :, None])
+            nd = len(td)
+            i, j = np.meshgrid(np.arange(nd - 1), np.arange(segs), indexing="ij")
+            ii = np.stack([i, i + 1, i + 1, i, i + 1, i], axis=-1).reshape(-1)
+            jj = np.stack([j, j, j + 1, j, j + 1, j + 1], axis=-1).reshape(-1)
+            ang = np.linspace(0.0, 2.0 * math.pi, segs + 1)
+            self._tri_idx = (ii * (segs + 1) + jj)
+            self._ring = ang
+            self._rad = np.where(np.minimum(td, 1.0 - td) < (SLEEVE_IN - 0.2) / L, SLEEVE_R, DRAW_R)[None, :, None, None]
+            self._v = np.empty((4 * nk, len(ii), 12), np.float32)
+            self._v[..., 9] = td[ii] * L
+            self._v[..., 10] = ang[jj]
+            self._v[..., 11] = 5.0
+            self._col_key = None
+        strand_cols = colors if (colors is not None and len(colors) >= nk) else (color,) * nk
         # WRC14.1: all 12 strands in one batch (the per-strand loop cost ~2 ms a frame when ropes moved)
-        pts = np.stack([self.strand_points(side, k) for side in range(4) for k in range(nk)])   # (S, N, 3)
-        d = np.gradient(pts, axis=1)
-        d /= np.linalg.norm(d, axis=2, keepdims=True)
-        u = np.empty_like(d)
-        u[..., 0] = d[..., 1]                        # cross(d, up) with up = +z
-        u[..., 1] = -d[..., 0]
-        u[..., 2] = 0.0
-        u /= np.linalg.norm(u, axis=2, keepdims=True)
-        w = np.cross(u, d)
-        cr, sr = np.cos(ring), np.sin(ring)
-        circ = cr[None, None, :, None] * u[:, :, None, :] + sr[None, None, :, None] * w[:, :, None, :]
-        verts = pts[:, :, None, :] + circ * RS.ROPE_R
-        pos = verts[:, ii, jj].reshape(-1, 3).astype(np.float32)
-        nrm = circ[:, ii, jj].reshape(-1, 3).astype(np.float32)
-        ckey = (tuple(tuple(float(c) for c in strand_cols[k]) for k in range(nk)), segs)
-        if getattr(self, "_col_cache", (None,))[0] != ckey:
-            C = [np.clip(np.asarray(strand_cols[k], np.float32).reshape(1, 3) * shade, 0.0, 1.0)
-                 for side in range(4) for k in range(nk)]
-            self._col_cache = (ckey, np.concatenate(C).astype(np.float32))
-        col = self._col_cache[1]
-        return pos, nrm, col
+        sim = np.stack([self.strand_points(side, k) for side in range(4) for k in range(nk)])   # (S, N, 3)
+        hi, f = self._draw_at
+        pts = sim[:, hi - 1] * (1.0 - f) + sim[:, hi] * f
+        d = np.empty_like(pts)
+        d[:, 1:-1] = pts[:, 2:] - pts[:, :-2]
+        d[:, 0], d[:, -1] = pts[:, 1] - pts[:, 0], pts[:, -1] - pts[:, -2]
+        d /= np.sqrt((d * d).sum(axis=2, keepdims=True))
+        dx, dy, dz = d[..., 0], d[..., 1], d[..., 2]
+        k = 1.0 / np.sqrt(dx * dx + dy * dy)
+        ux, uy = dy * k, -dx * k                     # across: cross(d, up), level
+        cr, sr = np.cos(self._ring), np.sin(self._ring)
+        S = len(pts)
+        ring = np.empty((S, pts.shape[1], len(cr), 6), np.float32)
+        ring[..., 3] = ux[..., None] * cr + (uy * dz)[..., None] * sr          # + cross(across, d) round the back
+        ring[..., 4] = uy[..., None] * cr - (ux * dz)[..., None] * sr
+        ring[..., 5] = (ux * dy - uy * dx)[..., None] * sr
+        ring[..., :3] = pts[:, :, None, :] + ring[..., 3:6] * self._rad
+        self._v[..., :6] = ring.reshape(S, -1, 6).take(self._tri_idx, axis=1)
+        ckey = tuple(tuple(float(c) for c in strand_cols[k]) for k in range(nk))
+        if self._col_key != ckey:
+            self._col_key = ckey
+            self._v[..., 6:9] = np.tile(np.asarray(ckey, np.float32), (4, 1))[:, None, :]
+        return self._v.reshape(-1, 12)

@@ -6,7 +6,7 @@ ring themes (arena_*); test_render3d_rc12_gate.py compares them all on every gat
 
   coverage        a reference for every match type and every ring theme
   reproducible    a match scene drawn again in the same process, after other matches, is byte
-                  for byte the same: no render cache carries over from one match to the next
+                  for byte the same (but for the GPU's last-digit rounding): no render cache carries over from one match to the next
                   (they were keyed by id(), and a new match's men could get a finished match's
                   addresses), and cosmetic sway is seeded per match, not by id()
 """
@@ -54,7 +54,14 @@ def main() -> int:
         again = VR._match_scenes(r)
     finally:
         match_harness.EXHIBITION_MODES, match_harness.MULTI_MAN_MODES = keep
-    same = [k for k in first if first[k] == again[k]]
+    # WRC43: the skin detail uses screen derivatives, which the GPU may round either way from draw to draw (seen:
+    # 2 pixels, by 1 level of 255). Anything a cache carried over would show far more than that.
+    import numpy as np
+
+    def alike(a, b):
+        d = np.abs(np.frombuffer(a, np.uint8).astype(int) - np.frombuffer(b, np.uint8)).reshape(-1, 3).max(axis=1)
+        return d.max() <= 1 and np.count_nonzero(d) <= 1e-4 * len(d)
+    same = [k for k in first if alike(first[k], again[k])]
     check(len(same) == len(first), f"match scenes drawn again, in another order, are identical ({len(same)}/{len(first)})")
     print(f"\nWRC8.4 VISUAL BASELINES GATE: {'ALL CHECKS PASSED' if not FAILS else f'{len(FAILS)} FAILURE(S)'}")
     return 1 if FAILS else 0

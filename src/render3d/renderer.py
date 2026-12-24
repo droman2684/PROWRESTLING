@@ -32,6 +32,7 @@ from render3d.fastmath import cross3, vlen
 
 from render3d import arena, crowd
 from render3d import ring_spec as RS
+from render3d import ring_hardware
 from render3d.ropes import Ropes
 from render3d.rig_solver import N_BONES, RuntimeRigSolver, skin_mats_to_dual_quats
 
@@ -582,12 +583,28 @@ uniform float u_spot_r;      // arena spotlight radius around the ring (inches)
 uniform sampler2D u_tex_mat;
 uniform sampler2D u_tex_apron;
 uniform sampler2D u_tex_banner;
+uniform sampler2D u_tex_logo;   // WRC43: the promotion's logo, on the turnbuckle pads
 uniform sampler2D u_tex_tron;   // WRC34: the live picture on the big screen
 uniform float u_tron_on;
 uniform float u_cut_on;      // WRC8.1: 1 while drawing a cage: cut it away in front of the wrestlers
 uniform int u_ncut;
 uniform vec4 u_cuts[12];     // per wrestler: xyz his middle, w the cut radius across the view (inches)
 """ + _LIGHT_FN + """
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+               mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// what shiny things mirror: dark stands, a paler band of crowd at eye level, the lamp rig overhead
+vec3 arena_env(vec3 R) {
+    float lamps = smoothstep(0.62, 0.80, R.z) * (0.65 + 0.35 * sin(atan(R.y, R.x) * 8.0));
+    float crowd = exp(-R.z * R.z * 9.0) * (0.75 + 0.25 * sin(atan(R.y, R.x) * 23.0));
+    float mat_up = smoothstep(-0.15, -0.7, R.z);
+    return vec3(0.030, 0.034, 0.045) + vec3(0.17, 0.16, 0.17) * crowd + vec3(1.25, 1.20, 1.08) * lamps
+         + vec3(0.42, 0.47, 0.52) * mat_up;
+}
 const float BAYER4[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
                                    3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void main() {
@@ -617,12 +634,24 @@ void main() {
     float rough = 0.58;
     float f0 = 0.04;
     float spec_k = 0.45;
+    float env_k = 0.0;
+    float metal = 0.0;
     if (t == 1) {
-        // Woven heavy wrestling canvas: matte cloth roughness + subtle fabric micro-bump
+        // WRC43: heavy cotton canvas stretched over padding. The weave shows only as close as it can be resolved.
         base *= texture(u_tex_mat, v_uv).rgb;
-        float gx = cos(v_world.x * 3.4) * sin(v_world.y * 3.4);
-        float gy = sin(v_world.x * 3.4) * cos(v_world.y * 3.4);
-        N = normalize(N + vec3(gx, gy, 0.0) * 0.028);
+        vec2 px = fwidth(v_world.xy);
+        float far = max(px.x, px.y);
+        float weave = 1.0 - smoothstep(0.10, 0.45, far);
+        vec2 q = v_world.xy * 6.2;
+        vec2 cloth = vec2(cos(q.x) * sin(q.y), sin(q.x) * cos(q.y)) * 0.045 * weave;
+        vec2 slack = vec2(noise2(v_world.xy * 0.060) + 0.5 * noise2(v_world.xy * 0.17),
+                          noise2(v_world.yx * 0.060 + 31.0) + 0.5 * noise2(v_world.yx * 0.17 + 9.0)) - 0.75;
+        N = normalize(N + vec3(cloth + slack * 0.075, 0.0));
+        // use: faint boot scuffs and grime, most where the men stand; darker where canvas meets a post
+        float use = noise2(v_world.xy * vec2(0.09, 0.23)) * noise2(v_world.yx * vec2(0.31, 0.07) + 5.0);
+        base *= 1.0 - 0.13 * use * (1.0 - smoothstep(70.0, 128.0, max(abs(v_world.x), abs(v_world.y))));
+        float dp = length(abs(v_world.xy) - vec2(126.2));
+        base *= 1.0 - 0.42 * exp(-dp * dp / 55.0);
         rough = 0.90;
         f0 = 0.018;
         spec_k = 0.22;
@@ -650,6 +679,74 @@ void main() {
         glow = 0.48;
         rough = 0.85;
         spec_k = 0.15;
+    } else if (t == 5) {
+        // WRC43: a rope wound in tape: each turn laps the last, so a fine edge spirals along it
+        float turn = v_uv.x / 1.55 + v_uv.y / 6.2831853;
+        float seen = 1.0 - smoothstep(0.18, 0.55, fwidth(v_uv.x / 1.55));
+        float at_end = min(v_uv.x, 240.0 - v_uv.x);
+        float sleeve = 1.0 - smoothstep(13.0, 13.4, at_end);
+        float lap = fract(turn);
+        float edge = smoothstep(0.0, 0.10, lap) * (1.0 - smoothstep(0.90, 1.0, lap));
+        vec3 along = (abs(v_world.x) > abs(v_world.y)) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        N = normalize(N + along * ((lap - 0.5) * 0.30 + (1.0 - edge) * 0.35) * seen);
+        base *= mix(1.0, 0.72 + 0.28 * edge, seen);
+        float dirt = noise2(vec2(v_uv.x * 0.35, floor(turn) * 0.7 + v_world.z));
+        base *= 0.90 + 0.12 * dirt;
+        base = mix(base, base * 0.30 + vec3(0.025), sleeve);
+        base *= mix(0.72, 1.0, smoothstep(-0.9, 0.25, N.z));
+        rough = mix(0.44, 0.36, sleeve) + 0.10 * dirt;
+        f0 = 0.045;
+        spec_k = 0.75;
+        env_k = 0.55;
+    } else if (t == 6) {
+        // vinyl over foam: fine grain, a stitched seam inside a piped edge, creases, the promotion's logo
+        rough = 0.40;
+        f0 = 0.05;
+        spec_k = 0.85;
+        env_k = 0.9;
+        if (v_uv.y < 50.0) {
+            vec2 a = abs(v_uv) / vec2(5.3, 5.5);
+            float m = pow(pow(a.x, 6.0) + pow(a.y, 6.0), 1.0 / 6.0);
+            float px = max(fwidth(m), 1e-4);
+            float seam = 1.0 - smoothstep(0.012, 0.012 + max(0.018, px), abs(m - 0.80));
+            float dash = step(0.35, fract((v_uv.x + v_uv.y * 1.01) * 1.6));
+            float sg = 1.0 - smoothstep(0.02, 0.10, fwidth(v_uv.x));
+            vec3 tx = normalize(cross(vec3(0.0, 0.0, 1.0), N));
+            vec3 ty = cross(N, tx);
+            float cr = noise2(vec2(v_uv.x * 0.9 + noise2(v_uv * 0.6) * 2.0, v_uv.y * 0.32)) - 0.5;
+            float cg = noise2(v_uv.yx * vec2(1.3, 0.4) + 7.0) - 0.5;
+            vec2 grain = vec2(noise2(v_uv * 9.0), noise2(v_uv * 9.0 + 17.0)) - 0.5;
+            N = normalize(N + tx * (cr * 0.22 + grain.x * 0.10 * sg) + ty * (cg * 0.18 + grain.y * 0.10 * sg));
+            vec2 luv = v_uv / 7.4 + 0.5;
+            if (all(greaterThan(luv, vec2(0.0))) && all(lessThan(luv, vec2(1.0)))) {
+                vec4 lg = texture(u_tex_logo, luv);
+                base = mix(base, lg.rgb, lg.a * 0.94);
+            }
+            base *= 1.0 - 0.45 * seam;
+            base = mix(base, vec3(0.80), seam * dash * sg * 0.45);
+            rough += 0.12 * (grain.x + cr);
+        }
+    } else if (t == 7) {
+        // bare steel: brushed, a little worn; screw threads where uv.y says so
+        float br = noise2(vec2(v_uv.x * 14.0, v_world.z * 3.0));
+        if (v_uv.y > 0.5) {
+            float th = 1.0 - smoothstep(0.10, 0.30, fwidth(v_uv.x));
+            N = normalize(N + normalize(vec3(-v_world.xy, 0.0)) * cos(v_uv.x * 26.0) * 0.45 * th);
+        }
+        base *= 0.86 + 0.18 * br;
+        rough = 0.27 + 0.12 * br;
+        f0 = 0.52;
+        spec_k = 1.0;
+        env_k = 1.0;
+        metal = 0.75;
+    } else if (t == 8) {
+        // enamel paint on steel
+        float worn = noise2(vec2(atan(N.y, N.x) * 2.0, v_world.z * 0.25)) * noise2(v_world.xz * 1.9);
+        base *= 0.92 + 0.16 * worn;
+        rough = 0.24 + 0.16 * worn;
+        f0 = 0.05;
+        spec_k = 0.95;
+        env_k = 1.0;
     } else {
         // Untextured ring/arena geometry: distinguish ringside rubber mats, steel hardware & ropes
         float a_xy = max(abs(v_world.x), abs(v_world.y));
@@ -663,22 +760,8 @@ void main() {
             rough = 0.86;
             f0 = 0.03;
             spec_k = 0.25;
-        } else if (v_world.z > 42.0 && a_xy > 113.0 && a_xy < 131.0) {
-            // Corner steel posts, turnbuckle pads & chrome tensioners
-            float sat = max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b);
-            if (sat < 0.14 && base.r > 0.40) {
-                // Brushed steel / chrome turnbuckle hardware & post caps
-                rough = 0.26;
-                f0 = 0.38;
-                spec_k = 0.95;
-            } else {
-                // Padded vinyl turnbuckles & enameled steel corner posts
-                rough = 0.36;
-                f0 = 0.06;
-                spec_k = 0.65;
-            }
         } else {
-            // Guardrails, ring steps, ropes & arena structure
+            // Guardrails, ring steps & arena structure
             float sat = max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b);
             if (sat < 0.12 && base.r > 0.35 && v_world.z > 2.0) {
                 // Brushed aluminum steps & steel guardrails
@@ -708,7 +791,14 @@ void main() {
     vec3 L2 = normalize(vec3(-0.35, 0.45, 0.85));
     float ndl2 = max(dot(N, L2), 0.0);
     spec += vec3(0.72, 0.80, 0.96) * ggx(N, V, L2, max(0.32, rough), f0) * ndl2 * pool * spec_k * 0.35;
-    frag = vec4(tonemap(albedo * (amb + diff * 1.12 + glow) + spec), 1.0);
+    if (env_k > 0.0) {
+        float fr = pow(1.0 - max(dot(N, V), 0.0), 5.0);
+        vec3 F = mix(vec3(f0), albedo + 0.12, metal);
+        F += (max(vec3(1.0 - rough), F) - F) * fr;
+        vec3 E = mix(arena_env(reflect(-V, N)), vec3(0.16, 0.17, 0.19), clamp(rough * 1.1 - 0.15, 0.0, 1.0));
+        spec += E * F * env_k * mix(0.55, 1.0, sh) * pool;
+    }
+    frag = vec4(tonemap(albedo * (1.0 - metal * 0.8) * (amb + diff * 1.12 + glow) + spec), 1.0);
 }
 """
 
@@ -1353,7 +1443,7 @@ class WrestlingRenderer:
         if arena_npz.exists():
             d = np.load(arena_npz)
             world_arrays = arena.carve_entrance_aisle(d["pos"], d["norm"], d["col"], d["uv"], d["tex"])
-            self._world = self._static_vao(world_arrays)
+            self._world = self._static_vao(ring_hardware.strip_old_corners(*world_arrays))
         else:  # procedural Phase 1 fallback
             ring = arena.build_ring().arrays()
             world = arena.build_arena().arrays()
@@ -1446,9 +1536,35 @@ class WrestlingRenderer:
             cached = self._ring_tex_cache[tid] = (tex_m, tex_a, tex_b)
         self.tex_mat, self.tex_apron, self.tex_banner = cached
         self._rope_colors = theme.get("rope_colors")
+        old = getattr(self, "_corners", None)
+        self._corners = self._static_vao(ring_hardware.corners(theme))     # WRC43: posts, turnbuckles, pads
+        for o in old or ():
+            o.release()
+        logo = self._ring_tex_cache.get(tid + ":logo")
+        if logo is None:
+            logo = self._ring_tex_cache[tid + ":logo"] = self._pad_logo(theme)
+        self.tex_logo = logo
         self._ropes_dirty = True
         self.ring_theme = tid
         return tid
+
+    def _pad_logo(self, theme):
+        """The promotion's logo, centred in a square, for the turnbuckle pads."""
+        import pygame
+        from render3d.ring_themes import RING_LOGOS_DIR
+        sq = pygame.Surface((256, 256), pygame.SRCALPHA)
+        path = RING_LOGOS_DIR / str(theme.get("logo", ""))
+        if path.is_file():
+            im = pygame.image.load(str(path))
+            box = im.get_bounding_rect()
+            im = im.subsurface(box)
+            k = 236.0 / max(box.size)
+            im = pygame.transform.smoothscale(im, (max(1, int(box.w * k)), max(1, int(box.h * k))))
+            sq.blit(im, ((256 - im.get_width()) // 2, (256 - im.get_height()) // 2))
+        tex = self.ctx.texture((256, 256), 4, pygame.image.tobytes(sq, "RGBA", True))
+        tex.build_mipmaps()
+        tex.anisotropy = 4.0
+        return tex
 
     def set_visual_style(self, style_id: str) -> str:
         key = str(style_id or "standard").strip().lower()
@@ -1811,10 +1927,11 @@ class WrestlingRenderer:
         if draw_world:
             moving = self.ropes.energy() > 1e-3
             if moving or self._ropes_dirty:
-                self._ropes[2].write(self._static_data(self.ropes.triangles(colors=self._rope_colors)))
+                self._ropes[2].write(self.ropes.vertex_data(self._rope_colors))
                 self._ropes_dirty = moving   # one more rebuild after settling to land at rest
             self._world[1].render(moderngl.TRIANGLES)
             self._ring_hardware[1].render(moderngl.TRIANGLES)
+            self._corners[1].render(moderngl.TRIANGLES)
             self._entrance_set[1].render(moderngl.TRIANGLES)
             self._ropes[1].render(moderngl.TRIANGLES)
             n_props = self._props_vao(props)
@@ -1863,12 +1980,15 @@ class WrestlingRenderer:
             ps["u_tex_mat"].value = 2
             ps["u_tex_apron"].value = 3
             ps["u_tex_banner"].value = 4
+            self.tex_logo.use(location=9)
+            ps["u_tex_logo"].value = 9
             ps["u_tex_tron"].value = 7
             ps["u_tron_on"].value = 1.0 if self.tex_tron is not None else 0.0
             if self.tex_tron is not None:
                 self.tex_tron.use(location=7)
             self._world[0].render(moderngl.TRIANGLES)
             self._ring_hardware[0].render(moderngl.TRIANGLES)
+            self._corners[0].render(moderngl.TRIANGLES)
             self._entrance_set[0].render(moderngl.TRIANGLES)
             self._lighting_truss[0].render(moderngl.TRIANGLES)
             self._ropes[0].render(moderngl.TRIANGLES)

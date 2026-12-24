@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC43** | A real ring; the wrestlers' own surface detail | **P1** | — | **Done** | Turnbuckles, stitched logo pads, taped ropes; skin and gear lit like the boxing game's |
 | **WRC42** | The referee's jolts, the entrance hitches | **P1** | — | **Done** | He pulls up smoothly; entrances without a late frame |
 | **WRC41** | Nobody lies like a statue | **P1** | — | **Done** | Men waiting for a move to land on them react instead of freezing |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
@@ -381,6 +382,20 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC43 — A real ring, and the wrestlers' own surface detail *(2026-12-24)*
+
+*Asked for: more realistic rings, ropes and turnbuckles, and the boxing game's way of modelling its men. The boxers turned out to have fewer triangles than the wrestlers; their realism comes from two pictures in each source model, a normal map and a roughness/metal map. The wrestlers' models hold the same two and the game had never used them.*
+
+- [x] **WRC43.1 — Corners:** Enamelled steel posts on a bolted foot with a turned cap, open-frame turnbuckles, and rounded, stitched vinyl pads with the promotion's logo, in each of the six rings' own colours (`src/render3d/ring_hardware.py`). They replace plain tubes and bevelled blocks. The canvas has a rounded lip, a weave, slack and wear.
+- [x] **WRC43.2 — Ropes:** Wound in tape, with a bound sleeve at each end, drawn round the same simulated strands: play is unchanged. Steel, vinyl and tape mirror the lamps and the stands.
+- [x] **WRC43.3 — The maps:** `tools/extract_skin_maps.py` finds each wrestler's source model by comparing the pictures (all exact) and packs both maps into `build/live/<id>_surf.png` (2048 px, about 5 MB, Git LFS). 36 of the 39 models have one; Anvil, IRS and the referee have no source model here.
+- [x] **WRC43.4 — Light on skin and gear:** Muscle relief, folds, laces and stitches from the maps; skin, leather, vinyl and buckles each shine their own way; light bleeds softly round shadows on skin; sweat is a thin film. Pale skin no longer clips to flat white. The arcade styles (F-key) are drawn on top as before.
+- **Gate:** `tests/test_wrc43_gate.py` green.
+- **Done (2026-12-24):** checked in pictures of the six rings, the cage and 13 men. Full suite 103 of 108: `wrc14_perf`, `wrc19`, `wrc20` and `wrc38_moves` missed timing checks while other programs used 64-73 % of the processor, and all pass alone at 21 % (p95: tag 13.6 ms, fatal-4 13.4, survivor 12.4, chamber 10.6). Timed in turn with WRC42 the new version is level or faster: the ropes are rebuilt in 0.4 ms a frame (it was 1.0). `wrc8_visual_baselines` found 2 pixels of 172,800 that round by one level from draw to draw on the GPU; it allows that much now, and passes. 28 reference pictures recorded again.
+- **Left:** the hands are still low in triangles, which shows in close-ups; the turnbuckles are mostly hidden behind their pads.
 
 ---
 

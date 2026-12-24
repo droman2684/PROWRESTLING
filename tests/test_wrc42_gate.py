@@ -73,16 +73,17 @@ def textures():
     from render3d import footwork as FW, live_rig as LR
     ctx = moderngl.create_standalone_context(require=330)
     D = LR.LiveDrawer(ctx)
-    key, (size, data) = LR._decode_texture("hogan")
-    whole = ctx.texture(size, 4, data)
-    whole.build_mipmaps()
+    key, val = LR._decode_texture("hogan")                         # WRC43: his colours, and his surface detail
+    whole = [ctx.texture(val[i], 4, val[i + 1]) for i in (0, 2)]
+    for t in whole:
+        t.build_mipmaps()
     frames = 0
     while key not in D.models and frames < 100:
         D.load_ahead()
         frames += 1
     check(5 < frames < 60, f"texture: his body is ready after {frames} frames of a little each (6-59)")
-    tex = D.models[key][2]
-    check(all(whole.read(level=i) == tex.read(level=i) for i in (0, 1, 4)), "texture: the same as in one piece, small copies too")
+    got = (D.models[key][2], D.models[key][8])
+    check(all(w.read(level=i) == t.read(level=i) for w, t in zip(whole, got) for i in (0, 1, 4)), "texture: the same as in one piece, small copies too")
     check(not LR._TEX_READY and not D.tex_ahead, "texture: nothing is kept twice")
     rig = LR.get_live_rig("hogan")
     FW.cycles(rig)

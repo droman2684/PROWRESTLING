@@ -898,56 +898,18 @@ def build_volumetric_beams() -> MeshBuilder:
 
 
 def build_ring_hardware() -> MeshBuilder:
-    """Realistic 3D pro-wrestling ring structural hardware:
-      - Corner steel post base anchor flanges & brushed steel top caps
-      - Heavy metallic turnbuckle tensioners, threaded eyebolts & twin connector rings
-      - Dark heavy vinyl retention straps wrapping each padded turnbuckle cushion
-      - Under-apron metallic corner guards & lower steel ring frame trim
-      - Anti-slip tread ribs & side frame flanges on the ringside corner steel steps
+    """The ring's steelwork below the mat: apron corner guards, the lower frame, and the tread on the ring steps.
+    (The posts, turnbuckles and pads are in ring_hardware.py, in each promotion's colours.)
     """
     from render3d import ring_spec as RS
     mb = MeshBuilder()
-    H = RS.RING_HALF                  # 120.0 in
     A = RS.RING_HALF + RS.APRON_OUT   # 142.0 in
     Z = RS.MAT_H                      # 44.0 in
 
-    chrome = (0.78, 0.80, 0.84)
     steel_mid = (0.52, 0.55, 0.60)
     gunmetal = (0.16, 0.18, 0.22)
-    strap_col = (0.09, 0.095, 0.11)
-    pad_cap = (0.20, 0.22, 0.26)
-    brass = (0.82, 0.68, 0.26)
 
-    corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-    for sx, sy in corners:
-        # Match arena_classic.npz corner post center (±122.5, ±122.5) and turnbuckle pad (±118.5, ±118.5)
-        px, py = sx * 122.5, sy * 122.5
-        # Corner post heavy bolted base collar flange at canvas height
-        mb.cylinder((px, py, Z - 0.5), (px, py, Z + 2.6), 6.2, gunmetal, segs=14, caps=True)
-        mb.cylinder((px, py, Z + 2.6), (px, py, Z + 4.2), 5.5, steel_mid, segs=14, caps=True)
-        # Brushed steel top cap & rim on top of the post (z ~ 104)
-        mb.cylinder((px, py, Z + 59.0), (px, py, Z + 61.2), 5.4, chrome, segs=14, caps=True)
-        mb.cylinder((px, py, Z + 61.2), (px, py, Z + 62.2), 4.2, steel_mid, segs=14, caps=True)
-
-        # Inward diagonal unit vector from corner post toward ring center
-        ix, iy = -sx * 0.70710678, -sy * 0.70710678
-        for rh in RS.ROPE_HEIGHTS:
-            rz = Z + rh
-            # Steel mounting collar band around the corner post at each rope height
-            mb.cylinder((px, py, rz - 1.4), (px, py, rz + 1.4), 5.35, gunmetal, segs=12, caps=True)
-            # Heavy steel turnbuckle hook / threaded eyebolt bar from post into the turnbuckle pad
-            mb.cylinder((px + ix * 4.5, py + iy * 4.5, rz), (px + ix * 10.5, py + iy * 10.5, rz), 0.75, chrome, segs=8)
-            # Central turnbuckle barrel sleeve
-            mb.cylinder((px + ix * 5.8, py + iy * 5.8, rz), (px + ix * 8.4, py + iy * 8.4, rz), 1.25, steel_mid, segs=8, caps=True)
-            # Dark retention straps wrapping top & bottom of each turnbuckle pad (cleanly on cushion, never clipping post)
-            pad_x, pad_y = sx * 117.2, sy * 117.2
-            for dz_s in (-3.2, 3.2):
-                mb.box((pad_x, pad_y, rz + dz_s), (6.6, 6.6, 1.05), strap_col)
-            # Steel twin rope-anchor rings emerging from the pad toward the two adjacent rope lines
-            for tx, ty in ((sx * (H - 5.5), sy * H), (sx * H, sy * (H - 5.5))):
-                mb.cylinder((pad_x, pad_y, rz), (tx, ty, rz), 0.72, chrome, segs=8)
-                mb.cylinder((tx, ty, rz - 0.6), (tx, ty, rz + 0.6), 1.15, gunmetal, segs=8, caps=True)
-
+    for sx, sy in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
         # Dark gunmetal steel corner guards running down the 4 vertical apron corners
         ax, ay = sx * (A + 0.7), sy * (A + 0.7)
         mb.box((ax, ay, Z * 0.5 - 0.6), (2.2, 2.2, Z - 1.2), gunmetal)

@@ -52,6 +52,12 @@ def tex_path(legend: str) -> Path:
     return jpg if jpg.exists() else png
 
 
+def surf_path(legend: str) -> Path | None:
+    """WRC43: the rig's surface detail (tools/extract_skin_maps.py), or None (three men have no source model)."""
+    p = LIVE_DIR / f"{ALIASES.get(legend, legend)}_surf.png"
+    return p if p.exists() else None
+
+
 def get_live_rig(legend: str) -> "LiveRig":
     """Return a shared CPU-side LiveRig instance (avoids reloading .npz + masks multiple times).
     A created wrestler's id gives the rig of the legend they are built on."""
@@ -1928,7 +1934,7 @@ uniform vec3 u_dangle[3];
 uniform vec3 u_fist;          // fist amount per hand channel: (none, left, right)
 in vec3 in_pos; in vec3 in_norm; in vec2 in_uv; in vec4 in_bi; in vec4 in_bw; in float in_ao; in float in_dangle;
 in float in_dch; in vec3 in_fist; in float in_fch; in float in_lin;
-out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow; out vec3 v_world;
+out vec3 v_n; out vec2 v_uv; out float v_ao; out vec4 v_shadow; out vec3 v_world; out vec3 v_rest;
 void skin_dq32(in vec3 p, in vec3 n, in vec4 ji_f, in vec4 w, out vec3 po, out vec3 no) {
     ivec4 ji = ivec4(ji_f + 0.5);
     vec4 r0 = u_dq_real[ji.x], d0 = u_dq_dual[ji.x];
@@ -1971,6 +1977,7 @@ void main() {
     vec4 p = u_model * vec4(sp, 1.0);
     p.xyz += u_dangle[int(in_dch + 0.5)] * in_dangle;
     v_world = p.xyz;
+    v_rest = in_pos;
     v_n = normalize(mat3(u_model) * sn);
     v_uv = in_uv;
     v_ao = in_ao;
@@ -1992,8 +1999,26 @@ uniform float u_sat;         // saturation multiplier (1.0 normal, ~1.22 vibrant
 uniform float u_rim;         // dramatic arcade rim-light boost
 uniform float u_contour;     // soft dark Fresnel contour strength (0 = none, 1 = bold sprite edge)
 uniform float u_sweat;       // 0..1 progressive match sweat sheen (GGX specular)
-in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow; in vec3 v_world;
+uniform sampler2D u_surf;    // WRC43: normal x, y | roughness | 1 - metal, from the wrestler's own model
+in vec3 v_n; in vec2 v_uv; in float v_ao; in vec4 v_shadow; in vec3 v_world; in vec3 v_rest;
 out vec4 f_col;
+
+// tangent frame from how the texture lies on screen: right for any pose without storing tangents
+vec3 bumped(vec3 N, vec2 m) {
+    vec3 dp1 = dFdx(v_world), dp2 = dFdy(v_world);
+    vec2 du1 = dFdx(v_uv), du2 = dFdy(v_uv);
+    vec3 a = cross(dp2, N), b = cross(N, dp1);
+    vec3 T = a * du1.x + b * du2.x, B = a * du1.y + b * du2.y;
+    float k = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
+    return normalize(T * k * m.x + B * k * m.y + N * sqrt(max(0.05, 1.0 - dot(m, m))));
+}
+float ggx_lobe(vec3 N, vec3 V, vec3 L, float rough) {
+    float ndh = max(dot(N, normalize(L + V)), 0.0), ndv = max(dot(N, V), 0.05), ndl = max(dot(N, L), 1e-3);
+    float a2 = rough * rough * rough * rough;
+    float d = ndh * ndh * (a2 - 1.0) + 1.0;
+    float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    return a2 / (3.14159 * max(d * d, 1e-4)) / (4.0 * (ndv * (1.0 - k) + k) * (ndl * (1.0 - k) + k));
+}
 float shadow_at(vec4 sc, float ndl) {
     vec3 pr = sc.xyz / sc.w * 0.5 + 0.5;
     if (pr.x < 0.0 || pr.x > 1.0 || pr.y < 0.0 || pr.y > 1.0 || pr.z > 1.0) return 1.0;
@@ -2007,31 +2032,54 @@ float shadow_at(vec4 sc, float ndl) {
 }
 void main() {
     vec3 alb = pow(texture(u_tex, v_uv).rgb, vec3(2.2));
-    vec3 n = normalize(v_n);
-    if (dot(n, u_view) < 0.0) n = -n;
+    vec3 ng = normalize(v_n);
+    if (dot(ng, u_view) < 0.0) ng = -ng;
+    vec4 sf = texture(u_surf, v_uv);
+    vec3 n = bumped(ng, (sf.xy * 2.0 - 1.0) * 1.15);
+    if (dot(n, u_view) < 0.02) n = normalize(n + u_view * (0.02 - dot(n, u_view)));
+    // pores, on skin seen close enough to have any (they also break up a waxy highlight)
+    float close_up = 1.0 - smoothstep(0.03, 0.11, max(fwidth(v_rest.z), fwidth(v_rest.x)));
+    vec3 pq = v_rest * 13.0;
+    n = normalize(n + 0.018 * close_up * vec3(sin(pq.x + 1.7 * sin(pq.z)), sin(pq.y + 1.3 * sin(pq.x)), sin(pq.z + 1.9 * sin(pq.y))));
+    float rough = clamp(sf.z, 0.20, 0.98), metal = clamp(1.0 - sf.w, 0.0, 1.0);
     float ndv = max(dot(n, u_view), 0.0);
     float ao = mix(0.38, 1.0, smoothstep(0.0, 0.9, v_ao));
+    // living skin, by its colour (redder than green, green over blue), whatever its shade
+    float luma = dot(alb, vec3(0.299, 0.587, 0.114));
+    float rg = alb.r / max(alb.g, 0.0015), rb = alb.r / max(alb.b, 0.0015);
+    float skin = smoothstep(0.004, 0.018, luma) * smoothstep(1.08, 1.25, rg) * (1.0 - smoothstep(2.7, 3.4, rg))
+               * smoothstep(1.25, 1.55, rb) * (1.0 - smoothstep(9.0, 14.0, rb)) * (1.0 - smoothstep(0.1, 0.3, metal));
+    float sweat = clamp(u_sweat, 0.0, 1.0) * skin * mix(0.5, 1.0, smoothstep(30.0, 56.0, v_rest.z));
+    rough = mix(mix(rough, max(rough, 0.56), skin), 0.32, sweat * 0.60);
     // body-on-body shadows from the arena key light (an arm across the chest, a man carried)
-    float sh = (u_shadow_on > 0.5) ? shadow_at(v_shadow, max(dot(n, u_arena_key), 0.0)) : 1.0;
-    float occl = mix(0.55, 1.0, sh);
-    // Smooth baseline lighting (blends studio key with world-space arena key for grounded 360 turns)
-    vec3 world_k = (u_shadow_on > 0.5) ? normalize(mix(u_l0, u_arena_key, 0.35)) : u_l0;
-    float k0 = max(dot(n, world_k), 0.0);
-    float k1 = max(dot(n, u_l1), 0.0);
-    float k2 = max(dot(n, u_l2), 0.0);
-    vec3 lit = vec3(0.32, 0.34, 0.40) * 0.55 * ao
-             + vec3(1.0, 0.97, 0.92) * 4.2 / 3.14159 * k0 * mix(0.7, 1.0, ao) * occl
-             + vec3(0.85, 0.90, 1.0) * 1.0 / 3.14159 * k1 * ao
-             + vec3(0.90, 0.95, 1.0) * 3.0 / 3.14159 * k2 * mix(0.8, 1.0, ao);
-    vec3 c = alb * lit;
-    // AAA-3: GGX-style progressive sweat sheen + warm skin SSS wrap under arena overhead spots
-    vec3 Hsw = normalize(world_k + u_view);
-    float ndh = max(dot(n, Hsw), 0.0);
-    float rough_sw = mix(0.42, 0.20, clamp(u_sweat, 0.0, 1.0));
-    float a2 = rough_sw * rough_sw * rough_sw * rough_sw;
-    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
-    float ggx_d = a2 / (3.14159 * max(denom * denom, 1e-4));
-    c += vec3(1.0, 0.97, 0.92) * min(ggx_d * 0.045, 0.45) * (0.18 + 0.85 * clamp(u_sweat, 0.0, 1.0)) * k0 * occl;
+    float sh = (u_shadow_on > 0.5) ? shadow_at(v_shadow, max(dot(ng, u_arena_key), 0.0)) : 1.0;
+    float occl = mix(0.50, 1.0, sh);
+    vec3 world_k = (u_shadow_on > 0.5) ? normalize(mix(u_l0, u_arena_key, 0.42)) : u_l0;
+    float raw0 = dot(n, world_k);
+    float k0 = max(raw0, 0.0), k1 = max(dot(n, u_l1), 0.0), k2 = max(dot(n, u_l2), 0.0);
+    // light bleeds round the edge of a shadow on skin, and comes out red
+    float wrap = 0.24 * skin;
+    float d0 = clamp((raw0 + wrap) / (1.0 + wrap), 0.0, 1.0);
+    vec3 bleed = vec3(0.60, 0.16, 0.07) * exp(-pow((raw0 - 0.03) * 3.0, 2.0)) * skin * occl * ao * 0.30;
+    vec3 key_c = vec3(1.0, 0.965, 0.91) * 1.24, back_c = vec3(0.90, 0.95, 1.0) * 0.66;
+    vec3 lit = mix(vec3(0.20, 0.215, 0.235), vec3(0.17, 0.185, 0.225), n.z * 0.5 + 0.5) * ao   // canvas below, rig above
+             + key_c * d0 * mix(0.66, 1.0, ao) * occl
+             + vec3(0.85, 0.90, 1.0) * 0.32 * k1 * ao
+             + back_c * k2 * mix(0.78, 1.0, ao);
+    vec3 F0 = mix(vec3(mix(0.040, 0.030, skin) + 0.018 * sweat), alb, metal);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(u_view, normalize(world_k + u_view)), 0.0), 5.0);
+    float s0 = ggx_lobe(n, u_view, world_k, rough) * k0 * occl;
+    float s2 = ggx_lobe(n, u_view, normalize(u_l2), max(rough, 0.30)) * k2 * 0.6;
+    vec3 shine = F * 3.14159 * (key_c * min(s0, 2.4) + back_c * min(s2, 1.2)) * mix(0.6, 1.0, ao);
+    // sweat: a thin wet film over the skin, sharper than the skin's own sheen
+    if (sweat > 0.02) {
+        float film = ggx_lobe(n, u_view, world_k, 0.27) * k0 * occl;
+        shine += vec3(1.0, 0.97, 0.92) * min(film * 0.070, 0.30) * sweat;
+        alb *= 1.0 - 0.07 * sweat;
+    }
+    float edge_l = pow(1.0 - ndv, 3.6);
+    shine += vec3(0.78, 0.86, 0.98) * edge_l * (0.05 + 0.13 * k2) * ao;
+    vec3 c = alb * ((1.0 - metal * 0.8) * lit + bleed) + shine;
 
     if (u_toon > 0.01) {
         // Stylized 3-band arcade cel shading with warm/cool hue-shifted shadow bands & crisp specular pop
@@ -2056,7 +2104,10 @@ void main() {
 
     c = c / (1.0 + c * 0.35);
     c = pow(c, vec3(1.0 / 2.2));
-    c = clamp((c - 0.5) * 1.12 + 0.5, 0.0, 1.0);
+    c = max((c - 0.5) * 1.12 + 0.5, 0.0);
+    // pale skin and white tape roll off toward white and keep their shape, not clip flat
+    vec3 over = max(c - 0.68, 0.0);
+    c = min(c, 0.68) + 0.32 * (1.0 - exp(-over / 0.32));
 
     if (abs(u_sat - 1.0) > 0.005) {
         float g = dot(c, vec3(0.299, 0.587, 0.114));
@@ -2156,6 +2207,10 @@ def _decode_texture(legend: str, ahead: bool = False):
     try:
         surf = pygame.transform.flip(_attire_texture(legend), False, True)
         val = (surf.get_size(), pygame.image.tobytes(surf, "RGBA"))
+        sp = surf_path(legend)
+        if sp is not None:                                       # one picture's rows after the other's
+            s2 = pygame.transform.flip(pygame.image.load(str(sp)), False, True)
+            val += (s2.get_size(), pygame.image.tobytes(s2, "RGBA"))
         with _TEX_LOCK:
             _TEX_READY[key] = val
         return key, val
@@ -2193,20 +2248,28 @@ class LiveDrawer:
         self.prog_sh = ctx.program(vertex_shader=VS_SHADOW, fragment_shader="#version 330\nvoid main() {}")
         self.prog_out = ctx.program(vertex_shader=VS_OUTLINE, fragment_shader=FS_OUTLINE)
         self.models: dict[str, tuple] = {}
-        self.tex_ahead: dict = {}                                # (legend, attire) -> [texture, rows it has]
+        self.tex_ahead: dict = {}                                # (legend, attire[, "surf"]) -> [texture, rows it has]
+        self._plain = ctx.texture((1, 1), 4, bytes((128, 128, 158, 255)))    # no detail: flat, soft, not metal
 
     def _upload(self, key, val, rows: int) -> bool:
         """The next rows of a texture to the GPU; True when it is all there. (In one piece it took 35-50 ms.)"""
+        if len(val) == 4:                                        # his colours, then his surface detail
+            if self._upload(key, val[:2], rows):
+                return self._upload(key + ("surf",), val[2:], rows)
+            return False
         (w, h), data = val
         at = self.tex_ahead.get(key)
         if at is None:
             tex = self.ctx.texture((w, h), 4)
             tex.build_mipmaps()                                  # makes room for the smaller copies
             tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            tex.anisotropy = 4.0
             at = self.tex_ahead[key] = [tex, 0]
             if rows < h:
                 return False
         tex, y = at
+        if y >= h:
+            return True
         end, view = min(h, y + rows), memoryview(data)
         while y < end:
             n = min(128, end - y)
@@ -2229,13 +2292,18 @@ class LiveDrawer:
         if attire.attire_of(legend) != dress:                    # he has changed since
             with _TEX_LOCK:
                 _TEX_READY.pop(todo[0], None)
-            old = self.tex_ahead.pop(todo[0], None)
-            if old is not None:
-                old[0].release()
-        elif self.tex_ahead.get(todo[0], (None, 0))[1] >= val[0][1]:
+            for k in (todo[0], todo[0] + ("surf",)):
+                old = self.tex_ahead.pop(k, None)
+                if old is not None:
+                    old[0].release()
+        elif self._all_there(todo[0], val):
             self.model(legend)
         else:
             self._upload(todo[0], val, 256)
+
+    def _all_there(self, key, val) -> bool:
+        have = self.tex_ahead.get(key, (None, 0))[1] >= val[0][1]
+        return have and (len(val) < 4 or self.tex_ahead.get(key + ("surf",), (None, 0))[1] >= val[2][1])
 
     def model(self, legend: str):
         from render3d import attire
@@ -2259,10 +2327,11 @@ class LiveDrawer:
             while not self._upload(_k, val, 1024):
                 pass
             tex = self.tex_ahead.pop(_k)[0]
+            detail = self.tex_ahead.pop(_k + ("surf",), (None, 0))[0]
             with _TEX_LOCK:
                 _TEX_READY.pop(_k, None)                         # the GPU holds it now
             _sc, sc_inv, sc_gl = _rig_anatomy_mats32(rig)
-            m = self.models[key] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl)
+            m = self.models[key] = (rig, vao, tex, len(rig.pos), vao_sh, vao_out, sc_inv, sc_gl, detail)
         return m
 
     @staticmethod
@@ -2282,7 +2351,7 @@ class LiveDrawer:
         ps = self.prog_sh
         ps["u_light_vp"].write(_gl(light_vp))
         for it in items:
-            _rig, _vao, _tex, n, vao_sh, _vo, _sc_inv, _sc_gl = self.model(it["legend"])
+            _rig, _vao, _tex, n, vao_sh, _vo, _sc_inv, _sc_gl, _det = self.model(it["legend"])
             bones, M = self._bones_model(it)
             ps["u_bones"].write(bones)
             ps["u_model"].write(_gl(M))
@@ -2325,7 +2394,7 @@ class LiveDrawer:
         pr["u_view"].value = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
         prepared = []
         for it in items:
-            rig, vao, tex, n, _vsh, vao_out, sc_inv, sc_gl = self.model(it["legend"])
+            rig, vao, tex, n, _vsh, vao_out, sc_inv, sc_gl, detail = self.model(it["legend"])
             bones, M = self._bones_model(it)
             dangle = np.asarray(it.get("dangle", np.zeros((3, 3))), dtype="f4").reshape(3, 3).tobytes()
             fl, fr = it.get("fist", (0.0, 0.0))
@@ -2346,6 +2415,8 @@ class LiveDrawer:
             pr["u_tint"].value = tuple(float(x) for x in it.get("tint", (1.0, 1.0, 1.0, 1.0)))
             tex.use(location=6)
             pr["u_tex"].value = 6
+            (detail or self._plain).use(location=8)
+            pr["u_surf"].value = 8
             vao.render(moderngl.TRIANGLES, vertices=n)
             prepared.append((vao_out, n, bones, M, dangle, fist_v))
 

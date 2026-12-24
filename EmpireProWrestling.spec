@@ -44,6 +44,9 @@ for p in sorted((ROOT / "build" / "live").glob("*.npz")):
     jpg = _rel_tex / f"{p.stem}_tex0.jpg"
     png = ROOT / "build" / "live" / f"{p.stem}_tex0.png"
     datas.append((str(jpg if jpg.exists() else png), "build/live"))
+    surf = ROOT / "build" / "live" / f"{p.stem}_surf.png"          # WRC43: skin and gear detail
+    if surf.exists():
+        datas.append((str(surf), "build/live"))
 for pat in ("*_derived_*.npz", "card_*.png", "hero_*.png"):
     for p in sorted((ROOT / "build" / "live" / "cache").glob(pat)):
         datas.append((str(p), "build/live/cache"))

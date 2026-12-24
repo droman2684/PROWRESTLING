@@ -36,6 +36,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "WWF",
         "corner_stars": True,
         "mat_logo_w_in": 88.0,
+        "post_color": (0.15, 0.19, 0.5),
+        "pad_colors": ((0.12, 0.3, 0.72), (0.86, 0.86, 0.85), (0.78, 0.11, 0.14)),
         "rope_colors": ((0.14, 0.34, 0.76), (0.90, 0.90, 0.88), (0.80, 0.14, 0.16)),
     },
     {
@@ -61,6 +63,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "WCW",
         "corner_stars": False,
         "mat_logo_w_in": 96.0,
+        "post_color": (0.4, 0.42, 0.46),
+        "pad_colors": ((0.075, 0.078, 0.088), (0.075, 0.078, 0.088), (0.075, 0.078, 0.088)),
         "rope_colors": ((0.14, 0.15, 0.18), (0.86, 0.70, 0.18), (0.76, 0.16, 0.18)),
     },
     {
@@ -86,6 +90,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "nWo",
         "corner_stars": False,
         "mat_logo_w_in": 84.0,
+        "post_color": (0.075, 0.078, 0.088),
+        "pad_colors": ((0.075, 0.078, 0.088), (0.86, 0.86, 0.85), (0.075, 0.078, 0.088)),
         "rope_colors": ((0.12, 0.12, 0.14), (0.88, 0.89, 0.90), (0.12, 0.12, 0.14)),
     },
     {
@@ -111,6 +117,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "ECW",
         "corner_stars": False,
         "mat_logo_w_in": 92.0,
+        "post_color": (0.075, 0.078, 0.088),
+        "pad_colors": ((0.075, 0.078, 0.088), (0.075, 0.078, 0.088), (0.075, 0.078, 0.088)),
         "rope_colors": ((0.12, 0.12, 0.13), (0.76, 0.13, 0.15), (0.12, 0.12, 0.13)),
     },
     {
@@ -136,6 +144,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "TNA",
         "corner_stars": False,
         "mat_logo_w_in": 92.0,
+        "post_color": (0.4, 0.42, 0.46),
+        "pad_colors": ((0.075, 0.078, 0.088), (0.7, 0.1, 0.14), (0.075, 0.078, 0.088)),
         "rope_colors": ((0.14, 0.14, 0.18), (0.78, 0.14, 0.18), (0.84, 0.85, 0.88)),
     },
     {
@@ -161,6 +171,8 @@ RING_THEMES: tuple[dict, ...] = (
         "banner_letters": "AEW",
         "corner_stars": False,
         "mat_logo_w_in": 90.0,
+        "post_color": (0.075, 0.078, 0.088),
+        "pad_colors": ((0.075, 0.078, 0.088), (0.075, 0.078, 0.088), (0.075, 0.078, 0.088)),
         "rope_colors": ((0.13, 0.13, 0.15), (0.86, 0.68, 0.20), (0.90, 0.90, 0.91)),
     },
 )

@@ -2,7 +2,7 @@
 
 Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-24 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC42`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC43`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -368,6 +368,11 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done: eleven throws and the Camel Clutch have their own animation, so the move shown is the move announced.
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
 - WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).
+
+## Done: WRC43 — A real ring, and the wrestlers' own surface detail
+
+- Steel posts, turnbuckles, stitched pads with each promotion's logo, and tape-wound ropes (`src/render3d/ring_hardware.py`, `ropes.py`); the ropes behave as before.
+- The wrestlers are lit with the normal and roughness maps from their source models, as the boxing game does (`tools/extract_skin_maps.py`, `build/live/<id>_surf.png`). Anvil, IRS and the referee have none.
 
 ## Done: WRC42 — The referee's jolts, the entrance hitches
 
