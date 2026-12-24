@@ -23,7 +23,8 @@ The CPU's share of the player's tools (D1 - "same tools for both sides"):
     cpu_fin_rev     the same against the human's finisher (HARD / LEGEND only)
     cpu_counter     chance the CPU reads a human punch / kick and counters it (the player's
                     guard counter: the striker is rocked, the CPU gets +16 meter)
-    cpu_comeback    1 = the CPU gets the once-per-match Fighting Spirit comeback too
+    cpu_comeback    > 0 = the CPU's taunts and counters bring its comeback on early, as the player's do
+    cpu_beaten      x the beating it must take before its comeback (match_flow.BEATEN); every level has them
 
 A smarter CPU (D3):
 
@@ -71,7 +72,7 @@ DIAL_DEFAULT = {"skill": 67, "aggression": 50, "assist": 33}     # about HARD
 DIAL_STEP = 10
 SKILL_KNOBS = ("act_gap", "mash", "cpu_leverage", "cpu_rev_prob", "cpu_fin_button", "cpu_taunt", "cpu_throw_rev",
                "cpu_fin_rev", "cpu_counter", "cpu_comeback", "cpu_adapt", "cpu_react_block", "cpu_hold_counter", "ctr_rest",
-               "cpu_zone")
+               "cpu_zone", "cpu_beaten")
 AGGRESSION_KNOBS = ("cpu_aggr", "cpu_tier_lift", "cpu_damage")
 ASSIST_KNOBS = ("human_damage", "move_shift", "human_zone", "counter_window", "guard_whiff", "fin_window")
 def _settings_path() -> Path:
@@ -86,7 +87,7 @@ _NEUTRAL: dict[str, float] = {
     "act_gap": 1.00, "cpu_damage": 1.00, "human_damage": 1.00, "mash": 1.00, "cpu_leverage": 0.0,
     "move_shift": 0.00, "human_zone": 1.00, "cpu_zone": 1.00, "cpu_rev_prob": 0.14,
     "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
-    "cpu_counter": 0.0, "cpu_comeback": 0.0,
+    "cpu_counter": 0.0, "cpu_comeback": 0.0, "cpu_beaten": 1.0,
     "counter_window": 0.30, "guard_whiff": 0.0, "cpu_adapt": 0.0, "cpu_react_block": 1.0,
     "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.24, "cpu_hold_counter": 0.30, "ctr_rest": 0.0,
 }
@@ -98,22 +99,22 @@ TUNING: dict[str, dict[str, float]] = {
     "EASY":   {"act_gap": 1.55, "cpu_damage": 0.70, "human_damage": 1.26, "mash": 0.40, "cpu_leverage": 0.0,
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
-               "cpu_counter": 0.0, "cpu_comeback": 0.0, "counter_window": 0.36, "guard_whiff": 0.0,
+               "cpu_counter": 0.0, "cpu_comeback": 0.0, "cpu_beaten": 1.0, "counter_window": 0.36, "guard_whiff": 0.0,
                "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04, "ctr_rest": 20.0},
     "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.32, "human_damage": 0.80, "mash": 1.0, "cpu_leverage": 0.72,
                "move_shift": -0.02, "human_zone": 0.8, "cpu_zone": 1.43, "cpu_rev_prob": 0.1,
                "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.1, "cpu_fin_rev": 0.0,
-               "cpu_counter": 0.12, "cpu_comeback": 0.87, "counter_window": 0.24, "guard_whiff": 0.3,
+               "cpu_counter": 0.12, "cpu_comeback": 0.87, "cpu_beaten": 1.0, "counter_window": 0.24, "guard_whiff": 0.3,
                "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
     "HARD":    {"act_gap": 0.4, "cpu_damage": 1.72, "human_damage": 0.60, "mash": 1.09, "cpu_leverage": 0.89,
                "move_shift": -0.28, "human_zone": 0.55, "cpu_zone": 2.45, "cpu_rev_prob": 0.63,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.68,
-               "cpu_counter": 0.53, "cpu_comeback": 1.0, "counter_window": 0.088, "guard_whiff": 0.68,
+               "cpu_counter": 0.53, "cpu_comeback": 1.0, "cpu_beaten": 1.8, "counter_window": 0.088, "guard_whiff": 0.68,
                "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "ctr_rest": 7.0},
     "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.90, "human_damage": 0.58, "mash": 1.13, "cpu_leverage": 0.93,
                "move_shift": -0.36, "human_zone": 0.43, "cpu_zone": 2.9, "cpu_rev_prob": 0.74,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.78,
-               "cpu_counter": 0.60, "cpu_comeback": 1.0, "counter_window": 0.08, "guard_whiff": 0.78,
+               "cpu_counter": 0.60, "cpu_comeback": 1.0, "cpu_beaten": 2.2, "counter_window": 0.08, "guard_whiff": 0.78,
                "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "ctr_rest": 4.0},
 }
 
@@ -232,6 +233,9 @@ def _is_human(w) -> bool:
     return str(getattr(w, "control", "CPU")) != "CPU"
 
 
+TAG_DAMAGE = 1.25     # WRC39: x the damage everyone takes in a tag match: there are two fresh men a side to beat
+
+
 def apply(sim, name) -> str:
     """Set a match's difficulty (at the start, or mid-match from the pause menu)."""
     picked = choice(name)
@@ -245,7 +249,8 @@ def apply(sim, name) -> str:
     for w in ws:
         base = w.__dict__.get("diff_base_dmg_scale")
         if base is None:
-            base = w.__dict__["diff_base_dmg_scale"] = float(getattr(w, "sim_dmg_scale", 1.0))
+            base = float(getattr(w, "sim_dmg_scale", 1.0)) * (TAG_DAMAGE if getattr(getattr(sim, "ring", None), "tag_team", False) else 1.0)
+            w.__dict__["diff_base_dmg_scale"] = base
         human = _is_human(w)
         w.sim_dmg_scale = base * (t["cpu_damage"] if human else t["human_damage"])
         w.diff_gap = 1.0 if human else t["act_gap"]
@@ -263,12 +268,33 @@ def apply(sim, name) -> str:
         w.diff_ctr_rest = 0.0 if human else float(t["ctr_rest"])
         w.diff_ctr_window = float(t["counter_window"]) if human else _NEUTRAL["counter_window"]
         w.diff_guard_whiff = float(t["guard_whiff"]) if human else 0.0
+        w.diff_beaten = 1.0 if human else float(t["cpu_beaten"])
         w.diff_mash = 1.0 if human else float(t["mash"])
         w.diff_leverage = 0.0 if human else float(t["cpu_leverage"])
     return picked
 
 
 is_human = _is_human
+
+# WRC39.3: a CPU making its comeback on a player goes at him at least this hard, whatever the level (on EASY it
+# hardly landed a blow, so there was nothing to come back from). It is back to its level when the comeback ends.
+COMEBACK_GAP, COMEBACK_MASH, COMEBACK_LEVERAGE, COMEBACK_DAMAGE = 0.52, 1.05, 0.7, 1.35
+
+
+def comeback(w, opp, on: bool) -> None:
+    held = w.__dict__.pop("diff_held", None)
+    for who, key, was, now in held or ():
+        if getattr(who, key, None) == now:             # (a level picked from the pause menu stays)
+            setattr(who, key, was)
+    if not on or opp is None or _is_human(w) or not _is_human(opp):
+        return
+    floor = float(opp.__dict__.get("diff_base_dmg_scale", opp.sim_dmg_scale)) * COMEBACK_DAMAGE
+    want = [(w, "diff_gap", min(float(w.diff_gap), COMEBACK_GAP)), (w, "diff_mash", max(float(w.diff_mash), COMEBACK_MASH)),
+            (w, "diff_leverage", max(float(w.diff_leverage), COMEBACK_LEVERAGE)),
+            (opp, "sim_dmg_scale", max(float(opp.sim_dmg_scale), floor))]
+    w.__dict__["diff_held"] = [(who, key, getattr(who, key), v) for who, key, v in want]
+    for who, key, v in want:
+        setattr(who, key, v)
 
 
 def may_counter(w) -> bool:

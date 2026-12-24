@@ -195,6 +195,8 @@ class CrowdMood:
         tac = getattr(sim, "_tactics", None)
         timers = getattr(tac, "comeback_timer", {}) if tac is not None else {}
         for wid, tm in dict(timers).items():
+            if tm <= 0.0:
+                self._comebacks.discard(wid)
             if tm > 0.0 and wid not in self._comebacks:
                 self._comebacks.add(wid)
                 self.spike = min(0.55, self.spike + 0.35)

@@ -460,31 +460,9 @@ def _finisher(it, win_w, lose_w, sx, sfx, manager, callouts) -> None:
 NEEDLE_ESCAPE = True
 
 
-FINISHER_SLOWMO = 0.45       # RC11: finishers slow down around the impact (presentation)
-FINISHER_SLOWMO_WINDOW = (0.72, 1.18)
-
-
 def presentation_time_scale(sim) -> float:
-    """Real-time multiplier for the 3D presentation: < 1 while a finisher lands."""
-    for it in getattr(getattr(sim, "match", None), "interactions", ()):
-        if it.done or it.kind != "grapple" or it.phase != "throw" or it.winner is None:
-            continue
-        if str(it.move_name).upper() != str(getattr(it.winner, "finisher_name", "")).upper():
-            continue
-        try:
-            from grapple_moves_v2 import PAIRED_MOVE_SPECS
-            from moves import MOVE_DEFS
-            spec = PAIRED_MOVE_SPECS.get(it.move_name)
-            if spec is not None and spec.primary_impact_tick:
-                impact = spec.primary_impact_tick / 60.0
-            else:
-                md = MOVE_DEFS.get(it.move_name, {})
-                impact = float(md.get("impact_t", 0.5)) * float(md.get("dur", 1.0))
-        except Exception:
-            impact = 1.0
-        p = it.timer / max(0.05, impact)
-        if FINISHER_SLOWMO_WINDOW[0] <= p <= FINISHER_SLOWMO_WINDOW[1]:
-            return FINISHER_SLOWMO
+    """Real-time multiplier for the 3D presentation. WRC39.1: finishers run at full speed (no slow motion);
+    prototype wraps this for the METHODICAL feel's suplex."""
     return 1.0
 
 

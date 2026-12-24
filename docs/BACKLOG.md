@@ -34,6 +34,7 @@
 | **WRC36** | A full body run | **P1** | — | **Done** | Long strides off the mat, arms against legs, a real rope hit, clotheslines thrown in stride |
 | **WRC37** | The arcade's own music | **P1** | — | **Done** | WrestleFest's match tunes, whole, in the arcade's order, with its closing tune |
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **WRC38.1–38.3 done; 38.4: every move under 0.4 s, 0.25 s not reached everywhere** | A referee who moves like a man; more poses inside each move |
+| **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC21** | Movement & Animation Realism Overhaul | **P1** | `2.3.5` | **Done** | Foot roll/push-off, diagonal gait blend, weight-class pivots/banking/braking, load-bearing grapples, clavicles, roll-out landings |
 
 ---
@@ -360,6 +361,23 @@ Measured. Poses are already computed 60 times a second, so what is missing is po
 - **Done (38.4, the other moves; 2026-12-23):** the same for the 26 other moves that waited over 0.4 s (the longest was the eye rake's 0.78 s): 2 to 7 beats each, longest gap now 0.21 to 0.34 s. All filmed and looked at. The first version added one-frame pops (92 in the review sheet's 122 runs, limit 91.5, 79 without the beats); a face-down pose for men lying prone and gentler beats in 11 moves brought them under the count without beats. In the back drop the man running in keeps his old 0.42 s without a pose of his own; a beat there made him pop. Final count 63. Full suite 102 of 104, with `wrc14_perf` passing in it; `wrc19` and `wrc20` miss frame time beside other tests and pass alone. The gate's "no key gap over 0.4 s" now holds for all 61 moves.
 - **Open:** the aim of about 0.25 s is not met everywhere: the finishers' longest gaps are 0.26 to 0.39 s, and the snap suplex, which has no beats, waits 0.40 s.
 - **Not met (38.1, 38.2):** the worst single jolts are still over 6 (setting off, the fall), and he costs more to draw: 1.5 ms a frame at p50, up from 0.55. Full suite: 100 of 103, then `rc12` passes with the new picture and `wrc19` and `wrc20` pass alone; `wrc14_perf` still fails alone (four-man p95 17.6 ms, budget 16.67; it failed before this too, at 17–20).
+
+---
+
+## WRC39 — Comebacks, and no slow motion *(2026-12-23)*
+
+*From play: "No more slow motion on finishers, I think we need some sort of comeback momentum, because wrestling goes back and forth".*
+
+Measured before: 36 CPU matches had no comeback at all (the old one was once a match, past 65 damage, on a taunt or a counter); a man typically had about 45 s in which he landed nothing. On EASY the CPU did 1 damage to a casual player in a whole match.
+
+- [x] **WRC39.1 — Full speed:** Finishers no longer slow to 45 % around the landing, and no longer set off the slow-motion replay. Superplexes, table breaks and 2.9 near-falls still do; REPLAY in the pause menu is unchanged.
+- [x] **WRC39.2 — Comebacks:** Damage taken without an answer builds a comeback; answering back uses it up. At 16 (and 25 damage in all) he fires up once he is free: for 9 s he shrugs off light blows, his own rock the other man, he starts lock-ups ahead and his meter fills faster. A big move ends it. Either man, more than once, 35 s apart; a taunt or a counter brings it on early. (`src/match_flow.py`, `src/combat_tactics.py`)
+- [x] **WRC39.3 — By level:** On EASY the CPU fights at about NORMAL strength during its comeback only. HARD and LEGEND CPUs need a longer beating first (`cpu_beaten`).
+- [x] **WRC39.4 — Found on the way:** In an all-CPU tag match a tag handed the partner to a player who was not there (`play3d.match_cfg`). A CPU could run the ropes for ever past a man standing still by a corner; it now stops at the third rope. Both had hidden how long tag matches ran, so a CPU partner is good for about three saves (10 s, 25 s, then 120 s between them) and everyone takes 1.25x damage in tag matches (`TAG_DAMAGE`).
+- **Gate:** `tests/test_wrc39_gate.py` green; win rates by level about where they were.
+  - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
+  - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
+  - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
 
 ---
 

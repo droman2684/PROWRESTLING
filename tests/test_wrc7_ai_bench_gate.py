@@ -41,6 +41,7 @@ def main() -> int:
     DB._setup()
     levels = ("EASY", "NORMAL", "HARD", "LEGEND")
     ex = DB.bench(levels, n=12, verbose=True)
+    ex.update(DB.bench(("HARD",), n=24, verbose=True))     # WRC39: near even, so 12 matches swing by 25 points on luck
     ca = DB.bench(("EASY", "NORMAL", "HARD"), n=16, skill=DB.CASUAL, verbose=True)
     rates = [ex[lv]["win_rate"] for lv in levels]
     check(all(rates[i + 1] <= rates[i] + 0.10 for i in range(3)),

@@ -720,7 +720,10 @@ class Wrestler:
         self.draw_offset_x = 0.0
         self.draw_offset_y = 0.0
         self.walking_backward = False
+        if new_state == "rope_brace":
+            self.rope_bounces = int(self.__dict__.get("rope_bounces", 0)) + 1
         if new_state not in ("rope_run", "rope_brace", "rope_rebound"):
+            self.rope_bounces = 0
             self.whipped_run = False
             self.whipped_by = None
             self.whipped_dropkick_used = False
@@ -861,7 +864,7 @@ class Wrestler:
         if delta > 0.0:
             delta = float(delta) * float(getattr(self, "career_mom_mult", 1.0))
             if self.is_sim3d and not flat:
-                delta *= match_flow.METER_GAIN
+                delta *= match_flow.METER_GAIN * (match_flow.COMEBACK_METER if match_flow.surging(self) else 1.0)
         self.momentum = max(0.0, min(100.0, self.momentum + delta))
         if prev < 100.0 and self.momentum >= 100.0:
             self.finisher_ready_cue = True
@@ -2611,7 +2614,10 @@ class Wrestler:
 
         # An Irish-whipped wrestler only bounces off ONE rope: if they reach another rope during
         # rope_rebound (e.g. after passing the whipper), stop cleanly inside the ring instead of bouncing again.
-        if self.state == "rope_rebound" and getattr(self, "whipped_run", False) and not ring.steel_cage:
+        # WRC39: a CPU running the ropes on its own stops at the third: against a man standing still by a corner it
+        # could curve past him from rope to rope for the rest of the match.
+        if self.state == "rope_rebound" and not ring.steel_cage and (
+                getattr(self, "whipped_run", False) or (self.control == "CPU" and self.__dict__.get("rope_bounces", 0) >= 2)):
             cy = max(ring.min_y, min(ring.max_y, self.y))
             lo_x, hi_x = ring.bounds_at_y(cy)
             if self.x < lo_x or self.x > hi_x or self.y < ring.min_y or self.y > ring.max_y:
@@ -5260,7 +5266,9 @@ class MatchSimulation:
                                     ax, ay, afac = TAG_APRON_POS[w.team_id]
                                     w.role = "apron"
                                     w.returning_to_apron = False
-                                    w.save_cooldown = 10.0
+                                    # WRC39: a CPU partner is good for about three saves; with one for two pins in three, tag matches ran past 8 minutes
+                                    w.saves_made = int(w.__dict__.get("saves_made", 0)) + 1
+                                    w.save_cooldown = {1: 10.0, 2: 25.0}.get(w.saves_made, 120.0) if w.control == "CPU" else 10.0
                                     w.x, w.y, w.z = ax, ay, 0.0
                                     w.vx = w.vy = w.vz = 0.0
                                     w.facing = afac

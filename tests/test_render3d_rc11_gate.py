@@ -62,7 +62,7 @@ def main_gate() -> int:
     it.timer = impact * 0.3
     check(sim_grapple.presentation_time_scale(s) == 1.0, "normal speed during the set-up")
     it.timer = impact * 0.95
-    check(sim_grapple.presentation_time_scale(s) < 0.5, "finisher slows down into the impact")
+    check(sim_grapple.presentation_time_scale(s) == 1.0, "finishers keep full speed too (WRC39.1: no slow motion)")
     it.move_name = "BODY SLAM"
     check(sim_grapple.presentation_time_scale(s) == 1.0, "regular moves keep full speed")
 

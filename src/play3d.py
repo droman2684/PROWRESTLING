@@ -98,7 +98,8 @@ def match_cfg(mode: str, p1: str, p2: str, rumble_size: int = 20,
             if cand not in ids and len(ids) < want:
                 ids.append(cand)
     return {"roster_ids": ids, "p2_is_human": bool(p2_is_human and not cpu_only), "match_mode": mm, "sim_style": "sim3d",
-            "tag_control_mode": str(tag_control_mode or "1P_CPU"), "cpu_only": bool(cpu_only),
+            # (in an all-CPU match a tag must not hand the partner to a player who is not there)
+            "tag_control_mode": "CPU" if cpu_only else str(tag_control_mode or "1P_CPU"), "cpu_only": bool(cpu_only),
             "rumble_size": rumble_size, "rumble_entry": rumble_entry,
             "rumble_interval": rumble_interval, "rumble_max_active": rumble_max_active,
             "rumble_pool": list(pool), "rumble_humans": list(rumble_humans or ())}

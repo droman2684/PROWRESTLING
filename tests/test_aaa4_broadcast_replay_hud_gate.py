@@ -33,7 +33,7 @@ def test_aaa4_broadcast_replay_hud() -> None:
 
     PR.install()
 
-    # 1. 3D Instant Replay ring buffer, auto-trigger on Finisher banner, 0.35x slow-mo alt camera & overlay
+    # 1. 3D Instant Replay ring buffer, auto-trigger on a Superplex banner (not a finisher), 0.35x slow-mo alt camera & overlay
     rep = InstantReplay3D(enabled=True)
     cam = Camera()
     for i in range(30):
@@ -41,6 +41,8 @@ def test_aaa4_broadcast_replay_hud() -> None:
     assert len(rep.buf) == 30
     sim, sfx = play3d.make_match("hogan", "macho", 41, headless=True, mode="singles")
     sim.match.flash_banner("HULK HOGAN — ATOMIC LEG DROP FINISHER!!", 1.5)
+    assert rep.maybe_trigger_from_sim(sim, 1.0 / 60.0) is False      # WRC39.1: no slow-motion replay of a finisher
+    sim.match.flash_banner("SUPERPLEX!!", 1.5)
     assert rep.maybe_trigger_from_sim(sim, 1.0 / 60.0) is True
     assert rep.active is True
     step_out = rep.step(1.0 / 60.0)

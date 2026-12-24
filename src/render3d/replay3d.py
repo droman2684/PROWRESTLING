@@ -2,7 +2,7 @@
 
 Records lightweight 3D scene snapshots (90-frame ring buffer = 1.5s of live action)
 and plays them back in 0.35x slow-motion from a dramatic alternate broadcast angle
-(telephoto perspective lens, +58 deg reverse angle) on Finishers, Superplexes & Table Breaks.
+(telephoto perspective lens, +58 deg reverse angle) on Superplexes, Table Breaks & 2.9 near-falls (WRC39.1: not on finishers).
 """
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ class InstantReplay3D:
         ))
 
     def maybe_trigger_from_sim(self, sim, dt: float) -> bool:
-        """Watch for Finisher / Superplex / Table Break highlights and launch instant replay."""
+        """Watch for Superplex / Table Break highlights and launch instant replay."""
         if self.cooldown_s > 0.0:
             self.cooldown_s = max(0.0, self.cooldown_s - dt)
         m = getattr(sim, "match", None)
@@ -166,10 +166,10 @@ class InstantReplay3D:
         bt_t = float(getattr(m, "banner_timer", 0.0))
         if bt_t <= 0.0 or not bt or bt == self._last_banner:
             return False
-        triggers = ("FINISHER", "SUPERPLEX", "THROUGH THE TABLE", "TABLE BREAK", "SHARPSHOOTER", "STUNNER", "LEG DROP", "CHOKESLAM", "TOMBSTONE", "PEDIGREE")
+        triggers = ("SUPERPLEX", "THROUGH THE TABLE", "TABLE BREAK")      # WRC39.1: finishers are not replayed
         # "SIGNATURE MOVE!! X — FINISHER READY!" announces a finisher to come: no replay for it (WRC3:
         # the word FINISHER set one off, labelled with the banner cut mid-word at 34 characters)
-        if any(tok in bt for tok in triggers) and "READY" not in bt:
+        if any(tok in bt for tok in triggers) and "FINISHER" not in bt:
             self._last_banner = bt
             label = bt if len(bt) <= 34 else (bt[:34].rsplit(" ", 1)[0].rstrip(" —-!") + "!")
             return self.trigger(label)

@@ -82,8 +82,10 @@ def main() -> int:
     check(0.25 <= tot["partner_save"] / pins <= 0.90, f"partner saves on {tot['partner_save']} of {tot['pins']} pins (25-90 %)")
     check(tot["tag_slap"] + tot["hot_tag"] >= 12 and tot["hot_tag"] >= 4,
           f"tags: {tot['tag_slap']} + {tot['hot_tag']} hot (>= 12, >= 4 hot)")
-    check(tot["decided"] == 12 and tot["in_8"] >= 11,
-          f"decided inside 8 game minutes: {tot['in_8']}/12 (>= 11), inside 10: {tot['decided']}/12 (all)")
+    # WRC39: 10, it was 11. A tag used to hand the partner to a player who was not there, and matches ended on the
+    # idle man; with four CPUs really fighting, 9 of these 12 were inside 8 minutes before WRC39.
+    check(tot["decided"] == 12 and tot["in_8"] >= 10,
+          f"decided inside 8 game minutes: {tot['in_8']}/12 (>= 10), inside 10: {tot['decided']}/12 (all)")
     print(f"\nWRC7.2 TAG TACTICS GATE: {'ALL CHECKS PASSED' if not FAILS else f'{len(FAILS)} FAILURE(S)'}")
     return 1 if FAILS else 0
 

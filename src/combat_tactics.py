@@ -5,12 +5,13 @@ Augments the core wrestling simulation cleanly with:
   2. Readable Counter / Reversal Windows (timed Guard reverses heavy strikes & throws)
   3. (retired in WRC5.1: pin kick-outs use the one needle in match_manager)
   4. Targeted Limb Damage (Head / Torso / Legs) with real gameplay & submission payoffs
-  5. Once-Per-Match Archetype "Fighting Spirit" Comebacks (Hulk-Up / Juggernaut / Chain Mastery / Dirty Turnaround)
+  5. Archetype "Fighting Spirit" Comebacks after a beating (WRC39.2, rules in match_flow; Hulk-Up / Juggernaut / Chain Mastery / Dirty Turnaround)
   6. Submission Rope-Break Crawl (crawl toward the nearest rope to force a Referee Rope Break!)
 """
 from __future__ import annotations
 
 import difficulty3d
+import match_flow
 import math
 from typing import Dict, Optional, Tuple
 
@@ -102,20 +103,34 @@ class TacticalCombatState:
         self.callout_col = col
         self.callout_timer = dur
 
-    def _trigger_comeback(self, w, sim, sfx) -> bool:
+    def _trigger_comeback(self, w, sim, sfx, share: float = match_flow.BEATEN_EARLY) -> bool:
+        """His comeback, if he has taken enough of a beating; past 65 damage a taunt or counter brings one anyway, once."""
         wid = id(w)
-        if self.comeback_used.get(wid, False):
+        if self.comeback_timer.get(wid, 0.0) > 0.0:
             return False
-        if float(getattr(w, "damage", 0.0)) < 65.0:
-            return False
+        if not match_flow.comeback_due(w, share):
+            if self.comeback_used.get(wid, False) or share >= 1.0 or float(getattr(w, "damage", 0.0)) < 65.0:
+                return False
+            self.comeback_used[wid] = True
         kind, banner = archetype_comeback_name(str(getattr(w, "roster_id", "")))
-        self.comeback_used[wid] = True
-        self.comeback_timer[wid] = 6.5
+        match_flow.start_comeback(w, self._nearest_opp(w, sim))
+        self.comeback_timer[wid] = match_flow.COMEBACK_S
+        difficulty3d.comeback(w, self._nearest_opp(w, sim), True)
         self.comeback_kind[wid] = kind
-        w.add_momentum(26.0)
+        w.add_momentum(14.0)
+        if str(getattr(w, "state", "")) == "dizzy":
+            w.dizzy_timer = w.dizzy_meter = 0.0          # he shakes it off
+            w.start_state("idle")
+        tel = getattr(sim.match, "telemetry", None)
+        if tel is not None:
+            tel.comeback_surges += 1
+        com = getattr(sim, "commentary", None)
+        if com is not None:
+            opp_c = self._nearest_opp(w, sim)
+            com.trigger("comeback", a=w.name, b=getattr(opp_c, "name", ""), move=banner.rstrip("!").split("!!")[0], priority=86, crowd_fx=getattr(sim, "crowd_fx", None),
+                        a_align=getattr(w, "alignment", "face"))
         if hasattr(sim.match, "flash_banner"):
-            sim.match.flash_banner(banner, 2.2)
-        self._flash(banner, (255, 214, 64), 2.0)
+            sim.match.flash_banner(f"{w.name} — {banner}", 2.2)
         if sfx is not None and hasattr(sfx, "play"):
             try:
                 sfx.play("crowd_pop_big")
@@ -169,12 +184,13 @@ class TacticalCombatState:
             prev_d = self.prev_dmg.get(wid, cur_d)
             if cur_d > prev_d + 0.2:
                 delta = cur_d - prev_d
+                match_flow.took(w, self._nearest_opp(w, sim), delta)
                 # Showman/Giant active comeback reduces stun & shrugs off light strikes!
                 if self.comeback_timer.get(wid, 0.0) > 0.0:
                     ck = self.comeback_kind.get(wid, "")
-                    if ck in ("showman", "giant") and str(getattr(w, "state", "")) == "hit":
+                    if str(getattr(w, "state", "")) == "hit":          # WRC39: everyone shrugs off a light blow
                         w.state = "idle"
-                        w.damage = prev_d + delta * (0.25 if ck == "showman" else 0.35)
+                        w.damage = prev_d + delta * {"showman": 0.25, "giant": 0.35}.get(ck, match_flow.COMEBACK_SHRUG)
                         self._flash("JUGGERNAUT ARMOR!!" if ck == "giant" else "NO-SELL!!", (255, 224, 68), 0.65)
                 opp = self._nearest_opp(w, sim)
                 mv_nm = str(getattr(opp, "live_strike_id", "") or getattr(opp, "state", "")) if opp else ""
@@ -194,6 +210,17 @@ class TacticalCombatState:
 
             if self.comeback_timer.get(wid, 0.0) > 0.0:
                 self.comeback_timer[wid] = max(0.0, self.comeback_timer[wid] - dt)
+                if not match_flow.surging(w):
+                    self.comeback_timer[wid] = 0.0          # it is over, or a big move cut it off
+                elif str(getattr(w, "state", "")) == "dizzy" and not sim.match.is_busy(w):
+                    w.dizzy_timer = w.dizzy_meter = 0.0     # only a big move stops him
+                    w.start_state("idle")
+                if self.comeback_timer[wid] <= 0.0:
+                    difficulty3d.comeback(w, None, False)
+            elif (str(getattr(w, "state", "")) in ("idle", "walk", "block", "dizzy") and getattr(w, "role", "active") == "active"
+                  and match_flow.comeback_due(w) and not sim.match.is_busy(w) and not getattr(sim.match, "is_victory", False)
+                  and float(getattr(w, "finisher_stun_timer", 0.0)) <= 0.0):
+                self._trigger_comeback(w, sim, sfx, 1.0)
 
         # 2. Sweet-Spot Lock-Up Needle
         in_tie = any(not it.done and it.kind == "grapple" and getattr(it, "phase", "") == "tie"
