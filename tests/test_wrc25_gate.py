@@ -1,6 +1,7 @@
 """WRC25 gate: contact.
 
   heads      the lifter's head stays out of the man he lifts (1049 of 11750 frames before)
+             WRC46: and the thrown man's head out of the thrower's trunk and legs
   grips      two holding hands trade sides over time, never in one frame
   one body   a whipped man is drawn once (twice for 11 frames before, each copy resetting the other's blend)
   blends     joint jumps between moves: 14.9 per 1000 frames before, 8 in or more 1.2 per 1000
@@ -25,8 +26,9 @@ PAIRS = (("hogan", "vader"), ("hbk", "hogan"))
 
 def _heads(gid: str):
     import head_clearance as HC
-    d = [r[2] for r in HC.audit(PAIRS, {gid})[gid]]
-    return gid, len(d), sum(x > 0.0 for x in d), max(d)
+    rows = HC.audit(PAIRS, {gid})[gid]
+    d, v = [r[2] for r in rows], [r[3] for r in rows]
+    return gid, len(d), sum(x > 0.0 for x in d), max(d), sum(x > 0.0 for x in v), max(v)
 
 
 def _blend(first: int) -> dict:
@@ -53,6 +55,8 @@ def main() -> int:
     n, inside = sum(h[1] for h in heads), sum(h[2] for h in heads)
     worst = max(heads, key=lambda h: h[2])
     check(inside <= 0.02 * n, f"lifter's head inside the other man: {inside}/{n} frames (<= 2%; 8.9% before), most: {worst[0]} {worst[2]}")
+    thrown, worst = sum(h[4] for h in heads), max(heads, key=lambda h: h[4])
+    check(thrown <= 0.02 * n, f"thrown man's head inside the thrower: {thrown}/{n} frames (<= 2%), most: {worst[0]} {worst[4]}")
     frames = sum(b["frames"] for b in blends)
     check(frames >= 20000, f"{frames} wrestler-frames of CPU matches")
     check(sum(b["doubles"] for b in blends) == 0, "nobody is drawn twice in a frame")

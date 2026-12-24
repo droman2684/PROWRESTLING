@@ -36,7 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **Done** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
-| **WRC46** | The thrown man's head | **P2** | — | **Proposed** | No head passes through the other man's body in a hold |
+| **WRC46** | The thrown man's head | **P2** | — | **Done** | No head passes through the other man's body in a hold |
 | **WRC45** | Through the ropes, and ropes that touch | **P1** | — | **Done** | Men climb in and out as a person can; the ropes bend round bodies and hold them in |
 | **WRC44** | Hands that close, a crowd of people | **P1** | — | **Done** | Jointed fingers and thumbs in close-ups; fans with faces, their own clothes, chairs and signs |
 | **WRC43** | A real ring; the wrestlers' own surface detail | **P1** | — | **Done** | Turnbuckles, stitched logo pads, taped ropes; skin and gear lit like the boxing game's |
@@ -394,9 +394,11 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
 
 Measured with Hogan and Bret: the thrown man's head goes more than 1 in into the thrower at some point in 24 of the 61 moves, the worst 5.6 in (rocker dropper), the longest 24 of 88 sampled frames (superplex). It shows most in the Shake, Rattle & Roll and the Rude Awakening, where it comes out through his back. It is in the moves' own key poses; moving the man at one key did not clear it.
 
-- [ ] **WRC46.1 — Measure it:** `tools/head_clearance.py` and `wrc25` check both ways.
-- [ ] **WRC46.2 — The holds:** new keys for the neckbreakers, the facelocks, the head scissors before the powerbombs and the superplex, so the head goes beside the body.
+- [x] **WRC46.1 — Measure it:** `tools/head_clearance.py` and `wrc25` check both ways.
+- [x] **WRC46.2 — The holds:** new keys for the neckbreakers, the facelocks, the head scissors before the powerbombs and the superplex, so the head goes beside the body.
 - **Gate:** the thrown man's head inside the thrower in at most 2 % of the frames, as for the thrower's.
+- **Done (2026-12-24):** instead of new keys, the held man is moved past the thrower's body: `tools/bake_head_paths.py` finds the smallest smooth shift (up to 12 in) over four pairs of different sizes and writes `src/render3d/head_paths.py`, 33 moves; run it again after changing a move's keys. Speed and landings unchanged. `head_clearance.py` and `wrc25` check both ways (a hand or forearm on the head is a hold, so arms do not count): 40 of 16190 frames; the thrower's own head 289. One-frame jumps 63 (68). An arm too far across the chest 3.64 per 1000 (limit 4): the swinging neckbreaker goes straight back for it and the tombstone is left alone. Old and new pictures looked at. Full suite 109 of 110: `wrc19` missed its frame-rate check beside other tests and passes alone.
+- **Open:** in the running bulldog his face still lies against the thrower's hip at the landing; that is the landing pose itself.
 
 ---
 

@@ -36,7 +36,7 @@ from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
 from render3d import finisher_library as FL
 from render3d import named_throws as NT
-from render3d import key_beats as KB, move_body as MB
+from render3d import head_paths as HP, key_beats as KB, move_body as MB
 
 REF_HEIGHT_IN = 74.0
 Vec3 = Tuple[float, float, float]
@@ -1958,6 +1958,19 @@ def evaluate_grapple_pair(
                 atk_rig, a_j, atk_foot, af, a.grip, b.grip, kh, grip_w,
                 vic_rig, vic_skin, vic_foot, vf, atk_ground_dz=atk_gdz, atk_sh_fig=atk_sh_fig,
                 nat_hands=nat_hands, memo=grip_state)
+
+    # WRC46: his own head goes past the thrower's body, not through it
+    way = HP.shift(gdef.move_id, p) if gdef is GRAPPLE_LIBRARY.get(gdef.move_id) else None
+    if way is not None and float(np.abs(way).max()) > 0.02:
+        cand_vf = tuple(float(x) for x in np.asarray(vic_foot, dtype=np.float64) + R_atk @ (way * sc_pair))
+        min_z2 = _mesh_min_z_world(vic_rig, vic_skin, cand_vf, vf)
+        if min_z2 < floor_z:
+            cand_vf = (cand_vf[0], cand_vf[1], cand_vf[2] + (floor_z - min_z2))
+        vic_foot = cand_vf
+        atk_hands, raw_sockets = _attacker_grip_hands(
+            atk_rig, a_j, atk_foot, af, a.grip, b.grip, kh, grip_w,
+            vic_rig, vic_skin, vic_foot, vf, atk_ground_dz=atk_gdz, atk_sh_fig=atk_sh_fig,
+            nat_hands=nat_hands, memo=grip_state)
 
     # WRC6.5: a full grip holds skin: each hand goes to the reachable skin point nearest its socket
     # (an out-of-reach socket left the hand hanging short of the body)
