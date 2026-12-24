@@ -15,6 +15,8 @@ import math
 
 import numpy as np
 
+from render3d.fastmath import vlen
+
 FULL_PACE = 160.0                  # in/s: a rope run
 STRIDE = 3.10                      # a full stride (two steps) at that pace, in leg lengths
 STRIDE_POW = 0.55                  # ... and how it grows with the pace; the rest is quicker steps
@@ -263,7 +265,7 @@ def run(rig, st, facing: float, dt: float, speed: float, wear: float = 0.0, bank
             m = st.r_leg[side] = dict(pin=None, off=np.zeros(3), dv=np.zeros(3), yaw=facing, tilt=0.0, an=None, v=np.zeros(3))
             if last is not None:
                 an0, to0 = np.asarray(last[side][0], float), np.asarray(last[side][1], float)
-                if np.linalg.norm(an0[:2] - f[:2]) < 45.0:
+                if vlen(an0[:2] - f[:2]) < 45.0:
                     d = to0 - an0
                     m["an"], m["yaw"] = an0, math.atan2(d[1], d[0])
                     flat = math.atan2(b["drop"], b["ball"])
@@ -314,7 +316,7 @@ def run(rig, st, facing: float, dt: float, speed: float, wear: float = 0.0, bank
                 high = max(b["za"], b["zt"] + rise)
                 an = np.array((*(m["pin"] - hd * along), f[2] + high)) + m["off"]
                 # he is past what the leg can reach: up on the toes, further than the stride asks
-                if g > 0.4 * sd.duty and np.linalg.norm(an - h_w) > REACH * b["full"] and m["tilt"] > -76.0:
+                if g > 0.4 * sd.duty and vlen(an - h_w) > REACH * b["full"] and m["tilt"] > -76.0:
                     m["tilt"] -= 4.0
                     continue
             else:
@@ -323,7 +325,7 @@ def run(rig, st, facing: float, dt: float, speed: float, wear: float = 0.0, bank
                 an = np.array((an[0], an[1], max(an[2], low)))
             break
         d = an - h_w
-        n, most = float(np.linalg.norm(d)), REACH * b["full"]
+        n, most = float(vlen(d)), REACH * b["full"]
         if n > most:
             an = h_w + d * (most / n)
         if m["an"] is not None and not fresh and dt > 1e-5:

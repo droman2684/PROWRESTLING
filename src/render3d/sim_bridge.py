@@ -12,6 +12,8 @@ import math
 
 import numpy as np
 
+from render3d.fastmath import vlen
+
 from render3d import poses
 from render3d import ring_spec as RS
 from render3d.renderer import SKIN_TONES, Actor, Camera, Look
@@ -1737,10 +1739,10 @@ def _absorb_pop(who, rig, skin, foot, facing3d):
         ticks = max(1.0, round((_LIVE_T - st["t"]) * 60.0))
         step = (raw - st["raw"]) / ticks
         dv = step - st["vel"]
-        n = float(np.linalg.norm(dv))
+        n = vlen(dv)
         allowed = st["vel"] + (dv if n <= POP_ACCEL_IN else dv * (POP_ACCEL_IN / n))
         off = (st["off"] - (step - allowed) * ticks) * math.exp(-(_LIVE_T - st["t"]) / POP_DECAY_S)
-        if float(np.linalg.norm(off)) > POP_SNAP_IN:
+        if vlen(off) > POP_SNAP_IN:
             off, allowed = np.zeros(3), step
         # the offset easing out is itself motion: fold it into the drawn speed
         st.update(t=_LIVE_T, raw=raw, vel=allowed, off=off)
@@ -1941,7 +1943,7 @@ def _live_strike(who, clip, rig, st, foot, facing):
         pw = np.asarray(pw, float)
         dvec = me_head - pw
         dvec[2] = 0.0
-        n = float(np.linalg.norm(dvec))
+        n = vlen(dvec)
         return pw + (dvec / n * by if n > 1e-6 else 0.0)
     forced_run = str(getattr(who, "live_strike_id", "") or "")
     if clip == "punch" and getattr(who, "attack_momentum", False) and forced_run not in SK.STRIKE_LIBRARY:

@@ -2,7 +2,7 @@
 
 Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-23 (WRC16–WRC37 complete; WRC38.1–38.3, the referee and a body layer on every move, done; 38.4 has every move under 0.4 s between poses, 0.25 s not reached everywhere; WRC39, comebacks and no slow motion, done)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC39`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC40`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 
@@ -369,11 +369,16 @@ curtain to the corner, the player's own song and big-screen picture for each wre
 - Done: Normal is an even fight for a casual player; the referee gets to the pin; the dropkick no longer over-bends the back; a four-man scene is built 28 % faster.
 - WRC30.4b: the three frame-time gates passed on an idle PC (2026-12-22).
 
+## Done: WRC40 — Four-man frame time
+
+- About 2 ms less processor time on the slowest four-man frames, with nothing drawn differently (`src/render3d/fastmath.py`, `tests/test_wrc40_gate.py`).
+- The game asks Windows for full speed (`src/cpu_speed.py`); without it Windows could slow it down as background work, and four-man matches dropped frames.
+- The first entrance no longer freezes: the referee's texture is loaded in the menus.
+
 ## Done: WRC39 — Comebacks, and no slow motion
 
 - Finishers run at full speed and are not replayed. A man who takes a beating makes a comeback (`src/match_flow.py`, `tests/test_wrc39_gate.py`); CPUs do too, on every level.
 - Tag matches: a CPU partner is good for about three saves, and everyone takes 1.25x damage. A CPU no longer runs the ropes for ever past a man standing still.
-- Known: `wrc14_perf` fails; four-man matches are at the 60 fps limit, before WRC39 too.
 
 ## In progress: WRC38 — More frames: the referee, then the moves
 

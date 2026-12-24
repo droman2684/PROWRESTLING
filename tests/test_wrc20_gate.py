@@ -149,6 +149,8 @@ def _check_wrc20_2_modular_and_perf() -> None:
     rig = LR.get_live_rig("hogan")
     j = P.pose(lean=8.0, legs=((22, 34), (-14, 18)), arms=((44, 18, 56), (38, 18, 52)), ground=True)
     feet = rig.model_feet(j)
+    import cpu_speed
+    cpu_speed.full_speed()                        # as the game does (0.37 ms on a fast core, 0.96 on a slow one)
     # Warm up
     for _ in range(20):
         rig.bone_mats(j, feet=feet)

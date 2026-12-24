@@ -18,6 +18,8 @@ import math
 
 import numpy as np
 
+from render3d.fastmath import vlen
+
 from render3d import footwork as FW
 from render3d import poses as P
 
@@ -122,30 +124,30 @@ def beside_winner(side: str, k: float) -> dict:
 # ---- where he is --------------------------------------------------------------------------------------
 def _move(b: Body, q: np.ndarray, dt: float, hold: float, floor: float) -> None:
     """Follow the sim's spot like a man: set off, keep up, pull up. hold: how far off he may stay standing."""
-    if np.linalg.norm(q - b.p) > 90.0:
+    if vlen(q - b.p) > 90.0:
         b.p, b.v, b.q, b.moving, b.floor = q.copy(), np.zeros(2), q.copy(), False, floor
         return
     if dt <= 0.0:
         return
     qv = (q - b.q) / dt
-    if np.linalg.norm(qv) > 260.0:
+    if vlen(qv) > 260.0:
         qv = np.zeros(2)
     b.q = q.copy()
     d = q - b.p
-    n = float(np.linalg.norm(d))
+    n = float(vlen(d))
     if not b.moving and n > hold:
         b.moving = True
     if b.moving:
         want = qv * min(1.0, n / 6.0) + d * min(6.0, math.sqrt(2.0 * 0.7 * BRAKE * n) / max(n, 1e-6))
-        s = float(np.linalg.norm(want))
-        b.running = n > RUN_FROM or float(np.linalg.norm(qv)) > 1.15 * WALK_TOP or b.running and (n > RUN_TO or s > WALK_TOP)
+        s = float(vlen(want))
+        b.running = n > RUN_FROM or float(vlen(qv)) > 1.15 * WALK_TOP or b.running and (n > RUN_TO or s > WALK_TOP)
         want = want * min(1.0, (TOP if b.running else WALK_TOP) / max(s, 1e-6))
-        if n < ARRIVE_IN and float(np.linalg.norm(b.v)) < 20.0 and float(np.linalg.norm(qv)) < 12.0:
+        if n < ARRIVE_IN and float(vlen(b.v)) < 20.0 and float(vlen(qv)) < 12.0:
             b.moving = False
     if not b.moving:
         want, b.running = np.zeros(2), False
     dv = want - b.v
-    m, most = float(np.linalg.norm(dv)), (ACCEL if want @ want > b.v @ b.v else BRAKE) * dt
+    m, most = float(vlen(dv)), (ACCEL if want @ want > b.v @ b.v else BRAKE) * dt
     b.v = b.v + dv * min(1.0, most / max(m, 1e-9))
     b.p = b.p + b.v * dt
     b.floor += max(-90.0 * dt, min(90.0 * dt, floor - b.floor))
@@ -209,17 +211,17 @@ def update(b: Body, sim, ref, t: float, spot, mat: float, to_facing, count_pose,
         b.sub_q = b.sub_head = None
     hold = 3.0 if state == "victory" else START_IN
     there = bool(kind) and state not in ("run", "walk")      # the sim has got him to the men (his spot is on the way before)
-    if there and np.linalg.norm(b.v) < 5.0 and not b.moving:
+    if there and vlen(b.v) < 5.0 and not b.moving:
         hold = KNEEL_IN                                  # down beside them already: he doesn't shuffle on his knee
     warned = sum(int(v) for v in ref.dq_warnings.values())
     if warned > b.warned:
         b.warn_t0 = t
     b.warned = warned
     breaking = ref.rope_break_timer > 0.0
-    if (breaking or t - b.warn_t0 < WARN_S) and not kind and state != "victory" and np.linalg.norm(q - b.p) < 60.0:
+    if (breaking or t - b.warn_t0 < WARN_S) and not kind and state != "victory" and vlen(q - b.p) < 60.0:
         hold, b.moving = 60.0, False                     # he stops to say it
     _move(b, q, dt, hold, 0.0 if b.outside_ring else mat)
-    gap, speed = float(np.linalg.norm(q - b.p)), float(np.linalg.norm(b.v))
+    gap, speed = float(vlen(q - b.p)), float(vlen(b.v))
 
     n = int(getattr(m, "ringout_count", 0))
     if n != b.out_n:
@@ -284,12 +286,12 @@ def _by_the_head(b: Body, act, inches, q: np.ndarray) -> np.ndarray:
     elif b.sub_head is None:
         b.sub_head = np.array(inches(v.x, v.y)[:2], dtype=float)
     head = b.sub_head
-    if b.sub_q is not None and HEAD_IN - 14.0 < np.linalg.norm(b.sub_q - head) < HEAD_IN + 24.0:
+    if b.sub_q is not None and HEAD_IN - 14.0 < vlen(b.sub_q - head) < HEAD_IN + 24.0:
         return b.sub_q.copy()
     o = act.actor
     other = np.array(inches(o.x, o.y)[:2], dtype=float) if o is not None else head
     def cost(at):
-        return (0.4 * float(np.linalg.norm(at - b.p)) + 3.0 * max(0.0, 44.0 - float(np.linalg.norm(at - other)))
+        return (0.4 * float(vlen(at - b.p)) + 3.0 * max(0.0, 44.0 - float(vlen(at - other)))
                 + 8.0 * max(0.0, float(np.abs(at).max()) - RING_IN))
     ring = [head + HEAD_IN * np.array((math.cos(a), math.sin(a))) for a in np.arange(16) * math.pi / 8.0]
     b.sub_q = min(ring, key=cost)
@@ -305,16 +307,16 @@ def _beside(b: Body, m, sim, inches, q: np.ndarray) -> np.ndarray:
         return q
     c = np.array(inches(w.x, w.y)[:2], dtype=float)
     right = np.array((-math.sin(TV), math.cos(TV)))                 # to the right in the picture
-    if b.win_side is None or np.linalg.norm(b.win_q - c) > 40.0:
+    if b.win_side is None or vlen(b.win_q - c) > 40.0:
         def bad(sign):
             at = c + right * sign * BESIDE_IN
             men = [np.array(inches(o.x, o.y)[:2]) for o in sim.wrestlers if o is not w and not o.outside_ring]
             out = max(0.0, float(np.abs(at).max()) - RING_IN) * 5.0
-            return out - min([60.0] + [float(np.linalg.norm(at - o)) for o in men]) + 0.1 * float(np.linalg.norm(at - b.p))
+            return out - min([60.0] + [float(vlen(at - o)) for o in men]) + 0.1 * float(vlen(at - b.p))
         b.win_side = min(("R", "L"), key=lambda k: bad(1.0 if k == "R" else -1.0))
         b.win_q = None
     at = c + right * (BESIDE_IN if b.win_side == "R" else -BESIDE_IN)
-    if b.win_q is None or np.linalg.norm(at - b.win_q) > 11.0:
+    if b.win_q is None or vlen(at - b.win_q) > 11.0:
         b.win_q = at
     return b.win_q.copy()
 
@@ -332,7 +334,7 @@ def _winner(b: Body, w, t: float, face: float, inches) -> dict:
         return _pose(b, "ref:stand", "stance", watch(0.0, t), face)
     if b.win_t0 is None:
         b.win_t0 = t
-        b.win_hand = min(("L", "R"), key=lambda k: float(np.linalg.norm(np.asarray(lh[k], float) - np.array((*b.p, b.floor + 60.0)))))
+        b.win_hand = min(("L", "R"), key=lambda k: float(vlen(np.asarray(lh[k], float) - np.array((*b.p, b.floor + 60.0)))))
         b.hold = None
     since = t - b.win_t0
     near = "R" if b.win_side == "R" else "L"       # (facing the camera his right is its left)

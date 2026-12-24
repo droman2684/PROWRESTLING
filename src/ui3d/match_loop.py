@@ -65,7 +65,7 @@ def prefetch_upcoming_rigs(sim_, renderer) -> None:
     on = [w for w in ws if getattr(w, "role", "active") in ("active", "apron", "entering", "pod")]
     waiting = [w for w in ws if getattr(w, "role", "active") not in ("active", "apron", "entering", "pod", "eliminated")]
     nxt = [str(wid) for _n, wid in list(getattr(getattr(sim_, "rumble", None), "queue", None) or [])[:2]]
-    ids = [str(getattr(w, "roster_id", "")) for w in on + waiting[:2]] + nxt + ["referee"]
+    ids = ["referee"] + [str(getattr(w, "roster_id", "")) for w in on + waiting[:2]] + nxt   # (he is in the ring from the first frame)
     todo = [i for i in dict.fromkeys(ids) if i not in done and (i, _ATp.attire_of(i)) not in have]
     if todo:
         done.update(todo)

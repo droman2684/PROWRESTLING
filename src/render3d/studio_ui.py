@@ -142,6 +142,10 @@ TEXT_SCALE = 1.0       # WRC11.4: Settings > TEXT SIZE (accessibility.apply)
 HUD_SCALE = 1.0        # WRC11.4: Settings > HUD SCALE: the in-match overlays that size by scale()
 
 
+_TEXT: dict = {}        # (font, text, colour) -> (its picture, its shadow)
+_WIDTH: dict = {}       # (font, text) -> width in pixels
+
+
 def font(px: int, weight: str = "Bold") -> pygame.font.Font:
     """Barlow Condensed (ExtraBold / Bold / SemiBold / Medium) at a pixel size; system fallback."""
     px = max(6, int(round(px * TEXT_SCALE)))
@@ -164,18 +168,31 @@ def scale(surf) -> float:
 def text(surf, x, y, s, px, col=WHITE, weight="Bold", anchor="topleft", shadow=True):
     """Text with a soft drop shadow; returns its rect."""
     f = font(px, weight)
-    img = f.render(str(s), True, col)
-    r = img.get_rect(**{anchor: (int(x), int(y))})
-    if shadow:
+    key = (f, str(s), tuple(col))
+    pair = _TEXT.get(key)
+    if pair is None:                                 # WRC40: a HUD draws the same ~25 labels every frame
         sh = f.render(str(s), True, (0, 0, 0))
         sh.set_alpha(150)
+        if len(_TEXT) >= 600:
+            _TEXT.clear()
+        pair = _TEXT[key] = (f.render(str(s), True, col), sh)
+    img, sh = pair
+    r = img.get_rect(**{anchor: (int(x), int(y))})
+    if shadow:
         surf.blit(sh, r.move(max(1, px // 18), max(1, px // 14)))
     surf.blit(img, r)
     return r
 
 
 def text_w(s, px, weight="Bold") -> int:
-    return font(px, weight).size(str(s))[0]
+    f = font(px, weight)
+    key = (f, str(s))
+    w = _WIDTH.get(key)
+    if w is None:
+        if len(_WIDTH) >= 2000:
+            _WIDTH.clear()
+        w = _WIDTH[key] = f.size(str(s))[0]
+    return w
 
 
 def fit(s, px, weight, max_w) -> str:

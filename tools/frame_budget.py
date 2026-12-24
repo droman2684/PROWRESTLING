@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+# without a real window SDL's raw-input pads leak ~600 window handles a second, and at 10,000 no GL context can be made
+os.environ.setdefault("SDL_JOYSTICK_RAWINPUT", "0")
 
 MODES = ("singles", "tag", "rumble", "hiac")
 DT = 1.0 / 60.0
@@ -52,6 +54,10 @@ def measure(mode: str, size=(1920, 1080), frames: int = 900, preset: str = "high
     director = CameraDirector(aspect=size[0] / size[1])
     director.snap(SB.focus_points(sim))
     hud = pygame.Surface((1280, 720), pygame.SRCALPHA)
+    import cpu_speed
+    cpu_speed.full_speed()                        # as the game does
+    from render3d.fastmath import settle_gc
+    settle_gc()                                   # as the game does when a match has been built
     times, sim_ms, render_ms, hud_ms = [], [], [], []
     still = (0.0, 0.0, False)
     for f in range(warmup + frames):

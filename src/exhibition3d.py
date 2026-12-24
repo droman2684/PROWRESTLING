@@ -2002,6 +2002,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
     a list of pygame key codes to press, ("click", x, y) in window pixels, ("shot", path) to save
     this frame, or "quit". WRC11: ("pad", obj) plugs in a virtual controller; ("joy", button) and
     ("hat", x, y) press its buttons / D-pad."""
+    import cpu_speed
+    cpu_speed.full_speed()                        # WRC40.4: fast cores, not the ones for background work
     """The Exhibition, Title Ladder & Federation app (supports both 3D/Hybrid and Pure 2D HD Arcade)."""
     import pygame
     import play3d
@@ -2096,6 +2098,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         r = _GP.make_renderer(ctx, SIZE)           # (LOW on integrated graphics; falls back on a GPU fault)
         if _GP.FALLBACK_NOTE:
             print(_GP.FALLBACK_NOTE)
+        from render3d.live_rig import prefetch_textures
+        prefetch_textures(["referee"])             # WRC40.3: he is on screen first, in every match
         if tuple(_win0) != tuple(SIZE):
             r.resize(pygame.display.get_window_size())
 
@@ -2429,6 +2433,8 @@ def run(max_frames: int = 0, script=None, start_in_ladder: bool = False,
         else:
             _PR.LIVE_CROWD_AUDIO = True
             _PR.set_live_crowd_bed(sfx, True)
+        from render3d.fastmath import settle_gc
+        settle_gc()                          # WRC40: no garbage-collector pauses over what is already loaded
 
     def start_fed_match(slot_idx: int, play_side: int | None = 0, with_entrance: bool = True):
         nonlocal state, fed_active_slot

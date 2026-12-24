@@ -30,6 +30,8 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+from render3d.fastmath import vlen
+
 from render3d import footwork as FW, poses as P
 from render3d.live_rig import LiveRig
 from render3d import finisher_library as FL
@@ -69,7 +71,7 @@ def _v(x) -> np.ndarray:
 
 
 def _unit(v: np.ndarray, fallback=(0.0, 1.0, 0.0)) -> np.ndarray:
-    n = float(np.linalg.norm(v))
+    n = vlen(v)
     if n < 1e-6:
         return np.asarray(fallback, dtype=np.float64)
     return v / n

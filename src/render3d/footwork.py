@@ -25,6 +25,8 @@ import math
 
 import numpy as np
 
+from render3d.fastmath import cross3, vlen
+
 FADE_DEFAULT = 0.14
 FADE = {"punch": 0.07, "kick": 0.07, "hit": 0.07, "body_hit": 0.07, "fall": 0.07, "getup": 0.1,
         "ring:rope_brace": 0.12}   # WRC6.4: strikes 0.05 -> 0.07 (a one-frame snap)
@@ -78,17 +80,17 @@ def _slerp_dir(u0: np.ndarray, u1: np.ndarray, w: float, fallback_axis: np.ndarr
     d = max(-1.0, min(1.0, float(np.dot(u0, u1))))
     if d > 0.9995:
         v = u0 * (1.0 - w) + u1 * w
-        n = float(np.linalg.norm(v))
+        n = float(vlen(v))
         return v / n if n > 1e-9 else u1
     if d < -0.999:
         ax = fallback_axis - u0 * float(np.dot(fallback_axis, u0))
-        an = float(np.linalg.norm(ax))
+        an = float(vlen(ax))
         if an < 1e-6:
-            ax = np.cross(u0, np.array((0.0, 0.0, 1.0)) if abs(u0[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
-            an = float(np.linalg.norm(ax))
+            ax = cross3(u0, np.array((0.0, 0.0, 1.0)) if abs(u0[2]) < 0.9 else np.array((1.0, 0.0, 0.0)))
+            an = float(vlen(ax))
         ax = ax / max(an, 1e-9)
         th = math.pi * w
-        return u0 * math.cos(th) + np.cross(ax, u0) * math.sin(th)
+        return u0 * math.cos(th) + cross3(ax, u0) * math.sin(th)
     th = math.acos(d)
     s = math.sin(th)
     return (math.sin((1.0 - w) * th) * u0 + math.sin(w * th) * u1) / s
@@ -190,10 +192,10 @@ def track_velocity(st: State, foot, dt: float) -> None:
     f = np.asarray(foot, float)
     if dt > 1e-4:
         v = (f[:2] - st.last_foot[:2]) / dt
-        if np.linalg.norm(v) > 600.0:            # teleport (move end, ring entry): ignore
+        if vlen(v) > 600.0:            # teleport (move end, ring entry): ignore
             v = np.zeros(2)
         st.vel += (v - st.vel) * min(1.0, dt / 0.08)
-    st.hop_in = float(np.linalg.norm(f[:2] - np.asarray(st.last_foot, float)[:2]))
+    st.hop_in = float(vlen(f[:2] - np.asarray(st.last_foot, float)[:2]))
     st.last_foot = f
 
 
@@ -581,8 +583,8 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
         in_contact = ((mf[s_][0][2] <= zmin + c_in) and not airborne) if given is None else bool(given[s_])
         if in_contact and s_ in locks:
             la, _lt = locks[s_]
-            hip_dist = float(np.linalg.norm(la[:2] - pelvis_w[:2]))
-            cyc_err = float(np.linalg.norm(la[:2] - wa[:2]))
+            hip_dist = float(vlen(la[:2] - pelvis_w[:2]))
+            cyc_err = float(vlen(la[:2] - wa[:2]))
             turn_err = abs(_wrap(facing - lock_meta.get(s_, facing)))
             if s_ in st.__dict__.get("fade_pinned", ()):
                 cyc_err = 0.0                 # WRC6.1: planted mid-fade where it was, off the cycle's spot,
@@ -591,7 +593,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
                 in_contact = False
         if in_contact and s_ not in locks and s_ in rel:
             (la0, _lt0), t0 = rel[s_]
-            g0 = float(np.linalg.norm(la0[:2] - wa[:2]))
+            g0 = float(vlen(la0[:2] - wa[:2]))
             if (t - t0) < _release_dur(g0) and g0 > RELOCK_FREE_IN:
                 in_contact = False            # WRC6.4: finish the catch-up step before it plants again
                                               # (re-locking at once on the cycle's spot popped the boot)
@@ -601,7 +603,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
                 lock_meta[s_] = facing
                 if seed:
                     sa, sto = np.asarray(seed[s_][0], float), np.asarray(seed[s_][1], float)
-                    if float(np.linalg.norm(sa[:2] - wa[:2])) < 14.0:
+                    if float(vlen(sa[:2] - wa[:2])) < 14.0:
                         locks[s_] = (np.array((sa[0], sa[1], wa[2])), np.array((sto[0], sto[1], wt[2])))
                 rel.pop(s_, None)
             la, lt = locks[s_]
@@ -634,7 +636,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
             an, to = wa, wt
             if s_ in rel:
                 (la, lt), t0 = rel[s_]
-                k = (t - t0) / _release_dur(float(np.linalg.norm(la[:2] - wa[:2])))
+                k = (t - t0) / _release_dur(float(vlen(la[:2] - wa[:2])))
                 if k >= 1.0:
                     rel.pop(s_)
                 else:
@@ -642,7 +644,7 @@ def lock_feet(st: State, rig, joints: dict, facing: float, gait: str = "walk", w
                     an = np.array((la[0], la[1], wa[2])) + (wa - np.array((la[0], la[1], wa[2]))) * sm
                     to = np.array((lt[0], lt[1], wt[2])) + (wt - np.array((lt[0], lt[1], wt[2]))) * sm
                     # WRC6.4: a boot carried a real distance steps there (lifted), it doesn't skid
-                    gap = float(np.linalg.norm(la[:2] - wa[:2]))
+                    gap = float(vlen(la[:2] - wa[:2]))
                     if gap > RELOCK_FREE_IN:
                         lift = STEP_LIFT_IN * min(1.0, gap / 8.0) * math.sin(math.pi * k)
                         an = an + np.array((0.0, 0.0, lift))
@@ -778,7 +780,7 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step
         for s_ in ("L", "R"):
             pa, pt = st.planted[s_]
             wa, wt = want[s_]
-            e = float(np.linalg.norm(pa[:2] - wa[:2]))
+            e = float(vlen(pa[:2] - wa[:2]))
             ang = abs(_wrap(_foot_dir(pa, pt) - _foot_dir(wa, wt)))
             score = max(e / trigger_in, ang / STEP_TRIGGER_RAD)
             if score > worst:
@@ -794,7 +796,7 @@ def plant_feet(st: State, rig, joints: dict, foot, facing: float, t: float, step
             sm = k * k * (3.0 - 2.0 * k)
             wa, wt = want[s_]
             # a long step lifts higher (a 25 in step back to the stance cleared the mat by under an inch)
-            reach = float(np.linalg.norm((wa - a0)[:2]))
+            reach = float(vlen((wa - a0)[:2]))
             lift_k = max(lift, min(STEP_LIFT_LONG_MAX, STEP_LIFT_PER_IN * reach))
             up = np.array((0.0, 0.0, lift_k * math.sin(math.pi * k)))
             an, to = a0 + (wa - a0) * sm + up, t0_ + (wt - t0_) * sm + up
@@ -830,7 +832,7 @@ def crossfade(st: State, mode: str, joints: dict, foot, facing: float, t: float)
     if st.fade_from is not None and st.__dict__.get("fade_root") is not None:
         root = np.asarray(foot, float)
         move = root - st.fade_root
-        dist = float(np.linalg.norm(move))
+        dist = float(vlen(move))
         if dist > FADE_CARRY_FREE_IN:
             carry = move * ((dist - FADE_CARRY_FREE_IN) / dist)
             st.fade_from = {n: p + carry for n, p in st.fade_from.items()}
@@ -904,14 +906,14 @@ def fade_feet(st: State, rig, joints: dict, feet, foot, facing: float, t: float)
                 elif gait:
                     pinned.discard(s_)                # it lifted: its next plant re-anchors where it lands
                     # a boot leaving the old pose's spot for the gait's lifts clear of the mat on the way
-                    travel = float(np.linalg.norm((na - fa)[:2]))
+                    travel = float(vlen((na - fa)[:2]))
                     up = min(4.0, 0.5 * travel) * math.sin(math.pi * sm)
                     ba, bt = ba + np.array((0.0, 0.0, up)), bt + np.array((0.0, 0.0, up))
                 else:
                     # leg-realism pass: into a standing pose too, a boot that has to go somewhere steps
                     # there (lifted) instead of skating along the mat (a walk stopping dragged the
                     # trailing boot up to 22 in); one already off the mat just blends
-                    travel = float(np.linalg.norm((na - fa)[:2]))
+                    travel = float(vlen((na - fa)[:2]))
                     on_mat = fa[2] - f[2] < FADE_STEP_LOW_IN and na[2] - f[2] < FADE_STEP_LOW_IN
                     if on_mat and travel > FADE_STEP_FREE_IN:
                         up = min(4.0, 0.5 * (travel - FADE_STEP_FREE_IN)) * math.sin(math.pi * sm)
@@ -984,7 +986,7 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
             for s_, p0_ in st.hands_from_fig.items():
                 h_ = tg.get(s_)
                 h_ = h_[0] if isinstance(h_, tuple) and len(h_) == 2 and not isinstance(h_[0], (int, float, np.floating)) else h_
-                far = max(far, float(np.linalg.norm(np.asarray(mh[s_] if h_ is None else h_, float) - np.asarray(p0_, float))))
+                far = max(far, float(vlen(np.asarray(mh[s_] if h_ is None else h_, float) - np.asarray(p0_, float))))
             st.hands_dur_t0, st.hands_dur = st.fade_t0, min(HAND_FADE_MAX_S, 1.5 * far / HAND_SPEED_IN)
         dur = max(dur, st.hands_dur)
     elif st.fade_from is None:
@@ -1019,7 +1021,7 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
         if sh_k in joints:
             sh = np.asarray(joints[sh_k], float)
             v0, v1 = prev_f - sh, tgt_fig - sh
-            l0, l1 = float(np.linalg.norm(v0)), float(np.linalg.norm(v1))
+            l0, l1 = float(vlen(v0)), float(vlen(v1))
             if l0 > 1e-4 and l1 > 1e-4:
                 fb = np.array((1.0 if s_ == "R" else -1.0, 0.3, -0.2))
                 u = _slerp_dir(v0 / l0, v1 / l1, sm, fb)
@@ -1033,7 +1035,7 @@ def _fade_hands(st: State, rig, joints: dict, hands, foot, facing: float, t: flo
             # WRC24: the elbow's direction eases over with the hand (it switched in one frame)
             p1 = np.asarray(pole if pole is not None else np.asarray(joints["el" + s_], float) - np.asarray(joints[sh_k], float), float)
             p0 = np.asarray(pole0, float)
-            n0, n1 = float(np.linalg.norm(p0)), float(np.linalg.norm(p1))
+            n0, n1 = float(vlen(p0)), float(vlen(p1))
             if n0 > 1e-6 and n1 > 1e-6:
                 pole = _slerp_dir(p0 / n0, p1 / n1, sm, np.array((1.0 if s_ == "R" else -1.0, 0.0, -0.5)))
         out[s_] = (blended_fig, pole) if pole is not None else blended_fig
@@ -1059,7 +1061,7 @@ def hair_spring(st: State, head_world, dt: float, ch: str = "hair", params=None)
         d[ch] = {"o": np.zeros(3), "v": np.zeros(3), "hv": np.zeros(3), "hp": h}
         return d[ch]["o"]
     hv = (h - sp["hp"]) / dt
-    if float(np.linalg.norm(hv)) > 900.0:          # teleport
+    if float(vlen(hv)) > 900.0:          # teleport
         hv = sp["hv"]
     acc = (hv - sp["hv"]) / dt
     sp["hp"], sp["hv"] = h, hv
@@ -1069,7 +1071,7 @@ def hair_spring(st: State, head_world, dt: float, ch: str = "hair", params=None)
         a = -om * om * o - 2.0 * ze * om * v - acc * gain
         v = v + a * hdt
         o = o + v * hdt
-    n = float(np.linalg.norm(o))
+    n = float(vlen(o))
     if n > mx:
         o = o * (mx / n)
         v = v * 0.5

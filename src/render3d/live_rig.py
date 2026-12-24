@@ -25,6 +25,8 @@ else:
         moderngl = None
 import numpy as np
 
+from render3d.fastmath import cols, vlen
+
 try:
     from app_paths import get_resource_root
     ROOT = Path(get_resource_root())
@@ -247,18 +249,26 @@ LIMB = {
 SHOULDERS = {"LeftShoulder": "shL", "RightShoulder": "shR"}
 
 
+def _xyz(v):
+    """The three numbers of a vector (WRC40: three times faster than float(v[0]), float(v[1]), float(v[2]))."""
+    return v.tolist() if type(v) is _ND and v.shape == _V3 else (float(v[0]), float(v[1]), float(v[2]))
+
+
+_ND, _V3 = np.ndarray, (3,)
+
+
 def _unit(v):
-    x, y, z = float(v[0]), float(v[1]), float(v[2])
+    x, y, z = _xyz(v)
     n = math.sqrt(x * x + y * y + z * z)
     return np.array((x / n, y / n, z / n)) if n > 1e-9 else np.array((x, y, z))
 
 
 # (plain arithmetic for 3-vectors: numpy's per-call overhead on tiny arrays was most of the posing time)
 def _frame(up, right):
-    ux, uy, uz = float(up[0]), float(up[1]), float(up[2])
+    ux, uy, uz = _xyz(up)
     n = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
     ux, uy, uz = ux / n, uy / n, uz / n
-    rx, ry, rz = float(right[0]), float(right[1]), float(right[2])
+    rx, ry, rz = _xyz(right)
     d = rx * ux + ry * uy + rz * uz
     xx, xy, xz = rx - ux * d, ry - uy * d, rz - uz * d
     m = math.sqrt(xx * xx + xy * xy + xz * xz)
@@ -272,21 +282,21 @@ def _frame(up, right):
 
 def _norm(v) -> float:
     """Length of a 3-vector (np.linalg.norm costs several times more on single vectors)."""
-    x, y, z = float(v[0]), float(v[1]), float(v[2])
+    x, y, z = _xyz(v)
     return math.sqrt(x * x + y * y + z * z)
 
 
 def _cross(a, b) -> np.ndarray:
     """Cross product of two 3-vectors (np.cross costs ~10x more on single vectors)."""
-    a0, a1, a2 = float(a[0]), float(a[1]), float(a[2])
-    b0, b1, b2 = float(b[0]), float(b[1]), float(b[2])
+    a0, a1, a2 = _xyz(a)
+    b0, b1, b2 = _xyz(b)
     return np.array((a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0))
 
 
 def _rot_between(a, b):
     """Shortest rotation taking direction a onto b (mathutils rotation_difference)."""
-    ax, ay, az = float(a[0]), float(a[1]), float(a[2])
-    bx, by, bz = float(b[0]), float(b[1]), float(b[2])
+    ax, ay, az = _xyz(a)
+    bx, by, bz = _xyz(b)
     na = math.sqrt(ax * ax + ay * ay + az * az) or 1.0
     nb = math.sqrt(bx * bx + by * by + bz * bz) or 1.0
     ax, ay, az, bx, by, bz = ax / na, ay / na, az / na, bx / nb, by / nb, bz / nb
@@ -695,13 +705,13 @@ class LiveRig:
         pitch about the shoulder line (up positive), then yaw about the vertical."""
         right = np.array(J["shR"], float) - np.array(J["shL"], float)
         right[2] = 0.0
-        right = _unit(right) if np.linalg.norm(right) > 1e-6 else np.array((1.0, 0.0, 0.0))
+        right = _unit(right) if vlen(right) > 1e-6 else np.array((1.0, 0.0, 0.0))
         c, s = math.cos(pitch), math.sin(pitch)
         kx = np.array(((0, -right[2], right[1]), (right[2], 0, -right[0]), (-right[1], right[0], 0)))
         Rp = np.eye(3) + s * kx + (1.0 - c) * (kx @ kx)
         cy, sy = math.cos(yaw), math.sin(yaw)
         Ry = np.array(((cy, -sy, 0.0), (sy, cy, 0.0), (0.0, 0.0, 1.0)))
-        Ar = self.A[:3, :3] / np.linalg.norm(self.A[:3, 0])
+        Ar = self.A[:3, :3] / self._arm_scale
         return Ar.T @ (Ry @ Rp) @ Ar
 
     def _prep(self, joint_names):
@@ -1262,7 +1272,7 @@ class LiveRig:
         if it:
             out[up], out[lo], out[hd] = v1, v2, v2
         cs, sn_ = math.cos(phi), math.sin(phi)
-        x, y, z = float(t[0]), float(t[1]), float(t[2])
+        x, y, z = _xyz(t)
         o = 1.0 - cs
         Rt = np.array(((cs + x * x * o, x * y * o - z * sn_, x * z * o + y * sn_),
                        (y * x * o + z * sn_, cs + y * y * o, y * z * o - x * sn_),
@@ -1309,8 +1319,8 @@ class LiveRig:
         u = (ankle - hip_arm) / max(1e-9, d)
 
         def perp(v):
-            vx, vy, vz = float(v[0]), float(v[1]), float(v[2])
-            ux, uy, uz = float(u[0]), float(u[1]), float(u[2])
+            vx, vy, vz = _xyz(v)
+            ux, uy, uz = _xyz(u)
             dot_ = vx * ux + vy * uy + vz * uz
             px_, py_, pz_ = vx - ux * dot_, vy - uy * dot_, vz - uz * dot_
             n_ = math.sqrt(px_ * px_ + py_ * py_ + pz_ * pz_)
@@ -1357,7 +1367,7 @@ class LiveRig:
             # WRC23.1: an aimed kick keeps its path (this swung the boot 20 in out and back in two frames)
             if tw_ex > 0.0 and not _AIMED[0]:
                 Rs = _rot_between(R_full[:, 1], u) @ R_full
-                Rs = Rs / np.linalg.norm(Rs, axis=0)
+                Rs = Rs / cols(Rs)
                 f0 = _cross(Rs @ L["hinge_up"], u)
                 if _norm(f0) > 1e-6:
                     f0 = _unit(f0)
@@ -1390,7 +1400,7 @@ class LiveRig:
             cone_w = min(1.0, max(0.0, (hz - 3.0) / 12.0))
             cone_w = cone_w * cone_w * (3.0 - 2.0 * cone_w)
             # Precompute hip cone orthonormal frame ONCE for all 3 iterations (exact R_full normalization)
-            Rn = R_full / np.linalg.norm(R_full, axis=0)
+            Rn = R_full / cols(R_full)
             dn = Rn[:, 1]
             rt = Rn @ L["hinge_up"]
             rt = _unit(rt - dn * (float(rt[0]) * float(dn[0]) + float(rt[1]) * float(dn[1]) + float(rt[2]) * float(dn[2])))
@@ -1441,8 +1451,8 @@ class LiveRig:
         """Keep the hip's rotation within HIP_ROT_MAX (pure-float fast path, zero loop allocations)."""
         lim = math.radians(HIP_ROT_MAX)
         (y0, y1, y2), (h0, h1, h2) = hip_axes
-        u0, u1, u2 = float(u[0]), float(u[1]), float(u[2])
-        p0, p1, p2 = float(pole[0]), float(pole[1]), float(pole[2])
+        u0, u1, u2 = _xyz(u)
+        p0, p1, p2 = _xyz(pole)
         tw_f = self._hip_twist_f
 
         def twist_of(x0: float, x1: float, x2: float) -> float:
@@ -1527,13 +1537,13 @@ class LiveRig:
 
     def _tibia_and_foot(self, fvec, thigh, shin, front):
         """The shin's twist toward the foot's heading and the foot direction capped at FOOT_TURN_MAX."""
-        sx, sy, sz = float(shin[0]), float(shin[1]), float(shin[2])
+        sx, sy, sz = _xyz(shin)
         sn = math.sqrt(sx * sx + sy * sy + sz * sz) or 1.0
         sdx, sdy, sdz = sx / sn, sy / sn, sz / sn
-        fx, fy, fz = float(fvec[0]), float(fvec[1]), float(fvec[2])
+        fx, fy, fz = _xyz(fvec)
         fn = math.sqrt(fx * fx + fy * fy + fz * fz)
         # shin's front perpendicular to shin
-        px, py, pz = float(front[0]), float(front[1]), float(front[2])
+        px, py, pz = _xyz(front)
         ps = px * sdx + py * sdy + pz * sdz
         sfx, sfy, sfz = px - sdx * ps, py - sdy * ps, pz - sdz * ps
         sfn = math.sqrt(sfx * sfx + sfy * sfy + sfz * sfz)
@@ -1547,7 +1557,7 @@ class LiveRig:
             return fvec, 0.0
         cx, cy, cz = sfy * fpz - sfz * fpy, sfz * fpx - sfx * fpz, sfx * fpy - sfy * fpx
         psi = math.atan2(cx * sdx + cy * sdy + cz * sdz, sfx * fpx + sfy * fpy + sfz * fpz)
-        tx, ty, tz = float(thigh[0]), float(thigh[1]), float(thigh[2])
+        tx, ty, tz = _xyz(thigh)
         tn = math.sqrt(tx * tx + ty * ty + tz * tz) or 1.0
         bend = math.acos(max(-1.0, min(1.0, (tx * sdx + ty * sdy + tz * sdz) / tn)))
         tib_lim = math.radians(TIBIA_ROT_MAX) * (0.33 + 0.67 * min(1.0, bend / math.radians(60.0)))
@@ -1566,14 +1576,14 @@ class LiveRig:
 
     def _leg_twist(self, n: str, Rd, dirv, ik) -> np.ndarray:
         """Thigh: turn it about its axis so its knee hinge is square to the bend. Shin: add tibial rotation."""
-        tx, ty, tz = float(dirv[0]), float(dirv[1]), float(dirv[2])
+        tx, ty, tz = _xyz(dirv)
         tn = math.sqrt(tx * tx + ty * ty + tz * tz) or 1.0
         tx, ty, tz = tx / tn, ty / tn, tz / tn
         if n.endswith("UpLeg"):
             f = ik.get(n + "#front")
             if f is None:
                 return Rd
-            fx, fy, fz = float(f[0]), float(f[1]), float(f[2])
+            fx, fy, fz = _xyz(f)
             ft = fx * tx + fy * ty + fz * tz
             fx, fy, fz = fx - tx * ft, fy - ty * ft, fz - tz * ft
             fn = math.sqrt(fx * fx + fy * fy + fz * fz)
@@ -1586,17 +1596,18 @@ class LiveRig:
             dx, dy, dz = dx / dn, dy / dn, dz / dn
             side = "L" if n.startswith("Left") else "R"
             hu = self._legs[side]["hinge_up"]
-            h0, h1, h2 = float(hu[0]), float(hu[1]), float(hu[2])
+            h0, h1, h2 = _xyz(hu)
             # Rn @ hu with column norms (Rd columns are nearly unit; normalize directly)
-            c0 = math.sqrt(float(Rd[0, 0]) ** 2 + float(Rd[1, 0]) ** 2 + float(Rd[2, 0]) ** 2) or 1.0
-            c1 = math.sqrt(float(Rd[0, 1]) ** 2 + float(Rd[1, 1]) ** 2 + float(Rd[2, 1]) ** 2) or 1.0
-            c2 = math.sqrt(float(Rd[0, 2]) ** 2 + float(Rd[1, 2]) ** 2 + float(Rd[2, 2]) ** 2) or 1.0
+            (r00, r01, r02), (r10, r11, r12), (r20, r21, r22) = Rd.tolist()
+            c0 = math.sqrt(r00 ** 2 + r10 ** 2 + r20 ** 2) or 1.0
+            c1 = math.sqrt(r01 ** 2 + r11 ** 2 + r21 ** 2) or 1.0
+            c2 = math.sqrt(r02 ** 2 + r12 ** 2 + r22 ** 2) or 1.0
             h0 /= c0
             h1 /= c1
             h2 /= c2
-            hx = float(Rd[0, 0]) * h0 + float(Rd[0, 1]) * h1 + float(Rd[0, 2]) * h2
-            hy = float(Rd[1, 0]) * h0 + float(Rd[1, 1]) * h1 + float(Rd[1, 2]) * h2
-            hz = float(Rd[2, 0]) * h0 + float(Rd[2, 1]) * h1 + float(Rd[2, 2]) * h2
+            hx = r00 * h0 + r01 * h1 + r02 * h2
+            hy = r10 * h0 + r11 * h1 + r12 * h2
+            hz = r20 * h0 + r21 * h1 + r22 * h2
             cx, cy, cz = hy * dz - hz * dy, hz * dx - hx * dz, hx * dy - hy * dx
             phi = math.atan2(cx * tx + cy * ty + cz * tz, hx * dx + hy * dy + hz * dz)
         else:
@@ -1614,9 +1625,9 @@ class LiveRig:
 
     def _ankle_limit(self, fvec, shin, lo: float, hi: float) -> np.ndarray:
         """Keep the ankle inside what a booted ankle can do (pure-float fast path)."""
-        fx, fy, fz = float(fvec[0]), float(fvec[1]), float(fvec[2])
+        fx, fy, fz = _xyz(fvec)
         n_f = math.sqrt(fx * fx + fy * fy + fz * fz) or 1.0
-        sx, sy, sz = float(shin[0]), float(shin[1]), float(shin[2])
+        sx, sy, sz = _xyz(shin)
         sn = math.sqrt(sx * sx + sy * sy + sz * sz) or 1.0
         sdx, sdy, sdz = sx / sn, sy / sn, sz / sn
         fdx, fdy, fdz = fx / n_f, fy / n_f, fz / n_f
@@ -2116,21 +2127,40 @@ def _sun_dir(rx, ry, rz):
 
 
 _TEX_READY: dict = {}          # WRC14.2: (legend, attire) -> ((w, h), RGBA bytes, flipped), decoded ahead
+_TEX_BUSY: dict = {}           # WRC40.3: (legend, attire) -> an Event, while some thread is decoding it
 _TEX_LOCK = threading.Lock()
 
 
-def _decode_texture(legend: str):
+def _decode_texture(legend: str, ahead: bool = False):
+    """One thread decodes a texture and the others wait for it (the referee was decoded twice at once, and
+    the entrance froze for 270 ms). ahead: called by the prefetch, which leaves one under way alone."""
     import pygame
     from render3d import attire
     key = (legend, attire.attire_of(legend))
     with _TEX_LOCK:
         if key in _TEX_READY:
             return key, _TEX_READY[key]
-    surf = pygame.transform.flip(_attire_texture(legend), False, True)
-    val = (surf.get_size(), pygame.image.tobytes(surf, "RGBA"))
-    with _TEX_LOCK:
-        _TEX_READY[key] = val
-    return key, val
+        busy = _TEX_BUSY.get(key)
+        if busy is None:
+            _TEX_BUSY[key] = threading.Event()
+    if busy is not None:
+        if ahead:
+            return key, None
+        busy.wait(5.0)
+        with _TEX_LOCK:
+            if key in _TEX_READY:
+                return key, _TEX_READY[key]
+    try:
+        surf = pygame.transform.flip(_attire_texture(legend), False, True)
+        val = (surf.get_size(), pygame.image.tobytes(surf, "RGBA"))
+        with _TEX_LOCK:
+            _TEX_READY[key] = val
+        return key, val
+    finally:
+        with _TEX_LOCK:
+            ev = _TEX_BUSY.pop(key, None)
+        if ev is not None:
+            ev.set()
 
 
 def prefetch_textures(legends) -> threading.Thread | None:
@@ -2143,7 +2173,7 @@ def prefetch_textures(legends) -> threading.Thread | None:
     def work():
         for lid in todo:
             try:
-                _decode_texture(lid)
+                _decode_texture(lid, ahead=True)
             except Exception:
                 pass
     t = threading.Thread(target=work, name="tex-prefetch", daemon=True)

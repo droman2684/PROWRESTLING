@@ -23,6 +23,8 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+from render3d.fastmath import vlen
+
 from render3d.alive import HIPS, UPPER, _pitch_about
 
 REF_HEIGHT_IN = 74.0
@@ -67,7 +69,7 @@ def _v(p) -> np.ndarray:
 
 
 def _unit(v: np.ndarray, fallback=(0.0, 1.0, 0.0)) -> np.ndarray:
-    n = float(np.linalg.norm(v))
+    n = vlen(v)
     if n < 1e-8:
         return np.asarray(fallback, dtype=np.float64)
     return v / n

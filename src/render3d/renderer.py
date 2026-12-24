@@ -28,6 +28,8 @@ else:
         moderngl = None
 import numpy as np
 
+from render3d.fastmath import cross3, vlen
+
 from render3d import arena, crowd
 from render3d import ring_spec as RS
 from render3d.ropes import Ropes
@@ -1081,10 +1083,10 @@ def _gl(M: np.ndarray) -> bytes:
 def look_at(eye, target, up=(0.0, 0.0, 1.0)) -> np.ndarray:
     eye, target, up = (np.asarray(v, float) for v in (eye, target, up))
     f = target - eye
-    f /= np.linalg.norm(f)
-    s = np.cross(f, up)
-    s /= np.linalg.norm(s)
-    u = np.cross(s, f)
+    f /= vlen(f)
+    s = cross3(f, up)
+    s /= vlen(s)
+    u = cross3(s, f)
     M = np.eye(4)
     M[0, :3], M[1, :3], M[2, :3] = s, u, -f
     M[:3, 3] = -M[:3, :3] @ eye
@@ -1690,8 +1692,8 @@ class WrestlingRenderer:
         el = math.radians(cam.elevation_deg)
         right = np.array((-math.sin(az), math.cos(az), 0.0))
         back = np.array((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
-        up = np.cross(back, right)
-        up /= np.linalg.norm(up)
+        up = cross3(back, right)
+        up /= vlen(up)
         self.prog_sprite["u_vp"].write(_gl(vp))
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
@@ -2030,10 +2032,10 @@ class WrestlingRenderer:
             n = 512
         self._vfx_inst_vbo.write(rows.tobytes())
         f = -np.asarray(to_cam, float)
-        right = np.cross(f, (0.0, 0.0, 1.0))
-        rn = float(np.linalg.norm(right)) or 1.0
+        right = cross3(f, (0.0, 0.0, 1.0))
+        rn = vlen(right) or 1.0
         right /= rn
-        up = np.cross(right, f)
+        up = cross3(right, f)
         pv = self.prog_vfx
         pv["u_vp"].write(_gl(vp))
         pv["u_right"].value = tuple(float(v) for v in right)
@@ -2051,9 +2053,9 @@ class WrestlingRenderer:
         m = self.crowd_meta
         pc = self.prog_crowd
         f = -np.asarray(to_cam, float)
-        right = np.cross(f, (0.0, 0.0, 1.0))
-        right /= np.linalg.norm(right)
-        up = np.cross(right, f)
+        right = cross3(f, (0.0, 0.0, 1.0))
+        right /= vlen(right)
+        up = cross3(right, f)
         pc["u_vp"].write(_gl(vp))
         pc["u_right"].value = tuple(float(v) for v in right)
         pc["u_up"].value = tuple(float(v) for v in up)
@@ -2081,10 +2083,10 @@ class WrestlingRenderer:
         """WRC19.2: Draw animated fan posterboard signs waving in the crowd risers."""
         ps = self.prog_signs
         f = -np.asarray(to_cam, float)
-        right = np.cross(f, (0.0, 0.0, 1.0))
-        rn = float(np.linalg.norm(right)) or 1.0
+        right = cross3(f, (0.0, 0.0, 1.0))
+        rn = vlen(right) or 1.0
         right /= rn
-        up = np.cross(right, f)
+        up = cross3(right, f)
         ps["u_vp"].write(_gl(vp))
         ps["u_right"].value = tuple(float(v) for v in right)
         ps["u_up"].value = tuple(float(v) for v in up)
