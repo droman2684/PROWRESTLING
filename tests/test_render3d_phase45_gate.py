@@ -253,6 +253,8 @@ def main_gate() -> int:
     p2 = sim.wrestlers[1]
     p2.start_state("down")
     p2.down_duration = 3.0
+    import mat_work
+    turns, mat_work.turns_over = mat_work.turns_over, lambda w: False     # WRC47: the other half roll onto their front
     seen_seated_before_getup = False
     for _ in range(240):
         step(sim, sfx)
@@ -262,6 +264,7 @@ def main_gate() -> int:
             break
     check(seen_seated_before_getup and p2.state in ("getup", "idle"), "knockdown ends sitting up, then the get-up")
 
+    mat_work.turns_over = turns
     print("[10/10] 20-count ring-out")
     sim, sfx = new_match()
     p1, p2 = sim.wrestlers[:2]

@@ -1,6 +1,6 @@
 """Phase 6 for live characters (render3d.live_rig): selling on the mat and getting back up.
 
-  on the mat     poses.sell_down played continuously: heavy breathing, a knee drawn up, a hand to
+  on the mat     mat_motion.lie played continuously: heavy breathing, a knee drawn up, a hand to
                  the head or the lower back, a half roll to the side - busier when fresh, slower
                  and heavier when spent; each wrestler has his own rhythm (seed)
   sitting up     the sim's seated window at the end of a knockdown (sim_positions) eases him up
@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import zlib
 
-from render3d import poses as P
+from render3d import mat_motion as MM, poses as P
 
 STAGED_FROM = 1.35               # get-ups at least this long (seconds) are staged
 STUMBLE_TIME = 0.75
@@ -27,8 +27,8 @@ def _pose(name: str):
     j = _CACHE.get(name)
     if j is None:
         j = _CACHE[name] = {
-            "seated": lambda: P.getup(P.GETUP_SEATED),
-            "prone": lambda: P.down_face_down(),
+            "seated": MM.seated,
+            "prone": lambda: MM.lie(0.0, 0.5, 0, True),
             "all_fours": lambda: P.pose(lean=82, legs=((4, 100), (4, 100)), arms=((6, 12, 6), (6, 12, 6)),
                                         stance_w=3.0, head_pitch=-25.0, ground=True),
             "one_knee": lambda: P.pose(lean=26, legs=((90, 90), (0, 90)), arms=((52, 10, 58), (28, 16, 22)),
@@ -54,12 +54,30 @@ SIT_DROP_PER_FRAME = 0.14   # of the way from sitting to flat, each 60 fps frame
 DOWN_CATCHUP = 2.5          # WRC6.4: a jumped clock is caught up at this many times real speed
 
 
+def _rolled(w, wear: float) -> tuple | None:
+    """(seconds since he rolled over, side, the arm he went over was past his head)"""
+    r = getattr(w, "mat_rolled", None)
+    if not r or r["t"] >= MM.SETTLE_S:
+        return None
+    return r["t"], r["side"], bool(r["roll"].get("over", False))
+
+
 def down_pose(w, wear: float, t: float | None = None) -> dict:
-    """Lying and selling; the last stretch of the knockdown sits him up. t: the render's smoothed
-    down clock (the sim's jumps forward on every wake-up mash tap)."""
+    """Lying and selling; the last stretch of the knockdown sits him up, or rolls him onto his front (WRC47).
+    t: the render's smoothed down clock (the sim's jumps forward on every wake-up mash tap)."""
     if t is None:
         t = float(getattr(w, "state_time", 0.0))
-    j = P.sell_down(t, max(0.0, min(1.0, wear)), _seed(w), prone=bool(getattr(w, "down_prone", False)))
+    wear, seed = max(0.0, min(1.0, wear)), _seed(w)
+    roll = getattr(w, "mat_roll", None)
+    if roll is not None:
+        if "clock" not in roll:
+            old = roll.get("rolled")
+            roll["clock"], roll["wear"] = t, wear
+            roll["from"] = (old["t"], old["side"], bool(old["roll"].get("over", False))) if old and old["t"] < MM.SETTLE_S else None
+            roll["over"] = MM.goes_over(t, wear, seed, roll["prone"], roll["side"])
+        w.__dict__["_sit_k"] = 0.0
+        return MM.roll(roll["clock"], roll["wear"], seed, roll["t"] / roll["dur"], roll["side"], roll["prone"], roll["from"])
+    prone = bool(getattr(w, "down_prone", False))
     k = 0.0
     if getattr(w, "sim_seated", False):
         from sim_positions import sim_seated_window
@@ -71,9 +89,9 @@ def down_pose(w, wear: float, t: float | None = None) -> dict:
     last = float(w.__dict__.get("_sit_k", 0.0))          # sim_bridge clears it once he is off the mat
     k = min(max(k, last - SIT_DROP_PER_FRAME), last + SIT_RISE_PER_FRAME)
     w.__dict__["_sit_k"] = k
-    if k > 0.0:
-        j = P.lerp_pose(j, P.getup(P.GETUP_SEATED * k), k)
-    return j
+    if k > 0.0 and not prone:
+        return MM.sit_up(t, wear, seed, k, _rolled(w, wear))
+    return MM.lie(t, wear, seed, prone, _rolled(w, wear))
 
 
 STAGES = (("seated", 0.0), ("all_fours", 0.24), ("one_knee", 0.5), ("hands_knees", 0.76), ("standing", 1.0))
@@ -83,19 +101,22 @@ PRONE_STAGES = (("prone", 0.0), ("all_fours", 0.3), ("one_knee", 0.62), ("hands_
 
 
 # WRC27.2: captured ways up. (from sitting, quick), (from sitting, worn), (from his front, quick), (..., worn);
-# "" = the way he had: getup_back / getup_front, or the staged climb of a worn man
-RISES = {(False, False): ("", "rise_back", "rise_side_l", "rise_side_r"),
-         (False, True): ("", "rise_knees", "rise_side_l", "rise_side_r"),
-         (True, False): ("", "rise_front", "rise_front_quick"),
-         (True, True): ("", "rise_front_slow", "rise_front")}
+# (WRC47: always a captured one; the staged climb, whose legs went through him, is only for a game without the clips)
+RISES = {(False, False): ("getup_back", "rise_back", "rise_side_l", "rise_side_r"),
+         (False, True): ("getup_back", "rise_knees", "rise_side_l", "rise_side_r"),
+         (True, False): ("getup_front", "rise_front", "rise_front_quick"),
+         (True, True): ("getup_front", "rise_front_slow", "rise_front")}
+TURNED = ("getup_front",)                # this one was captured with his back to where he faces
 RISE_IN, RISE_OUT = 0.20, 0.14           # shares of the get-up that ease in from the mat pose and out to standing
 
 
-def pick_rise(w, dur: float, prone: bool) -> str:
+def pick_rise(w, dur: float, prone: bool, flat: bool = False) -> str:
     """Which way up this time: each man has his own order and doesn't repeat himself."""
     n = int(w.__dict__.get("_rise_n", _seed(w))) + 1
     w.__dict__["_rise_n"] = n
     opts = RISES[(bool(prone), dur >= STAGED_FROM)]
+    if flat:                                 # WRC47: a long one, too quick in what is left after sitting up
+        opts = [c for c in opts if c != "rise_knees"]
     from render3d import mocap
     clip = opts[n % len(opts)]
     return clip if clip and mocap.available(clip) else ""
@@ -104,6 +125,8 @@ def pick_rise(w, dur: float, prone: bool) -> str:
 def captured_rise(clip: str, u: float, prone: bool) -> dict:
     from render3d import mocap
     j = mocap.sample(clip, u, loop=False)
+    if clip in TURNED:
+        j = {n: (-p[0], -p[1], p[2]) for n, p in j.items()}
     if u < RISE_IN:
         return P.lerp_pose(_pose("prone" if prone else "seated"), j, _ease(u / RISE_IN))
     if u > 1.0 - RISE_OUT:
@@ -126,16 +149,39 @@ def fall_pose(w, u: float, wear: float) -> dict | None:
     u = max(0.0, min(1.0, u))
     j = mocap.sample(clip, u, loop=False)
     if u > 1.0 - BUMP_OUT:
-        flat = P.sell_down(0.0, max(0.0, min(1.0, wear)), _seed(w), prone=False)
+        flat = MM.lie(0.0, max(0.0, min(1.0, wear)), _seed(w))
         j = P.lerp_pose(j, flat, _ease((u - 1.0 + BUMP_OUT) / BUMP_OUT))
     return j
 
 
-def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = False, clip: str = "") -> dict:
+FLAT = (0.0, 0.5, 0)                     # how he lies as he starts to sit up from flat (clock, wear, seed)
+
+
+def rise_travel(clip: str, u: float, prone: bool, flat: bool) -> tuple[float, float]:
+    """WRC47: (right, ahead) in inches a captured way up has carried him at u."""
+    return MM.travel((clip, prone, flat), lambda v: getup_pose(v, 1.0, prone=prone, clip=clip, flat=flat), u)
+
+
+def warm_travel() -> None:
+    """Work the ways out before the bell (about 20 ms each)."""
+    from render3d import mocap
+    for (prone, _), clips in RISES.items():
+        for c in clips:
+            if mocap.available(c):
+                for flat in ((False,) if prone else (False, True)):
+                    rise_travel(c, 0.0, prone, flat)
+
+
+def getup_pose(u: float, dur: float, seated_start: bool = True, prone: bool = False, clip: str = "",
+               flat: bool = False) -> dict:
     """u: 0..1 through the get-up (the sim's getup state); dur: its length in seconds.
     prone (WRC6.2): he went down face-first, so he pushes up off his front instead of sitting up.
     clip (WRC27.2): the captured way up from pick_rise, "" for the way he had."""
     u = max(0.0, min(1.0, u))
+    if clip and flat and not prone:                      # WRC47: he was still flat on his back
+        if u < MM.SIT_SHARE:
+            return MM.sit_up(*FLAT, _ease(u / MM.SIT_SHARE))
+        return captured_rise(clip, (u - MM.SIT_SHARE) / (1.0 - MM.SIT_SHARE), prone)
     if clip:
         return captured_rise(clip, u, prone)
     if prone:

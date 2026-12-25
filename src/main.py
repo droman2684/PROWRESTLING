@@ -181,6 +181,7 @@ from sim_style import PX_PER_IN as SIM_PX_PER_IN
 import sim_style as _SS      # tuning constants are read live: feel_profile swaps them
 from sim_positions import handle_ground_action, sim_seated_window
 import cage_escape
+import mat_work
 import ring_cross
 import match_flow
 import sim_ai
@@ -603,6 +604,14 @@ class Wrestler:
         self.consecutive_chops_taken: int = 0
         self.ground_stomps_taken = 0
         self.wakeup_mash_saved = 0.0
+        self.mat_roll = None               # WRC47 (mat_work): the roll he is in, the one he came out of
+        self.mat_rolled = None
+        self.mat_turns = self.mat_downs = 0
+        self.mat_over_asked = False
+        self.mat_rise = None               # (his way up, does he start flat)
+        self.mat_rise_way = (0.0, 0.0)
+        self.rise_flat = False
+        self.mat_sat = 0.0                 # seconds he has been sitting up
         self.down_roll_dir = 0.0
         self.down_roll_cd = 0.0
         self.down_roll_saved_t = 0.0
@@ -712,6 +721,14 @@ class Wrestler:
         self.state = new_state
         self.state_time = 0.0
         self.prev_state_time = 0.0
+        # WRC47: after a throw, a pin or a missed dive he gets up from flat, not from sitting
+        self.rise_flat = bool(new_state == "getup" and self.mat_sat < mat_work.SAT_UP_S)
+        self.mat_sat = 0.0
+        self.mat_rise = None
+        if new_state != "down_roll":
+            self.mat_roll = None
+        if new_state not in ("down_roll", "getup"):
+            self.mat_rolled = None
         self.sim_seated = False
         self.attack_has_hit = False
         self.attack_hit_ids.clear()
@@ -734,13 +751,14 @@ class Wrestler:
             self.ground_stomps_taken = 0
             self.wakeup_mash_saved = 0.0
             self.down_prone = False
+            self.mat_over_asked = False
         elif new_state == "hit":
             self.hit_stun_dur = HIT_STUN_LIGHT
             self.down_prone = False
         else:
             # WRC6.2: the 3D get-up pushes up off his front if he went down face-first (render only:
             # the sim's readers of down_prone mean "lying face down now")
-            self.getup_prone = bool(new_state == "getup" and self.down_prone)
+            self.getup_prone = bool(new_state == "getup" and (self.down_prone or (old_state == "dive" and mat_work.on(self))))
             self.down_prone = False
         if new_state not in ("down", "getup"):
             self.dropkick_bump = False         # WRC6.2: the self-bump ends when he is up
@@ -1119,14 +1137,21 @@ class Wrestler:
         self.stamina = max(0.0, self.stamina - 4.0)
         return True
 
-    def trigger_down_roll(self, roll_dir: float, sfx: SoundBank) -> bool:
+    def trigger_down_roll(self, roll_dir: float, sfx: SoundBank, roll_x: float = 0.0) -> bool:
         """Sega Genesis WWF Royal Rumble 0x050/0x052 Downed Mat Roll Dodge."""
         if self.state != "down" or self.down_roll_cd > 0.0 or self.z > 2.0:
             return False
         self.down_roll_saved_t = self.state_time
         self.down_roll_dir = 1.0 if roll_dir >= 0.0 else -1.0
         self.down_roll_cd = 0.65
-        self.start_state("down_roll")
+        if mat_work.on(self):                                     # WRC47: across his own body, half round
+            self.down_roll_cd = mat_work.ROLL_S + 0.3
+            mat_work.start_roll(self, mat_work.side_for(self, roll_x, roll_dir), mat_work.ROLL_S, self.down_prone)
+            asked = self.mat_over_asked
+            self.start_state("down_roll")
+            self.down_prone, self.mat_over_asked = bool(self.mat_roll["prone"]), asked
+        else:
+            self.start_state("down_roll")
         sfx.play("whiff", x=self.x, volume=0.55)
         return True
 
@@ -2488,6 +2513,16 @@ class Wrestler:
 
         elif self.state == "down_roll":
             # RR 0x050/0x052 Downed Mat Roll Dodge along Y depth lane!
+            if self.mat_roll is not None:
+                self.vx = self.vy = self.z = 0.0
+                if mat_work.tick(self, dt):
+                    keep = (self.down_roll_saved_t + self.state_time, self.down_duration, self.ground_stomps_taken,
+                            self.wakeup_mash_saved, self.down_prone, self.mat_rolled, self.mat_over_asked)
+                    self.start_state("down")
+                    (self.state_time, self.down_duration, self.ground_stomps_taken, self.wakeup_mash_saved,
+                     self.down_prone, self.mat_rolled, self.mat_over_asked) = keep
+                self.clamp_to_ring(ring, sfx)
+                return mat_impact
             self.vx = 0.0
             self.vy = self.down_roll_dir * 135.0
             self.z = 6.0 * math.sin(min(1.0, self.state_time / 0.36) * math.pi)
@@ -2543,11 +2578,24 @@ class Wrestler:
                     self.vz = 0.0
             # RR 0x050/0x052 Downed Roll Dodge: Up/Down while downed evades incoming Elbow/Knee Drops!
             # 3D sim style: the last stretch of a knockdown is spent sitting up (its own move set).
+            on_mat = mat_work.on(self)
+            if on_mat:
+                mat_work.tick(self, dt)
             if self.free_facing:
-                self.sim_seated = self.z == 0.0 and self.state_time >= self.down_duration - sim_seated_window(self.down_duration)
-            if self.z == 0.0 and self.state_time >= 0.22 and abs(move_y) > 0.55 and self.down_roll_cd <= 0.0 and not self.sim_seated:
-                self.trigger_down_roll(move_y, sfx)
-            elif self.state_time >= self.down_duration:
+                window = sim_seated_window(self.down_duration)
+                late = self.z == 0.0 and self.state_time >= self.down_duration - window
+                if on_mat and late and not self.mat_over_asked:
+                    # WRC47: he sits up, or he rolls onto his front and pushes himself up from there
+                    self.mat_over_asked = True
+                    if not self.down_prone and self.mat_roll is None and mat_work.turns_over(self):
+                        mat_work.start_roll(self, mat_work.side_for(self, 0.0, 0.0), min(mat_work.ROLL_OVER_S, window), False)
+                self.sim_seated = late and not (on_mat and (self.down_prone or self.mat_roll is not None))
+                self.mat_sat += dt if self.sim_seated else 0.0
+            stick = math.hypot(move_x, move_y) if on_mat and self.control != "CPU" else abs(move_y)
+            if self.z == 0.0 and self.state_time >= 0.22 and stick > 0.55 and self.down_roll_cd <= 0.0 and not self.sim_seated \
+                    and self.mat_roll is None:
+                self.trigger_down_roll(move_y, sfx, move_x)
+            elif self.state_time >= self.down_duration and self.mat_roll is None:
                 self.start_state("getup")
 
         elif self.state == "getup":
@@ -2563,6 +2611,8 @@ class Wrestler:
             if self.free_facing:
                 getup_dur = sim_getup_duration(self)       # 3D sim style: selling scales with wear
             self.getup_dur = getup_dur
+            if mat_work.on(self):
+                mat_work.rise(self, dt)
             if self.state_time >= getup_dur:
                 self.z = self.vz = 0.0
                 self.wakeup_guard = 0.55

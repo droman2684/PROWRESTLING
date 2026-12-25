@@ -739,12 +739,12 @@ def _throw_pairs(sim) -> dict:
             continue
         prog = move_progress(it)
         t = getattr(sim, "match_elapsed", 0.0)
-        from render3d import choreo
+        from render3d import choreo, recovery
         if choreo.keys_for(it.move_name) and not getattr(it, "defender_released", False):
             pair = choreo.actors(it.move_name, prog, _xf(atk), _xf(vic), look_for(atk), look_for(vic),
                                  sweat=(min(0.85, 0.12 + atk.damage / 120.0), min(0.85, 0.12 + vic.damage / 120.0)),
                                  live_atk=poses.hurt_stance(wear_of(atk), t, _seed_of(atk)),
-                                 live_vic=poses.sell_down(t, wear_of(vic), _seed_of(vic)), t=t)
+                                 live_vic=recovery.MM.lie(0.0, wear_of(vic), recovery._seed(vic)), t=t)
             if pair is not None:
                 out[id(atk)], out[id(vic)] = pair
                 continue
@@ -2246,6 +2246,10 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         FW.track_velocity(st, foot_used, dt)
         if solo:
             wst_f = str(getattr(who, "state", ""))
+            turns = int(getattr(who, "mat_turns", 0))
+            if turns != st.__dict__.get("mat_turns", turns):               # WRC47: over: the same body, faced the other way
+                st.facing = FW._wrap(st.facing + math.pi)
+            st.mat_turns = turns
             if cross is not None or wst_f == "rope_brace" or (wst_f == "rope_rebound" and float(getattr(who, "state_time", 0.0)) < 0.08):
                 # Rope brace already smooth-pivots in sim; lock rendered facing so launch never plays backpedal/sidestep!
                 st.facing = facing3d
@@ -2294,8 +2298,10 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         wst = str(who.state)
         if clip != "down":
             who.__dict__.pop("_sit_k", None)
-        if clip == "down" and wst in ("down", "floor_flat", "bumped"):
+        if clip == "down" and wst in ("down", "floor_flat", "bumped", "down_roll"):
             tt = float(getattr(who, "state_time", 0.0))
+            if wst == "down_roll":                                         # WRC47: one clock through a roll
+                tt, wst = tt + float(getattr(who, "down_roll_saved_t", 0.0)), "down"
             if st is not None:
                 # WRC6.4: the sim's down clock jumps on each wake-up mash tap; the pose catches up
                 # smoothly instead of skipping ahead (the head swung 20 in in one frame)
@@ -2312,8 +2318,9 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         elif clip == "getup":
             g_dur, g_prone = float(getattr(who, "getup_dur", 0.7)), bool(getattr(who, "getup_prone", False))
             if st is not None and st.__dict__.get("last_clip") != "getup":
-                st.rise = recovery.pick_rise(who, g_dur, g_prone)          # WRC27.2
-            joints = recovery.getup_pose(u, g_dur, prone=g_prone, clip=st.__dict__.get("rise", "") if st is not None else "")
+                st.rise = "" if getattr(who, "mat_rise", None) else recovery.pick_rise(who, g_dur, g_prone)          # WRC27.2
+            way = getattr(who, "mat_rise", None) or ((st.__dict__.get("rise", "") if st is not None else ""), False)
+            joints = recovery.getup_pose(u, g_dur, prone=g_prone, clip=way[0], flat=way[1])
         elif clip == "fall" and wst == "fall" and getattr(who, "role", "") != "eliminated":
             joints = recovery.fall_pose(who, u, wear_of(who))              # WRC27.1
         if st is not None:
@@ -2435,6 +2442,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         cap = max(0.0, min(1.0, since / FW.FADE_DEFAULT)) if since >= 0.0 else 1.0
     else:
         cap = 1.0
+    rig.own_knees = solo and joints is not None and (clip == "down" or str(getattr(who, "state", "")) == "getup")
     with (aimed_kick() if clip == "kick" else hip_cap(cap) if cap < 1.0 else contextlib.nullcontext()):
         skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                              state=st.__dict__ if st is not None else None, now=_LIVE_T,
@@ -3383,7 +3391,7 @@ def _live_pullup(it):
     out = []
     vf, floor = _foot_world(vic.x, vic.y, 0.0, vic.outside_ring)
     vface = to_3d_facing(vic.facing_angle)
-    lying = poses.sell_down(_LIVE_T, wear_of(vic), _seed_of(vic), prone=bool(getattr(it, "_pull_prone", False)))
+    lying = recovery.MM.lie(_LIVE_T, wear_of(vic), recovery._seed(vic), prone=bool(getattr(it, "_pull_prone", False)))
     rise = recovery.getup_pose(u, 0.5, seated_start=False)
     k0 = min(1.0, u / 0.18)                               # first the grab, then the haul
     vj = P.lerp_pose(lying, rise, k0 * k0 * (3.0 - 2.0 * k0))

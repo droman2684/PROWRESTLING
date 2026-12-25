@@ -97,6 +97,16 @@ def pin_and_win(seed):
 
 
 def hold(seed):
+    """The first long hold in the matches from this seed on (WRC47: one may have none)."""
+    out = []
+    for sd in range(seed, seed + 6):
+        out = _hold(sd)
+        if len(out) > 150:
+            break
+    return out
+
+
+def _hold(seed):
     """A CPU match to its first long hold: (his state, how far he is from the nearer man, how far he moved) a tick."""
     sim, sfx = play3d.make_match("bret", "hogan", seed, headless=True, mode="singles", cpu_only=True)
     for w in sim.wrestlers:

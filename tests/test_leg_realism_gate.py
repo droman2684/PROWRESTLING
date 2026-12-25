@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -46,20 +47,29 @@ MOVES_MAX = {"knee_hyper": 0.5, "knee_side": 1.0, "hip_twist": 1.0, "tibia_rot":
              "hamstring": 4.0}
 
 
+def matches(mode: str) -> dict:
+    import leg_audit as LA
+    return LA.audit(seeds=6, frames=2400, modes=(mode,), verbose=False)
+
+
 def main() -> int:
     import leg_audit as LA
     print("LEG REALISM GATE")
     # WRC32: three matches a mode, not one: a single match full of rope runs decided the hip range on its own
-    r = LA.audit(seeds=3, frames=1600, modes=("singles", "tag"), verbose=False)
-    n = r["leg_frames"]
+    # WRC47: six, and longer: legs touch while walking about 2.3-2.8 times per 1000 with or without it, and three
+    # matches with much walking in them read 3.0 (12 matches: 2.3)
+    with ProcessPoolExecutor(2) as ex:
+        rs = list(ex.map(matches, ("singles", "tag")))
+    n = sum(r["leg_frames"] for r in rs)
     check(n > 15000, f"{n} leg-frames measured (> 15000)")
-    rate = dict(r["per_1000"])
+    counts = {k: sum(r["counts"].get(k, 0) for r in rs) for k in LA.CHECKS}
+    rate = {k: round(1000.0 * v / max(1, n), 2) for k, v in counts.items()}
     # aimed kicks (the "kick" clip) keep their authored path to the contact point and skip the hip range
     # cap on purpose (render3d.sim_bridge, like the paired moves): their hip range is not counted here
     for k in HIP_RANGE:
-        kicks = dict(r["by_mode"].get(k, [])).get("kick", 0)
+        kicks = sum(dict(r["by_mode"].get(k, [])).get("kick", 0) for r in rs)
         if kicks:
-            rate[k] = round(1000.0 * (r["counts"].get(k, 0) - kicks) / max(1, n), 2)
+            rate[k] = round(1000.0 * (counts.get(k, 0) - kicks) / max(1, n), 2)
             print(f"  (matches: {k} leaves out {kicks} aimed-kick leg-frames)")
     for k, lim in MATCH_MAX.items():
         check(rate.get(k, 0.0) <= lim, f"matches: {k} {rate.get(k, 0.0):.2f}/1000 (<= {lim})")

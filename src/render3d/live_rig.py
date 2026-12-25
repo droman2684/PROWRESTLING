@@ -950,6 +950,7 @@ class LiveRig:
         mem["pole" + side] = pole
         return pole
 
+    own_knees = False       # WRC47: this solve bends the knees where the pose has them (the toes of a lying man say nothing)
     walk_reach = 0.0        # WRC35: a stride straightens the knee (the usual limit leaves 19 degrees); one solve
 
     def _leg_mats(self, joints: dict, look=None) -> np.ndarray:
@@ -1263,7 +1264,9 @@ class LiveRig:
             fp, fm = perp(fwd)
             fig_len = _norm(Ja[L["knee_j"]] - Ja[L["hip_j"]]) or 1.0
             wk = min(1.0, km / (0.25 * fig_len))
-            if kp is not None and fp is not None:
+            if kp is not None and self.own_knees:
+                pole = kp
+            elif kp is not None and fp is not None:
                 pole = _unit(kp * (0.35 + 0.65 * wk) + fp * (1.0 - 0.5 * wk))
                 if (float(pole[0]) * float(fp[0]) + float(pole[1]) * float(fp[1]) + float(pole[2]) * float(fp[2])) < 0.0 and wk < 0.5:
                     pole = fp
@@ -1706,7 +1709,7 @@ class LiveRig:
         try:
             posed = self.bone_mats(joints, look, feet, hands)
         finally:
-            self.walk_reach, self._step_mem = 0.0, None
+            self.walk_reach, self._step_mem, self.own_knees = 0.0, None, False
         if state is not None and MAX_JOINT_DEG_PER_S:
             posed = self.limit_speed(posed, state, now, limit)
         self._ensure_skin_cache()

@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **Done** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC47** | Getting up and rolling | **P1** | — | **Done** | A roll turns him over; he gets up from however he lies, without sliding |
 | **WRC46** | The thrown man's head | **P2** | — | **Done** | No head passes through the other man's body in a hold |
 | **WRC45** | Through the ropes, and ropes that touch | **P1** | — | **Done** | Men climb in and out as a person can; the ropes bend round bodies and hold them in |
 | **WRC44** | Hands that close, a crowd of people | **P1** | — | **Done** | Jointed fingers and thumbs in close-ups; fans with faces, their own clothes, chairs and signs |
@@ -385,6 +386,25 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
   - **Measured (24-36 seeded matches):** 4.3 comebacks a match; the man making one gives 20 damage and takes 5. Control changes hands 13.5 times (it was 8.6), the longest one-sided stretch is 39 damage (52), and a match is 4.9 minutes (4.1). Test player's wins of 16, before and after: casual EASY 16, 16 (takes 16 damage, it was 1); casual NORMAL 10, 8; expert NORMAL 16, 16; expert HARD 7, 6 (over 48 matches 33 % and 40 %, target 40 %). Tag matches: 24 of 24 decided inside 10 minutes, 21 inside 8, 6.1 on average (7.6 with comebacks and four working CPUs, before the tag changes).
   - **Gates changed:** the tag gate asks for 10 of 12 inside 8 minutes (it was 11, with the idle partner in it; the old game really did 9). The AI bench gate plays 24 matches on HARD, not 12; its limits are the same.
   - **Suite:** 102 of 105. `wrc19` and `wrc20` pass alone. **`wrc14_perf` fails**, alone too: four-man matches are at the 60 fps limit. Over eight fatal-4 matches the p95 is 16.5 ms before WRC39 and 17.0 after (limit 16.67; runs differ by more than that); the sim's share is the same 0.6 ms. Four-man frame time needs its own task.
+
+---
+
+## WRC47 — Getting off the mat, rolling on the mat *(2026-12-24)*
+
+*Asked for: better animations for getting off the mat, and rolling on the mat.*
+
+Seen on film: a roll slid him along flat on his back; a man lying on his front floated up into a sit, dropped back and then got up; after a throw he jumped to sitting; hands and boots slid 26-86 in in a get-up, as his hips stayed over one spot.
+
+- [x] **WRC47.1 — Rolling:** he rolls across his own body toward the stick (any direction now, not only up and down the screen), half round: from his back to his front or back again (`src/render3d/mat_motion.py` the body, `src/mat_work.py` the rules).
+- [x] **WRC47.2 — Getting up:** about half the men on their backs roll onto their front and push up, the others prop on an elbow, sit and rise. A man on his front stays on it. After a throw or a pin he starts from flat.
+- [x] **WRC47.3 — No sliding:** his place in the ring moves with his hands and boots.
+- [x] **WRC47.4 — Lying:** new lying poses on both sides, used by falls, throws and hair pull-ups too; knees no longer flip over.
+- **Gate:** `wrc47`: a roll turns him over with no one-frame jump over 5 in; never lifted into a sit off his front; at most 12 in of sliding in a get-up.
+- **Done (2026-12-24):** hands and boots slide 1.0 in on average in a get-up, 4.2 at most in the clips measured. Near the ropes he sits up instead of rolling over, and a player's roll carries him in from them. Classic 2D is unchanged. Looked at on film with Hogan, Bret, Vader and the Undertaker.
+  - **Balance, with and without it:** the expert wins 6 of 29 against 5 of 31 on LEGEND; tag matches inside 8 minutes 34 of 36 against 33; the casual player wins 66 % on NORMAL against 57 % (about 60 matches each, so it may be chance; target 25-75 %).
+  - **Gates changed, limits as they were:** more matches for leg realism (12, was 6) and for the casual player on NORMAL (48, was 16), whose small samples passed or failed on luck; `wrc36` and `wrc38` play on to a match that has a run or a hold in it; `phase45` turns the rolling over off for its sitting-up check. One reference picture changed for the match itself (`match_rumble`), two slightly.
+  - **Suite:** 109 of 111; `wrc20` missed its frame rate beside other tests and passes alone (p95 12.0 ms), the AI bench is the luck above and passes with the larger sample.
+- **Open:** computer wrestlers still never roll away from an attack; they only roll over to get up.
 
 ---
 

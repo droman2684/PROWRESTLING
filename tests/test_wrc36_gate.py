@@ -201,7 +201,7 @@ def held(lg: str) -> None:
     check(gap <= 1.0, f"{lg}: a runner held where he is has both boots down ({gap:.1f} in apart, <= 1.0; pace {math.hypot(*SB._LIVE_FW[id(w)].vel):.0f})")
 
 
-def match(a: str, b: str, seed: int) -> None:
+def _match(a: str, b: str, seed: int) -> tuple:
     sim, sfx = play3d.make_match(a, b, seed, headless=True, mode="singles", cpu_only=True)
     prev: dict = {}
     n = big = under = 0
@@ -219,6 +219,17 @@ def match(a: str, b: str, seed: int) -> None:
                     big += sum(float(np.linalg.norm(vel[k] - p[1][k])) > 8.0 for k in JOLT)
                     under += min(P["LeftFoot"][2], P["RightFoot"][2]) - it["foot"][2] < 4.0
             prev[it["legend"]] = (P, vel)
+    return n, big, under
+
+
+def match(a: str, b: str, seed: int) -> None:
+    """Matches from this seed on until there is enough running to judge (WRC47: one may hold hardly any)."""
+    n = big = under = 0
+    for sd in range(seed, seed + 6):
+        more = _match(a, b, sd)
+        n, big, under = n + more[0], big + more[1], under + more[2]
+        if n > 60:
+            break
     check(n > 60, f"{a} v {b}: {n} running frames")
     check(100.0 * big / max(1, n) <= 6.0 and not under, f"{a} v {b}: {100.0 * big / max(1, n):.1f} jolts over 8 in per 100 running frames (<= 6), {under} with a boot under the mat")
 
