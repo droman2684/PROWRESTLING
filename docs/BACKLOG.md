@@ -398,7 +398,7 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
 - [x] **WRC48.2 — A clean miss:** a roll away covers 34 in (25), and a man in the air over someone rolling reaches no further, so he lands beside him.
 - [x] **WRC48.3 — Found on film:** with both men down, mashing to get up was read as a ground attack and put a man on his feet with a knee drop in one frame; a man on the mat can only fight to get up now. The leg drop hung 30 in over the mat; it lands sitting.
 - **Gate:** `wrc48`: the man who rolls is never hurt, never moves sooner than 0.1 s after the attack starts, tries rise with the level, nobody attacks off the mat, the leg drop lands.
-- **Done (2026-12-24):** RESULT48
+- **Done (2026-12-24):** full suite 112 of 112 on the finished code, run one gate at a time and in parts after a PC crash.
 
 ---
 
