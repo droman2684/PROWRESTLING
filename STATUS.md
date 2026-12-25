@@ -1,8 +1,8 @@
 # Status
 
-Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-25 (WRC16–WRC50 complete; WRC50: a move's first frame no longer plans all its steps; open: four-man frame time, `wrc14_perf`)
+Version 2.0.0 · branch `3d-overhaul` · updated 2026-12-25 (WRC16–WRC50 complete; WRC50: a move's first frame no longer plans all its steps; open: WRC51, four-man frame time, `wrc14_perf`)
 
-**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC50`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
+**Official active backlog:** [`docs/BACKLOG.md`](docs/BACKLOG.md) (`WRC16`–`WRC51`). All future sessions should direct back to `docs/BACKLOG.md`, tick checkboxes as tasks land, put task IDs (e.g. `WRC21.1`) in commit messages, and keep this file current.
 
 The prior v2.0.0 plan ("Wrestling 3D — AAA RC Plan", WRC1–WRC15; no WRC4, since IP clean-up was dropped because the game is for personal use) is complete below.
 

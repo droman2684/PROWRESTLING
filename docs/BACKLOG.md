@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **Done** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC51** | Four-man matches at 60 fps | **P1** | — | **Open** | No stutter with four men in the ring, nothing drawn differently |
 | **WRC50** | The first frame of a move | **P2** | — | **Done** | Steps are planned as a move plays, not all on its first frame |
 | **WRC49** | Getting up like a man | **P1** | — | **Done** | Hands, knees and boots carry him up; no arm bends behind his back |
 | **WRC48** | The CPU rolls away | **P1** | — | **Done** | A downed computer wrestler may roll out from under a drop, a stomp or a dive |
@@ -392,13 +393,24 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
 
 ---
 
+## WRC51 — Four-man matches at 60 fps *(open, added 2026-12-25)*
+
+*`wrc14_perf` fails on a quiet PC: a Fatal 4-Way at 1080p High has a p95 of 18.4 ms (limit 16.7). Singles (10.8), tag (13.4) and Survivor Series (15.6) are inside it. Runs differ by 2-3 ms, and the gate has passed and failed by turns since WRC28; WRC40 last gave it headroom.*
+
+- [ ] **WRC51.1 — Where the time goes:** profile the slowest 5 % of frames of the four-man match (sim, scene, render, HUD), and compare with Survivor Series, which has more men and is faster.
+- [ ] **WRC51.2 — Make it cheaper:** speed up what WRC51.1 finds, with the same poses and the same picture.
+- [ ] **WRC51.3 — Proof:** time before and after in turn on the same match, with no other game open.
+- **Gate:** `wrc14_perf` passes three times in a row, alone on a quiet PC, with its limit unchanged; the visual reference gates (`rc12`) still pass.
+
+---
+
 ## WRC50 — The first frame of a move *(2026-12-25)*
 
 *`wrc38_moves` failed: the first frame of a move cost 9-10 ms more than with the body layer off (limit 8).*
 
 - [x] **WRC50.1 — Steps as they are needed:** `render3d/move_body.py` planned every step of the whole move, for both men, on its first frame. It never looks more than a step and a half ahead, so it now plans tick by tick as the move plays. The steps are the same: 366 plans (every move, three pairs, with seeks) are equal to the old ones number for number.
 - **Gate:** `wrc38_moves` passes: 7.5 ms for a move's first frame, 8.3 ms with the layer off.
-- **Done (2026-12-25):** the 17 gates that use paired moves, `wrc38` and `rc12` pass; the full suite was not run. **`wrc14_perf` fails**, alone on a quiet PC: four-man p95 18.4 ms (limit 16.7), the other matches inside it. It passed earlier the same day. Not from this change: in turn on the same match, 17.4-19.8 ms before it and 17.7-20.7 after, and the planner takes 18 and 23 ms in all over the 480 frames. Four-man frame time is still open.
+- **Done (2026-12-25):** the 17 gates that use paired moves, `wrc38` and `rc12` pass; the full suite was not run. **`wrc14_perf` fails**, alone on a quiet PC: four-man p95 18.4 ms (limit 16.7), the other matches inside it. It passed earlier the same day. Not from this change: in turn on the same match, 17.4-19.8 ms before it and 17.7-20.7 after, and the planner takes 18 and 23 ms in all over the 480 frames. Four-man frame time is WRC51.
 
 ---
 
