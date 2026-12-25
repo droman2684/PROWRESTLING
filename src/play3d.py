@@ -120,8 +120,7 @@ def make_match(p1: str, p2: str, seed: int, headless: bool, mode: str = "singles
     from ai_brain import normalize_difficulty
     import feel_profile
     feel_profile.apply()                      # CLASSIC (2D pace) or METHODICAL, from game_settings.json
-    from render3d import recovery as _RC, sim_bridge as _SB
-    _RC.warm_travel()                         # WRC47: once, before the bell
+    from render3d import sim_bridge as _SB
     load_2d = (_SB.PRESENTATION == "sprites" and _display_ready() and not _SB.LIVE_LEGENDS)
     sim = main.MatchSimulation(assets_dir=str(ROOT / "assets"), root_dir=str(ROOT), seed=seed,
                                load_assets=load_2d)

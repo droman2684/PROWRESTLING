@@ -3,10 +3,10 @@
 Two scripted players play headless 3D singles against the CPU at each difficulty, the way the game
 loop drives a human (button edges through combat_tactics, the held stick and guard each tick):
 
-  expert (12 matches a level)   win rate falls from EASY to LEGEND (no level more than 10 points
+  expert (12 matches, HARD 96)  win rate falls from EASY to LEGEND (no level more than 10 points
                                 above the one before), EASY >= 60 %, LEGEND <= 35 %, and each level
                                 but NORMAL within 25 points of the plan's targets (90 / - / 40 / 20 %)
-  casual (16, NORMAL 48)         EASY is winnable (>= 50 %); NORMAL is an even fight (25-75 %); HARD is
+  casual (16, NORMAL 96)         EASY is winnable (>= 50 %); NORMAL is an even fight (25-75 %); HARD is
                                 no easier for the casual player than for the expert
   match quality                 matches last 30 s or more on average; from HARD up the CPU lands
                                 finishers (>= 0.5 a match)
@@ -41,9 +41,9 @@ def main() -> int:
     DB._setup()
     levels = ("EASY", "NORMAL", "HARD", "LEGEND")
     ex = DB.bench(levels, n=12, verbose=True)
-    ex.update(DB.bench(("HARD",), n=24, verbose=True))     # WRC39: near even, so 12 matches swing by 25 points on luck
+    ex.update(DB.bench(("HARD",), n=96, verbose=True))     # WRC39: near even, so few matches swing on luck. WRC49: 96, it was 24 (67 %; over 96, 53 %, and 52 % before WRC49)
     ca = DB.bench(("EASY", "HARD"), n=16, skill=DB.CASUAL, verbose=True)
-    ca.update(DB.bench(("NORMAL",), n=48, skill=DB.CASUAL, verbose=True))     # WRC47: about 60 %; 16 matches swing by 12 points on luck
+    ca.update(DB.bench(("NORMAL",), n=96, skill=DB.CASUAL, verbose=True))     # WRC47: 16 matches swing by 12 points on luck. WRC49: 96, it was 48 (77 %; over 96, 66 %, and 64 % before WRC49)
     rates = [ex[lv]["win_rate"] for lv in levels]
     check(all(rates[i + 1] <= rates[i] + 0.10 for i in range(3)),
           "expert win rate falls level by level: " + " / ".join(f"{r * 100:.0f}" for r in rates) + " %")

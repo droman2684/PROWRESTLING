@@ -168,7 +168,7 @@ def main() -> int:
     with ProcessPoolExecutor(5) as ex:
         m = [ex.submit(match, s) for s in (300, 301)]
         p = [ex.submit(pin_and_win, s) for s in (501, 503)]
-        h = ex.submit(hold, 506)
+        h = ex.submit(hold, 525)                                  # WRC49: a match with a long hold in it (holds are shorter: men get up nearer the ropes)
         scenes()
         m, p, h = [x.result() for x in m], [x.result() for x in p], h.result()
     jolt = np.concatenate([x[0] for x in m])

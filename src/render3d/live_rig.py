@@ -156,6 +156,7 @@ ANKLE_FLEX = 32.0                # ... and flex up toward the shin (a boot stops
 HIP_ROT_MAX = 40.0               # degrees the knee may face away from the hips' front (internal / external)
 TIBIA_ROT_MAX = 30.0             # shin twist against the thigh with the knee bent (about 10 when straight)
 HIP_FLEX_MAX = 121.0             # thigh forward of the hips with the knee bent (a high knee / kick chamber)
+HIP_FLEX_MAT = 131.0             # WRC49: ... pressed there by his own weight: sitting, kneeling over a boot, a deep squat
 HIP_FLEX_STRAIGHT = 100.0        # ... with the knee straight: the hamstrings stop a straight-leg kick here
 HIP_EXT_PLANTED = 30.0           # more extension allowed for a foot on the mat (a run's push-off)
 HIP_EXT_MAX = 40.0               # thigh behind the hips (a run's push-off: ~30, plus the rig's pelvis tilt)
@@ -170,8 +171,18 @@ CLEAR_W = 16.0                   # ... and how fast it comes on (1 / s)
 KNEE_TURN_RATE = 9.0             # WRC35: radians a second: how fast a knee swings to a new direction, on his feet
 FOOT_TURN_MAX = 18.0             # foot turned in / out at the ankle, past the shin's own front
 ARM_ROT_MAX = 80.0                # WRC24: upper arm turned about its axis (shoulder internal / external rotation)
+ARM_ROT_MAT = 160.0               # WRC49: ... on the mat, which holds an arm by his head: the elbow stays down on it
+ARM_SKIN_MAT = 92.0               # ... and the skin turns this far with it (a shoulder: 95)
 ARM_ROT_HIGH = 30.0               # ... with the arm straight overhead: more wrings the skin of the armpit
 ARM_ROT_BENT = (6.0, 30.0)       # degrees of elbow bend over which the hinge comes to matter (none when straight)
+MAT_JOINT_DEG_PER_S = 900.0       # WRC49: a man getting up moves no joint faster than this
+MAT_SETTLE_RATE = 60.0            # WRC49: in/s, how fast a man's height over the mat may change
+MAT_HAND_RATE = 1.5               # ... and, times that, how fast a hand is moved off where his arm puts it
+KNEE_REST_IN = 4.2                # ... a wrist over the knee its hand rests on
+MAT_BEND = math.radians(70.0)     # WRC49: the mat bends an arm or a wrist that comes down on it this far
+ANKLE_GIVE = math.radians(12.0)   # WRC49: ... an ankle only this far; then the leg lifts the boot
+PALM_TURN = math.radians(80.0)    # WRC49: a forearm turns this far to lay its palm down
+WRIST_BEND = math.radians(78.0)
 _AIMED = [0]
 _PAIRED = [0]                    # > 0 while a paired move or an aimed kick is posed: its legs are authored
                                  # to a contact point on the other body, so the hip range cap leaves them be
@@ -298,6 +309,16 @@ def _cross(a, b) -> np.ndarray:
     a0, a1, a2 = _xyz(a)
     b0, b1, b2 = _xyz(b)
     return np.array((a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0))
+
+
+def _spin(axis, a: float) -> np.ndarray:
+    """A turn by `a` radians about the unit vector `axis`."""
+    x, y, z = _xyz(axis)
+    c, s = math.cos(a), math.sin(a)
+    o = 1.0 - c
+    return np.array(((c + x * x * o, x * y * o - z * s, x * z * o + y * s),
+                     (y * x * o + z * s, c + y * y * o, y * z * o - x * s),
+                     (z * x * o - y * s, z * y * o + x * s, c + z * z * o)))
 
 
 def _rot_between(a, b):
@@ -758,6 +779,8 @@ class LiveRig:
             else:
                 self._rest_ankle_z[side] = 3.5
 
+    joint_cap = MAX_JOINT_DEG_PER_S
+
     def _limit_fast(self, posed: np.ndarray, prev: dict, dt: float):
         """{bone: parent-relative rotation} when no bone exceeds its speed limit, else None."""
         lp = getattr(self, "_lim_plan", None)
@@ -773,14 +796,14 @@ class LiveRig:
         L = np.einsum("nji,njk->nik", R[pars], R[kids])                     # parent^T @ child
         P0 = np.stack([prev[int(b)] for b in kids])
         tr = np.einsum("nij,nij->n", P0, L)                                # trace(P0^T @ L)
-        lim = np.where(neck, math.radians(MAX_NECK_DEG_PER_S), math.radians(MAX_JOINT_DEG_PER_S)) * dt
+        lim = np.where(neck, math.radians(MAX_NECK_DEG_PER_S), math.radians(self.joint_cap)) * dt
         if np.any(tr < 1.0 + 2.0 * np.cos(lim)):
             return None
         return {int(b): L[i] for i, b in enumerate(kids)}
 
     def limit_speed(self, posed: np.ndarray, state: dict, now: float, active: bool = True) -> np.ndarray:
         """Joint speed limit across drawn frames: each bone's rotation relative to its parent turns at
-        most MAX_JOINT_DEG_PER_S * dt for strictly advancing simulation time `dt`.
+        most self.joint_cap * dt for strictly advancing simulation time `dt`.
 
         Zero-time redraws (`abs(dt) < 1e-6`) reuse the cached posed result without mutating history.
         Negative or stale gaps (`dt < 0` or `dt > 0.25`) reset history cleanly (teleport/reset).
@@ -816,7 +839,7 @@ class LiveRig:
             L = posed[p][:3, :3].T @ posed[b][:3, :3]
             if prev is not None and dt > 0.0 and b in prev:
                 bname = self.names[b]
-                max_dps = MAX_NECK_DEG_PER_S if bname in ("Neck", "Head") else MAX_JOINT_DEG_PER_S
+                max_dps = MAX_NECK_DEG_PER_S if bname in ("Neck", "Head") else self.joint_cap
                 lim = math.radians(max_dps) * dt
                 P0 = prev[b]
                 tr = (P0[0, 0] * L[0, 0] + P0[1, 0] * L[1, 0] + P0[2, 0] * L[2, 0] + P0[0, 1] * L[0, 1]
@@ -858,6 +881,45 @@ class LiveRig:
                 memo.pop(next(iter(memo)))
             memo[memo_key] = posed.copy()
         return posed
+
+    palms: dict | None = None    # WRC49: {side: (weight, the way his fingers point)}: palms flat on the mat in this solve
+
+    def _palm_frame(self, side: str) -> np.ndarray:
+        """The hand's fingers, palm and thumb side in the rest pose (armature space, columns)."""
+        got = self.__dict__.setdefault("_palm_rest", {})
+        if side not in got:
+            pre = "Left" if side == "L" else "Right"
+            X = self.pos[self._dom((pre + "Hand",))].astype(float)
+            wrist, other = ((self.A @ self.rest[self.idx[p + "Hand"]])[:3, 3] for p in (pre, "Right" if side == "L" else "Left"))
+            f = _unit(X.mean(0) - wrist)
+            n = np.linalg.svd(X - X.mean(0), full_matrices=False)[2][2]       # a hand is thinnest through its palm
+            n = _unit(n - f * float(n @ f))
+            n = n if float(n @ (other - wrist)) > 0.0 else -n                 # arms down, the palms face each other
+            F = self._fig_to_arm_rot @ np.column_stack((f, n, _cross(f, n)))
+            got[side] = F / np.linalg.norm(F, axis=0)
+        return got[side]
+
+    def _palm_down(self, side: str, posed, fore: int, local, C) -> np.ndarray:
+        """WRC49: the hand of an arm that carries him lies flat on the mat. The forearm turns with it (that is where a
+        palm turns), the wrist only bends."""
+        w, way = self.palms[side]
+        f = _unit(self._fig_to_arm_rot @ np.asarray(way, float))
+        n = -self._up_a
+        f = _unit(f - n * float(f @ n))
+        want = np.column_stack((f, n, _cross(f, n))) @ self._palm_frame(side).T @ C
+        Rf = posed[fore][:3, :3]
+        ax = _unit(Rf[:, 1])
+        unit = lambda R: R / np.linalg.norm(R, axis=0)
+        q = _quat(unit(want) @ unit(Rf @ local[:3, :3]).T)
+        tw = 2.0 * math.atan2(float(np.dot(q[1:], ax)), float(q[0]))
+        tw = (tw + math.pi) % (2.0 * math.pi) - math.pi
+        tw = max(-PALM_TURN, min(PALM_TURN, tw)) * w
+        posed[fore][:3, :3] = Rf = _spin(ax, tw) @ Rf
+        have = Rf @ local[:3, :3]
+        q = _quat(unit(want) @ unit(have).T)
+        q = -q if q[0] < 0.0 else q
+        a = 2.0 * math.acos(max(-1.0, min(1.0, float(q[0]))))
+        return have if a < 1e-5 else _spin(_unit(np.asarray(q[1:])), min(a, WRIST_BEND) * w) @ have
 
     def _feet_clear(self, feet: dict, Jw, jn) -> dict:
         """Feet never cross: the left ankle stays FEET_GAP_K x hip width left of the right one (along the
@@ -986,7 +1048,7 @@ class LiveRig:
         return posed
 
     def _bone_mats(self, joints, jn, Jw, look, feet, hands, plan=None) -> np.ndarray:
-        if feet:
+        if feet and not self.own_knees:                       # (a man on the mat may cross his feet)
             clear = self._feet_clear(feet, Jw, jn)
             feet = clear if self._step_mem is None else self._ease_clear(feet, clear)
         Ja = Jw @ self.Ainv[:3, :3].T                              # directions in armature space
@@ -1055,6 +1117,8 @@ class LiveRig:
                                 pn = _norm(perp)
                             dirv = (u1 * (-0.82) + (perp / max(pn, 1e-9)) * math.sqrt(1.0 - 0.82 * 0.82)) * dn
                 Rd = R1 if dirv is None else _rot_between(R1[:, 1], dirv) @ R1
+                if self.palms and n in ("LeftHand", "RightHand") and n[0] in self.palms:
+                    Rd = self._palm_down(n[0], posed, p, local, C)
                 if leg and n in ik and dirv is not None:
                     Rd = self._leg_twist(n, Rd, dirv, ik)
             else:
@@ -1169,7 +1233,7 @@ class LiveRig:
             v1, v2 = out[up], out[lo]
         else:
             v1, v2 = Ja[L["knee_j"]] - Ja[L["hip_j"]], Ja[L["ha_j"]] - Ja[L["knee_j"]]
-        lim = math.radians(ARM_ROT_MAX)
+        lim = math.radians(self.arm_rot)
         y0, h0 = R1[:, 1], R1 @ L["hinge"]
         for it in range(5):
             t = _unit(v1)
@@ -1196,6 +1260,7 @@ class LiveRig:
         bend = math.degrees(math.atan2(sn, c))
         w = max(0.0, min(1.0, (bend - ARM_ROT_BENT[0]) / (ARM_ROT_BENT[1] - ARM_ROT_BENT[0])))
         hi = max(0.0, min(1.0, (float(np.dot(t, chest_up)) / (_norm(chest_up) or 1.0) - 0.3) / 0.6))
+        lim = min(lim, math.radians(ARM_ROT_MAX if lim < 2.0 else ARM_SKIN_MAT))      # (how far the skin turns)
         lim -= math.radians(ARM_ROT_MAX - ARM_ROT_HIGH) * hi * hi * (3.0 - 2.0 * hi)
         phi = max(-lim, min(lim, phi)) * w * w * (3.0 - 2.0 * w)
         if it:
@@ -1296,7 +1361,7 @@ class LiveRig:
                                           float(t_try[0]), float(t_try[1]), float(t_try[2]),
                                           y_t[0], y_t[1], y_t[2], h_t[0], h_t[1], h_t[2])) - math.radians(HIP_ROT_MAX)
             # WRC23.1: an aimed kick keeps its path (this swung the boot 20 in out and back in two frames)
-            if tw_ex > 0.0 and not _AIMED[0]:
+            if tw_ex > 0.0 and not _AIMED[0] and not self.own_knees:   # (WRC49: nor is a boot on the mat swung off its place)
                 Rs = _rot_between(R_full[:, 1], u) @ R_full
                 Rs = Rs / cols(Rs)
                 f0 = _cross(Rs @ L["hinge_up"], u)
@@ -1341,6 +1406,8 @@ class LiveRig:
                 knee2, ankle2, toe2, pole2 = self._hip_cone(hip_arm, knee, ankle, toe_a, pole, cone_frame, cone_w)
                 if knee2 is knee:
                     break
+                if self.own_knees and toe_a is not None:      # (WRC49: on the mat the boot stays as flat as it was)
+                    toe2 = ankle2 + (toe_a - ankle)
                 knee, ankle, toe_a = knee2, ankle2, toe2
                 u = _unit(ankle - hip_arm)
                 pole = _unit(pole2 - u * float(np.dot(pole2, u)))
@@ -1443,7 +1510,7 @@ class LiveRig:
         sx, sy, sz = float(ankle[0]) - float(knee[0]), float(ankle[1]) - float(knee[1]), float(ankle[2]) - float(knee[2])
         sn = math.sqrt(sx * sx + sy * sy + sz * sz) or 1.0
         bend = math.degrees(math.acos(max(-1.0, min(1.0, (tx * sx + ty * sy + tz * sz) / sn))))
-        fmax = HIP_FLEX_STRAIGHT + (HIP_FLEX_MAX - HIP_FLEX_STRAIGHT) * min(1.0, max(0.0, (bend - 15.0) / 45.0))
+        fmax = HIP_FLEX_STRAIGHT + (self.hip_flex - HIP_FLEX_STRAIGHT) * min(1.0, max(0.0, (bend - 15.0) / 45.0))
         f_hi, f_lo = math.radians(fmax), -math.radians(HIP_EXT_MAX + HIP_EXT_PLANTED * (1.0 - weight))
         mid = (f_hi + (f_lo + 2.0 * math.pi)) * 0.5 - 2.0 * math.pi
         if f_lo <= flex <= f_hi:
@@ -1679,6 +1746,9 @@ class LiveRig:
                 packs["LR"] = _pack(fcat)
                 packs["all"] = _pack(np.concatenate([self._sub, fcat]))
         self._zpacks = packs
+        if "_legs" not in self.__dict__:                                  # a man first drawn on the mat: nothing has posed him yet
+            from render3d import poses as P
+            self.bone_mats(P.getup(1.0))
         self._l_foot_i = self.idx[self._legs["L"]["names"][2]]
         self._l_toe_i = self.idx[self._legs["L"]["names"][3]]
         self._r_foot_i = self.idx[self._legs["R"]["names"][2]]
@@ -1709,7 +1779,7 @@ class LiveRig:
         try:
             posed = self.bone_mats(joints, look, feet, hands)
         finally:
-            self.walk_reach, self._step_mem, self.own_knees = 0.0, None, False
+            self.walk_reach, self._step_mem, self.own_knees, self.palms = 0.0, None, False, None
         if state is not None and MAX_JOINT_DEG_PER_S:
             posed = self.limit_speed(posed, state, now, limit)
         self._ensure_skin_cache()
@@ -1772,6 +1842,218 @@ class LiveRig:
         else:
             self.last_ground_dz = 0.0
         return S
+
+    # --- WRC49: on the mat ------------------------------------------------------------------------------------------
+    hip_flex = HIP_FLEX_MAX
+    arm_rot = ARM_ROT_MAX
+
+    def _mat_packs(self) -> dict:
+        """Vertices of the parts that touch the mat."""
+        got = self.__dict__.get("_mat_pk")
+        if got is None:
+            self._ensure_skin_cache()
+            joint = lambda n: float((self.A @ self.rest[self.idx[n]])[2, 3])
+            parts = {"trunk": self._dom(("Hips", "Spine", "Spine1", "Spine2", "LeftUpLeg", "RightUpLeg"))
+                     & (self.pos[:, 2] > joint("LeftUpLeg") - 9.0)}
+            for s, pre in (("L", "Left"), ("R", "Right")):
+                z = joint(pre + "Leg")
+                parts["knee" + s] = self._dom((pre + "UpLeg", pre + "Leg")) & (np.abs(self.pos[:, 2] - z) < 4.0)
+                parts["foot" + s] = self._dom((pre + "Foot", pre + "ToeBase", pre + "Leg")) & (self.pos[:, 2] < 0.6 * z)
+                sole = self._dom((pre + "Foot", pre + "ToeBase")) & (self.pos @ self.A[2, :3] + self.A[2, 3] < 1.0)
+                ank, toe = ((self.A @ self.rest[self.idx[pre + n]])[:3, 3] for n in ("Foot", "ToeBase"))
+                along = (self.pos @ self.A[:3, :3].T + self.A[:3, 3]) @ (_unit(toe - ank) * (1.0, 1.0, 0.0))
+                parts["heel" + s] = sole & (along < np.quantile(along[sole], 0.25))
+                parts["toes" + s] = sole & (along > np.quantile(along[sole], 0.75))
+                parts["hand" + s] = self._dom((pre + "Hand",))
+                parts["fore" + s] = self._dom((pre + "ForeArm",))
+            p4 = np.hstack([self.pos.astype(np.float64), np.ones((len(self.pos), 1))])
+            got = self._mat_pk = {}
+            for k, m in parts.items():
+                ids = np.nonzero(m)[0]
+                ids = ids[::max(1, len(ids) // (240 if k == "trunk" else 90))]
+                got[k] = (np.ascontiguousarray(p4[ids]), np.ascontiguousarray(self.bi[ids]),
+                          np.ascontiguousarray(self.bw[ids].astype(np.float64)))
+        return got
+
+    def _hip_tilt(self) -> float:
+        """Degrees this model's thigh bones lean ahead of its pelvis at rest: the hip's range counts from the pelvis."""
+        got = self.__dict__.get("_hip_lean")
+        if got is None:
+            W = lambda n: (self.A @ self.rest[self.idx[n]])[:3]
+            right = _unit(W("RightUpLeg")[:, 3] - W("LeftUpLeg")[:, 3])
+            up = W("Spine")[:, 3] - W("Hips")[:, 3]
+            up = _unit(up - right * float(up @ right))
+            ahead = np.cross(up, right)
+            if float(ahead @ (W("LeftToeBase")[:, 3] - W("LeftFoot")[:, 3])) < 0.0:
+                ahead = -ahead
+            d = _unit(W("LeftUpLeg")[:, 1])
+            got = self._hip_lean = math.degrees(math.atan2(float(d @ ahead), -float(d @ up)))
+        return got
+
+    def _raw(self, joints, look=None, feet=None, hands=None, palms=None):
+        """(posed bones, skin matrices) as posed, not grounded."""
+        self.own_knees, self.palms, self.hip_flex, self.arm_rot = True, palms, HIP_FLEX_MAT - self._hip_tilt(), ARM_ROT_MAT
+        try:
+            posed = self.bone_mats(joints, look, feet, hands)
+        finally:
+            self.own_knees, self.palms, self.hip_flex, self.arm_rot = False, None, HIP_FLEX_MAX, ARM_ROT_MAX
+        return posed, self.A @ posed @ self._rest_inv_Ainv_anat
+
+    def _mat_heights(self) -> dict:
+        """How far this body is lifted off its pose to sit, lie on its front, kneel and stand on the mat (inches)."""
+        got = self.__dict__.get("_mat_h")
+        if got is None:
+            from render3d import getup_moves as GM, mat_motion as MM, poses as P
+            pk = self._mat_packs()
+            low = lambda j, *parts: -min(self._min_z(self._raw(j)[1], pk[p]) for p in parts)
+            stand = P.getup(1.0)
+            got = self._mat_h = {"sit": low(MM.seated(), "trunk"), "prone": low(MM.lie(0.0, 0.5, 0, True), "trunk"),
+                                 "kneel": low(GM.pose("front_l", GM.ON_KNEES)[0], "kneeL", "kneeR"),
+                                 "stand": low(stand, "footL", "footR"), "stand_z": float(stand["pelvis"][2])}
+        return got
+
+    def mat_skin(self, joints: dict, on: dict, state: dict, now: float, look=None) -> np.ndarray:
+        """WRC49: a man who lies, sits up or gets up, held by what touches the mat. His seat, knees or boots set how high
+        he is; the hands that carry him are put flat on the mat and the boots down on it, on this body's own arms and
+        legs. on: recovery.holds."""
+        self._ensure_skin_cache()
+        pk = self._mat_packs()
+        posed, S = self._raw(joints, look)
+        at = lambda b: self._A_R @ posed[self.idx[b], :3, 3] + self._A_t
+        fig = {n: np.asarray(joints[n], float) for n in ("anL", "anR", "toL", "toR", "haL", "haR", "knL", "knR", "hipL", "hipR", "shL", "shR", "elL", "elR")}
+        z, k = float(joints["pelvis"][2]), float(on["k"])
+        lying = -min(self._min_z(S, pk[p]) for p in ("trunk", "kneeL", "kneeR"))
+        up = lying
+        if k > 0.0:
+            H = self._mat_heights()
+            up = float(np.interp(z, (4.2, 18.4, H["stand_z"]), (H[on["from"]], H["kneel"], H["stand"])))
+            up = lying + (up - lying) * (k * k * (3.0 - 2.0 * k))
+        was, when = state.get("ground_dz"), state.get("ground_dz_t")
+        settling = was is not None and when is not None and 0.0 <= now - when < 0.1
+        step = MAT_SETTLE_RATE * (now - when) if settling else 0.0        # out of a fall, he settles
+        if settling:
+            up = max(was - step, min(was + step, up))
+        elif "last_clip" in state and k < 1.0:                             # out of a throw: from how it left him, whatever is lowest
+            up = max(up, -min(self._min_z(S, p) for p in pk.values()))
+        state["ground_dz"], state["ground_dz_t"] = up, now
+        feet, legs = {}, on.get("legs") or {}
+        for s, pre in (("L", "Left"), ("R", "Right")):
+            ank, toe = at(pre + "Foot"), at(pre + "ToeBase")
+            if s in legs:
+                down, given = legs[s]
+            else:
+                h = min(float(fig["an" + s][2]) - 2.8, float(fig["to" + s][2]) - 1.3)
+                down, given = max(0.0, min(1.0, 1.5 - h / 4.0)), 0.0
+            low = self._min_z(S, pk["foot" + s]) + up
+            drop = low * down if low > 0.0 else low
+            had = state.get("mat_drop" + s)
+            if settling and had is not None and drop > 0.0:       # (a boot held off the mat as he lay comes down, it doesn't snap)
+                drop = max(0.0, had - step, min(had + step, drop))
+            state["mat_drop" + s] = drop
+            to = ank + np.array((given * (fig["an" + s][0] - ank[0]), given * (fig["an" + s][1] - ank[1]), -drop))
+            if given > 0.0:                                       # a boot put down points the way it is meant to
+                G, L = self._fig_to_arm_rot, self._legs[s]
+                aim = self._model_foot_dir(G @ (fig["to" + s] - fig["an" + s]), G @ (fig["kn" + s] - fig["an" + s]), L["foot_drop"])
+                toe = toe + (ank + self._A_R @ aim * L["lf"] - toe) * given
+            feet[s] = (to, toe + (to - ank), fig["kn" + s] - 0.5 * (fig["hip" + s] + fig["an" + s]))
+        hands, flat = {}, {}
+        for s, pre in (("L", "Left"), ("R", "Right")):
+            hand = at(pre + "Hand")
+            pole = fig["el" + s] - 0.5 * (fig["sh" + s] + fig["ha" + s])
+            if s in on["palms"]:
+                w, p, way = on["palms"][s]
+                hands[s] = [hand + (np.array((p[0], p[1], p[2] - up)) - hand) * w, pole]
+                flat[s] = (w, way)
+            elif s in (on.get("rests") or {}):
+                w, leg, where = on["rests"][s]
+                pl = "Left" if leg == "L" else "Right"
+                kn, hp = at(pl + "Leg"), at(pl + "UpLeg")
+                p = kn + (hp - kn) * (0.10 if where == "knee" else 0.42) + np.array((0.0, -1.0, KNEE_REST_IN))
+                hands[s] = [hand + (p - hand) * w, pole]
+                flat[s] = (0.8 * w, (0.25 if s == "R" else -0.25, 1.0, 0.0))
+            else:
+                hands[s] = [hand - np.array((0.0, 0.0, min(0.0, self._min_z(S, pk["hand" + s]) + up))), pole]
+        for s, pre in (("L", "Left"), ("R", "Right")):        # a hand comes to where it carries him, and leaves it, in its own time
+            hand = at(pre + "Hand")
+            off, had = hands[s][0] - hand, state.get("mat_off" + s)
+            if settling and had is not None and _norm(hands[s][0] - had[1]) > step * MAT_HAND_RATE:      # (a planted one stays)
+                far = _norm(off - had[0])
+                off = had[0] + (off - had[0]) * min(1.0, step * MAT_HAND_RATE / max(1e-6, far))
+                hands[s][0] = hand + off
+            state["mat_off" + s] = (off, hands[s][0])
+        self._step_mem = None
+        for again in (True, True, False):
+            posed, S = self._raw(joints, look, feet, {s: (tuple(p), tuple(q)) for s, (p, q) in hands.items()}, flat or None)
+            if not again:
+                break
+            # nothing goes into the mat: seat and knees lift all of him, a hand or a boot only itself
+            sunk = max(0.0, -up - min(self._min_z(S, pk[p]) for p in ("trunk", "kneeL", "kneeR"))) if k > 0.0 else 0.0
+            deep = {(d, s): -up - sunk - self._min_z(S, pk[n + s]) for n, d in (("hand", 0), ("foot", 1)) for s in "LR"}
+            up += sunk
+            state["ground_dz"] = up
+            for s in "LR":
+                hands[s][0] = hands[s][0] + np.array((0.0, 0.0, max(0.0, deep[0, s]) - (sunk * flat[s][0] if s in on["palms"] else 0.0)))
+                lift = np.array((0.0, 0.0, max(0.0, deep[1, s]) - sunk * (legs[s][0] if s in legs else 1.0)))
+                tip = np.zeros(3)
+                if s in legs and fig["to" + s][1] - fig["an" + s][1] > 3.0:       # a boot that stands lies flat on its own sole
+                    flat_by = self._min_z(S, pk["heel" + s]) - self._min_z(S, pk["toes" + s])
+                    tip[2] = 0.6 * max(-1.5, min(1.5, flat_by)) * legs[s][0] * legs[s][1]
+                feet[s] = (feet[s][0] + lift, feet[s][1] + lift + tip, feet[s][2])
+        if MAX_JOINT_DEG_PER_S:
+            self.joint_cap = MAT_JOINT_DEG_PER_S if legs else MAX_JOINT_DEG_PER_S
+            posed = self.limit_speed(posed, state, now, True)
+            self.joint_cap = MAX_JOINT_DEG_PER_S
+            self._mat_pushes(posed, up)
+        A, At = self._A_R, self._A_t
+        self.last_feet = {"L": (A @ posed[self._l_foot_i, :3, 3] + At, A @ posed[self._l_toe_i, :3, 3] + At),
+                          "R": (A @ posed[self._r_foot_i, :3, 3] + At, A @ posed[self._r_toe_i, :3, 3] + At)}
+        self.last_hands = {"L": A @ posed[self._l_hand_i, :3, 3] + At, "R": A @ posed[self._r_hand_i, :3, 3] + At}
+        S = self.A @ posed @ self._rest_inv_Ainv_anat
+        S[:, 2, 3] += up
+        self.last_ground_dz = up
+        self.walk_reach = 0.0
+        return S
+
+    def _mat_pushes(self, posed, up: float) -> None:
+        """WRC49: an arm, a hand or a boot still on its way when the speed limit held it back is bent (a boot: lifted) by the
+        mat, not let through it. (Only as drawn: the limit goes on from its own pose, or the two would hold each other up.)"""
+        pk, S = self._mat_packs(), self.A @ posed @ self._rest_inv_Ainv_anat
+        A_R = self._A_R / np.linalg.norm(self._A_R, axis=0)
+        armL, armR = ("LeftArm", "LeftForeArm", "LeftHand"), ("RightArm", "RightForeArm", "RightHand")
+        for part, bones in (("foreL", armL), ("foreR", armR), ("handL", ("LeftHand",)), ("handR", ("RightHand",)),
+                            ("handL", armL), ("handR", armR),            # a wrist bent as far as it goes: the arm comes up
+                            ("footL", ("LeftFoot", "LeftToeBase")), ("footR", ("RightFoot", "RightToeBase")),
+                            # (the ankle gives a little, then the leg lifts it: bent far, a boot twists)
+                            ("footL", ("LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase")),
+                            ("footR", ("RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"))):
+            ids, left = [self.idx[b] for b in bones], ANKLE_GIVE if len(bones) == 2 else MAT_BEND
+            p4, bi, bw = pk[part]
+            b0 = ids[0]
+            if len(bones) == 1:
+                f, h = posed[int(self.parents[b0]), :3, 1], posed[b0, :3, 1]
+                left = min(left, WRIST_BEND - math.acos(max(-1.0, min(1.0, float(f @ h) / (_norm(f) * _norm(h))))))
+            for _ in range(4):
+                if self._min_z(S, pk[part]) + up > -0.4 or left <= 0.0:
+                    break
+                X = sum(bw[:, k, None] * np.einsum("nij,nj->ni", S[bi[:, k]], p4)[:, :3] for k in range(4))
+                i = int(np.argmin(X[:, 2]))
+                swing = ids
+                if bones in (armL, armR):                           # from the shoulder or the elbow: whichever swings him less
+                    d = [(X[i] - (self._A_R @ posed[b, :3, 3] + self._A_t))[:2] for b in ids[:2]]
+                    swing = ids[1:] if math.hypot(*d[1]) > math.hypot(*d[0]) else ids
+                b0 = swing[0]
+                r = X - (self._A_R @ posed[b0, :3, 3] + self._A_t)
+                far = math.hypot(float(r[i, 0]), float(r[i, 1]))
+                if far < 0.5:
+                    break
+                a = min(left, 0.35, float(-up - X[i, 2]) / far)
+                left -= a
+                R = A_R.T @ _spin(np.array((r[i, 1] / far, -r[i, 0] / far, 0.0)), a) @ A_R
+                at = posed[b0, :3, 3].copy()
+                for b in swing:
+                    posed[b, :3, :3] = R @ posed[b, :3, :3]
+                    posed[b, :3, 3] = at + R @ (posed[b, :3, 3] - at)
+                    S[b] = self.A @ posed[b] @ self._rest_inv_Ainv_anat[b]
 
     def clip_joints(self, clip: str, u: float, loop: bool, smooth: bool = True) -> dict | None:
         j = self._clip_joints(clip, u, loop, smooth)

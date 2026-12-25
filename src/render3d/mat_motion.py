@@ -1,15 +1,13 @@
-"""WRC47: a man on the mat - lying, rolling over, sitting up - and how far his hands and boots carry him.
+"""WRC47: a man on the mat - lying, rolling over, sitting up.
 
   lie        flat on his back or his front, every limb resting on the mat; now and then a knee comes up, a hand
              goes to the head, he rocks to one side
   roll       a real roll, back to front or front to back: arms and knees come in, the shoulders lead, the hips
              follow. He ends with his head where it was, so his facing turns half round (the sim does that)
-  sit_up     flat -> up on an elbow -> seated, a hand on the mat behind him
-  travel     a captured get-up keeps the hips over one spot, and the hands and boots skated 26-86 in on the mat;
-             this is the way the hips go while the hands, knees and boots on the mat stay put. The sim moves him by it
+  sit_up     flat -> up on an elbow -> seated, a hand on the mat beside him
 
 Poses are figure space (render3d.poses): x right, y ahead, z up, inches. On his back his head lies toward -y, on
-his front toward +y. Pure functions: no memory, no randomness, so the sim may ask for travel too.
+his front toward +y. Pure functions: no memory, no randomness.
 """
 from __future__ import annotations
 
@@ -115,8 +113,8 @@ def _lying(t: float, wear: float, seed: int, prone: bool) -> tuple[dict, float]:
     j = _trunk(-1.0 if prone else 1.0)
     if prone:                                                     # one hand by his head, the other arm down his side
         j["head"][0] += 1.4 * xa
-        arms = {a: (_mix((15.0 * xa, 31.0, 1.5), (5.5 * xa, 33.0, 7.5), hand), (xa, -0.3, 0.25)),
-                b: ((15.5 * xb, 1.0 + 7.0 * rock, 1.5), (xb, 0.2, 0.15))}
+        arms = {a: (_mix((15.0 * xa, 31.0, 1.5), (18.0 * xa, 34.0, 2.5), hand), (xa, -0.4, -0.25)),
+                b: ((15.5 * xb, 1.0 + 7.0 * rock, 1.5), (xb, 0.2, -0.15))}
         legs = {a: _leg_front(xa, knee), b: _leg_front(xb)}
     else:                                                         # a hand to his face, the other on his ribs
         arms = {a: (_mix((17.5 * xa, -3.0, 1.5), (3.0 * xa, -30.5, 10.6), hand) + np.array((3.0 * xa, 0.0, 6.0)) * 4.0 * hand * (1.0 - hand),
@@ -285,8 +283,22 @@ def roll_way(u: float) -> float:
     return 0.5 * (_sm(u / 0.88) + _sm((u - 0.10) / 0.90))
 
 
-def seated() -> dict:
+def seated(right: bool = False) -> dict:
+    """right: sitting the other way round, his right knee up."""
+    if right:
+        return flipped(seated())
     return rest(solve(_seated()), {"L": -1.0, "R": -1.0})
+
+
+def flipped(h: dict) -> dict:
+    """The same man seen in a mirror: joints, or a shape."""
+    sw = {"L": "R", "R": "L"}
+    return {(n[:-1] + sw[n[-1]] if n[-1] in sw else n): np.array((-p[0], p[1], p[2])) for n, p in h.items()}
+
+
+def sits_right(seed: int) -> bool:
+    """Which knee he sits up with: the one he draws up as he lies."""
+    return seed % 2 == 0
 
 
 def _seated() -> dict:
@@ -294,8 +306,9 @@ def _seated() -> dict:
          "head": (0.0, 1.6, 33.2)}
     for s, x in (("L", -1.0), ("R", 1.0)):
         j["sh" + s], j["hip" + s] = (10.0 * x, -1.2, 24.4), (4.6 * x, 1.4, 4.0)
-    return _shape(j, {"L": ((-13.0, 12.5, 14.5), (-1.0, -0.3, -0.2)), "R": ((15.5, -11.5, 1.6), (0.6, -1.0, 0.1))},
-                  {"L": _leg_back(-1.0, 1.0), "R": _leg_back(1.0)})
+    return _shape(j, {"L": ((-7.5, 10.9, 18.5), (-1.0, -0.22, -0.3)), "R": ((19.0, -4.0, 2.2), (1.0, -0.5, 0.1))},
+                  # WRC49: the boot flat, 22 in ahead: closer, his hip folds too far (getup_moves starts from here)
+                  {"L": ((-7.5, 22.0, 3.0), (-0.25, 1.0, 0.7), (-0.1, 1.0, -0.33)), "R": _leg_back(1.0)})
 
 
 def _elbow() -> dict:
@@ -313,42 +326,7 @@ def sit_up(t0: float, wear: float, seed: int, k: float, rolled: tuple | None = N
     flat, rock = _lying(t0, wear, seed, False)
     if rolled is not None and rolled[0] < SETTLE_S:
         flat, rock = _settle(False, rolled, flat), rock * _sm(rolled[0] / SETTLE_S)
-    h = blend(blend(flat, _elbow(), _sm(k / 0.62)), _seated(), _sm((k - 0.38) / 0.62))
+    up = flipped if sits_right(seed) else dict
+    h = blend(blend(flat, up(_elbow()), _sm(k / 0.62)), up(_seated()), _sm((k - 0.38) / 0.62))
     r = rock * (1.0 - _sm(k / 0.4))
     return rest(_turned(solve(h), math.radians(15.0) * r, math.radians(8.0) * r), {s: w * (1.0 - _sm(k / 0.3)) - _sm(k / 0.3) for s, w in _ways(flat).items()})
-
-
-# --- how far a get-up carries him -------------------------------------------------------------------------------
-CONTACTS = ("pelvis", "elL", "elR", "haL", "haR", "knL", "knR", "anL", "anR", "toL", "toR")
-_WAY: dict = {}
-
-
-def _path(poses: list) -> np.ndarray:
-    X = np.array([[np.asarray(j[n], float) for n in CONTACTS] for j in poses])
-    r = np.array([RADIUS[n] for n in CONTACTS])
-    low = X[:, :, 2] - r
-    w = np.exp(-np.maximum(0.0, low - low.min(1, keepdims=True)) / 0.6)
-    path = [np.zeros(2)]
-    for v, k in zip(np.diff(X[:, :, :2], axis=0), np.minimum(w[1:], w[:-1]) ** 2):
-        k = np.where(k < 0.05, 0.0, k)
-        m = np.zeros(2)
-        for _ in range(8):                                        # the middle one of the parts on the mat, not their mean
-            q = k / (np.linalg.norm(v + m, axis=1) + 0.05)
-            m = -(q[:, None] * v).sum(0) / max(1e-9, q.sum())
-        path.append(path[-1] + m)
-    return np.array(path)
-
-
-def travel(key, pose_at, u: float) -> tuple[float, float]:
-    """(right, ahead) in inches from the start of the get-up `key` at u; pose_at(u) gives its poses."""
-    p = _WAY.get(key)
-    if p is None:
-        n = 100
-        P = _path([pose_at(i / n) for i in range(n + 1)])
-        G = np.exp(-0.5 * ((np.arange(n + 1)[:, None] - np.arange(n + 1)[None]) / 1.5) ** 2)
-        P = (G @ P) / G.sum(1)[:, None]
-        p = _WAY[key] = P - P[0]
-    x = max(0.0, min(1.0, u)) * (len(p) - 1)
-    i = min(len(p) - 2, int(x))
-    q = p[i] + (p[i + 1] - p[i]) * (x - i)
-    return float(q[0]), float(q[1])

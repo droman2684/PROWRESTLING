@@ -196,15 +196,21 @@ def turns_over(w) -> bool:
     return bool(zlib.crc32(b"%d/%d" % (_seed(w), w.mat_downs)) & 4)
 
 
-def rise(w, dt: float) -> None:
-    """The get-up: which way up (once, at its start), then his place moves as his hands and boots push him."""
+def way_up(w) -> tuple:
+    """(clip, does he start flat): chosen once, when he starts to get up."""
     from render3d import recovery
     if w.mat_rise is None:
         dur = sim_getup_duration(w)
         flat = bool(w.rise_flat and not w.getup_prone)
         w.mat_rise = (recovery.pick_rise(w, dur, w.getup_prone, flat), flat)
         w.mat_rise_way = (0.0, 0.0)
-    clip, flat = w.mat_rise
+    return w.mat_rise
+
+
+def rise(w, dt: float) -> None:
+    """The get-up: which way up, then his place moves as his hands and boots push him."""
+    from render3d import recovery
+    clip, flat = way_up(w)
     if not clip:
         return
     u = min(1.0, w.state_time / max(1e-3, w.getup_dur))

@@ -33,12 +33,14 @@ def film(ang: float, stick=None, prone=False, over=None, damage=40.0, clip=None,
     from render3d import footwork as FW, recovery as R, sim_bridge as SB
     from render3d.camera import CameraDirector
     from render3d.live_rig import get_live_rig
+    from render3d import mat_motion as MM
     from sim_style import CENTER_X, CENTER_Y
-    was = mat_work.turns_over, R.pick_rise
+    was, sits = (mat_work.turns_over, R.pick_rise), MM.sits_right
     if over is not None:
         mat_work.turns_over = lambda w: over
     if clip is not None:
-        R.pick_rise = lambda *_: clip
+        R.pick_rise = lambda w, *_: clip + (R.lies(w) if prone else "")
+        MM.sits_right = lambda _: "_r" in clip                # (WRC49: he gets up on the knee he sits with)
     try:
         SB._LIVE_FW.clear()
         sim, sfx = make_match("hogan", "undertaker", 5, headless=True)
@@ -73,13 +75,15 @@ def film(ang: float, stick=None, prone=False, over=None, damage=40.0, clip=None,
             M = np.eye(4)
             M[:3, :3], M[:3, 3] = FW._rot(float(it["facing"])), it["foot"]
             b = {n: np.asarray(rig.bone_world(n, it["skin"], M), float) for n in (*BONES, "LeftArm", "RightArm")}
+            for s in "LR":                                     # (WRC49: the sole itself, the lowest of the boot as drawn)
+                b["sole" + s] = 44.0 + rig._min_z(it["skin"], rig._mat_packs()["foot" + s])
             n = np.cross(b["Head"] - b["Hips"], b["RightArm"] - b["LeftArm"])
             out.append((str(w.state), b, float(n[2] / np.linalg.norm(n)), w.x, w.y, bool(w.down_prone), bool(w.sim_seated)))
             if w.state in ("idle", "dizzy"):
                 break
         return out
     finally:
-        mat_work.turns_over, R.pick_rise = was
+        (mat_work.turns_over, R.pick_rise), MM.sits_right = was, sits
 
 
 def jumps(F) -> float:
@@ -94,10 +98,12 @@ def jumps(F) -> float:
 
 
 def skate(F) -> float:
-    """How far the part of him that stays lowest slides in the get-up (in)."""
-    G, low, s = [f[1] for f in F if f[0] == "getup"], {"LeftHand": 48.2, "RightHand": 48.2, "LeftFoot": 49.6, "RightFoot": 49.6, "LeftLeg": 48.5, "RightLeg": 48.5}, 0.0
+    """How far the part of him that stays lowest slides in the get-up (in). (WRC49: a boot is down when its sole
+    is within half an inch of the mat. How high its ankle is says less: 5.7-6.7 in for a flat boot, by how his shin leans.)"""
+    G, low, s = [f[1] for f in F if f[0] == "getup"], {"LeftHand": 48.2, "RightHand": 48.2, "LeftLeg": 48.5, "RightLeg": 48.5}, 0.0
     for a, b in zip(G, G[1:]):
         on = [float(np.linalg.norm((b[n] - a[n])[:2])) for n, z in low.items() if a[n][2] < z and b[n][2] < z]
+        on += [float(np.linalg.norm((b[n] - a[n])[:2])) for n in ("LeftFoot", "RightFoot") if max(a["sole" + n[0]], b["sole" + n[0]]) < 44.5]
         s += min(on) if on else 0.0
     return s
 
@@ -105,7 +111,7 @@ def skate(F) -> float:
 def main() -> int:
     import match_harness
     match_harness.setup()
-    from render3d import mat_motion as MM, recovery as R
+    from render3d import mat_motion as MM
     bad = 0
 
     def check(ok, msg):
@@ -160,8 +166,10 @@ def main() -> int:
     check(0.4 <= share <= 0.6, f"{100 * share:.0f} % of the men on their backs turn over to get up (40-60)")
 
     total, worst = [], (0.0, "")
-    for clip, prone in [(c, False) for c in R.RISES[(False, True)]] + [(c, True) for c in R.RISES[(True, True)]]:
-        for flat in ((False,) if prone or clip == "rise_knees" else (False, True)):
+    from render3d import getup_moves as GM
+    for clip in GM.CLIPS:
+        prone = not clip.startswith("back")
+        for flat in ((False,) if prone else (False, True)):
             F = film(0.0, prone=prone, over=False, clip=clip, flat=flat)
             total.append(skate(F))
             worst = max(worst, (jumps(F), f"{clip}{' from flat' if flat else ''}"))

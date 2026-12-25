@@ -2315,12 +2315,21 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                     tt = max(tt, prev_t - (_LIVE_T - prev_at) * recovery.DOWN_CATCHUP)
                 st.down_clock = (tt, _LIVE_T, wst)
             joints = recovery.down_pose(who, wear_of(who), tt)
+            if st is not None:
+                st.mat_lay = recovery.arms_of(joints)                      # WRC49: he gets up from here
         elif clip == "getup":
             g_dur, g_prone = float(getattr(who, "getup_dur", 0.7)), bool(getattr(who, "getup_prone", False))
+            if wst == "getup" and getattr(who, "mat_rise", None) is None:
+                import mat_work
+                if mat_work.on(who):                                       # WRC49: the same way up from the first frame on
+                    mat_work.way_up(who)
+            if st is not None and st.__dict__.get("last_clip") not in ("down", "getup"):
+                st.__dict__.pop("mat_lay", None)
             if st is not None and st.__dict__.get("last_clip") != "getup":
                 st.rise = "" if getattr(who, "mat_rise", None) else recovery.pick_rise(who, g_dur, g_prone)          # WRC27.2
             way = getattr(who, "mat_rise", None) or ((st.__dict__.get("rise", "") if st is not None else ""), False)
-            joints = recovery.getup_pose(u, g_dur, prone=g_prone, clip=way[0], flat=way[1])
+            joints = recovery.getup_pose(u, g_dur, prone=g_prone, clip=way[0], flat=way[1],
+                                         lay=st.__dict__.get("mat_lay") if st is not None and g_prone else None)
         elif clip == "fall" and wst == "fall" and getattr(who, "role", "") != "eliminated":
             joints = recovery.fall_pose(who, u, wear_of(who))              # WRC27.1
         if st is not None:
@@ -2346,6 +2355,7 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
                 base = joints if joints is not None else rig.clip_joints(clip, u, loop, LIVE_SMOOTH)
                 joints = recovery.stumble(base, _LIVE_T - st.stumble_t0, wear_of(who))
     hands = override.get("hands")
+    mat = _on_the_mat(who, st, clip, u) if solo and st is not None and joints is not None and clip in ("down", "getup") else None
     if hands is None and who is not None:
         hands = who.__dict__.pop("live_ring_hands", None)          # a ring-layer pose's hands (the stomp)
     if joints is None and solo and LIVE_STRIKES and st is not None and str(who.state) == "block":
@@ -2444,7 +2454,8 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         cap = 1.0
     rig.own_knees = solo and joints is not None and (clip == "down" or str(getattr(who, "state", "")) == "getup")
     with (aimed_kick() if clip == "kick" else hip_cap(cap) if cap < 1.0 else contextlib.nullcontext()):
-        skin = rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
+        skin = rig.mat_skin(joints, mat, st.__dict__, _LIVE_T, look) if mat is not None else \
+            rig.skin_mats(joints, ground=ground, look=look, feet=feet, hands=hands,
                              state=st.__dict__ if st is not None else None, now=_LIVE_T,
                              limit=clip not in UNLIMITED_CLIPS, ground_on=ground_on)
     item = {"legend": legend, "skin": skin, "foot": foot_used, "facing": facing3d}
@@ -2505,6 +2516,16 @@ def _live_item_full(legend, clip, u, loop, facing3d, foot, floor, who=None, over
         item.update(_rope_side(who, cross))
     _LIVE_ITEMS.append(item)
     return {"shadow_only": True, "foot": foot, "floor_z": floor, "shadow": (16.0, 8.0)}
+
+
+def _on_the_mat(who, st, clip: str, u: float) -> dict | None:
+    """WRC49: what carries a man who lies, sits up or gets up (live_rig.mat_skin); None for a way up without contacts."""
+    from render3d import recovery
+    prone = bool(getattr(who, "getup_prone" if clip == "getup" else "down_prone", False))
+    if clip == "getup":
+        way = getattr(who, "mat_rise", None) or (st.__dict__.get("rise", ""), False)
+        return recovery.holds(way[0], u, prone, way[1], st.__dict__.get("mat_lay") if prone else None) if way[0] else None
+    return recovery.sitting(0.0 if prone else float(who.__dict__.get("_sit_k", 0.0)), recovery.MM.sits_right(recovery._seed(who)))
 
 
 def _rig_sprite(legend, clip, u, loop, facing3d, foot, floor, cam, fallback="stance", who=None):

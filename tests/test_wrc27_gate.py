@@ -3,7 +3,7 @@
   clips      every WRC27 clip is there, on the figure's bone lengths, starting and ending where it should
   bumps      pulled: the seat lands before the shoulders; slipped: the feet fly above the hips and the
              shoulders take it; both end flat
-  get-ups    a man's get-ups vary, start from where he was (sitting or on his front) and end standing,
+  get-ups    the ways up vary, start from where he was (sitting or on his front) and end standing,
              with no jump inside
   strikes    0.17 s after contact the chest still holds most of its turn (it had swung back), the guard at both ends is untouched and the
              fist still lands where it did
@@ -29,7 +29,7 @@ class Man:
 
 
 def main() -> int:
-    from render3d import live_rig as LR, mocap, recovery as R, strike_library as SL, strike_mocap as SM
+    from render3d import live_rig as LR, mat_motion as MM, mocap, recovery as R, strike_library as SL, strike_mocap as SM
     bad = 0
 
     def check(ok, msg):
@@ -39,9 +39,8 @@ def main() -> int:
 
     P = lambda j, n: np.asarray(j[n], float)
     step = lambda a, b: max(float(np.linalg.norm(P(a, n) - P(b, n))) for n in a if n in b)
-    rises = sorted({c for v in R.RISES.values() for c in v if c})
-    missing = [c for c in (*R.BUMPS, *rises) if not mocap.available(c)]
-    check(not missing, f"{len(R.BUMPS)} bump and {len(rises)} get-up clips are there; missing: {missing}")
+    missing = [c for c in R.BUMPS if not mocap.available(c)]
+    check(not missing, f"{len(R.BUMPS)} bump clips are there; missing: {missing}")
 
     bumps = R.BUMPS
     for clip in bumps:
@@ -59,16 +58,21 @@ def main() -> int:
 
     for prone in (False, True):
         for dur in (1.15, 2.0):
-            w = Man("bret")
-            seen = [R.pick_rise(w, dur, prone) for _ in range(8)]
-            check(len(set(seen)) >= 3 and all(a != b for a, b in zip(seen, seen[1:])),
-                  f"get-ups {'from the front' if prone else 'from sitting'} at {dur} s vary: {len(set(seen))} ways, never the same twice running")
+            if prone:
+                w = Man("bret")
+                seen = [R.pick_rise(w, dur, prone) for _ in range(8)]
+                check(len(set(seen)) >= 3 and all(a != b for a, b in zip(seen, seen[1:])),
+                      f"get-ups from the front at {dur} s vary: {len(set(seen))} ways, never the same twice running")
+            else:                        # (WRC49: sitting, he steps up on the knee that is up, which is the man's own)
+                seen = [R.pick_rise(Man(m), dur, prone) for m in ("bret", "hogan", "vader", "undertaker", "sting", "savage")]
+                check(len(set(seen)) == 2, f"get-ups from sitting at {dur} s go either way, by the man: {sorted(set(seen))}")
             n = int(dur * 60)
             for clip in sorted(set(seen) - {""}):
                 js = [R.getup_pose(i / n, dur, prone=prone, clip=clip) for i in range(n + 1)]
                 worst = max(step(a, b) for a, b in zip(js, js[1:]))
-                ends = step(js[0], R._pose("prone" if prone else "seated")), step(js[-1], R._pose("standing"))
-                check(max(ends) < 0.01 and worst <= 6.0, f"{clip} in {dur} s: starts and ends in place, most any joint moves in a frame {worst:.1f} in (<= 6)")
+                lay = MM.flipped(R._pose("prone")) if clip.endswith("_x") else R._pose("prone")
+                ends = step(js[0], lay if prone else R._pose("seated_r" if "_r" in clip else "seated")), step(js[-1], R._pose("standing"))
+                check(max(ends) <= 1.5 and worst <= 6.0, f"{clip} in {dur} s: starts and ends within {max(ends):.1f} in (<= 1.5), most any joint moves in a frame {worst:.1f} in (<= 6)")
 
     rig = LR.get_live_rig("bret")
     base = rig.clip_joints("stance", 0.0, True)
