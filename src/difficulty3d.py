@@ -26,6 +26,9 @@ The CPU's share of the player's tools (D1 - "same tools for both sides"):
     cpu_comeback    > 0 = the CPU's taunts and counters bring its comeback on early, as the player's do
     cpu_beaten      x the beating it must take before its comeback (match_flow.BEATEN); every level has them
 
+    cpu_roll        chance a downed CPU tries to roll out from under a drop, a stomp or a dive (mat_work; less the
+                    more beaten it is; between two CPUs too)
+
 A smarter CPU (D3):
 
     counter_window  seconds the player's guard counter stays open after a CPU strike starts
@@ -72,7 +75,7 @@ DIAL_DEFAULT = {"skill": 67, "aggression": 50, "assist": 33}     # about HARD
 DIAL_STEP = 10
 SKILL_KNOBS = ("act_gap", "mash", "cpu_leverage", "cpu_rev_prob", "cpu_fin_button", "cpu_taunt", "cpu_throw_rev",
                "cpu_fin_rev", "cpu_counter", "cpu_comeback", "cpu_adapt", "cpu_react_block", "cpu_hold_counter", "ctr_rest",
-               "cpu_zone", "cpu_beaten")
+               "cpu_zone", "cpu_beaten", "cpu_roll")
 AGGRESSION_KNOBS = ("cpu_aggr", "cpu_tier_lift", "cpu_damage")
 ASSIST_KNOBS = ("human_damage", "move_shift", "human_zone", "counter_window", "guard_whiff", "fin_window")
 def _settings_path() -> Path:
@@ -87,7 +90,7 @@ _NEUTRAL: dict[str, float] = {
     "act_gap": 1.00, "cpu_damage": 1.00, "human_damage": 1.00, "mash": 1.00, "cpu_leverage": 0.0,
     "move_shift": 0.00, "human_zone": 1.00, "cpu_zone": 1.00, "cpu_rev_prob": 0.14,
     "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
-    "cpu_counter": 0.0, "cpu_comeback": 0.0, "cpu_beaten": 1.0,
+    "cpu_counter": 0.0, "cpu_comeback": 0.0, "cpu_beaten": 1.0, "cpu_roll": 0.35,
     "counter_window": 0.30, "guard_whiff": 0.0, "cpu_adapt": 0.0, "cpu_react_block": 1.0,
     "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.24, "cpu_hold_counter": 0.30, "ctr_rest": 0.0,
 }
@@ -100,22 +103,22 @@ TUNING: dict[str, dict[str, float]] = {
                "move_shift": 0.08, "human_zone": 1.25, "cpu_zone": 0.80, "cpu_rev_prob": 0.04,
                "cpu_fin_button": 0.0, "cpu_taunt": 0.0, "cpu_throw_rev": 0.0, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.0, "cpu_comeback": 0.0, "cpu_beaten": 1.0, "counter_window": 0.36, "guard_whiff": 0.0,
-               "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04, "ctr_rest": 20.0},
+               "cpu_adapt": 0.0, "cpu_react_block": 0.4, "cpu_tier_lift": 0, "cpu_aggr": 0.0, "fin_window": 0.0, "cpu_hold_counter": 0.04, "cpu_roll": 0.12, "ctr_rest": 20.0},
     "NORMAL":  {"act_gap": 0.52, "cpu_damage": 1.32, "human_damage": 0.80, "mash": 1.0, "cpu_leverage": 0.72,
                "move_shift": -0.02, "human_zone": 0.8, "cpu_zone": 1.43, "cpu_rev_prob": 0.1,
                "cpu_fin_button": 0.9, "cpu_taunt": 0.89, "cpu_throw_rev": 0.1, "cpu_fin_rev": 0.0,
                "cpu_counter": 0.12, "cpu_comeback": 0.87, "cpu_beaten": 1.0, "counter_window": 0.24, "guard_whiff": 0.3,
-               "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "ctr_rest": 12.0},
+               "cpu_adapt": 0.3, "cpu_react_block": 1.2, "cpu_tier_lift": 1, "cpu_aggr": 0.34, "fin_window": 0.0, "cpu_hold_counter": 0.18, "cpu_roll": 0.30, "ctr_rest": 12.0},
     "HARD":    {"act_gap": 0.4, "cpu_damage": 1.72, "human_damage": 0.60, "mash": 1.09, "cpu_leverage": 0.89,
                "move_shift": -0.28, "human_zone": 0.55, "cpu_zone": 2.45, "cpu_rev_prob": 0.63,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.47, "cpu_fin_rev": 0.68,
                "cpu_counter": 0.53, "cpu_comeback": 1.0, "cpu_beaten": 1.8, "counter_window": 0.088, "guard_whiff": 0.68,
-               "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "ctr_rest": 7.0},
+               "cpu_adapt": 1.0, "cpu_react_block": 3.7, "cpu_tier_lift": 1, "cpu_aggr": 0.43, "fin_window": 0.18, "cpu_hold_counter": 0.57, "cpu_roll": 0.50, "ctr_rest": 7.0},
     "LEGEND": {"act_gap": 0.35, "cpu_damage": 1.90, "human_damage": 0.58, "mash": 1.13, "cpu_leverage": 0.93,
                "move_shift": -0.36, "human_zone": 0.43, "cpu_zone": 2.9, "cpu_rev_prob": 0.74,
                "cpu_fin_button": 1.0, "cpu_taunt": 1.0, "cpu_throw_rev": 0.59, "cpu_fin_rev": 0.78,
                "cpu_counter": 0.60, "cpu_comeback": 1.0, "cpu_beaten": 2.2, "counter_window": 0.08, "guard_whiff": 0.78,
-               "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "ctr_rest": 4.0},
+               "cpu_adapt": 1.0, "cpu_react_block": 4.4, "cpu_tier_lift": 1, "cpu_aggr": 0.50, "fin_window": 0.14, "cpu_hold_counter": 0.70, "cpu_roll": 0.65, "ctr_rest": 4.0},
 }
 
 BLURB = {
@@ -258,7 +261,7 @@ def apply(sim, name) -> str:
         w.diff_zone = t["human_zone"] if human else t["cpu_zone"]
         w.diff_rev_prob = 0.0 if human else t["cpu_rev_prob"]
         for knob in ("cpu_fin_button", "cpu_taunt", "cpu_throw_rev", "cpu_fin_rev", "cpu_counter", "cpu_comeback",
-                     "cpu_adapt"):
+                     "cpu_adapt", "cpu_roll"):
             setattr(w, "diff_" + knob[4:], 0.0 if human else float(t[knob]))
         w.diff_react_block = 1.0 if human else float(t["cpu_react_block"])
         w.diff_tier_lift = 0 if human else int(t["cpu_tier_lift"])

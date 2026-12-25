@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **Done** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC48** | The CPU rolls away | **P1** | — | **Done** | A downed computer wrestler may roll out from under a drop, a stomp or a dive |
 | **WRC47** | Getting up and rolling | **P1** | — | **Done** | A roll turns him over; he gets up from however he lies, without sliding |
 | **WRC46** | The thrown man's head | **P2** | — | **Done** | No head passes through the other man's body in a hold |
 | **WRC45** | Through the ropes, and ropes that touch | **P1** | — | **Done** | Men climb in and out as a person can; the ropes bend round bodies and hold them in |
@@ -389,6 +390,18 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
 
 ---
 
+## WRC48 — The computer rolls away *(2026-12-24)*
+
+*Asked for after WRC47.*
+
+- [x] **WRC48.1 — Rolling away:** a computer wrestler on the mat sees a stomp, a drop or a dive coming, needs 0.10-0.24 s to react, and may roll away from it with the roll a player has (`src/mat_work.py` `cpu_roll`). The new difficulty setting `cpu_roll` is his chance: EASY 12 %, NORMAL 30 %, HARD 50 %, LEGEND 65 %, down to less than half of that when beaten. Once in a knockdown, 6 s apart; not while sitting up, stunned by a finisher, or with no room to the ropes. "ROLLS AWAY!" and a cheer when it misses, for a player's roll too.
+- [x] **WRC48.2 — A clean miss:** a roll away covers 34 in (25), and a man in the air over someone rolling reaches no further, so he lands beside him.
+- [x] **WRC48.3 — Found on film:** with both men down, mashing to get up was read as a ground attack and put a man on his feet with a knee drop in one frame; a man on the mat can only fight to get up now. The leg drop hung 30 in over the mat; it lands sitting.
+- **Gate:** `wrc48`: the man who rolls is never hurt, never moves sooner than 0.1 s after the attack starts, tries rise with the level, nobody attacks off the mat, the leg drop lands.
+- **Done (2026-12-24):** RESULT48
+
+---
+
 ## WRC47 — Getting off the mat, rolling on the mat *(2026-12-24)*
 
 *Asked for: better animations for getting off the mat, and rolling on the mat.*
@@ -404,7 +417,7 @@ Seen on film: a roll slid him along flat on his back; a man lying on his front f
   - **Balance, with and without it:** the expert wins 6 of 29 against 5 of 31 on LEGEND; tag matches inside 8 minutes 34 of 36 against 33; the casual player wins 66 % on NORMAL against 57 % (about 60 matches each, so it may be chance; target 25-75 %).
   - **Gates changed, limits as they were:** more matches for leg realism (12, was 6) and for the casual player on NORMAL (48, was 16), whose small samples passed or failed on luck; `wrc36` and `wrc38` play on to a match that has a run or a hold in it; `phase45` turns the rolling over off for its sitting-up check. One reference picture changed for the match itself (`match_rumble`), two slightly.
   - **Suite:** 109 of 111; `wrc20` missed its frame rate beside other tests and passes alone (p95 12.0 ms), the AI bench is the luck above and passes with the larger sample.
-- **Open:** computer wrestlers still never roll away from an attack; they only roll over to get up.
+- **Open:** nothing (computer wrestlers rolling away from attacks: WRC48).
 
 ---
 

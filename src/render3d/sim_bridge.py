@@ -2617,7 +2617,10 @@ def _drop_phase(who, t: float, z: float) -> float:
 def _drop_shape(P, choreo, wst: str, air: bool, z: float) -> dict:
     """The leap (air) and landing poses of the four ground drops."""
     if wst == "leg_drop":
-        return choreo.base("legdrop_air" if air else "legdrop_sit")
+        if air:
+            return choreo.base("legdrop_air")
+        # WRC48: sat on the mat, both legs out along it (one shin hung straight down and held him 30 in up)
+        return P.pose(lean=-12, legs=((92, 2), (96, 24)), arms=((-30, 34, 16), (-30, 34, 16)), stance_w=8.0, ground=False)
     if wst == "knee_drop":
         # upright hop, one knee tucked and driven down into him; lands kneeling on it
         return (P.pose(lean=8, legs=((62, 118), (18, 70)), arms=((70, 30, 60), (40, 26, 70)), stance_w=7.0, ground=False)

@@ -96,6 +96,7 @@ GATES = (
     "test_wrc44_gate.py",             # WRC44: hands that close finger by finger; a crowd of real people
     "test_wrc45_gate.py",             # WRC45: through the ropes as a man can; ropes that bodies bend
     "test_wrc47_mat_gate.py",         # WRC47: rolls that turn him over, get-ups that start from how he lies, no skating
+    "test_wrc48_gate.py",             # WRC48: the CPU rolls away from drops, stomps and dives; no attacks off the mat
     "test_wrc40_gate.py",             # WRC40: the frame-time savings change nothing that is drawn
     "test_wrc24_gate.py",             # WRC24: elbows, shoulders, spine and neck inside human ranges
     "test_wrc23_gate.py",             # WRC23: human timing: strikes, throw weight, knockdowns, breath & groggy

@@ -288,12 +288,13 @@ def _by_the_head(b: Body, act, inches, q: np.ndarray) -> np.ndarray:
     elif b.sub_head is None:
         b.sub_head = np.array(inches(v.x, v.y)[:2], dtype=float)
     head = b.sub_head
-    if b.sub_q is not None and HEAD_IN - 14.0 < vlen(b.sub_q - head) < HEAD_IN + 24.0:
-        return b.sub_q.copy()
     o = act.actor
     other = np.array(inches(o.x, o.y)[:2], dtype=float) if o is not None else head
+    if b.sub_q is not None and HEAD_IN - 14.0 < vlen(b.sub_q - head) < HEAD_IN + 24.0 \
+            and (o is None or vlen(b.sub_q - other) < 54.0):      # WRC48: he was left up to 74 in behind by a long drag
+        return b.sub_q.copy()
     def cost(at):
-        return (0.4 * float(vlen(at - b.p)) + 3.0 * max(0.0, 44.0 - float(vlen(at - other)))
+        return (0.4 * float(vlen(at - b.p)) + 3.0 * max(0.0, 44.0 - float(vlen(at - other))) + 3.0 * max(0.0, float(vlen(at - other)) - 50.0)
                 + 8.0 * max(0.0, float(np.abs(at).max()) - RING_IN))
     ring = [head + HEAD_IN * np.array((math.cos(a), math.sin(a))) for a in np.arange(16) * math.pi / 8.0]
     b.sub_q = min(ring, key=cost)

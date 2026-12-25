@@ -225,10 +225,10 @@ def _match(a: str, b: str, seed: int) -> tuple:
 def match(a: str, b: str, seed: int) -> None:
     """Matches from this seed on until there is enough running to judge (WRC47: one may hold hardly any)."""
     n = big = under = 0
-    for sd in range(seed, seed + 6):
+    for sd in range(seed, seed + 16):
         more = _match(a, b, sd)
         n, big, under = n + more[0], big + more[1], under + more[2]
-        if n > 60:
+        if n > 300:                                    # (one bad frame in 11 decided it at 60)
             break
     check(n > 60, f"{a} v {b}: {n} running frames")
     check(100.0 * big / max(1, n) <= 6.0 and not under, f"{a} v {b}: {100.0 * big / max(1, n):.1f} jolts over 8 in per 100 running frames (<= 6), {under} with a boot under the mat")

@@ -3,6 +3,7 @@ get-up carries him. render3d.mat_motion has the poses; both read the same clocks
 
   roll        he goes across his own body, toward the stick, half round: from his back to his front or back again
   turn over   at the end of about half his knockdowns he rolls onto his front and pushes himself up; else he sits up
+  roll away   WRC48: a computer wrestler sees a drop, a stomp or a dive coming and may roll out from under it
   get up      his place moves with his hands and boots (they skated when his hips stayed over one spot)
 """
 from __future__ import annotations
@@ -10,10 +11,11 @@ from __future__ import annotations
 import math
 import zlib
 
-from render3d.mat_motion import ROLL_OVER_S, ROLL_S  # noqa: F401  (main reads them here)
+from render3d.mat_motion import ROLL_IN, ROLL_OVER_S, ROLL_S  # noqa: F401  (main reads them here)
 from sim_style import CENTER_X, CENTER_Y, PX_PER_IN, ROPE_HALF, sim_getup_duration, wear_of
 
 ENABLED = True
+AWAY_IN = 34.0                           # a roll away covers his shoulders' half turn; turning over to get up, less
 BODY_IN = 38.0                           # from his middle to his boots, or to the top of his head
 IN_STEP = 1.2                            # inches a tick a roll carries him in from the ropes
 SAT_UP_S = 0.25                          # cut short sooner than this (a wake-up mash), he gets up from flat
@@ -52,8 +54,8 @@ def _past_ropes(w) -> tuple[float, float]:
     return out[0], out[1]
 
 
-def start_roll(w, side: float, dur: float, prone: bool) -> None:
-    w.mat_roll = {"t": 0.0, "dur": dur, "side": side, "prone": prone, "seen": 0.0, "wear": wear_of(w),
+def start_roll(w, side: float, dur: float, prone: bool, reach: float = ROLL_IN) -> None:
+    w.mat_roll = {"t": 0.0, "dur": dur, "side": side, "prone": prone, "reach": reach, "seen": 0.0, "wear": wear_of(w),
                   "rolled": dict(w.mat_rolled) if w.mat_rolled else None}
 
 
@@ -67,7 +69,7 @@ def tick(w, dt: float) -> bool:
     from render3d import mat_motion as MM
     r["t"] = min(r["dur"], r["t"] + dt)
     way = MM.roll_way(r["t"] / r["dur"])
-    d = (way - r["seen"]) * MM.ROLL_IN * PX_PER_IN * r["side"]
+    d = (way - r["seen"]) * r["reach"] * PX_PER_IN * r["side"]
     r["seen"] = way
     rx, ry = _right(w)
     w.x += rx * d
@@ -88,6 +90,101 @@ def tick(w, dt: float) -> bool:
     w.mat_turns += 1
     w.down_prone = not r["prone"]
     return True
+
+
+GROUND_ATTACKS = ("stomp", "elbow_drop", "knee_drop", "leg_drop", "fist_drop")
+NEAR_IN = 60.0                           # an attack from further off is not meant for him
+REACT_S = (0.10, 0.24)                   # what he needs to see it and move: a stomp is often too quick for him
+DIVE_LATE_S = 0.40                       # a diver is seen all the way: he moves this long before he would be hit
+ROOM_IN = 14.0                           # with less than this to the ropes he has nowhere to go
+ROLL_REST = 6.0                          # seconds before he does it again (and once in a knockdown)
+WORN_SHARE = 0.55                        # a beaten man does it this much less
+
+
+def _time_to_hit(a) -> float:
+    """Seconds until a's ground attack or dive can touch a man on the mat."""
+    if a.state == "dive":
+        g, h = max(1.0, float(a._gravity(980.0))), max(0.0, a.z - 64.0)
+        return (a.vz + math.sqrt(max(0.0, a.vz * a.vz + 2.0 * g * h))) / g
+    from collision_shapes import strike_interval_info
+    dur, p, lo, _ = strike_interval_info(a)
+    return (lo - p) * dur
+
+
+def _threat(w, others):
+    """The opponent coming down on him now, or None."""
+    best = None
+    for a in others:
+        if a is w or getattr(a, "role", "") != "active" or a.team_id == w.team_id:
+            continue
+        if a.state == "dive":
+            t = max(0.0, _time_to_hit(a))
+            d = math.hypot(a.x + a.vx * t - w.x, a.y + a.vy * t - w.y)
+        elif a.state in GROUND_ATTACKS and not a.attack_has_hit:
+            d = math.hypot(a.x - w.x, a.y - w.y)
+        else:
+            continue
+        if d <= NEAR_IN * PX_PER_IN and (best is None or d < best[0]):
+            best = (d, a)
+    return best[1] if best else None
+
+
+def _way_out(w, a) -> float:
+    """The side to roll to, away from the man coming down; 0 when the ropes are there."""
+    rx, ry = _right(w)
+    side = -1.0 if (a.x - w.x) * rx + (a.y - w.y) * ry > 0.0 else 1.0
+    x, y = w.x + rx * side * AWAY_IN * PX_PER_IN, w.y + ry * side * AWAY_IN * PX_PER_IN
+    lim = ROPE_HALF - ROOM_IN * PX_PER_IN
+    blocked = any(abs(q - c) > lim and abs(q - c) > abs(p - c) + 1.0 for q, p, c in ((x, w.x, CENTER_X), (y, w.y, CENTER_Y)))
+    return 0.0 if blocked else side
+
+
+def cpu_roll(w, others, dt: float, rng) -> tuple[float, float] | None:
+    """The stick of a computer wrestler on the mat with an attack coming: the roll a player has, or None."""
+    w.mat_roll_rest = max(0.0, w.mat_roll_rest - dt)
+    a = _threat(w, others)
+    if a is None:
+        w.mat_threat = None
+        return None
+    if w.mat_threat is None or w.mat_threat[0] != (id(a), a.state):       # seen now: will he, and how quick is he?
+        can = (w.mat_roll_rest <= 0.0 and not w.mat_dodged and not w.sim_seated and w.finisher_stun_timer <= 0.0
+               and not w.outside_ring)
+        will = can and rng.random() < float(getattr(w, "diff_roll", 0.0)) * (1.0 - WORN_SHARE * min(1.0, w.damage / 100.0))
+        w.mat_threat = [(id(a), a.state), will, rng.uniform(*REACT_S)]
+    seen = w.mat_threat
+    seen[2] -= dt
+    left = _time_to_hit(a)
+    if not seen[1] or seen[2] > 0.0 or left <= 0.0 or (a.state == "dive" and left > DIVE_LATE_S):
+        return None
+    if w.z > 0.0 or w.state_time < 0.22 or w.sim_seated or w.mat_roll is not None or w.down_roll_cd > 0.0:
+        return None
+    side = _way_out(w, a)
+    seen[1] = False
+    if side == 0.0:
+        return None
+    w.mat_dodged, w.mat_roll_rest = True, ROLL_REST
+    rx, ry = _right(w)
+    return rx * side, ry * side
+
+
+def pull_up(w, others) -> None:
+    """In the air over a man who is rolling out from under him, he reaches no further: he lands where the man was, not on
+    him where he went."""
+    if w.state in GROUND_ATTACKS and w.state != "stomp" and on(w) and any(
+            o.state == "down_roll" and o.team_id != w.team_id and math.hypot(o.x - w.x, o.y - w.y) <= NEAR_IN * PX_PER_IN for o in others):
+        w.vx *= 0.86
+        w.vy *= 0.86
+
+
+def rolled_clear(w, was: str, landed: bool, others):
+    """The man who rolled out from under w's drop, stomp or dive as it ends (None: it landed, or he was not there)."""
+    if landed or w.state == was or not (was == "dive" or was in GROUND_ATTACKS) or not on(w):
+        return None
+    for o in others:
+        if o.team_id != w.team_id and o.role == "active" and o.down_roll_cd > 0.0 and o.state in ("down", "down_roll", "getup") \
+                and math.hypot(o.x - w.x, o.y - w.y) <= 1.5 * NEAR_IN * PX_PER_IN:
+            return o
+    return None
 
 
 def turns_over(w) -> bool:

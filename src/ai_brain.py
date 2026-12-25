@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import math
 import random
 
+import mat_work
 from combat_rules import (
     check_heavy_lift_strain,
     finisher_limb_zone,
@@ -444,7 +445,13 @@ def decide_ai(
         return AIDecision()
 
     # Fair active ground wake-up recovery (same mash button & 35% cap as humans!)
+    if ai.state == "down_roll":
+        return AIDecision()
     if ai.state == "down":
+        if mat_work.on(ai):                              # WRC48: out from under a drop, a stomp or a dive
+            way = mat_work.cpu_roll(ai, wrestlers, dt, _r)
+            if way is not None:
+                return AIDecision(move_x=way[0], move_y=way[1])
         if ai.ai_wakeup_cd <= 0.0:
             ai.ai_wakeup_cd = _r.uniform(prof.mash_min_s * 1.4, prof.mash_max_s * 1.7)
             return AIDecision(btn="A")

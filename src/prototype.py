@@ -2394,7 +2394,10 @@ def install() -> None:
                         self.match.flash_banner("REVERSED!", 0.80)
                 return
         match_flow.shake_off(actor)
-        kind, b = filter_action(self, actor, btn)
+        # WRC48: a man on the mat only fights to get up (with the other man down beside him his mash was read as a
+        # ground attack, and he was on his feet dropping a knee in one frame)
+        floored = str(actor.state) in ("down", "down_roll", "fall", "getup")
+        kind, b = ("pass", btn) if floored else filter_action(self, actor, btn)
         if kind == "pass":
             if b == "X":
                 # WRC26.2: for whip_catch, read here: the match turns the pair into its own frame (pair_frame)

@@ -611,6 +611,8 @@ class Wrestler:
         self.mat_rise = None               # (his way up, does he start flat)
         self.mat_rise_way = (0.0, 0.0)
         self.rise_flat = False
+        self.mat_threat = None             # WRC48: the attack he has seen coming (which, will he roll, his reaction left)
+        self.mat_dodged, self.mat_roll_rest = False, 0.0
         self.mat_sat = 0.0                 # seconds he has been sitting up
         self.down_roll_dir = 0.0
         self.down_roll_cd = 0.0
@@ -752,6 +754,7 @@ class Wrestler:
             self.wakeup_mash_saved = 0.0
             self.down_prone = False
             self.mat_over_asked = False
+            self.mat_dodged = self.mat_dodged and old_state == "down_roll"
         elif new_state == "hit":
             self.hit_stun_dur = HIT_STUN_LIGHT
             self.down_prone = False
@@ -1146,7 +1149,8 @@ class Wrestler:
         self.down_roll_cd = 0.65
         if mat_work.on(self):                                     # WRC47: across his own body, half round
             self.down_roll_cd = mat_work.ROLL_S + 0.3
-            mat_work.start_roll(self, mat_work.side_for(self, roll_x, roll_dir), mat_work.ROLL_S, self.down_prone)
+            mat_work.start_roll(self, mat_work.side_for(self, roll_x, roll_dir), mat_work.ROLL_S, self.down_prone,
+                                mat_work.AWAY_IN)
             asked = self.mat_over_asked
             self.start_state("down_roll")
             self.down_prone, self.mat_over_asked = bool(self.mat_roll["prone"]), asked
@@ -2591,7 +2595,7 @@ class Wrestler:
                         mat_work.start_roll(self, mat_work.side_for(self, 0.0, 0.0), min(mat_work.ROLL_OVER_S, window), False)
                 self.sim_seated = late and not (on_mat and (self.down_prone or self.mat_roll is not None))
                 self.mat_sat += dt if self.sim_seated else 0.0
-            stick = math.hypot(move_x, move_y) if on_mat and self.control != "CPU" else abs(move_y)
+            stick = math.hypot(move_x, move_y) if on_mat else abs(move_y)
             if self.z == 0.0 and self.state_time >= 0.22 and stick > 0.55 and self.down_roll_cd <= 0.0 and not self.sim_seated \
                     and self.mat_roll is None:
                 self.trigger_down_roll(move_y, sfx, move_x)
@@ -4460,6 +4464,8 @@ class MatchSimulation:
             self.match.on_button(actor, btn, stick_x, stick_y, sfx, self.callouts, defer_contest=defer_contest)
             return
 
+        if actor.state == "down_roll" and btn in ("A", "B", "X", "Y"):
+            return                                       # WRC48: nothing is thrown out of the middle of a roll
         # Active Genesis-style ground wake-up recovery when downed and unpinned!
         if actor.state == "down" and btn in ("A", "B", "X", "Y"):
             if actor.mash_wakeup():
@@ -5201,7 +5207,12 @@ class MatchSimulation:
                         self.dusts.append(DustPuff(w.x + fdir_t * 6.0, w.y + 2.0, fdir_t * 28.0, 5.0, size=5.0))
                 if prev_st_w in ("punch", "kick", "stomp", "elbow_drop", "knee_drop", "leg_drop", "fist_drop") and w.state == "idle" and not had_landed_w:
                     self.telemetry.strikes_whiffed += 1
-                elif prev_st_w == "down" and w.state == "getup":
+                mat_work.pull_up(w, self.wrestlers)
+                missed = mat_work.rolled_clear(w, prev_st_w, had_landed_w, self.wrestlers)
+                if missed is not None:                    # WRC48: nobody under him
+                    self.callouts.append(FloatingCallout("ROLLS AWAY!", missed.x, missed.y - 96.0, (112, 232, 255)))
+                    self.crowd_fx.trigger_pop(0.45)
+                if prev_st_w == "down" and w.state == "getup":
                     self.telemetry.down_durations.append(prev_st_time_w)
                 if w.rumble_rope_crash_side:
                     rc_side = w.rumble_rope_crash_side
