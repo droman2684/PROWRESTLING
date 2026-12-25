@@ -172,31 +172,36 @@ def give(since) -> float:
 
 
 # ---- the boots ----------------------------------------------------------------------------------------
-def _plan(path, base: dict, sec: float, end: float) -> dict:
-    """path(p) -> (x, y, heading, on his feet, load) in the move's frame. Steps for both boots, 60 a second."""
-    n = max(2, int(math.ceil(end * sec * 60.0)))
+def _steps(path, base: dict, sec: float, end: float, n: int):
+    """path(p) -> (x, y, heading, on his feet, load) in the move's frame. Yields where both boots are, tick by tick
+    (0..n, 60 a second). It looks no more than a step and a half ahead, so the path is read as the steps need it."""
     # the curves are smooth: every fourth tick is sampled, the rest lie between
-    Q = [path(min(end, i / (sec * 60.0))) for i in range(0, n + 4, 4)]
-    P = []
-    for i in range(n + 1):
-        a, b, k = Q[i // 4], Q[min(len(Q) - 1, i // 4 + 1)], (i % 4) / 4.0
-        P.append((a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] and b[3], a[4] + (b[4] - a[4]) * k))
-    U = {}
-    for s in "LR":
-        m = 0.5 * (np.asarray(base[s][0][:2]) + np.asarray(base[s][1][:2]))
-        U[s] = [(np.array((x + m[0] * math.cos(h) - m[1] * math.sin(h), y + m[0] * math.sin(h) + m[1] * math.cos(h))), h)
-                for x, y, h, _, _ in P]
+    Q, P = [], []
+    last = len(range(0, n + 4, 4)) - 1
+
+    def at_tick(i):
+        while len(P) <= i:
+            m = len(P)
+            while len(Q) <= min(last, m // 4 + 1):
+                Q.append(path(min(end, 4 * len(Q) / (sec * 60.0))))
+            a, b, k = Q[m // 4], Q[min(last, m // 4 + 1)], (m % 4) / 4.0
+            P.append((a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] and b[3], a[4] + (b[4] - a[4]) * k))
+        return P[i]
+
+    mid = {s: 0.5 * (np.asarray(base[s][0][:2]) + np.asarray(base[s][1][:2])) for s in "LR"}
 
     def under(i, s):
-        return U[s][max(0, min(n, i))]
+        x, y, h, _, _ = at_tick(max(0, min(n, i)))
+        m = mid[s]
+        return np.array((x + m[0] * math.cos(h) - m[1] * math.sin(h), y + m[0] * math.sin(h) + m[1] * math.cos(h))), h
 
     rear = _rear(base)
     ahead = {s: 0.5 * float(base[s][0][1] + base[s][1][1]) - rear for s in "LR"}      # of his rear boot's place
     spot = {s: under(0, s) for s in "LR"}
     move = {"L": None, "R": None}
-    rows, on, since, count = [], False, 0.0, 0
+    on, since, count = False, 0.0, 0
     for i in range(n + 1):
-        feet = P[i][3]
+        feet = at_tick(i)[3]
         if not feet or not on:
             spot = {s: under(i, s) for s in "LR"}
             move = {"L": None, "R": None}
@@ -225,14 +230,14 @@ def _plan(path, base: dict, sec: float, end: float) -> dict:
                 back = (at[0] - spot[s][0][0]) * -math.sin(h) + (at[1] - spot[s][0][1]) * math.cos(h) - ahead[s]
                 need[s] = max(need[s], back / BEHIND_IN)
             s = max("LR", key=lambda q: need[q])
-            shuffle = P[i][4] > 0.35 and since > SHUFFLE_S
+            shuffle = at_tick(i)[4] > 0.35 and since > SHUFFLE_S
             if need[s] >= 1.0 or shuffle:
                 hurry = min(1.0, max(0.0, need[s] - 1.0))
                 if shuffle and need[s] < 1.0:
                     s = "LR"[count % 2]
                 d = max(2, int(round(60.0 * (STEP_S[1] + (STEP_S[0] - STEP_S[1]) * hurry))))
                 to, h = under(i + d + int(0.5 * d), s)
-                if not P[min(n, i + d)][3]:
+                if not at_tick(min(n, i + d))[3]:
                     to, h = under(i + d, s)
                 if shuffle and need[s] < 1.0:
                     a = 2.4 * count
@@ -252,8 +257,20 @@ def _plan(path, base: dict, sec: float, end: float) -> dict:
                 now[s] = (at + v * (STRETCH_IN / m), now[s][1])
                 if move[s] is None:
                     spot[s] = now[s]
-        rows.append([*now["L"][0], now["L"][1], lift["L"], *now["R"][0], now["R"][1], lift["R"]])
-    return {"n": n, "rate": sec * 60.0, "rows": np.array(rows)}
+        yield np.array([*now["L"][0], now["L"][1], lift["L"], *now["R"][0], now["R"][1], lift["R"]])
+
+
+def _plan(path, base: dict, sec: float, end: float) -> dict:
+    """WRC50: the steps are worked out as the move gets to them (all at once they cost its first frame 6-10 ms)."""
+    n = max(2, int(math.ceil(end * sec * 60.0)))
+    return {"n": n, "rate": sec * 60.0, "rows": [], "steps": _steps(path, base, sec, end, n)}
+
+
+def _rows(plan: dict, i: int) -> list:
+    rows = plan["rows"]
+    while len(rows) <= i:
+        rows.append(next(plan["steps"]))
+    return rows
 
 
 def boots(key, path, base: dict, sec: float, end: float, p: float, root) -> dict:
@@ -265,7 +282,8 @@ def boots(key, path, base: dict, sec: float, end: float, p: float, root) -> dict
         plan = _PLANS[key] = _plan(path, base, sec, end)
     x = max(0.0, min(float(plan["n"]), p * plan["rate"]))
     i = min(plan["n"] - 1, int(x))
-    r = plan["rows"][i] + (plan["rows"][i + 1] - plan["rows"][i]) * (x - i)
+    rows = _rows(plan, i + 1)
+    r = rows[i] + (rows[i + 1] - rows[i]) * (x - i)
     c, sn = math.cos(-root[2]), math.sin(-root[2])
     out = {}
     for s, o in (("L", 0), ("R", 4)):

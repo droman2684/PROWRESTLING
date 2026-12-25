@@ -36,6 +36,7 @@
 | **WRC38** | More frames: the referee, then the moves | **P1** | — | **Done** | A referee who moves like a man; more poses inside each move |
 | **WRC39** | Comebacks, and no slow motion | **P1** | — | **Done** | Finishers at full speed; matches that swing back and forth |
 | **WRC40** | Four-man frame time | **P1** | — | **Done** | Headroom under 60 fps with four men, nothing drawn differently |
+| **WRC50** | The first frame of a move | **P2** | — | **Done** | Steps are planned as a move plays, not all on its first frame |
 | **WRC49** | Getting up like a man | **P1** | — | **Done** | Hands, knees and boots carry him up; no arm bends behind his back |
 | **WRC48** | The CPU rolls away | **P1** | — | **Done** | A downed computer wrestler may roll out from under a drop, a stomp or a dive |
 | **WRC47** | Getting up and rolling | **P1** | — | **Done** | A roll turns him over; he gets up from however he lies, without sliding |
@@ -391,6 +392,16 @@ Measured before: 36 CPU matches had no comeback at all (the old one was once a m
 
 ---
 
+## WRC50 — The first frame of a move *(2026-12-25)*
+
+*`wrc38_moves` failed: the first frame of a move cost 9-10 ms more than with the body layer off (limit 8).*
+
+- [x] **WRC50.1 — Steps as they are needed:** `render3d/move_body.py` planned every step of the whole move, for both men, on its first frame. It never looks more than a step and a half ahead, so it now plans tick by tick as the move plays. The steps are the same: 366 plans (every move, three pairs, with seeks) are equal to the old ones number for number.
+- **Gate:** `wrc38_moves` passes: 7.5 ms for a move's first frame, 8.3 ms with the layer off.
+- **Done (2026-12-25):** the 17 gates that use paired moves, `wrc38` and `rc12` pass; the full suite was not run. **`wrc14_perf` fails**, alone on a quiet PC: four-man p95 18.4 ms (limit 16.7), the other matches inside it. It passed earlier the same day. Not from this change: in turn on the same match, 17.4-19.8 ms before it and 17.7-20.7 after, and the planner takes 18 and 23 ms in all over the 480 frames. Four-man frame time is still open.
+
+---
+
 ## WRC49 — Getting up like a man *(2026-12-25)*
 
 *Asked for: better physics and human realism for getting up from the ring; "arms are moving backwards and things like that".*
@@ -405,7 +416,7 @@ Seen on film and measured on Hogan: the prop hand hung 3-6 in over the mat, boot
 - **Gates changed:** `wrc27` asks that seated get-ups go either way between men, not for one man (the knee that is up decides), and allows 1.5 in at the start, where the pose is now solved and not copied. `wrc47` takes a boot as down by its sole, not by how high its ankle is (5.7-6.7 in for a flat boot; the old 5.6 in cut-off missed them); its limits are as they were. `wrc7_ai_bench` plays 96 matches at Normal (casual, was 48) and at Hard (expert, was 24), and `wrc7_tag_tactics` 24 (was 12), at the same limits and rates: the smaller samples were decided by luck. `wrc38` plays seed 525 (was 506), a match that still has a long hold in it; its limits are as they were. `match_rumble` has a new reference picture, since that match plays out differently.
 - **Also fixed:** he starts up from where his arms really lie and does not snap into the first pose; a crash when a man was drawn before his legs were posed.
 - **Side effect:** submission holds are as frequent (45 in 90 matches, was 48) but shorter (8 last over 2.5 s, was 21). Likely because a man no longer slides 2-4 ft backwards getting up off his front, so holds start nearer the ropes; that link is not tested.
-- **Done (2026-12-25):** full suite 110 of 113; `wrc7_ai_bench` passes since its sample was raised (Normal 77 % and Hard 67 % on the old one). Two failed: `leg_realism` (legs touching 2.57 per 1,000, limit 2.5; over 36 matches 2.45, and 2.65 before WRC49; the limit was then raised to 3.0, with the user's OK, and it passes) and `wrc38_moves` (first frame of a move 9-10 ms over, limit 8; the commit before WRC49 fails it by the same amount; still open).
+- **Done (2026-12-25):** full suite 110 of 113; `wrc7_ai_bench` passes since its sample was raised (Normal 77 % and Hard 67 % on the old one). Two failed: `leg_realism` (legs touching 2.57 per 1,000, limit 2.5; over 36 matches 2.45, and 2.65 before WRC49; the limit was then raised to 3.0, with the user's OK, and it passes) and `wrc38_moves` (first frame of a move 9-10 ms over, limit 8; the commit before WRC49 fails it by the same amount; fixed in WRC50).
 
 ---
 
